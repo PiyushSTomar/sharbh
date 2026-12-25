@@ -5173,7 +5173,48 @@ pub fn render_marketplace_page(
     active_shard: Option<&str>,
     error_msg: Option<&str>,
 ) -> String {
+    let active_tap = page
+        .map(|p| p.tap.as_str())
+        .unwrap_or(srx_proto::HUB_DEFAULT_TAP_ID);
+    render_marketplace_page_for_tap(
+        egress,
+        page,
+        active_tap,
+        query,
+        class_filter,
+        active_shard,
+        error_msg,
+    )
+}
+
+/// Renders the read-only marketplace HTML catalog with an explicit active Trinity tap.
+pub fn render_marketplace_page_for_tap(
+    egress: EgressTier,
+    page: Option<&MarketCatalogPage>,
+    active_tap: &str,
+    query: &str,
+    class_filter: &str,
+    active_shard: Option<&str>,
+    error_msg: Option<&str>,
+) -> String {
     let ic_pkg = render_icon_use("box", OpticalSize::Size20, "srx-icon-accent");
+    let effective_tap = if active_tap.is_empty() {
+        srx_proto::HUB_DEFAULT_TAP_ID
+    } else {
+        active_tap
+    };
+    let is_default_tap = effective_tap == srx_proto::HUB_DEFAULT_TAP_ID;
+    let escaped_tap = html_escape(effective_tap);
+    let tap_input = if is_default_tap {
+        String::new()
+    } else {
+        format!("<input type=\"hidden\" name=\"tap\" value=\"{escaped_tap}\">")
+    };
+    let reset_href = if is_default_tap {
+        "/marketplace".to_owned()
+    } else {
+        format!("/marketplace?tap={escaped_tap}")
+    };
     let shard_input = active_shard
         .map(|s| {
             format!(
@@ -5182,6 +5223,34 @@ pub fn render_marketplace_page(
             )
         })
         .unwrap_or_default();
+    let mut tap_pills = String::from("<div class=\"pills\" aria-label=\"Trinity taps\">");
+    for (label, tap_id, href) in [
+        (
+            "Sharbh (hub)",
+            srx_proto::HUB_DEFAULT_TAP_ID,
+            "/marketplace",
+        ),
+        ("Shulni", "shulni", "/marketplace?tap=shulni"),
+        ("Prangri", "prangri", "/marketplace?tap=prangri"),
+    ] {
+        let active_cls = if effective_tap == tap_id {
+            "badge badge-ok"
+        } else {
+            "badge"
+        };
+        tap_pills.push_str(&format!(
+            "<a class=\"{active_cls}\" href=\"{href}\">{label}</a>"
+        ));
+    }
+    if !matches!(
+        effective_tap,
+        srx_proto::HUB_DEFAULT_TAP_ID | "shulni" | "prangri"
+    ) {
+        tap_pills.push_str(&format!(
+            "<a class=\"badge badge-ok\" href=\"/marketplace?tap={escaped_tap}\">tap: {escaped_tap}</a>"
+        ));
+    }
+    tap_pills.push_str("</div>");
     let mut meta_badges = format!(
         "<span class=\"badge badge-ok\">READ-ONLY</span><span class=\"badge badge-info\">0 B JS</span><span class=\"badge\">{}</span>",
         html_escape(&format!("{egress:?}")),
@@ -5202,17 +5271,25 @@ pub fn render_marketplace_page(
         ));
         if !cat.shards.is_empty() {
             shard_pills.push_str("<div class=\"pills\" aria-label=\"Display shards\">");
-            shard_pills
-                .push_str("<a class=\"badge\" href=\"/marketplace\">All Verified Manifests</a>");
+            shard_pills.push_str(&format!(
+                "<a class=\"badge\" href=\"{reset_href}\">All Verified Manifests</a>"
+            ));
             for shard in &cat.shards {
                 let active_cls = if active_shard == Some(shard.shard_id.as_str()) {
                     "badge badge-ok"
                 } else {
                     "badge"
                 };
+                let shard_href = if is_default_tap {
+                    format!("/marketplace?shard={}", html_escape(&shard.shard_id))
+                } else {
+                    format!(
+                        "/marketplace?tap={escaped_tap}&amp;shard={}",
+                        html_escape(&shard.shard_id)
+                    )
+                };
                 shard_pills.push_str(&format!(
-                    "<a class=\"{active_cls}\" href=\"/marketplace?shard={}\">{} ({} · p{})</a>",
-                    html_escape(&shard.shard_id),
+                    "<a class=\"{active_cls}\" href=\"{shard_href}\">{} ({} · p{})</a>",
                     html_escape(&shard.shard_id),
                     html_escape(&shard.facet),
                     shard.page,
@@ -5229,14 +5306,16 @@ pub fn render_marketplace_page(
 <div class=\"catalog-meta\">{meta_badges}</div>\
 </div>\n\
 <div class=\"catalog-controls\">\
+{tap_pills}\
 <form class=\"catalog-filter-form\" method=\"get\" action=\"/marketplace\">\
+{tap_input}\
 {shard_input}\
 <label class=\"sr-only\" for=\"market-q\">Query</label>\
 <input id=\"market-q\" type=\"text\" name=\"q\" value=\"{}\" placeholder=\"Filter id, class, or SPDX\">\
 <label class=\"sr-only\" for=\"market-class\">Class</label>\
 <input id=\"market-class\" type=\"text\" name=\"class\" value=\"{}\" placeholder=\"Class (e.g. skill)\">\
 <button class=\"btn btn-primary\" type=\"submit\">Filter</button>\
-<a class=\"btn\" href=\"/marketplace\">Reset</a>\
+<a class=\"btn\" href=\"{reset_href}\">Reset</a>\
 </form>\
 {shard_pills}\
 </div>\n\

@@ -1695,6 +1695,7 @@ fn render_plugins_body(
     }
 
     let mkt = &view.shell.subsystems().marketplace;
+    let active_tap = mkt.active_tap().to_owned();
     let visible_rows = mkt.visible_rows();
     let selected_shard = mkt.selected_shard.clone();
     col = col.child(
@@ -1713,7 +1714,8 @@ fn render_plugins_body(
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgba8(chrome.fg_primary))
                     .child(format!(
-                        "Verified Hub Marketplace ({} · v{} · rev {})",
+                        "Verified Marketplace [{}] ({} · v{} · rev {})",
+                        active_tap,
                         visible_rows.len(),
                         mkt.snapshot_version,
                         mkt.revocation_epoch
@@ -1737,6 +1739,47 @@ fn render_plugins_body(
                     .child("Sync Hub"),
             ),
     );
+
+    let mut tap_row = div().flex().flex_row().flex_wrap().gap_1();
+    for (label, tap_opt, elem_id) in [
+        ("Sharbh (hub)", None, "insp-market-tap-hub"),
+        ("Shulni", Some("shulni"), "insp-market-tap-shulni"),
+        ("Prangri", Some("prangri"), "insp-market-tap-prangri"),
+    ] {
+        let tap_key = tap_opt.unwrap_or(srx_proto::HUB_DEFAULT_TAP_ID);
+        let active = active_tap == tap_key;
+        let next_tap = tap_opt.map(str::to_owned);
+        tap_row = tap_row.child(
+            div()
+                .id(elem_id)
+                .px_2()
+                .py_1()
+                .rounded(px(chip_r))
+                .text_xs()
+                .bg(rgba8(if active {
+                    chrome.accent_primary
+                } else {
+                    chrome.bg_elevated
+                }))
+                .text_color(rgba8(if active {
+                    chrome.bg_canvas
+                } else {
+                    chrome.fg_muted
+                }))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let _ = this.shell.dispatch_subsystem_action(
+                        crate::subsystems::SubsystemAction::MarketplaceSelectTap {
+                            tap: next_tap.clone(),
+                        },
+                    );
+                    this.refresh_marketplace();
+                    cx.notify();
+                }))
+                .child(label),
+        );
+    }
+    col = col.child(tap_row);
 
     if !mkt.shards.is_empty() {
         let mut chip_row = div().flex().flex_row().flex_wrap().gap_1();
@@ -1807,11 +1850,18 @@ fn render_plugins_body(
     }
 
     if visible_rows.is_empty() {
+        let empty_msg = if active_tap == srx_proto::HUB_DEFAULT_TAP_ID {
+            "No verified Hub listings cached. Click Sync Hub or run srx hub search.".to_owned()
+        } else {
+            format!(
+                "No verified {active_tap} listings cached. Click Sync Hub or run srx hub sync --brand {active_tap}."
+            )
+        };
         col = col.child(
             div()
                 .text_xs()
                 .text_color(rgba8(chrome.fg_muted))
-                .child("No verified Hub listings cached. Click Sync Hub or run srx hub search."),
+                .child(empty_msg),
         );
     } else {
         for row in visible_rows.into_iter().take(12) {

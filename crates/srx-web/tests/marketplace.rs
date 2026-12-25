@@ -851,6 +851,48 @@ fn marketplace_api_resolves_per_tap_snapshot_cache() {
 }
 
 #[test]
+fn marketplace_html_renders_trinity_tap_switcher_and_preserves_tap_links() {
+    let state_dir = temp_dir("per-tap-html");
+    write_signed_cache(&state_dir, now_secs() + 3600, true);
+    let hub_dir = state_dir.join("hub");
+    let shulni_dir = hub_dir.join("taps").join("shulni");
+    let shulni_shards = shulni_dir.join("shards");
+    fs::create_dir_all(&shulni_shards).unwrap_or_else(|e| panic!("mkdir shulni shards: {e}"));
+    fs::copy(
+        hub_dir.join("snapshot.json"),
+        shulni_dir.join("snapshot.json"),
+    )
+    .unwrap_or_else(|e| panic!("copy snap: {e}"));
+    fs::copy(hub_dir.join("root.json"), shulni_dir.join("root.json"))
+        .unwrap_or_else(|e| panic!("copy root: {e}"));
+    fs::copy(
+        hub_dir.join("shards").join("skills-p0.json"),
+        shulni_shards.join("skills-p0.json"),
+    )
+    .unwrap_or_else(|e| panic!("copy shard: {e}"));
+
+    let (addr, handle) = spawn_server(state_dir.clone(), 1);
+    let (status, _, body) = send_http(
+        addr,
+        &format!(
+            "GET /marketplace?tap=shulni HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+        ),
+    );
+    assert_eq!(status, 200, "body={body}");
+    assert!(body.contains("aria-label=\"Trinity taps\""));
+    assert!(body.contains("href=\"/marketplace?tap=shulni\""));
+    assert!(body.contains("href=\"/marketplace?tap=prangri\""));
+    assert!(body.contains("<input type=\"hidden\" name=\"tap\" value=\"shulni\">"));
+    assert!(body.contains("href=\"/marketplace?tap=shulni&amp;shard=skills-p0\""));
+    assert!(body.contains("shulni/skills/lint-fast"));
+    assert!(!body.contains("<script"));
+    assert!(!body.contains("style="));
+
+    let _ = handle.join();
+    let _ = fs::remove_dir_all(&state_dir);
+}
+
+#[test]
 fn web_serves_confined_woff_webfonts_and_emits_font_face_in_app_css() {
     let base = temp_dir("webfonts");
     let root_dir = base.join("site");

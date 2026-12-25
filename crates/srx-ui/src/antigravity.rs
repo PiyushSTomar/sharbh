@@ -1049,7 +1049,7 @@ mod gpui_views {
     use super::short_session_id_prefix;
     use crate::daemon::{DesktopLiveAction, DesktopLiveResult};
     use crate::gpui_app::{DesktopTab, InputTarget, SharbhDesktopView, rgba8_to_gpui};
-    use gpui::{Context, IntoElement, SharedString, div, prelude::*, px};
+    use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px};
     use srx_editor::InlineCommandStatus;
     use srx_kit::{AuxPaneTab, SettingsSection};
 
@@ -2740,14 +2740,68 @@ mod gpui_views {
             let c = &self.ag.customizations;
             let mut list = div().flex().flex_col().gap_1();
             if self.ag.plugins_marketplace_view {
-                for (name, desc) in [
-                    ("cloudflare", "Workers, D1, R2, and Turnstile skills"),
-                    (
-                        "scientific-literature",
-                        "arXiv, OpenAlex, and citation audit",
-                    ),
-                    ("sharbh-core", "Built-in pure-Rust ADE skills and hooks"),
+                let mkt = &self.shell.subsystems().marketplace;
+                let active_tap = mkt.active_tap().to_owned();
+                let visible_rows = mkt.visible_rows();
+                let mut tap_row = div().flex().flex_row().flex_wrap().gap_1();
+                for (label, tap_opt, elem_id) in [
+                    ("Sharbh (hub)", None, "tab-market-tap-hub"),
+                    ("Shulni", Some("shulni"), "tab-market-tap-shulni"),
+                    ("Prangri", Some("prangri"), "tab-market-tap-prangri"),
                 ] {
+                    let tap_key = tap_opt.unwrap_or(srx_proto::HUB_DEFAULT_TAP_ID);
+                    let active = active_tap == tap_key;
+                    let next_tap = tap_opt.map(str::to_owned);
+                    tap_row = tap_row.child(
+                        div()
+                            .id(elem_id)
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .text_xs()
+                            .bg(rgba8_to_gpui(if active {
+                                chrome.accent_primary
+                            } else {
+                                chrome.bg_elevated
+                            }))
+                            .text_color(rgba8_to_gpui(if active {
+                                chrome.bg_canvas
+                            } else {
+                                chrome.fg_muted
+                            }))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let _ = this.shell.dispatch_subsystem_action(
+                                    crate::subsystems::SubsystemAction::MarketplaceSelectTap {
+                                        tap: next_tap.clone(),
+                                    },
+                                );
+                                this.refresh_marketplace();
+                                cx.notify();
+                            }))
+                            .child(label),
+                    );
+                }
+                list = list.child(tap_row).child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_muted))
+                        .child(format!(
+                            "Tap [{active_tap}] · {} rows · snapshot v{} · rev {}",
+                            visible_rows.len(),
+                            mkt.snapshot_version,
+                            mkt.revocation_epoch
+                        )),
+                );
+                if visible_rows.is_empty() {
+                    let empty_msg = if active_tap == srx_proto::HUB_DEFAULT_TAP_ID {
+                        "No verified Hub listings cached. Click Refresh or run srx hub sync."
+                            .to_owned()
+                    } else {
+                        format!(
+                            "No verified {active_tap} listings cached. Click Refresh or run srx hub sync --brand {active_tap}."
+                        )
+                    };
                     list = list.child(
                         div()
                             .p_2()
@@ -2756,9 +2810,66 @@ mod gpui_views {
                             .border_1()
                             .border_color(rgba8_to_gpui(chrome.border_subtle))
                             .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.fg_primary))
-                            .child(format!("{name} — {desc}")),
+                            .text_color(rgba8_to_gpui(chrome.fg_muted))
+                            .child(empty_msg),
                     );
+                } else {
+                    for row in visible_rows.into_iter().take(12) {
+                        let badge =
+                            format!("{} · {} · {}", row.trust_tier, row.status, row.license_spdx);
+                        let mut card = div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .p_2()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_elevated))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .text_xs()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                            .child(format!("{} v{}", row.id, row.version)),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_color(rgba8_to_gpui(
+                                                if row.trust_tier == "blocked" {
+                                                    chrome.status_fail
+                                                } else if row.status == "yanked" {
+                                                    chrome.status_warn
+                                                } else {
+                                                    chrome.status_pass
+                                                },
+                                            ))
+                                            .child(badge),
+                                    ),
+                            );
+                        if !row.summary.is_empty() {
+                            card = card.child(
+                                div()
+                                    .text_color(rgba8_to_gpui(chrome.fg_muted))
+                                    .child(row.summary.clone()),
+                            );
+                        }
+                        card = card.child(match row.install_command.as_deref() {
+                            Some(cmd) => div()
+                                .text_color(rgba8_to_gpui(chrome.accent_primary))
+                                .child(cmd.to_owned()),
+                            None => div()
+                                .text_color(rgba8_to_gpui(chrome.status_fail))
+                                .child("Install blocked by policy".to_owned()),
+                        });
+                        list = list.child(card);
+                    }
                 }
             } else {
                 for (group, items) in [
@@ -2830,6 +2941,17 @@ mod gpui_views {
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.ag.plugins_marketplace_view =
                                                 !this.ag.plugins_marketplace_view;
+                                            if this.ag.plugins_marketplace_view
+                                                && this
+                                                    .shell
+                                                    .subsystems()
+                                                    .marketplace
+                                                    .rows()
+                                                    .is_empty()
+                                                && this.shell.daemon_state_dir().is_some()
+                                            {
+                                                this.refresh_marketplace();
+                                            }
                                             cx.notify();
                                         }))
                                         .child(if self.ag.plugins_marketplace_view {
@@ -2851,7 +2973,11 @@ mod gpui_views {
                                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            this.refresh_customizations();
+                                            if this.ag.plugins_marketplace_view {
+                                                this.refresh_marketplace();
+                                            } else {
+                                                this.refresh_customizations();
+                                            }
                                             cx.notify();
                                         }))
                                         .child("Refresh"),

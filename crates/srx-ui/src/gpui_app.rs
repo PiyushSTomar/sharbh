@@ -2318,7 +2318,7 @@ impl SharbhDesktopView {
         self.status_message = "Offline: connect with --state-dir to manage machines.".to_owned();
     }
 
-    fn sync_marketplace_silent(&mut self) -> Result<(usize, u64, u64), String> {
+    fn sync_marketplace_silent(&mut self) -> Result<(String, usize, u64, u64), String> {
         #[cfg(unix)]
         {
             let Some(sd) = self.shell.daemon_state_dir() else {
@@ -2328,17 +2328,20 @@ impl SharbhDesktopView {
                 );
             };
             let bridge = crate::UiDaemonBridge::new(sd);
-            let shards = bridge
-                .list_marketplace_shards()
-                .map_err(|e| format!("{e}"))?;
-            self.shell
-                .subsystems_mut()
-                .marketplace
-                .apply_shard_list(&shards);
             let req = self.shell.subsystems().marketplace.build_search_request();
+            if req.tap.is_none() {
+                let shards = bridge
+                    .list_marketplace_shards()
+                    .map_err(|e| format!("{e}"))?;
+                self.shell
+                    .subsystems_mut()
+                    .marketplace
+                    .apply_shard_list(&shards);
+            }
             let resp = bridge
                 .search_marketplace(&req)
                 .map_err(|e| format!("{e}"))?;
+            let tap = resp.tap.clone();
             let count = resp.rows.len();
             let ver = resp.snapshot_version;
             let epoch = resp.revocation_epoch;
@@ -2346,7 +2349,7 @@ impl SharbhDesktopView {
                 .subsystems_mut()
                 .marketplace
                 .apply_search_response(&resp);
-            Ok((count, ver, epoch))
+            Ok((tap, count, ver, epoch))
         }
         #[cfg(not(unix))]
         {
@@ -2357,9 +2360,9 @@ impl SharbhDesktopView {
     /// Refreshes verified Hub marketplace shards and search rows from `srxd`.
     pub fn refresh_marketplace(&mut self) {
         match self.sync_marketplace_silent() {
-            Ok((rows, ver, epoch)) => {
+            Ok((tap, rows, ver, epoch)) => {
                 self.status_message =
-                    format!("Marketplace synced: {rows} rows (v{ver}, rev {epoch}).");
+                    format!("Marketplace [{tap}] synced: {rows} rows (v{ver}, rev {epoch}).");
             }
             Err(err) => {
                 self.status_message = format!("Marketplace: {err}");

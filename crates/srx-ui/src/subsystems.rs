@@ -75,10 +75,27 @@ pub struct MarketplaceCatalogEntry {
     pub install_command: Option<String>,
 }
 
+fn sanitize_tap_id(raw: &str) -> Option<String> {
+    let clean = sanitize_market_text(raw.trim(), 64).to_ascii_lowercase();
+    let bytes = clean.as_bytes();
+    if bytes.is_empty()
+        || bytes.len() > 64
+        || !(bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+        || !bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(*b, b'-' | b'_'))
+        || clean == srx_proto::HUB_DEFAULT_TAP_ID
+    {
+        return None;
+    }
+    Some(clean)
+}
+
 /// Read-only federated Hub marketplace catalog panel state (`FF-173`, `FF-174`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MarketplacePanelState {
     pub query: String,
+    pub selected_tap: Option<String>,
     pub selected_shard: Option<String>,
     pub include_tombstone: bool,
     pub snapshot_version: u64,
@@ -90,8 +107,16 @@ pub struct MarketplacePanelState {
 }
 
 impl MarketplacePanelState {
+    /// Returns the active Trinity tap identifier (`"hub"` when unset).
+    pub fn active_tap(&self) -> &str {
+        self.selected_tap
+            .as_deref()
+            .unwrap_or(srx_proto::HUB_DEFAULT_TAP_ID)
+    }
+
     /// Applies a verified `MARKET_SEARCH` (`0x0F81`) response with fail-closed sanitization.
     pub fn apply_search_response(&mut self, resp: &srx_proto::MarketSearchResp) {
+        self.selected_tap = sanitize_tap_id(&resp.tap);
         self.snapshot_version = resp.snapshot_version;
         self.revocation_epoch = resp.revocation_epoch;
         self.source = sanitize_market_text(&resp.source, 64);
@@ -185,7 +210,7 @@ impl MarketplacePanelState {
     pub fn build_search_request(&self) -> srx_proto::MarketSearchReq {
         srx_proto::MarketSearchReq {
             query: self.query.clone(),
-            tap: None,
+            tap: self.selected_tap.clone(),
             class: None,
             facet: None,
             shard_id: self.selected_shard.clone(),
@@ -1004,6 +1029,9 @@ pub enum SubsystemAction {
     MarketplaceSetQuery {
         query: String,
     },
+    MarketplaceSelectTap {
+        tap: Option<String>,
+    },
     MarketplaceSelectShard {
         shard_id: Option<String>,
     },
@@ -1026,6 +1054,7 @@ impl SubsystemAction {
             self,
             Self::PdfGotoPage { .. }
                 | Self::MarketplaceSetQuery { .. }
+                | Self::MarketplaceSelectTap { .. }
                 | Self::MarketplaceSelectShard { .. }
         )
     }
@@ -1043,6 +1072,7 @@ impl SubsystemAction {
             | Self::PluginInstall { .. }
             | Self::PluginSetEnabled { .. }
             | Self::MarketplaceSetQuery { .. }
+            | Self::MarketplaceSelectTap { .. }
             | Self::MarketplaceSelectShard { .. }
             | Self::WorkspaceSetTrusted(_)
             | Self::WorkspaceAddRoot(_)
@@ -1123,6 +1153,10 @@ impl IdeSubsystemsState {
             }
             SubsystemAction::MarketplaceSetQuery { query } => {
                 self.marketplace.query = sanitize_market_text(&query, MAX_MARKETPLACE_QUERY_BYTES);
+            }
+            SubsystemAction::MarketplaceSelectTap { tap } => {
+                self.marketplace.selected_tap = tap.as_deref().and_then(sanitize_tap_id);
+                self.marketplace.selected_shard = None;
             }
             SubsystemAction::MarketplaceSelectShard { shard_id } => {
                 self.marketplace.selected_shard = shard_id.and_then(|raw| {
@@ -1280,6 +1314,15 @@ mod marketplace_tests {
             true,
             ThemeId::SharbhDark,
         );
+        assert_eq!(kiosk.subsystems().marketplace.active_tap(), "hub");
+        assert!(
+            kiosk
+                .subsystems()
+                .marketplace
+                .build_search_request()
+                .tap
+                .is_none()
+        );
         assert!(
             kiosk
                 .dispatch_subsystem_action(SubsystemAction::MarketplaceSetQuery {
@@ -1303,6 +1346,42 @@ mod marketplace_tests {
         assert_eq!(req.query, "active");
         assert_eq!(req.shard_id.as_deref(), Some("skills-p0"));
         assert_eq!(req.limit, Some(MAX_MARKETPLACE_ROWS as u16));
+
+        assert!(
+            kiosk
+                .dispatch_subsystem_action(SubsystemAction::MarketplaceSelectTap {
+                    tap: Some("shulni".to_owned()),
+                })
+                .is_ok()
+        );
+        assert_eq!(kiosk.subsystems().marketplace.active_tap(), "shulni");
+        assert!(kiosk.subsystems().marketplace.selected_shard.is_none());
+        assert_eq!(
+            kiosk
+                .subsystems()
+                .marketplace
+                .build_search_request()
+                .tap
+                .as_deref(),
+            Some("shulni")
+        );
+
+        assert!(
+            kiosk
+                .dispatch_subsystem_action(SubsystemAction::MarketplaceSelectTap {
+                    tap: Some("../shulni\u{202E}".to_owned()),
+                })
+                .is_ok()
+        );
+        assert_eq!(kiosk.subsystems().marketplace.active_tap(), "hub");
+        assert!(
+            kiosk
+                .subsystems()
+                .marketplace
+                .build_search_request()
+                .tap
+                .is_none()
+        );
         assert!(matches!(
             kiosk.dispatch_subsystem_action(SubsystemAction::TestToggleWatch),
             Err(SurfaceError::TvKioskReadOnly)

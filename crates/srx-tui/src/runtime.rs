@@ -2320,65 +2320,72 @@ pub fn dispatch_submitted_line(
                 #[cfg(unix)]
                 {
                     if let Some(b) = bridge {
-                        let trimmed = arg.trim();
-                        if trimmed == "shards" {
-                            match b.list_marketplace_shards() {
-                                Ok(resp) => {
-                                    app.push_chat_line(&format!(
-                                        "[marketplace] snapshot=v{} rev_epoch={} shards={}",
-                                        resp.snapshot_version,
-                                        resp.revocation_epoch,
-                                        resp.shards.len()
-                                    ));
-                                    for shard in resp.shards.iter().take(16) {
-                                        let sid = app.scrub_text(&shard.shard_id);
-                                        let facet = app.scrub_text(&shard.facet);
-                                        app.push_chat_line(&format!(
-                                            "[shard] {sid} facet={facet} page={} rows={}",
-                                            shard.page, shard.row_count
-                                        ));
+                        match parse_marketplace_slash_arg(&arg) {
+                            MarketplaceSlashAction::ListShards { tap } => {
+                                let is_default_tap = tap
+                                    .as_deref()
+                                    .is_none_or(|t| t == srx_proto::HUB_DEFAULT_TAP_ID);
+                                if is_default_tap {
+                                    match b.list_marketplace_shards() {
+                                        Ok(resp) => {
+                                            app.push_chat_line(&format!(
+                                                "[marketplace] tap=hub snapshot=v{} rev_epoch={} shards={}",
+                                                resp.snapshot_version,
+                                                resp.revocation_epoch,
+                                                resp.shards.len()
+                                            ));
+                                            for shard in resp.shards.iter().take(16) {
+                                                let sid = app.scrub_text(&shard.shard_id);
+                                                let facet = app.scrub_text(&shard.facet);
+                                                app.push_chat_line(&format!(
+                                                    "[shard] {sid} facet={facet} page={} rows={}",
+                                                    shard.page, shard.row_count
+                                                ));
+                                            }
+                                        }
+                                        Err(e) => app.push_chat_line(&format!(
+                                            "[marketplace] {}",
+                                            app.scrub_text(&e)
+                                        )),
                                     }
-                                }
-                                Err(e) => app.push_chat_line(&format!(
-                                    "[marketplace] {}",
-                                    app.scrub_text(&e)
-                                )),
-                            }
-                        } else {
-                            let mut req = srx_proto::MarketSearchReq {
-                                limit: Some(16),
-                                ..srx_proto::MarketSearchReq::default()
-                            };
-                            let mut query_parts = Vec::new();
-                            for tok in trimmed.split_whitespace() {
-                                if let Some(v) = tok.strip_prefix("shard:") {
-                                    if !v.is_empty() {
-                                        req.shard_id = Some(v.to_owned());
-                                    }
-                                } else if let Some(v) = tok.strip_prefix("class:") {
-                                    if !v.is_empty() {
-                                        req.class = Some(v.to_owned());
-                                    }
-                                } else if let Some(v) = tok.strip_prefix("facet:") {
-                                    if !v.is_empty() {
-                                        req.facet = Some(v.to_owned());
-                                    }
-                                } else if let Some(v) = tok.strip_prefix("tap:") {
-                                    if !v.is_empty() {
-                                        req.tap = Some(v.to_owned());
-                                    }
-                                } else if tok == "all" || tok == "--include-tombstone" {
-                                    req.include_tombstone = true;
                                 } else {
-                                    query_parts.push(tok);
+                                    let req = srx_proto::MarketSearchReq {
+                                        tap,
+                                        limit: Some(1),
+                                        ..srx_proto::MarketSearchReq::default()
+                                    };
+                                    match b.search_marketplace(&req) {
+                                        Ok(resp) => {
+                                            let resp_tap = app.scrub_text(&resp.tap);
+                                            app.push_chat_line(&format!(
+                                                "[marketplace] tap={resp_tap} snapshot=v{} rev_epoch={} shards={}",
+                                                resp.snapshot_version,
+                                                resp.revocation_epoch,
+                                                resp.shards.len()
+                                            ));
+                                            for shard in resp.shards.iter().take(16) {
+                                                let sid = app.scrub_text(&shard.shard_id);
+                                                let facet = app.scrub_text(&shard.facet);
+                                                app.push_chat_line(&format!(
+                                                    "[shard] {sid} facet={facet} page={} rows={}",
+                                                    shard.page, shard.row_count
+                                                ));
+                                            }
+                                        }
+                                        Err(e) => app.push_chat_line(&format!(
+                                            "[marketplace] {}",
+                                            app.scrub_text(&e)
+                                        )),
+                                    }
                                 }
                             }
-                            req.query = query_parts.join(" ");
-                            match b.search_marketplace(&req) {
+                            MarketplaceSlashAction::Search(req) => match b.search_marketplace(&req)
+                            {
                                 Ok(resp) => {
+                                    let resp_tap = app.scrub_text(&resp.tap);
                                     let source = app.scrub_text(&resp.source);
                                     app.push_chat_line(&format!(
-                                        "[marketplace] source={source} snapshot=v{} rev_epoch={} matched={}",
+                                        "[marketplace] tap={resp_tap} source={source} snapshot=v{} rev_epoch={} matched={}",
                                         resp.snapshot_version,
                                         resp.revocation_epoch,
                                         resp.total_matched
@@ -2401,7 +2408,7 @@ pub fn dispatch_submitted_line(
                                     "[marketplace] {}",
                                     app.scrub_text(&e)
                                 )),
-                            }
+                            },
                         }
                     } else {
                         app.push_chat_line(
@@ -3821,9 +3828,102 @@ pub fn write_user_surface_profile(path: &std::path::Path, profile: &str) -> Resu
     )
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum MarketplaceSlashAction {
+    ListShards { tap: Option<String> },
+    Search(srx_proto::MarketSearchReq),
+}
+
+pub(crate) fn parse_marketplace_slash_arg(arg: &str) -> MarketplaceSlashAction {
+    let mut req = srx_proto::MarketSearchReq {
+        limit: Some(16),
+        ..srx_proto::MarketSearchReq::default()
+    };
+    let mut list_shards = false;
+    let mut query_parts = Vec::new();
+    for tok in arg.split_whitespace() {
+        if tok == "shards" {
+            list_shards = true;
+        } else if let Some(v) = tok.strip_prefix("shard:") {
+            if !v.is_empty() {
+                req.shard_id = Some(v.to_owned());
+            }
+        } else if let Some(v) = tok.strip_prefix("class:") {
+            if !v.is_empty() {
+                req.class = Some(v.to_owned());
+            }
+        } else if let Some(v) = tok.strip_prefix("facet:") {
+            if !v.is_empty() {
+                req.facet = Some(v.to_owned());
+            }
+        } else if let Some(v) = tok.strip_prefix("tap:") {
+            if !v.is_empty() {
+                req.tap = Some(v.to_owned());
+            }
+        } else if tok == "all" || tok == "--include-tombstone" {
+            req.include_tombstone = true;
+        } else {
+            query_parts.push(tok);
+        }
+    }
+    if list_shards
+        && query_parts.is_empty()
+        && req.shard_id.is_none()
+        && req.class.is_none()
+        && req.facet.is_none()
+        && !req.include_tombstone
+    {
+        return MarketplaceSlashAction::ListShards { tap: req.tap };
+    }
+    if list_shards {
+        query_parts.insert(0, "shards");
+    }
+    req.query = query_parts.join(" ");
+    MarketplaceSlashAction::Search(req)
+}
+
 #[cfg(test)]
 mod sublime_runtime_tests {
     use super::*;
+
+    #[test]
+    fn parse_marketplace_slash_arg_handles_multitap_and_shards() {
+        assert_eq!(
+            parse_marketplace_slash_arg("shards"),
+            MarketplaceSlashAction::ListShards { tap: None }
+        );
+        assert_eq!(
+            parse_marketplace_slash_arg("shards tap:shulni"),
+            MarketplaceSlashAction::ListShards {
+                tap: Some("shulni".to_owned())
+            }
+        );
+        assert_eq!(
+            parse_marketplace_slash_arg("tap:prangri shards"),
+            MarketplaceSlashAction::ListShards {
+                tap: Some("prangri".to_owned())
+            }
+        );
+        assert_eq!(
+            parse_marketplace_slash_arg("tap:shulni shard:themes-p0 facet:theme all dark"),
+            MarketplaceSlashAction::Search(srx_proto::MarketSearchReq {
+                query: "dark".to_owned(),
+                tap: Some("shulni".to_owned()),
+                shard_id: Some("themes-p0".to_owned()),
+                facet: Some("theme".to_owned()),
+                class: None,
+                limit: Some(16),
+                include_tombstone: true,
+            })
+        );
+        assert_eq!(
+            parse_marketplace_slash_arg(""),
+            MarketplaceSlashAction::Search(srx_proto::MarketSearchReq {
+                limit: Some(16),
+                ..srx_proto::MarketSearchReq::default()
+            })
+        );
+    }
 
     #[test]
     fn kkp_attach_detach_esc_timeout_and_editor_tab_isolation() {

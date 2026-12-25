@@ -48,9 +48,9 @@ use crate::security::{
 use crate::ui::{
     DeltaWebSummary, PolicyProbeInput, TvWallboardView, WorkspaceView, build_app_css,
     build_icons_sprite_svg, build_theme_css, parse_theme_css_route, render_delta_thread_page,
-    render_error_page, render_marketplace_page, render_pairing_page, render_plugin_catalog_html,
-    render_sandboxed_plugin_iframe_html, render_slug_page, render_tv_wallboard,
-    render_workspace_page_for_view,
+    render_error_page, render_marketplace_page_for_tap, render_pairing_page,
+    render_plugin_catalog_html, render_sandboxed_plugin_iframe_html, render_slug_page,
+    render_tv_wallboard, render_workspace_page_for_view,
 };
 use crate::workspace::{
     WorkspaceDiffView, WorkspaceEntry, WorkspacePlanBoard, WorkspaceSearchHit,
@@ -1455,9 +1455,10 @@ fn dispatch(
             let Some(sd) = cfg.state_dir.as_deref() else {
                 return HttpResponse::html(
                     200,
-                    render_marketplace_page(
+                    render_marketplace_page_for_tap(
                         cfg.egress,
                         None,
+                        &mq.tap,
                         &q_disp,
                         &cls_disp,
                         shard_id,
@@ -1469,9 +1470,10 @@ fn dispatch(
             match resolve_marketplace_page(sd, &mq, shard_id, now_utc_secs) {
                 Ok(page) => HttpResponse::html(
                     200,
-                    render_marketplace_page(
+                    render_marketplace_page_for_tap(
                         cfg.egress,
                         Some(&page),
+                        &mq.tap,
                         &q_disp,
                         &cls_disp,
                         shard_id,
@@ -1479,17 +1481,24 @@ fn dispatch(
                     ),
                 ),
                 Err(err) if is_missing_marketplace_cache_error(&err) && shard_id.is_none() => {
+                    let msg = if mq.tap == srx_proto::HUB_DEFAULT_TAP_ID {
+                        "No verified Sharbh Hub snapshot cached yet. Run `srx hub sync` to populate the local catalog.".to_owned()
+                    } else {
+                        let tap_disp = sanitize_catalog_text(&mq.tap);
+                        format!(
+                            "No verified {tap_disp} tap snapshot cached yet. Run `srx hub sync --brand {tap_disp}` to populate the local catalog."
+                        )
+                    };
                     HttpResponse::html(
                         200,
-                        render_marketplace_page(
+                        render_marketplace_page_for_tap(
                             cfg.egress,
                             None,
+                            &mq.tap,
                             &q_disp,
                             &cls_disp,
                             shard_id,
-                            Some(
-                                "No verified Sharbh Hub snapshot cached yet. Run `srx hub sync` to populate the local catalog.",
-                            ),
+                            Some(&msg),
                         ),
                     )
                 }

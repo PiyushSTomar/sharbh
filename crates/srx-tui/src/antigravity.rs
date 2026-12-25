@@ -93,7 +93,7 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
     },
     SlashCommandSpec {
         command: "/marketplace",
-        summary: "Browse verified Hub marketplace catalog and shards",
+        summary: "Browse verified Hub/Shulni/Prangri marketplace (tap:hub|shulni|prangri, shards)",
     },
     SlashCommandSpec {
         command: "/browser",
