@@ -87,12 +87,16 @@ mod tests {
             special: SpecialKind::PrismBomb,
             sealed: false,
             tainted: false,
+            ingot: false,
+            mirror: false,
         });
         m.grid[i1] = Some(crate::core::match3::Cell {
             color: 1,
             special: SpecialKind::PrismBomb,
             sealed: false,
             tainted: false,
+            ingot: false,
+            mirror: false,
         });
         assert!(m.try_swap(0, 0, 0, 1, &mut Vec::new()));
         assert!(m.score > 1_000);
@@ -179,5 +183,29 @@ mod tests {
             assert!(e.last_draw_calls() <= 40);
         }
         assert_eq!(format_utc_day(20_812), "2026-12-25");
+    }
+
+    #[test]
+    fn biome_mutator_switch_boost_awards_score_once() {
+        let mut r = RunnerGame::new(SharbhWorld, 20_812, 0);
+        r.obstacles.clear();
+        r.obstacles.push(crate::core::runner::Obstacle {
+            kind: crate::core::runner::ObstacleKind::SwitchBoost,
+            lane: 1,
+            z: 0.0,
+            len: 4.0,
+            phase: 0.0,
+            triggered: false,
+        });
+        let s0 = r.score;
+        r.tick(0.016, InputState::default(), &mut Vec::new());
+        assert!(r.score >= s0 + 50);
+        assert!(r.obstacles.iter().all(|o| o.triggered));
+        let s1 = r.score;
+        if let Some(o) = r.obstacles.first_mut() {
+            o.z = 0.0;
+        }
+        r.tick(0.016, InputState::default(), &mut Vec::new());
+        assert!(r.score < s1 + 50, "triggered boost must not re-fire");
     }
 }

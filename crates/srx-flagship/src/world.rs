@@ -1,6 +1,6 @@
 //! Sharbh-specific `WorldPack` implementation (`metro` runner + `vault` Match-3).
 
-use crate::core::sim::WorldPack;
+use crate::core::sim::{Match3Mutator, RunnerMutator, WorldPack};
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -13,6 +13,14 @@ impl WorldPack for SharbhWorld {
 
     fn match3_title(self) -> &'static str {
         "OBSIDIAN VAULT"
+    }
+
+    fn runner_mutator(self) -> RunnerMutator {
+        RunnerMutator::SwitchTracks
+    }
+
+    fn match3_mutator(self) -> Match3Mutator {
+        Match3Mutator::ContainmentTaint
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
