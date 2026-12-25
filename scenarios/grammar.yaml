@@ -1,0 +1,26 @@
+schema: sharbh.grammar-traces/v1
+disclaimer: 'Build-Verified Trace · Static CI Fixture — Constrained token masks execute inside native srx-llm with llguidance; this page never emulates an LLM in JavaScript.'
+json_schema: '{"type":"object","properties":{"tool":{"type":"string"},"path":{"type":"string"}},"required":["tool","path"],"additionalProperties":false}'
+whitespace_pattern: '[\x20\x0A\x0D\x09]{1,20}'
+cases:
+  - id: valid-tool-call
+    title: 'Case 1: Valid Tool Call Accepted'
+    summary: 'Schema-constrained decoding restricts next tokens to declared keys, valid string escapes, and exact closing braces.'
+    input: '{"tool":"read_file","path":"src/main.rs"}'
+    expected_accepted: true
+    expected_accepted_bytes: 41
+    verdict_label: ACCEPTED
+  - id: malformed-unquoted-key
+    title: 'Case 2: Malformed JSON Key Rejected at Byte 1'
+    summary: 'Unquoted keys fail the Earley token mask at byte 1 before the sampler emits an invalid token.'
+    input: '{tool:"read_file","path":"src/main.rs"}'
+    expected_accepted: false
+    expected_accepted_bytes: 1
+    verdict_label: 'TOKEN MASK BLOCKED'
+  - id: whitespace-cap-20
+    title: 'Case 3: Unbounded Whitespace Capped at 20 Chars'
+    summary: 'Grammar schemas bound whitespace runs to at most 20 characters per gap to stop token-exhaustion loops.'
+    input: '{"tool":                     "read_file","path":"src/main.rs"}'
+    expected_accepted: false
+    expected_accepted_bytes: 28
+    verdict_label: 'TOKEN MASK BLOCKED (limit 20)'

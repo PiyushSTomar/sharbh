@@ -114,6 +114,36 @@ pub fn compile_top_level_grammar(
     }
 }
 
+/// Byte-level trace result from evaluating a JSON schema with `llguidance` (no GGUF needed).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrammarTraceOutcome {
+    pub accepted: bool,
+    pub accepted_bytes: usize,
+    pub total_bytes: usize,
+}
+
+/// Validates raw UTF-8 bytes against a JSON schema using a single-byte `TokTrie` and `llguidance`.
+pub fn trace_json_schema_bytes(schema: &str, input: &[u8]) -> Result<GrammarTraceOutcome, String> {
+    let env = ApproximateTokEnv::single_byte_env();
+    let mut factory =
+        ParserFactory::new_simple(&env).map_err(|e| format!("create llguidance factory: {e}"))?;
+    factory.quiet();
+    let tlg = compile_top_level_grammar(&GrammarConstraint::JsonSchema(schema.to_owned()))
+        .map_err(|e| format!("compile grammar: {e:?}"))?
+        .ok_or_else(|| "grammar constraint resolved to none".to_owned())?;
+    let mut matcher = llguidance::Matcher::new(factory.create_parser(tlg));
+    let toks = env.tokenize_bytes(input);
+    let n = matcher
+        .validate_tokens(&toks)
+        .map_err(|e| format!("validate tokens: {e}"))?;
+    let accepted = n == toks.len();
+    Ok(GrammarTraceOutcome {
+        accepted,
+        accepted_bytes: n,
+        total_bytes: toks.len(),
+    })
+}
+
 /// Backend selector controlling native pure-Rust GQA vs legacy `candle-transformers` weights.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KvBackend {

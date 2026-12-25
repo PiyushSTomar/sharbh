@@ -48,6 +48,7 @@ fn print_help() {
     println!(
         "  srx-llm pipe-run --gguf <path> --stage-spec <start:end:sock>... (--tokens <t0,t1,...> | --prompt <text>) [--steps <n>] [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>] [--grammar <json-object|json-schema:<json>|lark:<rules>>] [--ring] [--ignore-eos] [--verify-full] [--json]"
     );
+    println!("  srx-llm grammar-trace [--json]");
     println!(
         "  srx-llm pipe-plan --gguf <path> --node <name>:<budget_mib>[:<device>]... [--ctx <tokens>] [--kv-quant <f16|q8_0|q4_0>] [--group-size <n>] [--linear] [--egress <airgap-local|lan-vpn-mesh|internet-relay>] [--trust <personal-fleet|team-peer>] [--donor-profile <off|opportunistic|dedicated>] [--wireless] [--rtt-us <us>] [--bandwidth-mbps <mbps>] [--sock-dir <dir>] [--state-dir <dir>] [--json]"
     );
@@ -6477,11 +6478,121 @@ async fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        "grammar-trace" => run_grammar_trace(rest),
         other => {
             eprintln!("error: unknown command '{other}'");
             print_help();
             ExitCode::FAILURE
         }
+    }
+}
+
+fn run_grammar_trace(args: &[String]) -> ExitCode {
+    let as_json = args.iter().any(|a| a == "--json");
+    if let Some(bad) = args.iter().find(|a| a.as_str() != "--json") {
+        eprintln!("error: unknown flag '{bad}' for grammar-trace");
+        return ExitCode::FAILURE;
+    }
+    #[cfg(feature = "local-infer")]
+    {
+        const SCHEMA: &str = r#"{"type":"object","properties":{"tool":{"type":"string"},"path":{"type":"string"}},"required":["tool","path"],"additionalProperties":false}"#;
+        let cases: &[(&str, &str, bool)] = &[
+            (
+                "valid-tool-call",
+                r#"{"tool":"read_file","path":"src/main.rs"}"#,
+                true,
+            ),
+            (
+                "malformed-unquoted-key",
+                r#"{tool:"read_file","path":"src/main.rs"}"#,
+                false,
+            ),
+            (
+                "whitespace-cap-20",
+                r#"{"tool":                     "read_file","path":"src/main.rs"}"#,
+                false,
+            ),
+        ];
+        let mut results = Vec::with_capacity(cases.len());
+        let mut all_ok = true;
+        for &(id, input, expected_accepted) in cases {
+            match srx_llm::gguf_engine::trace_json_schema_bytes(SCHEMA, input.as_bytes()) {
+                Ok(outcome) => {
+                    let ok = outcome.accepted == expected_accepted;
+                    if !ok {
+                        all_ok = false;
+                    }
+                    results.push(serde_json::json!({
+                        "id": id,
+                        "expected_accepted": expected_accepted,
+                        "accepted": outcome.accepted,
+                        "accepted_bytes": outcome.accepted_bytes,
+                        "total_bytes": outcome.total_bytes,
+                        "passed": ok,
+                    }));
+                }
+                Err(err) => {
+                    eprintln!("error: grammar-trace case '{id}' failed: {err}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        let payload = serde_json::json!({
+            "schema": "sharbh.proof-lab/v1",
+            "lab": "grammar",
+            "status": "LocalLive",
+            "engine": "llguidance",
+            "provenance": "Local Engine · Lab Fixture",
+            "whitespace_pattern": srx_llm::gguf_engine::JSON_WHITESPACE_PATTERN,
+            "cases": results,
+            "passed": all_ok,
+        });
+        if as_json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string())
+            );
+        } else {
+            println!(
+                "Sharbh Proof Lab (grammar): {} [LocalLive · llguidance]",
+                if all_ok { "PASS" } else { "FAIL" }
+            );
+            for item in &results {
+                println!(
+                    "  {} accepted={} ({}/{} B)",
+                    item["id"], item["accepted"], item["accepted_bytes"], item["total_bytes"]
+                );
+            }
+        }
+        if all_ok {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        }
+    }
+    #[cfg(not(feature = "local-infer"))]
+    {
+        let payload = serde_json::json!({
+            "schema": "sharbh.proof-lab/v1",
+            "lab": "grammar",
+            "status": "Blocked_MissingPrereq",
+            "engine": "unavailable",
+            "provenance": "Local Engine · Missing Feature",
+            "reason": "srx-llm was built without --features local-infer (llguidance disabled)",
+            "rebuild_cmd": "cargo build -p srx-llm --features local-infer --bin srx-llm",
+            "passed": false,
+        });
+        if as_json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string())
+            );
+        } else {
+            println!(
+                "Sharbh Proof Lab (grammar): BLOCKED (Blocked_MissingPrereq) — rebuild with: cargo build -p srx-llm --features local-infer --bin srx-llm"
+            );
+        }
+        ExitCode::from(2)
     }
 }
 
