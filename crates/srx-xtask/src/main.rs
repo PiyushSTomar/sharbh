@@ -1,5 +1,6 @@
 use srx_xtask::{
-    airgap, arcade, backlog, bench, dispatch, gui, hook, morph, package, pqc, release, sn, validate,
+    airgap, arcade, backlog, bench, dispatch, enterprise, gui, hook, morph, package, pqc, release,
+    sn, validate,
 };
 use std::env;
 use std::io::Read;
@@ -46,8 +47,9 @@ fn print_usage() {
     );
     println!("  package [flags...]     Package targets in pure Rust");
     println!(
-        "  gui <wall|check|swatches|workloads|all>  Run K-INV-15 wall, checks, swatches, and W1-W4"
+        "  enterprise <pilot|gates|fips-audit|readiness> [--json] [--skip-drill] [--strict]  Audit Pilot #1, M4/G14 gates, and OQ-B2 FIPS surfaces"
     );
+    println!("  gui <wall|check|swatches|workloads|all>  Run K-INV-15 wall, checks, swatches, and W1-W4");
     println!(
         "  morph <check|probe>    Run VER-SURF-72..=VER-SURF-77 adaptive fidelity gates and host probe"
     );
@@ -116,6 +118,7 @@ fn run() -> Result<(), String> {
         "version" => release::run_version(&repo_root, rest),
         "release" => release::run(&repo_root, rest),
         "package" => package::run(&repo_root, rest),
+        "enterprise" => enterprise::run(&repo_root, rest),
         "gui" => gui::run(&repo_root, rest),
         "morph" => morph::run(&repo_root, rest),
         "pqc" => pqc::run(&repo_root, rest),

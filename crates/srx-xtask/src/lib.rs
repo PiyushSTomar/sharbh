@@ -4,6 +4,7 @@ pub mod attest;
 pub mod backlog;
 pub mod bench;
 pub mod dispatch;
+pub mod enterprise;
 pub mod gui;
 pub mod hook;
 pub mod morph;

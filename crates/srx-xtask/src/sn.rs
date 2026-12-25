@@ -279,12 +279,25 @@ fn collect_probe_hardware_prereqs() -> Vec<String> {
     missing
 }
 
+fn is_loopback_bench_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("http://127.0.0.1")
+        || lower.starts_with("http://localhost")
+        || lower.starts_with("http://[::1]")
+}
+
 fn check_bench_model_prereq(model_url: Option<&str>) -> Vec<String> {
     match model_url {
-        Some(url) if !url.trim().is_empty() => vec![format!(
-            "automated local model runner is not wired yet for '{}'",
-            url.trim()
-        )],
+        Some(url) if !url.trim().is_empty() => {
+            let trimmed = url.trim();
+            if is_loopback_bench_url(trimmed) {
+                Vec::new()
+            } else {
+                vec![format!(
+                    "SRX_BENCH_MODEL_URL '{trimmed}' must target local loopback (127.0.0.1, localhost, or [::1])"
+                )]
+            }
+        }
         _ => vec!["local 7B/14B model endpoint (SRX_BENCH_MODEL_URL) not configured".to_owned()],
     }
 }
@@ -2109,6 +2122,41 @@ fn run_bench(repo_root: &Path, args: &[String]) -> Result<(), String> {
     for reason in &missing_prereqs {
         println!("Blocked_MissingPrereq: {reason}.");
     }
+    if missing_prereqs.is_empty()
+        && let Some(url) = model_url.as_deref().map(str::trim)
+    {
+        let sn_xtask_manifest = repo_root.join("shulni/crates/sn-xtask/Cargo.toml");
+        if !sn_xtask_manifest.is_file() {
+            println!("STATUS: bench={}", GateStatus::Failed.as_str());
+            return Err("Missing shulni/crates/sn-xtask/Cargo.toml for G2 runner.".to_owned());
+        }
+        let mut g2_cmd = Command::new(crate::dispatch::resolved_cargo_program());
+        g2_cmd
+            .current_dir(repo_root)
+            .args(["run", "--quiet", "--manifest-path"])
+            .arg(&sn_xtask_manifest)
+            .args(["--", "g2", "--endpoint", url]);
+        if let Ok(model) = std::env::var("SRX_BENCH_MODEL_NAME")
+            && !model.trim().is_empty()
+        {
+            g2_cmd.args(["--model", model.trim()]);
+        }
+        if let Ok(backend) = std::env::var("SRX_BENCH_BACKEND")
+            && !backend.trim().is_empty()
+        {
+            g2_cmd.args(["--backend", backend.trim()]);
+        }
+        let g2_out = run_sn_command_bounded(&mut g2_cmd, SN_RUN_TIMEOUT)
+            .map_err(|e| format!("Failed invoking sn-xtask g2 runner: {e}"))?;
+        if !g2_out.status.success() {
+            println!("STATUS: bench={}", GateStatus::Failed.as_str());
+            return Err(format!(
+                "sn-xtask g2 runner failed ({}): {}",
+                g2_out.status,
+                String::from_utf8_lossy(&g2_out.stderr)
+            ));
+        }
+    }
     let (status, outcome) =
         evaluate_gate_status("bench", true, &missing_prereqs, flags.require_models);
     println!("STATUS: bench={}", status.as_str());
@@ -2221,6 +2269,32 @@ fn run_bench_validation(repo_root: &Path) -> Result<(), String> {
             fix_text.trim(),
             String::from_utf8_lossy(&fix_out.stderr)
         ));
+    }
+
+    let sn_xtask_manifest = repo_root.join("shulni/crates/sn-xtask/Cargo.toml");
+    if sn_xtask_manifest.is_file() {
+        let mut verify_cmd = Command::new(crate::dispatch::resolved_cargo_program());
+        verify_cmd
+            .current_dir(repo_root)
+            .args(["run", "--quiet", "--manifest-path"])
+            .arg(&sn_xtask_manifest)
+            .args([
+                "--",
+                "bench",
+                "verify",
+                "--self-test",
+                "--check-tasks",
+                "shulni/crates/srx-sn/bench/llm/tasks.yaml",
+            ]);
+        let verify_out = run_sn_command_bounded(&mut verify_cmd, SN_RUN_TIMEOUT)
+            .map_err(|e| format!("Failed running sn-xtask bench verify: {e}"))?;
+        if !verify_out.status.success() {
+            return Err(format!(
+                "sn-xtask bench verify failed ({}): {}",
+                verify_out.status,
+                String::from_utf8_lossy(&verify_out.stderr)
+            ));
+        }
     }
 
     println!(
@@ -2731,9 +2805,12 @@ tasks:
         assert_eq!(blank_missing.len(), 1);
         assert!(blank_missing[0].contains("SRX_BENCH_MODEL_URL"));
 
-        let url_missing = check_bench_model_prereq(Some(" http://127.0.0.1:8080 "));
-        assert_eq!(url_missing.len(), 1);
-        assert!(url_missing[0].contains("not wired yet for 'http://127.0.0.1:8080'"));
+        let non_loopback = check_bench_model_prereq(Some("https://api.example.com/v1"));
+        assert_eq!(non_loopback.len(), 1);
+        assert!(non_loopback[0].contains("must target local loopback"));
+
+        let loopback_ok = check_bench_model_prereq(Some(" http://127.0.0.1:8080 "));
+        assert!(loopback_ok.is_empty());
     }
 
     #[test]
