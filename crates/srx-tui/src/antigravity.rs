@@ -252,6 +252,10 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         summary: "Check voice transcript safety gate",
     },
     SlashCommandSpec {
+        command: "/eval",
+        summary: "Inspect structured output grammar and eval gates",
+    },
+    SlashCommandSpec {
         command: "/pair",
         summary: "Create mobile pairing QR ticket",
     },

@@ -6,6 +6,7 @@
 pub mod airgap;
 pub mod breakpoints;
 pub mod density;
+pub mod eval;
 pub mod fonts;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod hotexit;
@@ -50,6 +51,9 @@ pub use density::{
     canonical_density_vectors_yaml, density_metrics, effective_touch_target_android_dp,
     effective_touch_target_pt, effective_tui_density, effective_tui_density_for_layout,
     resolve_effective_density,
+};
+pub use eval::{
+    EvalCaseSummary, EvalGateStatus, EvalGateView, MAX_EVAL_CASES, MAX_EVAL_LABEL_BYTES,
 };
 pub use fonts::{
     DesktopFontProfile, FontFallbackReason, MAX_SIDECAR_FONT_BYTES, ResolvedFontProfile,

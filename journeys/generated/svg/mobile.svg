@@ -72,4 +72,13 @@
   <rect x="57" y="1267" width="492" height="212" fill="#161D29" stroke="#F87171" stroke-width="1"/>
   <text x="61" y="1279" fill="#F8FAFC" font-family="monospace" font-size="9">MobileBrowserGuard</text>
   <text x="61" y="1290" fill="#94A3B8" font-family="monospace" font-size="8">#MobileBrowserGuard z1</text>
+  <rect x="608" y="1188" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
+  <text x="620" y="1210" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">Mobile Eval Gate (mobile_eval_gate)</text>
+  <rect x="1088" y="1198" width="68" height="18" rx="4" fill="#16A34A"/>
+  <text x="1122" y="1211" fill="#070A0F" font-family="monospace" font-size="10" font-weight="700" text-anchor="middle">WIRED</text>
+  <text x="620" y="1226" fill="#94A3B8" font-family="monospace" font-size="10">CompanionAbi | Fail-closed eval summary</text>
+  <rect x="620" y="1236" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
+  <rect x="641" y="1267" width="492" height="212" fill="#0D1117" stroke="#F87171" stroke-width="1"/>
+  <text x="645" y="1279" fill="#F8FAFC" font-family="monospace" font-size="9">MobileEvalGateState</text>
+  <text x="645" y="1290" fill="#94A3B8" font-family="monospace" font-size="8">#MobileEvalGateState</text>
 </svg>

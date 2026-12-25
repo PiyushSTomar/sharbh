@@ -22,12 +22,12 @@ pub use companion::{
     MOBILE_DTN_MAX_TOTAL_BYTES, MobileAmbientUsageState, MobileAppearanceState,
     MobileAskQuestionCard, MobileBrowserGuard, MobileCustomizationCard, MobileDeltaComment,
     MobileDeltaHubState, MobileDeltaOp, MobileDeltaWorktree, MobileDiffSection,
-    MobileDiffTriageState, MobileDtnSpoolItem, MobileDtnSpoolQueue, MobileIdeSummary,
-    MobileLearnDraftCard, MobileMarketplaceCatalog, MobileMorphState, MobilePlanChecklistState,
-    MobilePlanStep, MobilePluginState, MobilePostureState, MobileScheduleCard,
-    MobileSettingsProfile, MobileSubagentCard, MobileThreadHubState, MobileThreadSummary,
-    OfflineDraft, OfflineDraftQueue, PinOrderState, PredictiveTerminalState, PushBoxDecryptor,
-    StylusQueue, TvFocusController,
+    MobileDiffTriageState, MobileDtnSpoolItem, MobileDtnSpoolQueue, MobileEvalGateState,
+    MobileIdeSummary, MobileLearnDraftCard, MobileMarketplaceCatalog, MobileMorphState,
+    MobilePlanChecklistState, MobilePlanStep, MobilePluginState, MobilePostureState,
+    MobileScheduleCard, MobileSettingsProfile, MobileSubagentCard, MobileThreadHubState,
+    MobileThreadSummary, OfflineDraft, OfflineDraftQueue, PinOrderState, PredictiveTerminalState,
+    PushBoxDecryptor, StylusQueue, TvFocusController,
 };
 pub use ffi::{
     MAX_MOBILE_SESSIONS, SRX_MOBILE_ERR_DECODE, SRX_MOBILE_ERR_INTERNAL,
@@ -49,7 +49,8 @@ pub use security::{
     encode_ext_tlv, pairing_ticket_signing_bytes, plugin_approval_action_digest,
 };
 pub use srx_kit::{
-    AirgapSurfaceView, MeshBannerState, MeshPeerBadge, MeshUiIntent, ProximitySurfaceView,
+    AirgapSurfaceView, EvalCaseSummary, EvalGateStatus, EvalGateView, MeshBannerState,
+    MeshPeerBadge, MeshUiIntent, ProximitySurfaceView,
 };
 pub use srx_proto::{MAX_PUSH_BOX_TTL_NS, clear_event_signing_bytes_v2};
 pub use types::{

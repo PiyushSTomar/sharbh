@@ -399,3 +399,29 @@ fn j14_failover_tui_airgap_local_banner() {
     assert!(app.proximity_disclosure_line().is_none());
     emit_receipt("J14", "j14_tui_failover");
 }
+
+#[test]
+fn j13_eval_tui_overlay_and_slash() {
+    assert!(
+        srx_tui::slash_completions("/eval")
+            .iter()
+            .any(|s| s.command == "/eval"),
+        "expected /eval slash completion"
+    );
+    let mut app = TuiApp::new();
+    app.eval_gate
+        .record_case("c1", "OutputV1", false, "schema mismatch");
+    assert!(!app.eval_gate.can_promote());
+    let res = app.handle_slash_command("/eval", srx_kernel::PathRedactionContext::default());
+    assert_eq!(res, srx_tui::SlashCommandResult::OpenedEvalGate);
+    let screen = draw_text(&app, 120, 40);
+    assert!(
+        screen.contains("Eval Gate"),
+        "expected Eval Gate overlay title in TUI render, got:\n{screen}"
+    );
+    assert!(
+        screen.contains("EVAL:BLOCKED"),
+        "expected EVAL:BLOCKED badge in TUI render, got:\n{screen}"
+    );
+    emit_receipt("J13", "j13_tui_eval");
+}

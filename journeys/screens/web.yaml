@@ -192,3 +192,19 @@ screens:
           h: 672
         z_layer: 0
         anchor: antigravity-browser-worker
+  - id: web_eval_gate
+    title: Web Eval Gate Card
+    mode: StaticZeroJs
+    viewport_note: "Zero-JS SSR eval gate"
+    slots:
+      - id: card
+        label: EvalGateCard
+        role: safety
+        parent: null
+        rect:
+          x: 160
+          y: 120
+          w: 960
+          h: 520
+        z_layer: 0
+        anchor: eval-gate-card

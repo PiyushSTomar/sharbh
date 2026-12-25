@@ -307,3 +307,22 @@ fn contracts_surface_topology_and_anchors() {
     let contracts = load_contracts();
     validate_surface_topology(&contracts, "mobile");
 }
+
+#[test]
+fn j13_eval_mobile_eval_gate_state() {
+    let mut state =
+        srx_mobile::MobileEvalGateState::new("gram\x1b[31m-v1\x1b[0m\u{202E}", "0123abcd", 96);
+    assert!(!state.view.grammar_id.contains('\x1b'));
+    assert!(!state.view.grammar_id.contains('\u{202E}'));
+    assert!(!state.can_promote(), "pending state must fail closed");
+    assert_eq!(state.summary_badge(), "EVAL:PENDING (0/0)");
+
+    state.record_case("c1", "OutputV1", true, "valid");
+    assert!(state.can_promote());
+    assert_eq!(state.summary_badge(), "EVAL:PASSED (1/1)");
+
+    state.record_case("c2", "OutputV1", false, "invalid");
+    assert!(!state.can_promote(), "failed case must block promotion");
+    assert_eq!(state.summary_badge(), "EVAL:BLOCKED (1/2)");
+    emit_receipt("mobile.jsonl", "J13", "mobile", "j13_mobile_eval");
+}

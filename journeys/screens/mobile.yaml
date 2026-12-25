@@ -149,3 +149,19 @@ screens:
           h: 640
         z_layer: 1
         anchor: MobileBrowserGuard
+  - id: mobile_eval_gate
+    title: Mobile Eval Gate
+    mode: CompanionAbi
+    viewport_note: "Fail-closed eval summary"
+    slots:
+      - id: eval_card
+        label: MobileEvalGateState
+        role: safety
+        parent: null
+        rect:
+          x: 16
+          y: 96
+          w: 360
+          h: 640
+        z_layer: 0
+        anchor: MobileEvalGateState

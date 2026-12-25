@@ -1138,6 +1138,36 @@ impl MobileIdeSummary {
     }
 }
 
+/// Thin companion observer wrapper for `J13` Structured Output and Eval Gates.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MobileEvalGateState {
+    pub view: srx_kit::EvalGateView,
+}
+
+impl MobileEvalGateState {
+    /// Creates a pending fail-closed mobile eval gate state.
+    pub fn new(grammar_id: &str, schema_digest_hex: &str, prompt_tokens: u32) -> Self {
+        Self {
+            view: srx_kit::EvalGateView::new(grammar_id, schema_digest_hex, prompt_tokens),
+        }
+    }
+
+    /// Records one sanitized eval case and recomputes fail-closed status.
+    pub fn record_case(&mut self, id: &str, schema_name: &str, passed: bool, detail: &str) {
+        self.view.record_case(id, schema_name, passed, detail);
+    }
+
+    /// Returns `true` only when at least one case passed and zero cases failed.
+    pub const fn can_promote(&self) -> bool {
+        self.view.can_promote()
+    }
+
+    /// Returns the compact cross-surface status badge.
+    pub fn summary_badge(&self) -> String {
+        self.view.summary_badge()
+    }
+}
+
 #[cfg(test)]
 mod ide_summary_tests {
     use super::*;

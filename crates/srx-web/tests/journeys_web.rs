@@ -376,6 +376,10 @@ fn contracts_surface_topology_and_anchors() {
                 "web_error_recovery" => {
                     render_error_page(EgressTier::AirgapLocal, "503", "Unavailable")
                 }
+                "web_eval_gate" => srx_web::ui::render_eval_gate_card_html(
+                    EgressTier::AirgapLocal,
+                    &srx_kit::EvalGateView::default(),
+                ),
                 "web_tv_wallboard" => render_tv_wallboard(&TvWallboardView {
                     egress: EgressTier::AirgapLocal,
                     workspace_label: "sharbh",
@@ -415,4 +419,26 @@ fn j10_voice_web_browser_worker_panel() {
     assert!(!html.contains("<script"));
     assert!(!html.contains("style=\""));
     emit_receipt("web.jsonl", "J10", "web", "j10_web_voice");
+}
+
+#[test]
+fn j13_eval_web_eval_gate_card_zero_js() {
+    let mut blocked = srx_kit::EvalGateView::new("sharbh.schema/v1", "deadbeef", 128);
+    blocked.record_case("c1", "OutputV1", false, "bad field");
+    let blocked_html = srx_web::ui::render_eval_gate_card_html(EgressTier::AirgapLocal, &blocked);
+    assert!(blocked_html.contains("eval-gate-card"));
+    assert!(blocked_html.contains("GATE BLOCKED"));
+    assert!(blocked_html.contains("EVAL:BLOCKED"));
+    assert!(!blocked_html.contains("<script"));
+    assert!(!blocked_html.contains("<form"));
+    assert!(!blocked_html.contains("style=\""));
+
+    let mut passed = srx_kit::EvalGateView::new("sharbh.schema/v1", "cafebabe", 64);
+    passed.record_case("c1", "OutputV1", true, "ok");
+    let passed_html = srx_web::ui::render_eval_gate_card_html(EgressTier::AirgapLocal, &passed);
+    assert!(passed_html.contains("PROMOTE READY"));
+    assert!(!passed_html.contains("<script"));
+    assert!(!passed_html.contains("<form"));
+    assert!(!passed_html.contains("style=\""));
+    emit_receipt("web.jsonl", "J13", "web", "j13_web_eval");
 }

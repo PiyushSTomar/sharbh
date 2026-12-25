@@ -17,7 +17,7 @@ These contracts are subordinate to `principles/`, `adr/`, and `specs/`. They bin
 ## Generated Summary and Surface Matrix
 
 <!-- srx:journeys:start:summary -->
-* **Journeys:** `14` | **Surface cells:** `84` (`80` wired, `4` planned, `12` policy-denied) | **Wireframe SVGs:** `6` atlases
+* **Journeys:** `14` | **Surface cells:** `84` (`84` wired, `0` planned, `12` policy-denied) | **Wireframe SVGs:** `6` atlases
 
 | ID | Journey | Desktop | TUI | Web | Mobile | CLI | TV |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -33,7 +33,7 @@ These contracts are subordinate to `principles/`, `adr/`, and `specs/`. They bin
 | `J10` | Voice, Browser QA, and Visual Design-to-Code | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
 | `J11` | Crash Recovery, Memory Hygiene, and Orphan Reaping | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
 | `J12` | Team Rules, Air-Gap Compliance, and Adaptive Fidelity | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
-| `J13` | Structured Output, Prompt Compilation, and Eval Gates | `planned` | `planned` | `planned` | `planned` | `wired` | `wired (deny)` |
+| `J13` | Structured Output, Prompt Compilation, and Eval Gates | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
 | `J14` | Multi-Account Provider Failover and Airgap Switchover | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
 
 ### Generated Surface Wireframe Atlases

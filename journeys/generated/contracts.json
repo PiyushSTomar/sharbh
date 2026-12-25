@@ -199,6 +199,18 @@
             { "id": "browser_stage", "label": "BrowserQaTab", "role": "primary", "parent": null, "rect": { "x": 0, "y": 48, "w": 1360, "h": 780 }, "z_layer": 0, "anchor": "browser-qa-tab" },
             { "id": "status", "label": "StatusBar", "role": "status", "parent": null, "rect": { "x": 0, "y": 828, "w": 1360, "h": 32 }, "z_layer": 0, "anchor": "status-trust-badge" }
           ]
+        },
+        {
+          "id": "eval_gate",
+          "title": "Structured Output & Eval Gate",
+          "mode": "IdeFull",
+          "viewport_note": "Grammar + fail-closed gate",
+          "slots": [
+            { "id": "header", "label": "GrammarHeader", "role": "chrome", "parent": null, "rect": { "x": 0, "y": 0, "w": 1360, "h": 48 }, "z_layer": 0, "anchor": "eval-grammar-header" },
+            { "id": "panel", "label": "EvalGatePanel", "role": "primary", "parent": null, "rect": { "x": 0, "y": 48, "w": 1360, "h": 660 }, "z_layer": 0, "anchor": "eval-gate-panel" },
+            { "id": "verdict", "label": "EvalGateVerdict", "role": "safety", "parent": null, "rect": { "x": 0, "y": 708, "w": 1360, "h": 120 }, "z_layer": 0, "anchor": "eval-gate-verdict" },
+            { "id": "status", "label": "StatusBar", "role": "status", "parent": null, "rect": { "x": 0, "y": 828, "w": 1360, "h": 32 }, "z_layer": 0, "anchor": "status-trust-badge" }
+          ]
         }
       ]
     },
@@ -271,6 +283,15 @@
           "slots": [
             { "id": "guard", "label": "MobileBrowserGuard", "role": "safety", "parent": null, "rect": { "x": 16, "y": 96, "w": 360, "h": 640 }, "z_layer": 1, "anchor": "MobileBrowserGuard" }
           ]
+        },
+        {
+          "id": "mobile_eval_gate",
+          "title": "Mobile Eval Gate",
+          "mode": "CompanionAbi",
+          "viewport_note": "Fail-closed eval summary",
+          "slots": [
+            { "id": "eval_card", "label": "MobileEvalGateState", "role": "safety", "parent": null, "rect": { "x": 16, "y": 96, "w": 360, "h": 640 }, "z_layer": 0, "anchor": "MobileEvalGateState" }
+          ]
         }
       ]
     },
@@ -340,6 +361,15 @@
           "slots": [
             { "id": "diff_area", "label": "DiffReview", "role": "primary", "parent": null, "rect": { "x": 0, "y": 0, "w": 960, "h": 520 }, "z_layer": 0, "anchor": "DiffReview" },
             { "id": "toast", "label": "UndoToast", "role": "safety", "parent": null, "rect": { "x": 200, "y": 536, "w": 560, "h": 88 }, "z_layer": 2, "anchor": "UndoToast" }
+          ]
+        },
+        {
+          "id": "tui_eval_overlay",
+          "title": "TUI Eval Gate Overlay",
+          "mode": "Overlay",
+          "viewport_note": "/eval structured output gate",
+          "slots": [
+            { "id": "overlay", "label": "EvalGateOverlay", "role": "safety", "parent": null, "rect": { "x": 160, "y": 120, "w": 640, "h": 400 }, "z_layer": 2, "anchor": "tui-eval-overlay" }
           ]
         }
       ]
@@ -466,6 +496,15 @@
           "viewport_note": "Zero-JS SSR vault-blocked browser",
           "slots": [
             { "id": "panel", "label": "BrowserWorkerPanel", "role": "primary", "parent": null, "rect": { "x": 64, "y": 64, "w": 1152, "h": 672 }, "z_layer": 0, "anchor": "antigravity-browser-worker" }
+          ]
+        },
+        {
+          "id": "web_eval_gate",
+          "title": "Web Eval Gate Card",
+          "mode": "StaticZeroJs",
+          "viewport_note": "Zero-JS SSR eval gate",
+          "slots": [
+            { "id": "card", "label": "EvalGateCard", "role": "safety", "parent": null, "rect": { "x": 160, "y": 120, "w": 960, "h": 520 }, "z_layer": 0, "anchor": "eval-gate-card" }
           ]
         }
       ]
@@ -808,15 +847,16 @@
         { "id": "t_eval", "from": "decoding", "to": "passed", "event": "run_eval_gate", "mutating": false }
       ],
       "forbidden_transitions": [
-        { "id": "f_tv_eval", "from": "schema_loaded", "event": "run_eval_gate", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] }
+        { "id": "f_tv_eval", "from": "schema_loaded", "event": "run_eval_gate", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] },
+        { "id": "f_eval_promote_blocked", "from": "decoding", "event": "run_eval_gate", "expected_outcome": "EvalGateBlocked", "invariant_id": "INV-EVAL-01", "surfaces": ["desktop", "tui", "web", "mobile"] }
       ],
       "surfaces": {
         "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_doctor", "cli_surface"], "receipt_id": "j13_cli_eval" },
-        "desktop": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["workbench_ide"], "receipt_id": null },
-        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "planned", "screens": ["mobile_thread_hub"], "receipt_id": null },
-        "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["tui_full"], "receipt_id": null },
+        "desktop": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["eval_gate"], "receipt_id": "j13_desktop_eval" },
+        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_eval_gate"], "receipt_id": "j13_mobile_eval" },
+        "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_eval_overlay"], "receipt_id": "j13_tui_eval" },
         "tv": { "projection": "policy_denied", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["tv_focus_rail"], "receipt_id": "j13_tv_readonly" },
-        "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "planned", "screens": ["web_workspace"], "receipt_id": null }
+        "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_eval_gate"], "receipt_id": "j13_web_eval" }
       }
     },
     {

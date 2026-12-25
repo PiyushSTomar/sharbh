@@ -1325,6 +1325,30 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             ];
             ("IDE Workbench (Esc to close)", lines)
         }
+        crate::app::TuiOverlay::EvalGate => {
+            let verdict = if app.eval_gate.can_promote() {
+                "PROMOTE READY"
+            } else {
+                "GATE BLOCKED"
+            };
+            let mut lines = vec![
+                Line::from(format!("Grammar: {}", app.eval_gate.grammar_id)),
+                Line::from(format!(
+                    "Schema Digest: {}",
+                    app.eval_gate.schema_digest_hex
+                )),
+                Line::from(format!("Status: {}", app.eval_gate.summary_badge())),
+                Line::from(format!("Verdict: {verdict}")),
+            ];
+            for case in &app.eval_gate.cases {
+                let tag = if case.passed { "PASS" } else { "FAIL" };
+                lines.push(Line::from(app.scrub_single_line(&format!(
+                    "[{tag}] {} ({}) — {}",
+                    case.id, case.schema_name, case.detail
+                ))));
+            }
+            ("Structured Output & Eval Gate (Esc to close)", lines)
+        }
         crate::app::TuiOverlay::None => return,
     };
     let widget = Paragraph::new(body)

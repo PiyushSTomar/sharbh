@@ -216,6 +216,8 @@ flowchart LR
   J13_decoding -->|"run_eval_gate"| J13_passed
   J13_deny_f_tv_eval["DENY INV-SURF-10: TvKioskReadOnly"]
   J13_schema_loaded -.->|"run_eval_gate blocked"| J13_deny_f_tv_eval
+  J13_deny_f_eval_promote_blocked["DENY INV-EVAL-01: EvalGateBlocked"]
+  J13_decoding -.->|"run_eval_gate blocked"| J13_deny_f_eval_promote_blocked
 ```
 
 ## J14: Multi-Account Provider Failover and Airgap Switchover (`failover`)

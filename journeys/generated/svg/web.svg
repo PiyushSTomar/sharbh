@@ -91,4 +91,13 @@
   <rect x="62" y="1622" width="482" height="235" fill="#0D1117" stroke="#38BDF8" stroke-width="1"/>
   <text x="66" y="1634" fill="#F8FAFC" font-family="monospace" font-size="9">BrowserWorkerPanel</text>
   <text x="66" y="1645" fill="#94A3B8" font-family="monospace" font-size="8">#antigravity-browser-worker</text>
+  <rect x="608" y="1552" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
+  <text x="620" y="1574" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">Web Eval Gate Card (web_eval_gate)</text>
+  <rect x="1088" y="1562" width="68" height="18" rx="4" fill="#16A34A"/>
+  <text x="1122" y="1575" fill="#070A0F" font-family="monospace" font-size="10" font-weight="700" text-anchor="middle">WIRED</text>
+  <text x="620" y="1590" fill="#94A3B8" font-family="monospace" font-size="10">StaticZeroJs | Zero-JS SSR eval gate</text>
+  <rect x="620" y="1600" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
+  <rect x="687" y="1642" width="402" height="182" fill="#0D1117" stroke="#F87171" stroke-width="1"/>
+  <text x="691" y="1654" fill="#F8FAFC" font-family="monospace" font-size="9">EvalGateCard</text>
+  <text x="691" y="1665" fill="#94A3B8" font-family="monospace" font-size="8">#eval-gate-card</text>
 </svg>

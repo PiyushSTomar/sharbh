@@ -1416,6 +1416,53 @@ pub fn render_mesh_status_card_html(egress: EgressTier, banner: &MeshBannerState
     )
 }
 
+/// Renders a read-only zero-JS Structured Output and Eval Gate card (`J13`).
+pub fn render_eval_gate_card_html(egress: EgressTier, view: &srx_kit::EvalGateView) -> String {
+    let verdict = if view.can_promote() {
+        "PROMOTE READY"
+    } else {
+        "GATE BLOCKED"
+    };
+    let egress_label = match egress {
+        EgressTier::AirgapLocal => "AirgapLocal",
+        EgressTier::LanVpnMesh => "LanVpnMesh",
+        EgressTier::InternetRelay => "InternetRelay",
+    };
+    let rows = if view.cases.is_empty() {
+        "<li>No eval cases recorded (fail-closed).</li>".to_owned()
+    } else {
+        view.cases
+            .iter()
+            .map(|c| {
+                let tag = if c.passed { "PASS" } else { "FAIL" };
+                format!(
+                    "<li><span class=\"badge\">{tag}</span> <code>{}</code> ({}) — {}</li>",
+                    html_escape(&c.id),
+                    html_escape(&c.schema_name),
+                    html_escape(&c.detail),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("")
+    };
+    format!(
+        "<div class=\"card card-spacer\" id=\"eval-gate-card\">\
+<h2>Structured Output &amp; Eval Gate</h2>\
+<dl class=\"kv\">\
+<dt>grammar</dt><dd><code>{grammar}</code></dd>\
+<dt>digest</dt><dd><code>{digest}</code></dd>\
+<dt>status</dt><dd><span class=\"badge\">{badge}</span></dd>\
+<dt>verdict</dt><dd><strong>{verdict}</strong></dd>\
+<dt>egress</dt><dd>{egress_label}</dd>\
+</dl>\
+<ul>{rows}</ul>\
+</div>\n",
+        grammar = html_escape(&view.grammar_id),
+        digest = html_escape(&view.schema_digest_hex),
+        badge = html_escape(&view.summary_badge()),
+    )
+}
+
 /// Renders a read-only proximity disclosure card when proximity radio is active outside `AirgapLocal`.
 pub fn render_proximity_disclosure_card_html(
     egress: EgressTier,

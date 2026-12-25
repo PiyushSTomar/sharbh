@@ -613,6 +613,21 @@ fn contracts_surface_topology_and_anchors() {
     for sel in ["browser-qa-tab", "input-browser-url", "btn-browser-open"] {
         let _ = must_bounds(br_vcx, sel);
     }
+
+    // Eval Gate tab anchors.
+    br_view.update(br_vcx, |v, cx| {
+        v.select_tab(DesktopTab::Eval);
+        cx.notify();
+    });
+    br_vcx.run_until_parked();
+    assert!(br_vcx.refresh().is_ok());
+    for sel in [
+        "eval-gate-panel",
+        "eval-grammar-header",
+        "eval-gate-verdict",
+    ] {
+        let _ = must_bounds(br_vcx, sel);
+    }
 }
 
 #[test]
@@ -638,4 +653,43 @@ fn j10_voice_desktop_browser_qa_and_gate() {
     assert!(accepts, "BrowserUrl must accept IME input");
 
     emit_receipt("desktop.jsonl", "J10", "desktop", "j10_desktop_voice");
+}
+
+#[test]
+fn j13_eval_desktop_structured_gate() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_view(&mut cx, false);
+
+    // Fail-closed: failing case blocks promotion.
+    view.update(vcx, |v, cx| {
+        v.eval_gate = srx_kit::EvalGateView::new("sharbh.schema/v1", "deadbeef", 128);
+        v.eval_gate
+            .record_case("c1", "OutputV1", false, "missing field");
+        assert!(!v.eval_gate.can_promote());
+        v.set_workspace_mode(WorkspaceMode::IdeFull);
+        v.select_tab(DesktopTab::Eval);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    for sel in [
+        "eval-gate-panel",
+        "eval-grammar-header",
+        "eval-gate-verdict",
+    ] {
+        let _ = must_bounds(vcx, sel);
+    }
+
+    // Clean passing gate allows promotion.
+    view.update(vcx, |v, cx| {
+        let mut clean = srx_kit::EvalGateView::new("sharbh.schema/v1", "cafebabe", 64);
+        clean.record_case("c1", "OutputV1", true, "valid schema");
+        assert!(clean.can_promote());
+        v.eval_gate = clean;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(view.read_with(vcx, |v, _| v.eval_gate.can_promote()));
+    emit_receipt("desktop.jsonl", "J13", "desktop", "j13_desktop_eval");
 }

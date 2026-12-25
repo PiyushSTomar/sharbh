@@ -210,3 +210,19 @@ screens:
           h: 88
         z_layer: 2
         anchor: UndoToast
+  - id: tui_eval_overlay
+    title: TUI Eval Gate Overlay
+    mode: Overlay
+    viewport_note: "/eval structured output gate"
+    slots:
+      - id: overlay
+        label: EvalGateOverlay
+        role: safety
+        parent: null
+        rect:
+          x: 160
+          y: 120
+          w: 640
+          h: 400
+        z_layer: 2
+        anchor: tui-eval-overlay

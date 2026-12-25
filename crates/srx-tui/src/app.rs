@@ -284,6 +284,7 @@ pub enum SlashCommandResult {
     AuxTabCycled(String),
     BrowserCmd(String),
     OpenedIdeWorkbench(IdeOverlayTab),
+    OpenedEvalGate,
     ZenModeToggled(bool),
     UsageCmd,
     QuotaCmd,
@@ -896,6 +897,7 @@ pub enum TuiOverlay {
     AuxPane,
     AskQuestion,
     IdeWorkbench(IdeOverlayTab),
+    EvalGate,
 }
 
 /// Complete state container for the `srx-tui` application.
@@ -946,6 +948,7 @@ pub struct TuiApp {
     pub proximity_view: srx_kit::ProximitySurfaceView,
     pub mesh_banner: srx_kit::MeshBannerState,
     pub identity_view: srx_kit::IdentityStatusView,
+    pub eval_gate: srx_kit::EvalGateView,
     pub threads: Vec<srx_proto::ThreadRecord>,
     pub active_thread_id: Option<String>,
     pub thread_provider_filter: String,
@@ -1032,6 +1035,7 @@ impl TuiApp {
             proximity_view: srx_kit::ProximitySurfaceView::disabled(),
             mesh_banner: srx_kit::MeshBannerState::disabled(),
             identity_view: srx_kit::IdentityStatusView::inactive(),
+            eval_gate: srx_kit::EvalGateView::default(),
             threads: Vec::new(),
             active_thread_id: None,
             thread_provider_filter: "all".to_owned(),
@@ -1782,6 +1786,11 @@ impl TuiApp {
                 SlashCommandResult::ZenModeToggled(self.zen_mode)
             }
             "/browser" => SlashCommandResult::BrowserCmd(rest.to_owned()),
+            "/eval" => {
+                self.overlay = TuiOverlay::EvalGate;
+                self.push_chat_line("[eval] Opened Structured Output & Eval Gate overlay.");
+                SlashCommandResult::OpenedEvalGate
+            }
             "/usage" => SlashCommandResult::UsageCmd,
             "/quota" => SlashCommandResult::QuotaCmd,
             "/accounts" => SlashCommandResult::AccountsCmd(rest.to_owned()),
@@ -1870,7 +1879,7 @@ impl TuiApp {
         }
     }
 
-    fn scrub_single_line(&self, input: &str) -> String {
+    pub(crate) fn scrub_single_line(&self, input: &str) -> String {
         self.scrub_text(input).replace(['\n', '\t'], " ")
     }
 
