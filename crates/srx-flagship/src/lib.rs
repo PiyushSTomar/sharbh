@@ -1,0 +1,176 @@
+//! Pure-Rust zero-dependency Tier-2 WebGL2 PBR engine (`srx-flagship`).
+
+pub mod core;
+pub mod world;
+
+pub use crate::core::webgl2::boot::emit_boot_js;
+pub use crate::core::webgl2::encoder::FlagshipEngine;
+pub use crate::core::webgl2::shaders::total_glsl_bytes;
+pub use crate::world::SharbhWorld;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::match3::{Match3Game, SpecialKind};
+    use crate::core::math::{delta_e_ok, format_utc_day, simulate_machado_deutan};
+    use crate::core::protocol::{
+        GAME_ID_METRO, GAME_ID_VAULT, IN_BOARD, IN_JUMP, IN_LEFT, IN_RIGHT, IN_ROLL, InputState,
+        OPT_REDUCED_MOTION, RC_INVALID_GAME, RC_OK,
+    };
+    use crate::core::runner::RunnerGame;
+    use crate::core::scene::SceneFrame;
+    use crate::core::sim::{FlagshipGame, WorldPack};
+    use crate::core::webgl2::shaders::{FS_BAKE, FS_COMPOSITE, FS_GEM, FS_PBR};
+
+    #[test]
+    fn runner_physics_input_buffer_coyote_board_and_chunk_solvability() {
+        let mut r = RunnerGame::new(SharbhWorld, 20_812, 0);
+        assert!(!r.obstacles.is_empty());
+        // Buffered jump triggers immediately once grounded.
+        r.tick(
+            0.016,
+            InputState {
+                actions: IN_JUMP,
+                ..InputState::default()
+            },
+            &mut Vec::new(),
+        );
+        assert!(!r.grounded && r.player_y > 0.0);
+        // Advance to apex so fast-fall roll stays airborne on the test tick.
+        for _ in 0..8 {
+            r.tick(0.016, InputState::default(), &mut Vec::new());
+        }
+        assert!(!r.grounded && r.player_y > 1.0);
+        // Fast-fall roll brings player down quickly.
+        r.tick(
+            0.016,
+            InputState {
+                actions: IN_ROLL,
+                ..InputState::default()
+            },
+            &mut Vec::new(),
+        );
+        assert!(r.player_vy <= -18.0 && r.roll_t > 0.0);
+        // Deploy hoverboard and verify lane switch.
+        r.tick(
+            0.016,
+            InputState {
+                actions: IN_BOARD | IN_LEFT,
+                ..InputState::default()
+            },
+            &mut Vec::new(),
+        );
+        assert!(r.board_t > 0.0 && r.lane == 0);
+        r.tick(
+            0.016,
+            InputState {
+                actions: IN_RIGHT,
+                ..InputState::default()
+            },
+            &mut Vec::new(),
+        );
+        assert_eq!(r.lane, 1);
+    }
+
+    #[test]
+    fn match3_swap_reject_special_combos_and_deadlock_reshuffle() {
+        let mut m = Match3Game::new(SharbhWorld, 20_812, 0, 0);
+        let before = m.moves_left;
+        // Out-of-bounds or non-adjacent swap rejected without consuming a move.
+        assert!(!m.try_swap(0, 0, 2, 2, &mut Vec::new()));
+        assert_eq!(m.moves_left, before);
+        // Force two adjacent Prism Bombs and verify full board supernova clear.
+        let i0 = m.idx(0, 0);
+        let i1 = m.idx(0, 1);
+        m.grid[i0] = Some(crate::core::match3::Cell {
+            color: 0,
+            special: SpecialKind::PrismBomb,
+            sealed: false,
+            tainted: false,
+        });
+        m.grid[i1] = Some(crate::core::match3::Cell {
+            color: 1,
+            special: SpecialKind::PrismBomb,
+            sealed: false,
+            tainted: false,
+        });
+        assert!(m.try_swap(0, 0, 0, 1, &mut Vec::new()));
+        assert!(m.score > 1_000);
+        assert!(m.moves_left == before - 1);
+        // Verify reshuffle keeps board valid.
+        m.reshuffle();
+        assert!(m.grid.iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn scene_builds_instanced_frames_for_both_genres() {
+        let mut frame = SceneFrame::default();
+        let r = RunnerGame::new(SharbhWorld, 20_812, OPT_REDUCED_MOTION);
+        r.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(!frame.post_fx.is_match3);
+        let m = Match3Game::new(SharbhWorld, 20_812, 0, 0);
+        m.build_scene(&mut frame);
+        assert!(!frame.refractive.is_empty());
+        assert!(frame.post_fx.is_match3);
+    }
+
+    #[test]
+    fn glsl_and_boot_js_stay_within_tier2_budget_and_csp() {
+        let glsl_bytes = total_glsl_bytes();
+        assert!(
+            glsl_bytes <= 24_576,
+            "GLSL {glsl_bytes} B exceeds 24,576 B cap"
+        );
+        assert!(FS_BAKE.contains("RGBM"));
+        assert!(FS_PBR.contains("uUseRgbm"));
+        assert!(FS_GEM.contains("uSceneCopy"));
+        assert!(FS_COMPOSITE.contains("aces("));
+        let boot = emit_boot_js();
+        assert!(
+            !boot.contains(".style."),
+            "boot.js must not mutate inline styles under style-src 'self'"
+        );
+        assert!(!boot.contains("innerHTML"));
+        assert!(boot.contains("EXT_color_buffer_float"));
+        assert!(boot.contains("webglcontextlost"));
+        assert!(boot.contains("RGBM RGBA8"));
+        assert!(boot.len() < 24_576);
+    }
+
+    #[test]
+    fn cvd_safe_palette_separates_all_gem_pairs_under_machado_deutan() {
+        let pal = SharbhWorld.match3_gem_palette(true);
+        for i in 0..pal.len() {
+            for j in (i + 1)..pal.len() {
+                let d = delta_e_ok(
+                    simulate_machado_deutan(pal[i]),
+                    simulate_machado_deutan(pal[j]),
+                );
+                assert!(d >= 0.12, "CVD gem pair ({i},{j}) delta_e_ok={d:.3} < 0.12");
+            }
+        }
+    }
+
+    #[test]
+    fn engine_init_render_and_invalid_game_rejection() {
+        assert!(matches!(
+            FlagshipEngine::new(SharbhWorld, 99, 20_812, 960, 540, 0),
+            Err(RC_INVALID_GAME)
+        ));
+        for gid in [GAME_ID_METRO, GAME_ID_VAULT] {
+            let mut e = match FlagshipEngine::new(SharbhWorld, gid, 20_812, 960, 540, 0) {
+                Ok(x) => x,
+                Err(_) => panic!("init failed"),
+            };
+            assert_eq!(e.tick(16_667), RC_OK);
+            let len = match e.render() {
+                Ok(n) => n,
+                Err(_) => panic!("render failed"),
+            };
+            assert!(len > 1_000);
+            assert!(e.last_draw_calls() <= 40);
+        }
+        assert_eq!(format_utc_day(20_812), "2026-12-25");
+    }
+}

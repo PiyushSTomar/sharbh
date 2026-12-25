@@ -59,6 +59,8 @@ exclude = [
     "crates/srx-pqc-sys",
     "crates/srx-arcade",
     "crates/srx-arcade-sys",
+    "crates/srx-flagship",
+    "crates/srx-flagship-sys",
     "crates/srx-island",
     "crates/srx-island-sys",
     "shulni",

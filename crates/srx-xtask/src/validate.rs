@@ -173,6 +173,7 @@ fn check_workspace_hygiene(repo_root: &Path, errors: &mut Vec<String>) {
         "srx-sandbox-sys",
         "srx-pqc-sys",
         "srx-arcade-sys",
+        "srx-flagship-sys",
         "srx-island-sys",
         "srx-mobile",
         "srx-web",

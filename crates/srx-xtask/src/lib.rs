@@ -5,6 +5,7 @@ pub mod backlog;
 pub mod bench;
 pub mod dispatch;
 pub mod enterprise;
+pub mod flagship;
 pub mod gui;
 pub mod hook;
 pub mod island;
