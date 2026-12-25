@@ -364,15 +364,15 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
         }
         0x00A9 => {
             // Copyright ©
-            o.add_ring(600.0, cap * 0.5, 520.0, (520.0 - s * 0.72).max(180.0));
+            o.add_ring(600.0, cap * 0.5, 535.0, (535.0 - s * 0.60).max(220.0));
             o.add_stroke_arc_flat(
                 620.0,
                 cap * 0.5,
-                240.0,
-                270.0,
+                245.0,
+                275.0,
                 0.65,
                 2.0 * PI - 0.65,
-                s * 0.72,
+                s * 0.60,
                 16,
             );
             1200.0
@@ -406,8 +406,8 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
         }
         0x00AE => {
             // Registered ®
-            o.add_ring(600.0, cap * 0.5, 520.0, (520.0 - s * 0.72).max(180.0));
-            o.add_vstem(420.0, cap * 0.22, cap * 0.78, v * 0.66);
+            o.add_ring(600.0, cap * 0.5, 535.0, (535.0 - s * 0.60).max(220.0));
+            o.add_vstem(420.0, cap * 0.22, cap * 0.78, v * 0.56);
             o.add_stroke_polyline_flat(
                 &[
                     (420.0, cap * 0.78),
@@ -416,9 +416,9 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
                     (670.0, cap * 0.50),
                     (420.0, cap * 0.50),
                 ],
-                s * 0.64,
+                s * 0.56,
             );
-            o.add_stroke_segment(620.0, cap * 0.50, 790.0, cap * 0.22, s * 0.64);
+            o.add_stroke_segment(620.0, cap * 0.50, 790.0, cap * 0.22, s * 0.56);
             1200.0
         }
         0x00AF => {
@@ -536,43 +536,119 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
         }
         0x00C6 => {
             // Æ
-            let (_, mut a) = draw_ascii_with_master('A', prop_master);
-            a.scale_and_translate(0.76, 1.0, 0.0, 0.0);
-            let (_, mut e) = draw_ascii_with_master('E', prop_master);
-            e.scale_and_translate(0.76, 1.0, 740.0, 0.0);
-            o.merge(a);
-            o.merge(e);
-            1540.0
+            let lig_master = if master.mono {
+                TypefaceMaster {
+                    v_stem: master.v_stem * 0.84,
+                    h_bar: master.h_bar * 0.84,
+                    diag_stem: master.diag_stem * 0.84,
+                    mono: false,
+                    ..master
+                }
+            } else {
+                prop_master
+            };
+            let (_, mut a) = draw_ascii_with_master('A', lig_master);
+            let (_, mut e) = draw_ascii_with_master('E', lig_master);
+            if master.mono {
+                a.scale_and_translate(0.54, 1.0, 20.0, 0.0);
+                e.scale_and_translate(0.54, 1.0, 560.0, 0.0);
+                o.merge(a);
+                o.merge(e);
+                1200.0
+            } else {
+                a.scale_and_translate(0.76, 1.0, 0.0, 0.0);
+                e.scale_and_translate(0.76, 1.0, 740.0, 0.0);
+                o.merge(a);
+                o.merge(e);
+                1540.0
+            }
         }
         0x00E6 => {
             // æ
-            let (_, mut a) = draw_ascii_with_master('a', prop_master);
-            a.scale_and_translate(0.74, 1.0, 0.0, 0.0);
-            let (_, mut e) = draw_ascii_with_master('e', prop_master);
-            e.scale_and_translate(0.74, 1.0, 660.0, 0.0);
-            o.merge(a);
-            o.merge(e);
-            1420.0
+            let lig_master = if master.mono {
+                TypefaceMaster {
+                    v_stem: master.v_stem * 0.84,
+                    h_bar: master.h_bar * 0.84,
+                    diag_stem: master.diag_stem * 0.84,
+                    mono: false,
+                    ..master
+                }
+            } else {
+                prop_master
+            };
+            let (_, mut a) = draw_ascii_with_master('a', lig_master);
+            let (_, mut e) = draw_ascii_with_master('e', lig_master);
+            if master.mono {
+                a.scale_and_translate(0.55, 1.0, 20.0, 0.0);
+                e.scale_and_translate(0.55, 1.0, 520.0, 0.0);
+                o.merge(a);
+                o.merge(e);
+                1200.0
+            } else {
+                a.scale_and_translate(0.74, 1.0, 0.0, 0.0);
+                e.scale_and_translate(0.74, 1.0, 660.0, 0.0);
+                o.merge(a);
+                o.merge(e);
+                1420.0
+            }
         }
         0x0152 => {
             // Œ
-            let (_, mut o1) = draw_ascii_with_master('O', prop_master);
-            o1.scale_and_translate(0.76, 1.0, 0.0, 0.0);
-            let (_, mut e) = draw_ascii_with_master('E', prop_master);
-            e.scale_and_translate(0.76, 1.0, 790.0, 0.0);
-            o.merge(o1);
-            o.merge(e);
-            1600.0
+            let lig_master = if master.mono {
+                TypefaceMaster {
+                    v_stem: master.v_stem * 0.84,
+                    h_bar: master.h_bar * 0.84,
+                    diag_stem: master.diag_stem * 0.84,
+                    mono: false,
+                    ..master
+                }
+            } else {
+                prop_master
+            };
+            let (_, mut o1) = draw_ascii_with_master('O', lig_master);
+            let (_, mut e) = draw_ascii_with_master('E', lig_master);
+            if master.mono {
+                o1.scale_and_translate(0.54, 1.0, 20.0, 0.0);
+                e.scale_and_translate(0.54, 1.0, 560.0, 0.0);
+                o.merge(o1);
+                o.merge(e);
+                1200.0
+            } else {
+                o1.scale_and_translate(0.76, 1.0, 0.0, 0.0);
+                e.scale_and_translate(0.76, 1.0, 790.0, 0.0);
+                o.merge(o1);
+                o.merge(e);
+                1600.0
+            }
         }
         0x0153 => {
             // œ
-            let (_, mut o1) = draw_ascii_with_master('o', prop_master);
-            o1.scale_and_translate(0.74, 1.0, 0.0, 0.0);
-            let (_, mut e) = draw_ascii_with_master('e', prop_master);
-            e.scale_and_translate(0.74, 1.0, 700.0, 0.0);
-            o.merge(o1);
-            o.merge(e);
-            1460.0
+            let lig_master = if master.mono {
+                TypefaceMaster {
+                    v_stem: master.v_stem * 0.84,
+                    h_bar: master.h_bar * 0.84,
+                    diag_stem: master.diag_stem * 0.84,
+                    mono: false,
+                    ..master
+                }
+            } else {
+                prop_master
+            };
+            let (_, mut o1) = draw_ascii_with_master('o', lig_master);
+            let (_, mut e) = draw_ascii_with_master('e', lig_master);
+            if master.mono {
+                o1.scale_and_translate(0.55, 1.0, 20.0, 0.0);
+                e.scale_and_translate(0.55, 1.0, 520.0, 0.0);
+                o.merge(o1);
+                o.merge(e);
+                1200.0
+            } else {
+                o1.scale_and_translate(0.74, 1.0, 0.0, 0.0);
+                e.scale_and_translate(0.74, 1.0, 700.0, 0.0);
+                o.merge(o1);
+                o.merge(e);
+                1460.0
+            }
         }
         0x00DE => {
             // Þ: flat-capped stem and bowl for clean ÝÞß spacing

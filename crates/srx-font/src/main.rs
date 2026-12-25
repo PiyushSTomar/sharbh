@@ -210,7 +210,9 @@ fn print_usage() {
     println!(
         "  install [--dir <path>]                        Build and install all 14 TTFs locally"
     );
-    println!("  specimen [--out <path.html>]                  Generate offline HTML specimen page");
+    println!(
+        "  specimen [--out <path.html> | --out-dir <dir>]\n                                                Generate offline HTML specimen page"
+    );
     println!(
         "  web-subset [--out-dir <dir>]                  Build 19 compact SFNT webfont slices + web-manifest.toml"
     );
@@ -307,10 +309,13 @@ fn run() -> Result<(), String> {
             cmd_install(&dir)
         }
         "specimen" => {
-            let out_path = PathBuf::from(
-                find_arg_value(rest, "--out")?
-                    .unwrap_or_else(|| "dist/fonts/specimen.html".to_owned()),
-            );
+            let out_path = if let Some(explicit) = find_arg_value(rest, "--out")? {
+                PathBuf::from(explicit)
+            } else if let Some(dir) = find_arg_value(rest, "--out-dir")? {
+                PathBuf::from(dir).join("specimen.html")
+            } else {
+                PathBuf::from("dist/fonts/specimen.html")
+            };
             cmd_specimen(&out_path)
         }
         "web-subset" => {

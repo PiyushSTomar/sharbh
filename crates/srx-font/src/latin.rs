@@ -2108,15 +2108,18 @@ fn draw_extra_symbol(cp: u32, master: TypefaceMaster) -> GlyphOutline {
         0x27F3 => {
             o.add_stroke_arc_flat(
                 cx,
-                cy,
-                380.0,
-                380.0,
+                640.0,
+                430.0,
+                430.0,
                 0.4,
                 2.0 * std::f64::consts::PI - 0.6,
                 s * 0.86,
                 20,
             );
-            o.add_stroke_polyline_flat(&[(800.0, 980.0), (960.0, 780.0), (720.0, 720.0)], s * 0.76);
+            o.add_stroke_polyline_flat(
+                &[(835.0, 1050.0), (1010.0, 815.0), (745.0, 755.0)],
+                s * 0.76,
+            );
         }
         0x2297 => {
             o.add_ring(cx, cy, 430.0, 430.0 - s * 0.78);

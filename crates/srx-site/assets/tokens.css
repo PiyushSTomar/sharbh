@@ -1641,6 +1641,7 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 #fl-fam-mono:checked ~ .font-lab-stage { font-family: "Sharbh Mono Nerd Font", "Sharbh Symbols Nerd Font", var(--srx-font-mono); }
 #fl-fam-strict:checked ~ .font-lab-stage { font-family: "Sharbh Mono Nerd Font Mono", "Sharbh Symbols Nerd Font Mono", var(--srx-font-mono); }
 #fl-fam-sans:checked ~ .font-lab-stage { font-family: "Sharbh Nerd Font", "Sharbh Symbols Nerd Font", var(--srx-font-sans); }
+#fl-fam-sans:checked ~ .font-lab-stage .font-lab-box { font-family: "Sharbh Mono Nerd Font", "Sharbh Symbols Nerd Font", var(--srx-font-mono); }
 #fl-st-bold:checked ~ .font-lab-stage { font-weight: 700; }
 #fl-st-it:checked ~ .font-lab-stage { font-style: italic; }
 #fl-st-bi:checked ~ .font-lab-stage { font-weight: 700; font-style: italic; }

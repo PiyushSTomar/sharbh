@@ -1569,4 +1569,31 @@ fn wave8_all_glyphs_and_styles_unification() {
             }
         }
     }
+
+    // 6. Balanced ↻ (U+27F3) width and crisp Mono Bold © ® Æ æ Œ œ inside cell bounds.
+    let cw = mono_lat
+        .iter()
+        .find(|g| g.codepoints.contains(&0x27F3))
+        .unwrap_or_else(|| panic!("missing U+27F3"));
+    let cb = cw.outline.bbox();
+    assert!(
+        cb.x_max - cb.x_min >= 820,
+        "expected U+27F3 width >= 820 UPEM, got {}",
+        cb.x_max - cb.x_min
+    );
+    let ext_mono_bold =
+        build_extended_scripts(FontWeight::Bold, FontStyle::Upright, GlyphMetricMode::Mono);
+    for cp in [0x00A9u32, 0x00AE, 0x00C6, 0x00E6, 0x0152, 0x0153] {
+        let g = ext_mono_bold
+            .iter()
+            .find(|g| g.codepoints.contains(&cp))
+            .unwrap_or_else(|| panic!("missing Mono Bold U+{cp:04X}"));
+        let b = g.outline.bbox();
+        assert!(
+            !g.outline.contours.is_empty() && b.x_min >= 0 && b.x_max <= 1220,
+            "Mono Bold U+{cp:04X} bbox [{}, {}] out of [0, 1220]",
+            b.x_min,
+            b.x_max
+        );
+    }
 }

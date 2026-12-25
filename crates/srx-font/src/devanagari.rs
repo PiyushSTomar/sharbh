@@ -13,7 +13,7 @@ const BASE_Y: f64 = 80.0;
 const fn deva_stroke(weight: FontWeight) -> f64 {
     match weight {
         FontWeight::Regular => 144.0,
-        FontWeight::Bold => 216.0,
+        FontWeight::Bold => 198.0,
     }
 }
 
