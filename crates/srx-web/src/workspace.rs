@@ -1063,6 +1063,36 @@ mod tests {
         );
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn media_blob_blocks_sensitive_paths_and_controls() {
+        let root = std::env::temp_dir().join(format!("srx-ws-media-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::create_dir_all(root.join("assets"));
+        let _ = fs::create_dir_all(root.join(".srx"));
+        let _ = fs::create_dir_all(root.join(".git"));
+        let png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR";
+        let _ = fs::write(root.join("assets/ok.png"), png);
+        let _ = fs::write(root.join(".srx/secret.png"), png);
+        let _ = fs::write(root.join(".git/logo.png"), png);
+
+        assert!(
+            super::read_workspace_media_blob(&root, "assets/ok.png", EgressTier::AirgapLocal)
+                .is_ok()
+        );
+        for bad in [
+            ".srx/secret.png",
+            ".git/logo.png",
+            "assets/ok.png\n",
+            "assets/ok\u{202E}.png",
+        ] {
+            assert!(
+                super::read_workspace_media_blob(&root, bad, EgressTier::AirgapLocal).is_err(),
+                "expected rejection for {bad:?}"
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
 }
 
 /// Classification of one line inside a [`WorkspaceDiffView`].
@@ -1211,7 +1241,18 @@ pub fn read_workspace_media_blob(
     rel: &str,
     egress: EgressTier,
 ) -> Result<WorkspaceMediaBlob, WebError> {
+    if rel.is_empty()
+        || rel.len() > 1024
+        || rel.chars().any(|c| c.is_control() || is_bidi_override(c))
+    {
+        return Err(WebError::Forbidden("Invalid media path.".to_owned()));
+    }
     let trimmed = rel.trim().trim_matches('/');
+    if is_sensitive_path(trimmed) {
+        return Err(WebError::Forbidden(
+            "Access to sensitive workspace path is denied.".to_owned(),
+        ));
+    }
     let lower = trimmed.to_ascii_lowercase();
     let expected_type = if lower.ends_with(".png") {
         "image/png"
@@ -1229,6 +1270,19 @@ pub fn read_workspace_media_blob(
     check_cedar_read(trimmed, egress)?;
     let file = open_regular_nofollow(&target)
         .map_err(|_| WebError::Forbidden("Requested media file is unavailable.".to_owned()))?;
+    let open_meta = file
+        .metadata()
+        .map_err(|_| WebError::Forbidden("Requested media file is unavailable.".to_owned()))?;
+    if !open_meta.file_type().is_file() {
+        return Err(WebError::Forbidden(
+            "Requested media file is unavailable.".to_owned(),
+        ));
+    }
+    if open_meta.len() > MAX_MEDIA_BLOB_BYTES as u64 {
+        return Err(WebError::BadRequest(
+            "Media blob exceeds 10 MiB cap.".to_owned(),
+        ));
+    }
     let mut bytes = Vec::new();
     let read_limit = (MAX_MEDIA_BLOB_BYTES as u64).saturating_add(1);
     file.take(read_limit)
