@@ -322,7 +322,7 @@ fn contracts_surface_topology_and_anchors() {
     let contracts = load_contracts();
     validate_surface_topology(&contracts, "tui");
 
-    let mut app = TuiApp::new();
+    let mut app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
     let full = draw_text(&app, 120, 40);
     for pane in [
         TuiPane::Sessions,
