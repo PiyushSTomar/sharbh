@@ -460,6 +460,43 @@ fn workspace_pin_key(workspace_root: &Path) -> [u8; 16] {
     out
 }
 
+fn is_invisible_pool_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
+pub(crate) fn validate_pool_ascii_ident(
+    raw: &str,
+    max_len: usize,
+    field: &str,
+) -> Result<(), DaemonError> {
+    if raw.is_empty() || raw.len() > max_len || !raw.bytes().all(|b| (b'!'..=b'~').contains(&b)) {
+        return Err(DaemonError::BadRequest(format!("invalid {field}")));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_pool_text(
+    raw: &str,
+    max_len: usize,
+    field: &str,
+) -> Result<(), DaemonError> {
+    if raw.len() > max_len
+        || raw
+            .chars()
+            .any(|c| c.is_control() || is_invisible_pool_char(c))
+    {
+        return Err(DaemonError::BadRequest(format!("invalid {field}")));
+    }
+    Ok(())
+}
+
 impl DaemonRuntime {
     fn chat_cas_dir(&self) -> PathBuf {
         self.config.state_dir.join("chat-cas")
@@ -2034,16 +2071,44 @@ impl DaemonRuntime {
         &self,
         req: &srx_proto::PoolActionReq,
     ) -> Result<srx_proto::PoolActionResp, DaemonError> {
-        if let Some(surface) = req.surface_kind.as_deref()
-            && matches!(
+        if let Some(surface) = req.surface_kind.as_deref() {
+            if surface.is_empty() || surface.len() > 32 {
+                return Err(DaemonError::BadRequest("invalid surface_kind".to_owned()));
+            }
+            validate_pool_text(surface, 32, "surface_kind")?;
+            if matches!(
                 surface.trim().to_ascii_lowercase().as_str(),
-                "tv_kiosk" | "read_only_kiosk"
-            )
-        {
-            return Err(DaemonError::Policy(
-                "pool actions are denied on read-only kiosk surfaces".to_owned(),
-            ));
+                "tv" | "tv_kiosk" | "read_only_kiosk" | "kiosk"
+            ) {
+                return Err(DaemonError::Policy(
+                    "pool actions are denied on read-only kiosk surfaces".to_owned(),
+                ));
+            }
         }
+        let provider = req.provider.trim();
+        let account_fp = req.account_fp.trim();
+        validate_pool_ascii_ident(provider, 64, "provider")?;
+        validate_pool_ascii_ident(account_fp, 32, "account_fp")?;
+        let action = req.action.trim().to_ascii_lowercase();
+        if !matches!(
+            action.as_str(),
+            "reset" | "drain" | "undrain" | "set_ring" | "switch" | "advance_epoch"
+        ) {
+            return Err(DaemonError::BadRequest("unknown pool action".to_owned()));
+        }
+        let validated_ring = if action == "set_ring" {
+            let ring = req
+                .trust_ring
+                .as_deref()
+                .map(|s| s.trim().to_ascii_lowercase())
+                .ok_or_else(|| DaemonError::BadRequest("trust_ring required".to_owned()))?;
+            if !matches!(ring.as_str(), "local" | "org_zdr" | "personal" | "mesh") {
+                return Err(DaemonError::BadRequest("invalid trust_ring".to_owned()));
+            }
+            Some(ring)
+        } else {
+            None
+        };
         let now_ns = SystemClock.now_ns();
         let db = self
             .kernel_db
@@ -2054,12 +2119,13 @@ impl DaemonRuntime {
             .map_err(|e| DaemonError::Store(e.to_string()))?
             .into_iter()
             .find(|r| {
-                r.provider.eq_ignore_ascii_case(req.provider.trim())
-                    && srx_proto::account_fingerprint(r.account_id) == req.account_fp.trim()
+                r.provider.eq_ignore_ascii_case(provider)
+                    && srx_proto::account_fingerprint(r.account_id) == account_fp
             })
             .ok_or_else(|| {
                 DaemonError::BadRequest("account_fp not found for provider".to_owned())
             })?;
+        let target_fp = srx_proto::account_fingerprint(target.account_id);
         let mut next_epoch = target.token_epoch;
         if let Some(expected) = req.expected_token_epoch
             && target.token_epoch != expected
@@ -2067,8 +2133,8 @@ impl DaemonRuntime {
             drop(db);
             return Ok(srx_proto::PoolActionResp {
                 ok: false,
-                action: req.action.clone(),
-                account_fp: req.account_fp.clone(),
+                action,
+                account_fp: target_fp,
                 token_epoch: target.token_epoch,
                 quota_revision: self
                     .quota_revision
@@ -2076,7 +2142,7 @@ impl DaemonRuntime {
                 detail: "token_epoch conflict".to_owned(),
             });
         }
-        let detail = match req.action.trim().to_ascii_lowercase().as_str() {
+        let detail = match action.as_str() {
             "reset" => {
                 let _ = db
                     .reset_llm_account(target.account_id, now_ns)
@@ -2096,10 +2162,7 @@ impl DaemonRuntime {
                 "account draining cleared".to_owned()
             }
             "set_ring" => {
-                let ring = req
-                    .trust_ring
-                    .as_deref()
-                    .map(|s| s.trim().to_ascii_lowercase())
+                let ring = validated_ring
                     .ok_or_else(|| DaemonError::BadRequest("trust_ring required".to_owned()))?;
                 let _ = db
                     .set_llm_account_trust_ring(target.account_id, &ring, now_ns)
@@ -2120,8 +2183,8 @@ impl DaemonRuntime {
                     drop(db);
                     return Ok(srx_proto::PoolActionResp {
                         ok: false,
-                        action: req.action.clone(),
-                        account_fp: req.account_fp.clone(),
+                        action,
+                        account_fp: target_fp,
                         token_epoch: target.token_epoch,
                         quota_revision: self
                             .quota_revision
@@ -2132,18 +2195,16 @@ impl DaemonRuntime {
                 next_epoch = advanced;
                 format!("token_epoch advanced to {advanced}")
             }
-            other => {
-                return Err(DaemonError::BadRequest(format!(
-                    "unknown pool action '{other}'"
-                )));
+            _ => {
+                return Err(DaemonError::BadRequest("unknown pool action".to_owned()));
             }
         };
         drop(db);
         let rev = self.bump_quota_revision();
         Ok(srx_proto::PoolActionResp {
             ok: true,
-            action: req.action.clone(),
-            account_fp: req.account_fp.clone(),
+            action,
+            account_fp: target_fp,
             token_epoch: next_epoch,
             quota_revision: rev,
             detail,
@@ -2498,6 +2559,148 @@ mod tests {
         let pstat = rt.handle_pool_status()?;
         assert_eq!(pstat.accounts[0].trust_ring, "org_zdr");
         assert!(pstat.accounts[0].draining);
+
+        // Worker plane is denied on quota/pool RPCs.
+        for cmd in [
+            srx_proto::rpc_kind::CMD_QUOTA_SUMMARY,
+            srx_proto::rpc_kind::CMD_POOL_STATUS,
+            srx_proto::rpc_kind::CMD_POOL_ACTION,
+        ] {
+            let err = rt.handle_rpc(
+                crate::SocketPlane::Worker,
+                &srx_proto::RpcEnvelope {
+                    proto_version: crate::DAEMON_PROTO_VERSION,
+                    kind: cmd,
+                    body_bytes: Vec::new(),
+                    ext_bytes: Vec::new(),
+                },
+            );
+            assert!(
+                matches!(err, Err(DaemonError::UnauthorizedPlane(k)) if k == cmd),
+                "expected UnauthorizedPlane for {cmd:#06x}, got {err:?}"
+            );
+        }
+
+        // CMD_LLM_POOL_SYNC rejects zero account_id, mismatched account_fp, and bad quota_window without partial writes.
+        let before_count = rt.handle_llm_pool_hydrate()?.accounts.len();
+        let bad_id = [0x99u8; 16];
+        let sync_bad_cases = [
+            serde_json::json!({
+                "account_id": vec![0u8; 16],
+                "provider": "anthropic",
+                "handle_label": "zero",
+                "auth_kind": "oauth",
+                "status": "healthy",
+                "reason_code": null,
+                "consecutive_faults": 0,
+                "retry_wall_ms": 0,
+                "cooldown_until_ns": null,
+                "weight": 1
+            }),
+            serde_json::json!({
+                "account_id": bad_id,
+                "account_fp": "deadbeef",
+                "provider": "anthropic",
+                "handle_label": "bad-fp",
+                "auth_kind": "oauth",
+                "status": "healthy",
+                "reason_code": null,
+                "consecutive_faults": 0,
+                "retry_wall_ms": 0,
+                "cooldown_until_ns": null,
+                "weight": 1
+            }),
+            serde_json::json!({
+                "account_id": bad_id,
+                "provider": "anthropic",
+                "handle_label": "bad-qw",
+                "auth_kind": "oauth",
+                "status": "healthy",
+                "reason_code": null,
+                "consecutive_faults": 0,
+                "retry_wall_ms": 0,
+                "cooldown_until_ns": null,
+                "weight": 1,
+                "quota_window": {
+                    "window_kind": "burst",
+                    "billing_class": "quota_pack",
+                    "trust_ring": "personal",
+                    "source": "official_header",
+                    "draining": false,
+                    "limit_requests": u64::MAX,
+                    "remaining_requests": null,
+                    "limit_tokens": null,
+                    "remaining_tokens": null,
+                    "reset_at_ns": null,
+                    "pool_epoch": 1
+                }
+            }),
+        ];
+        for body in sync_bad_cases {
+            let err = rt.handle_rpc(
+                crate::SocketPlane::Admin,
+                &srx_proto::RpcEnvelope {
+                    proto_version: crate::DAEMON_PROTO_VERSION,
+                    kind: srx_proto::rpc_kind::CMD_LLM_POOL_SYNC,
+                    body_bytes: serde_json::to_vec(&body)?,
+                    ext_bytes: Vec::new(),
+                },
+            );
+            assert!(
+                matches!(err, Err(DaemonError::BadRequest(_))),
+                "expected BadRequest for {body}, got {err:?}"
+            );
+        }
+        assert_eq!(rt.handle_llm_pool_hydrate()?.accounts.len(), before_count);
+
+        // handle_pool_action denies tv/kiosk, rejects control chars, and does not echo unknown actions.
+        for s in ["tv", "kiosk"] {
+            assert!(matches!(
+                rt.handle_pool_action(&srx_proto::PoolActionReq {
+                    action: "drain".to_owned(),
+                    provider: "openai".to_owned(),
+                    account_fp: openai_fp.clone(),
+                    trust_ring: None,
+                    expected_token_epoch: None,
+                    surface_kind: Some(s.to_owned()),
+                }),
+                Err(DaemonError::Policy(_))
+            ));
+        }
+        assert!(matches!(
+            rt.handle_pool_action(&srx_proto::PoolActionReq {
+                action: "drain".to_owned(),
+                provider: "open\nai".to_owned(),
+                account_fp: openai_fp.clone(),
+                trust_ring: None,
+                expected_token_epoch: None,
+                surface_kind: None,
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+        assert!(matches!(
+            rt.handle_pool_action(&srx_proto::PoolActionReq {
+                action: "drain".to_owned(),
+                provider: "openai".to_owned(),
+                account_fp: openai_fp.clone(),
+                trust_ring: None,
+                expected_token_epoch: None,
+                surface_kind: Some("cli\u{202e}spoof".to_owned()),
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+        let unk = rt.handle_pool_action(&srx_proto::PoolActionReq {
+            action: "SECRET_RAW_ACTION".to_owned(),
+            provider: "openai".to_owned(),
+            account_fp: openai_fp.clone(),
+            trust_ring: None,
+            expected_token_epoch: None,
+            surface_kind: None,
+        });
+        assert!(
+            matches!(unk, Err(DaemonError::BadRequest(ref m)) if !m.contains("SECRET_RAW_ACTION")),
+            "unknown action leaked raw input: {unk:?}"
+        );
 
         // Voice gate blocks destructive voice-only confirm
         let v = rt.handle_voice_session(&VoiceSessionReq {

@@ -53,8 +53,8 @@ use srx_policy::{
 };
 use srx_proto::rpc_kind::{
     CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LEASE_STATUS,
-    CMD_LLM_POOL_HYDRATE, CMD_LLM_POOL_SYNC, CMD_POOL_ACTION, CMD_POOL_STATUS,
-    CMD_PRESSURE_UPDATE, CMD_QUOTA_SUMMARY,
+    CMD_LLM_POOL_HYDRATE, CMD_LLM_POOL_SYNC, CMD_POOL_ACTION, CMD_POOL_STATUS, CMD_PRESSURE_UPDATE,
+    CMD_QUOTA_SUMMARY,
 };
 use srx_proto::{
     ApprovalDecideReq, AutonomyMode, CapFlags, ClientHello, ComputeReceiptDto, EXT_TAG_TRACE_CTX,
@@ -4059,6 +4059,19 @@ impl DaemonRuntime {
                     quota_window: Option<PoolSyncQuotaWindow>,
                 }
                 let req: PoolSyncReq = decode_json(&env.body_bytes)?;
+                if req.account_id == [0u8; 16] {
+                    return Err(DaemonError::BadRequest(
+                        "account_id must be non-zero".to_owned(),
+                    ));
+                }
+                if let Some(ref fp) = req.account_fp
+                    && fp.trim() != srx_proto::account_fingerprint(req.account_id)
+                {
+                    return Err(DaemonError::BadRequest(
+                        "account_fp mismatch for account_id".to_owned(),
+                    ));
+                }
+                opencode::validate_pool_ascii_ident(&req.provider, 64, "provider")?;
                 if !matches!(req.auth_kind.as_str(), "static_api_key" | "oauth") {
                     return Err(DaemonError::BadRequest("invalid auth_kind".to_owned()));
                 }
@@ -4068,10 +4081,71 @@ impl DaemonRuntime {
                 ) {
                     return Err(DaemonError::BadRequest("invalid status".to_owned()));
                 }
-                let _ = req.account_fp;
+                if let Some(ref reason) = req.reason_code {
+                    opencode::validate_pool_text(reason, 128, "reason_code")?;
+                }
+                if i64::try_from(req.retry_wall_ms).is_err() {
+                    return Err(DaemonError::BadRequest(
+                        "retry_wall_ms exceeds i64".to_owned(),
+                    ));
+                }
+                if let Some(min_epoch) = req.expected_min_epoch
+                    && i64::try_from(min_epoch).is_err()
+                {
+                    return Err(DaemonError::BadRequest(
+                        "expected_min_epoch exceeds i64".to_owned(),
+                    ));
+                }
+                if let Some(ref ring) = req.trust_ring
+                    && !matches!(ring.as_str(), "local" | "org_zdr" | "personal" | "mesh")
+                {
+                    return Err(DaemonError::BadRequest("invalid trust_ring".to_owned()));
+                }
+                if let Some(ref qw) = req.quota_window {
+                    if !matches!(
+                        qw.window_kind.as_str(),
+                        "burst" | "rolling_5h" | "rolling_7d" | "rolling_30d"
+                    ) {
+                        return Err(DaemonError::BadRequest("invalid window_kind".to_owned()));
+                    }
+                    if !matches!(
+                        qw.billing_class.as_str(),
+                        "local_free" | "quota_pack" | "metered_payg" | "enterprise_zdr"
+                    ) {
+                        return Err(DaemonError::BadRequest("invalid billing_class".to_owned()));
+                    }
+                    if !matches!(
+                        qw.trust_ring.as_str(),
+                        "local" | "org_zdr" | "personal" | "mesh"
+                    ) {
+                        return Err(DaemonError::BadRequest(
+                            "invalid quota_window trust_ring".to_owned(),
+                        ));
+                    }
+                    if !matches!(
+                        qw.source.as_str(),
+                        "official_header" | "local_ledger" | "reconciled"
+                    ) {
+                        return Err(DaemonError::BadRequest("invalid source".to_owned()));
+                    }
+                    if i64::try_from(qw.pool_epoch).is_err() {
+                        return Err(DaemonError::BadRequest("pool_epoch exceeds i64".to_owned()));
+                    }
+                    for (val, name) in [
+                        (qw.limit_requests, "limit_requests"),
+                        (qw.remaining_requests, "remaining_requests"),
+                        (qw.limit_tokens, "limit_tokens"),
+                        (qw.remaining_tokens, "remaining_tokens"),
+                    ] {
+                        if let Some(v) = val
+                            && i64::try_from(v).is_err()
+                        {
+                            return Err(DaemonError::BadRequest(format!("{name} exceeds i64")));
+                        }
+                    }
+                }
                 let now_ns = SystemClock.now_ns();
-                let safe_label =
-                    srx_proto::scrub_handle_label(&req.handle_label, req.account_id);
+                let safe_label = srx_proto::scrub_handle_label(&req.handle_label, req.account_id);
                 let kernel = self
                     .kernel_db
                     .lock()
@@ -4139,9 +4213,22 @@ impl DaemonRuntime {
                 }
                 encode_json(&self.handle_llm_pool_hydrate()?)
             }
-            CMD_QUOTA_SUMMARY => encode_json(&self.handle_quota_summary()?),
-            CMD_POOL_STATUS => encode_json(&self.handle_pool_status()?),
+            CMD_QUOTA_SUMMARY => {
+                if !matches!(plane, SocketPlane::Client | SocketPlane::Admin) {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_QUOTA_SUMMARY));
+                }
+                encode_json(&self.handle_quota_summary()?)
+            }
+            CMD_POOL_STATUS => {
+                if !matches!(plane, SocketPlane::Client | SocketPlane::Admin) {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_POOL_STATUS));
+                }
+                encode_json(&self.handle_pool_status()?)
+            }
             CMD_POOL_ACTION => {
+                if !matches!(plane, SocketPlane::Client | SocketPlane::Admin) {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_POOL_ACTION));
+                }
                 let req: srx_proto::PoolActionReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_pool_action(&req)?)
             }

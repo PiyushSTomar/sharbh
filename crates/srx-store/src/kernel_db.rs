@@ -1278,6 +1278,32 @@ impl KernelStore {
         Ok((changed > 0).then_some(expected_epoch + 1))
     }
 
+    fn opt_u64_to_i64(val: Option<u64>, field: &str) -> Result<Option<i64>, KernelError> {
+        match val {
+            None => Ok(None),
+            Some(v) => i64::try_from(v)
+                .map(Some)
+                .map_err(|_| KernelError::Storage(format!("{field} exceeds i64"))),
+        }
+    }
+
+    fn validate_quota_text(
+        raw: &str,
+        max_len: usize,
+        allow_whitespace: bool,
+        field: &str,
+    ) -> Result<(), KernelError> {
+        if raw.is_empty()
+            || raw.len() > max_len
+            || raw.chars().any(|c| {
+                c.is_control() || is_invisible_format(c) || (!allow_whitespace && c.is_whitespace())
+            })
+        {
+            return Err(KernelError::Storage(format!("invalid {field}")));
+        }
+        Ok(())
+    }
+
     /// Upserts one LLM account row while fencing stale writers against `token_epoch`.
     #[allow(clippy::too_many_arguments)]
     pub fn sync_llm_account_with_epoch(
@@ -1295,56 +1321,96 @@ impl KernelStore {
         expected_min_epoch: Option<u64>,
         now_ns: i64,
     ) -> Result<bool, KernelError> {
+        if account_id == [0u8; 16] {
+            return Err(KernelError::Storage("account_id must be non-zero".into()));
+        }
+        Self::validate_quota_text(provider, 64, false, "provider")?;
+        Self::validate_quota_text(handle_label, 128, true, "handle_label")?;
+        if !matches!(auth_kind, "static_api_key" | "oauth") {
+            return Err(KernelError::Storage("invalid auth_kind".into()));
+        }
+        if !matches!(
+            status,
+            "healthy" | "cooldown" | "auth_expired" | "quarantined"
+        ) {
+            return Err(KernelError::Storage("invalid status".into()));
+        }
+        if let Some(reason) = reason_code {
+            Self::validate_quota_text(reason, 128, true, "reason_code")?;
+        }
         let retry_i64 = i64::try_from(retry_wall_ms)
             .map_err(|_| KernelError::Storage("retry_wall_ms exceeds i64".into()))?;
+        let min_epoch_i64 = Self::opt_u64_to_i64(expected_min_epoch, "expected_min_epoch")?;
         let conn = self.lock()?;
-        if let Some(min_epoch) = expected_min_epoch {
-            let existing_epoch: Option<i64> = conn
-                .query_row(
-                    "SELECT token_epoch FROM llm_accounts WHERE account_id = ?1",
-                    params![account_id.as_slice()],
-                    |r| r.get(0),
+        let changed = match min_epoch_i64 {
+            Some(min_epoch) => conn
+                .execute(
+                    "INSERT INTO llm_accounts (
+                        account_id, provider, handle_label, auth_kind, token_epoch, status,
+                        reason_code, consecutive_faults, retry_wall_ms, cooldown_until_ns, weight, updated_ns
+                     ) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                     ON CONFLICT(account_id) DO UPDATE SET
+                        provider = excluded.provider,
+                        handle_label = excluded.handle_label,
+                        auth_kind = excluded.auth_kind,
+                        status = excluded.status,
+                        reason_code = excluded.reason_code,
+                        consecutive_faults = excluded.consecutive_faults,
+                        retry_wall_ms = excluded.retry_wall_ms,
+                        cooldown_until_ns = excluded.cooldown_until_ns,
+                        weight = excluded.weight,
+                        updated_ns = excluded.updated_ns
+                     WHERE llm_accounts.token_epoch <= ?12",
+                    params![
+                        account_id.as_slice(),
+                        provider,
+                        handle_label,
+                        auth_kind,
+                        status,
+                        reason_code,
+                        i64::from(consecutive_faults),
+                        retry_i64,
+                        cooldown_until_ns,
+                        i64::from(weight.max(1)),
+                        now_ns,
+                        min_epoch,
+                    ],
                 )
-                .optional()
-                .map_err(|e| KernelError::Storage(format!("query token_epoch for fencing: {e}")))?;
-            if let Some(cur) = existing_epoch
-                && u64::try_from(cur.max(0)).unwrap_or(0) > min_epoch
-            {
-                return Ok(false);
-            }
-        }
-        conn.execute(
-            "INSERT INTO llm_accounts (
-                account_id, provider, handle_label, auth_kind, token_epoch, status,
-                reason_code, consecutive_faults, retry_wall_ms, cooldown_until_ns, weight, updated_ns
-             ) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
-             ON CONFLICT(account_id) DO UPDATE SET
-                provider = excluded.provider,
-                handle_label = excluded.handle_label,
-                auth_kind = excluded.auth_kind,
-                status = excluded.status,
-                reason_code = excluded.reason_code,
-                consecutive_faults = excluded.consecutive_faults,
-                retry_wall_ms = excluded.retry_wall_ms,
-                cooldown_until_ns = excluded.cooldown_until_ns,
-                weight = excluded.weight,
-                updated_ns = excluded.updated_ns",
-            params![
-                account_id.as_slice(),
-                provider,
-                handle_label,
-                auth_kind,
-                status,
-                reason_code,
-                i64::from(consecutive_faults),
-                retry_i64,
-                cooldown_until_ns,
-                i64::from(weight.max(1)),
-                now_ns,
-            ],
-        )
-        .map_err(|e| KernelError::Storage(format!("sync_llm_account_with_epoch: {e}")))?;
-        Ok(true)
+                .map_err(|e| KernelError::Storage(format!("sync_llm_account_with_epoch: {e}")))?,
+            None => conn
+                .execute(
+                    "INSERT INTO llm_accounts (
+                        account_id, provider, handle_label, auth_kind, token_epoch, status,
+                        reason_code, consecutive_faults, retry_wall_ms, cooldown_until_ns, weight, updated_ns
+                     ) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                     ON CONFLICT(account_id) DO UPDATE SET
+                        provider = excluded.provider,
+                        handle_label = excluded.handle_label,
+                        auth_kind = excluded.auth_kind,
+                        status = excluded.status,
+                        reason_code = excluded.reason_code,
+                        consecutive_faults = excluded.consecutive_faults,
+                        retry_wall_ms = excluded.retry_wall_ms,
+                        cooldown_until_ns = excluded.cooldown_until_ns,
+                        weight = excluded.weight,
+                        updated_ns = excluded.updated_ns",
+                    params![
+                        account_id.as_slice(),
+                        provider,
+                        handle_label,
+                        auth_kind,
+                        status,
+                        reason_code,
+                        i64::from(consecutive_faults),
+                        retry_i64,
+                        cooldown_until_ns,
+                        i64::from(weight.max(1)),
+                        now_ns,
+                    ],
+                )
+                .map_err(|e| KernelError::Storage(format!("sync_llm_account_with_epoch: {e}")))?,
+        };
+        Ok(changed > 0)
     }
 
     /// Upserts one `llm_account_quota_state` row when `excluded.pool_epoch >= existing.pool_epoch`.
@@ -1352,6 +1418,41 @@ impl KernelStore {
         &self,
         row: &LlmAccountQuotaRow,
     ) -> Result<bool, KernelError> {
+        if row.account_id == [0u8; 16] {
+            return Err(KernelError::Storage("account_id must be non-zero".into()));
+        }
+        if !matches!(
+            row.window_kind.as_str(),
+            "burst" | "rolling_5h" | "rolling_7d" | "rolling_30d"
+        ) {
+            return Err(KernelError::Storage("invalid window_kind".into()));
+        }
+        if !matches!(
+            row.billing_class.as_str(),
+            "local_free" | "quota_pack" | "metered_payg" | "enterprise_zdr"
+        ) {
+            return Err(KernelError::Storage("invalid billing_class".into()));
+        }
+        if !matches!(
+            row.trust_ring.as_str(),
+            "local" | "org_zdr" | "personal" | "mesh"
+        ) {
+            return Err(KernelError::Storage("invalid trust_ring".into()));
+        }
+        if !matches!(
+            row.source.as_str(),
+            "official_header" | "local_ledger" | "reconciled"
+        ) {
+            return Err(KernelError::Storage("invalid source".into()));
+        }
+        if let Some(ref reason) = row.reason_code {
+            Self::validate_quota_text(reason, 128, true, "reason_code")?;
+        }
+        let limit_requests_i64 = Self::opt_u64_to_i64(row.limit_requests, "limit_requests")?;
+        let remaining_requests_i64 =
+            Self::opt_u64_to_i64(row.remaining_requests, "remaining_requests")?;
+        let limit_tokens_i64 = Self::opt_u64_to_i64(row.limit_tokens, "limit_tokens")?;
+        let remaining_tokens_i64 = Self::opt_u64_to_i64(row.remaining_tokens, "remaining_tokens")?;
         let pool_epoch_i64 = i64::try_from(row.pool_epoch)
             .map_err(|_| KernelError::Storage("pool_epoch exceeds i64".into()))?;
         let conn = self.lock()?;
@@ -1387,10 +1488,10 @@ impl KernelStore {
                     row.trust_ring.as_str(),
                     row.source.as_str(),
                     i64::from(row.draining),
-                    row.limit_requests.and_then(|v| i64::try_from(v).ok()),
-                    row.remaining_requests.and_then(|v| i64::try_from(v).ok()),
-                    row.limit_tokens.and_then(|v| i64::try_from(v).ok()),
-                    row.remaining_tokens.and_then(|v| i64::try_from(v).ok()),
+                    limit_requests_i64,
+                    remaining_requests_i64,
+                    limit_tokens_i64,
+                    remaining_tokens_i64,
                     row.reset_at_ns,
                     row.reason_code.as_deref(),
                     i64::from(row.consecutive_faults),
@@ -1498,17 +1599,18 @@ impl KernelStore {
                 "SELECT a.account_id, a.provider, a.handle_label, a.auth_kind, a.token_epoch,
                         a.status, a.reason_code, a.consecutive_faults, a.retry_wall_ms,
                         a.cooldown_until_ns, a.weight, a.updated_ns,
-                        q.trust_ring, q.draining
+                        (SELECT q.trust_ring
+                         FROM llm_account_quota_state q
+                         WHERE q.account_id = a.account_id
+                         ORDER BY q.updated_ns DESC, q.pool_epoch DESC, q.window_kind ASC
+                         LIMIT 1),
+                        (SELECT q.draining
+                         FROM llm_account_quota_state q
+                         WHERE q.account_id = a.account_id
+                         ORDER BY q.updated_ns DESC, q.pool_epoch DESC, q.window_kind ASC
+                         LIMIT 1)
                  FROM llm_accounts a
-                 LEFT JOIN llm_account_quota_state q
-                   ON q.account_id = a.account_id
-                  AND q.updated_ns = (
-                      SELECT MAX(q2.updated_ns)
-                      FROM llm_account_quota_state q2
-                      WHERE q2.account_id = a.account_id
-                  )
-                 GROUP BY a.account_id
-                 ORDER BY a.provider ASC, a.updated_ns DESC",
+                 ORDER BY a.provider ASC, a.updated_ns DESC, a.account_id ASC",
             )
             .map_err(|e| KernelError::Storage(format!("prepare list_llm_pool_hydration: {e}")))?;
         let rows = stmt

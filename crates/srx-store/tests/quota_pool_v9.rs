@@ -135,12 +135,110 @@ fn v8_to_v9_migration_dedups_creates_backup_and_enforces_epoch_cas() -> TestResu
     };
     assert!(store.upsert_llm_account_quota_state(&q_bad_ring).is_err());
 
+    // Overflowing i64 quota values fail closed rather than becoming NULL.
+    let q_overflow_limit = LlmAccountQuotaRow {
+        limit_requests: Some(u64::MAX),
+        pool_epoch: 6,
+        ..q_v1.clone()
+    };
+    assert!(
+        store
+            .upsert_llm_account_quota_state(&q_overflow_limit)
+            .is_err()
+    );
+    let q_overflow_tokens = LlmAccountQuotaRow {
+        remaining_tokens: Some((i64::MAX as u64) + 1),
+        pool_epoch: 6,
+        ..q_v1.clone()
+    };
+    assert!(
+        store
+            .upsert_llm_account_quota_state(&q_overflow_tokens)
+            .is_err()
+    );
+
+    // sync_llm_account_with_epoch rejects zero account_id, epoch overflow, and control/BiDi text.
+    assert!(
+        store
+            .sync_llm_account_with_epoch(
+                [0u8; 16], "openai", "work", "oauth", "healthy", None, 0, 0, None, 1, None, 550,
+            )
+            .is_err()
+    );
+    assert!(
+        store
+            .sync_llm_account_with_epoch(
+                kept_dup,
+                "openai",
+                "work",
+                "oauth",
+                "healthy",
+                None,
+                0,
+                0,
+                None,
+                1,
+                Some(u64::MAX),
+                550,
+            )
+            .is_err()
+    );
+    assert!(
+        store
+            .sync_llm_account_with_epoch(
+                kept_dup, "open\nai", "work", "oauth", "healthy", None, 0, 0, None, 1, None, 550,
+            )
+            .is_err()
+    );
+    assert!(
+        store
+            .sync_llm_account_with_epoch(
+                kept_dup,
+                "openai",
+                "work",
+                "oauth",
+                "healthy",
+                Some("bad\u{202e}reason"),
+                0,
+                0,
+                None,
+                1,
+                None,
+                550,
+            )
+            .is_err()
+    );
+
+    // Deterministic hydration tie-break: same updated_ns prefers higher pool_epoch.
+    let q_tie_higher = LlmAccountQuotaRow {
+        window_kind: "rolling_30d".to_owned(),
+        trust_ring: "mesh".to_owned(),
+        draining: true,
+        pool_epoch: 10,
+        updated_ns: 500,
+        ..q_v1.clone()
+    };
+    let q_tie_lower = LlmAccountQuotaRow {
+        window_kind: "burst".to_owned(),
+        trust_ring: "local".to_owned(),
+        draining: false,
+        pool_epoch: 2,
+        updated_ns: 500,
+        ..q_v1.clone()
+    };
+    assert!(store.upsert_llm_account_quota_state(&q_tie_lower)?);
+    assert!(store.upsert_llm_account_quota_state(&q_tie_higher)?);
+    let tied = store.list_llm_pool_hydration()?;
+    assert_eq!(tied.len(), 1);
+    assert_eq!(tied[0].trust_ring, "mesh");
+    assert!(tied[0].draining);
+
     // Draining toggle + hydration join reflect latest state.
-    assert!(store.set_llm_account_draining(kept_dup, true, 600)?);
+    assert!(store.set_llm_account_draining(kept_dup, false, 600)?);
     let hydrated = store.list_llm_pool_hydration()?;
     assert_eq!(hydrated.len(), 1);
-    assert_eq!(hydrated[0].trust_ring, "org_zdr");
-    assert!(hydrated[0].draining);
+    assert_eq!(hydrated[0].trust_ring, "mesh");
+    assert!(!hydrated[0].draining);
 
     // Deleting account cascades to llm_account_quota_state.
     assert!(store.remove_llm_account_ref("openai", "work")?);
