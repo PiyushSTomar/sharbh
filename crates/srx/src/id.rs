@@ -225,6 +225,12 @@ pub enum IdAction {
     Sync {
         #[arg(long)]
         vault: Option<u8>,
+        /// Optional loopback srx-relay gateway URL (`http://127.0.0.1:<port>`).
+        #[arg(long)]
+        relay: Option<String>,
+        /// Optional Bearer token for `--relay` (defaults to `SRX_RELAY_TOKEN`).
+        #[arg(long)]
+        token: Option<String>,
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
@@ -1200,6 +1206,8 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
         },
         IdAction::Sync {
             vault,
+            relay,
+            token,
             state_dir,
             via_daemon,
             offline,
@@ -1214,8 +1222,27 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     "Pass --vault 0 or --vault 1",
                 ));
             }
+            let validated_relay = match relay.as_deref() {
+                Some(raw) => Some(parse_loopback_relay_url(raw)?),
+                None => None,
+            };
             let dir = state_dir.unwrap_or(default_dir);
             validate_id_state_dir(&dir)?;
+            if offline && validated_relay.is_some() {
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "ok": false,
+                            "code": "ID_AIRGAP_BLOCKED",
+                            "note": "Offline AirgapLocal blocks network relay sync."
+                        })
+                    );
+                } else {
+                    println!("sync: blocked under AirgapLocal (ID_AIRGAP_BLOCKED)");
+                }
+                return Ok(());
+            }
             if should_use_daemon(&dir, via_daemon, offline)? {
                 let vault_id = vault.and_then(VaultId::from_wire);
                 let req = IdVaultSyncReq {
@@ -1226,29 +1253,55 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                 let resp: IdVaultSyncResp =
                     crate::client::rpc_call(&dir, SocketPlane::Client, CMD_ID_VAULT_SYNC, &req)
                         .map_err(map_daemon_err)?;
-                if json {
-                    if resp.ok {
-                        println!(
-                            "{}",
-                            serde_json::to_string_pretty(&serde_json::json!({
-                                "ok": true,
-                                "synced_vaults": resp.synced_vaults,
-                            }))
-                            .map_err(|e| e.to_string())?
-                        );
-                    } else {
-                        let code = resp
-                            .failure_code
-                            .map_or("ID_AIRGAP_BLOCKED", |c| c.as_code());
-                        println!("{}", serde_json::json!({ "ok": false, "code": code }));
-                    }
-                } else if resp.ok {
-                    println!("sync: ok ({} vaults)", resp.synced_vaults.len());
-                } else {
+                if !resp.ok {
                     let code = resp
                         .failure_code
                         .map_or("ID_AIRGAP_BLOCKED", |c| c.as_code());
-                    println!("sync: blocked ({code})");
+                    if json {
+                        println!("{}", serde_json::json!({ "ok": false, "code": code }));
+                    } else {
+                        println!("sync: blocked ({code})");
+                    }
+                    return Ok(());
+                }
+                let relay_status = if let Some((host, port)) = validated_relay {
+                    let bearer = token
+                        .or_else(|| std::env::var("SRX_RELAY_TOKEN").ok())
+                        .filter(|t| !t.trim().is_empty() && !t.chars().any(is_unsafe_identity_char))
+                        .ok_or_else(|| {
+                            ste_err(
+                                "Relay token missing",
+                                "BlindMailbox status route requires a Bearer token",
+                                "Pass --token <value> or set SRX_RELAY_TOKEN",
+                            )
+                        })?;
+                    Some(fetch_relay_mailbox_status(&host, port, bearer.trim())?)
+                } else {
+                    None
+                };
+                if json {
+                    let mut payload = serde_json::json!({
+                        "ok": true,
+                        "synced_vaults": resp.synced_vaults,
+                    });
+                    if let Some(status) = relay_status {
+                        payload["relay"] = status;
+                    }
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
+                    );
+                } else if let Some(status) = relay_status {
+                    let pending = status
+                        .get("pending_envelopes")
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or(0);
+                    println!(
+                        "sync: ok ({} vaults, relay pending={pending})",
+                        resp.synced_vaults.len()
+                    );
+                } else {
+                    println!("sync: ok ({} vaults)", resp.synced_vaults.len());
                 }
                 return Ok(());
             }
@@ -1271,6 +1324,149 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
             Ok(())
         }
     }
+}
+
+fn parse_loopback_relay_url(raw: &str) -> Result<(String, u16), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(is_unsafe_identity_char) {
+        return Err(ste_err(
+            "Invalid relay URL",
+            "Relay URL is empty or contains unsafe characters",
+            "Pass http://127.0.0.1:<port> or http://localhost:<port>",
+        ));
+    }
+    let Some(rest) = trimmed.strip_prefix("http://") else {
+        return Err(ste_err(
+            "Unsupported relay URL scheme",
+            "srx id sync --relay only accepts loopback http:// endpoints",
+            "Pass http://127.0.0.1:<port> or http://localhost:<port>",
+        ));
+    };
+    if rest.contains('/') || rest.contains('?') || rest.contains('#') || rest.contains('@') {
+        return Err(ste_err(
+            "Invalid relay URL",
+            "Relay URL must not contain path, query, fragment, or userinfo components",
+            "Pass http://127.0.0.1:<port> or http://localhost:<port>",
+        ));
+    }
+    let Some((host, port_str)) = rest.rsplit_once(':') else {
+        return Err(ste_err(
+            "Relay port missing",
+            "Loopback relay URL requires an explicit port number",
+            "Pass http://127.0.0.1:<port> or http://localhost:<port>",
+        ));
+    };
+    if host != "127.0.0.1" && host != "localhost" && host != "[::1]" {
+        return Err(ste_err(
+            "Non-loopback relay refused",
+            "Plain HTTP relay URLs are restricted to loopback addresses",
+            "Use 127.0.0.1, localhost, or [::1]",
+        ));
+    }
+    let port: u16 = port_str.parse().map_err(|_| {
+        ste_err(
+            "Invalid relay port",
+            "Port must be an integer between 1 and 65535",
+            "Pass a valid TCP port",
+        )
+    })?;
+    if port == 0 {
+        return Err(ste_err(
+            "Invalid relay port",
+            "Port must be between 1 and 65535",
+            "Pass a valid TCP port",
+        ));
+    }
+    Ok((host.to_owned(), port))
+}
+
+fn fetch_relay_mailbox_status(
+    host: &str,
+    port: u16,
+    token: &str,
+) -> Result<serde_json::Value, String> {
+    use std::io::{Read, Write};
+    use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+    use std::time::Duration;
+
+    let connect_host = host
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(host);
+    let addr: SocketAddr = (connect_host, port)
+        .to_socket_addrs()
+        .map_err(|e| {
+            ste_err(
+                "Relay lookup failed",
+                &e.to_string(),
+                "Check the loopback relay host and port",
+            )
+        })?
+        .next()
+        .ok_or_else(|| {
+            ste_err(
+                "Relay lookup failed",
+                "Loopback address resolved to no sockets",
+                "Use http://127.0.0.1:<port>",
+            )
+        })?;
+    let timeout = Duration::from_secs(10);
+    let mut stream = TcpStream::connect_timeout(&addr, timeout).map_err(|e| {
+        ste_err(
+            "Relay connection failed",
+            &e.to_string(),
+            "Verify srx-relay gateway is running",
+        )
+    })?;
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    let req = format!(
+        "GET /api/v1/identity/mailbox/status HTTP/1.1\r\nHost: {host}:{port}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(req.as_bytes()).map_err(|e| {
+        ste_err(
+            "Relay write failed",
+            &e.to_string(),
+            "Retry after checking the relay process",
+        )
+    })?;
+    let mut buf = Vec::new();
+    stream.take(64 * 1024).read_to_end(&mut buf).map_err(|e| {
+        ste_err(
+            "Relay read failed",
+            &e.to_string(),
+            "Retry after checking the relay process",
+        )
+    })?;
+    let text = String::from_utf8(buf).map_err(|_| {
+        ste_err(
+            "Invalid relay response",
+            "Response was not valid UTF-8",
+            "Verify the URL points to srx-relay gateway",
+        )
+    })?;
+    let (head, body) = text.split_once("\r\n\r\n").ok_or_else(|| {
+        ste_err(
+            "Invalid relay response",
+            "Missing HTTP header delimiter",
+            "Verify the URL points to srx-relay gateway",
+        )
+    })?;
+    if !head.starts_with("HTTP/1.1 200") && !head.starts_with("HTTP/1.0 200") {
+        let status_line = head.lines().next().unwrap_or("unknown status");
+        return Err(ste_err(
+            "Relay status request rejected",
+            status_line,
+            "Check the Bearer token and relay gateway logs",
+        ));
+    }
+    serde_json::from_str(body).map_err(|e| {
+        ste_err(
+            "Invalid relay JSON",
+            &e.to_string(),
+            "Verify the URL points to srx-relay gateway",
+        )
+    })
 }
 
 fn add_device(

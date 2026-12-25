@@ -423,3 +423,179 @@ fn identity_cli_via_daemon_roundtrip() -> Result<(), Box<dyn std::error::Error>>
     let _ = fs::remove_dir_all(&work_dir);
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn identity_cli_sync_relay_fail_closed_and_lan_status() -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::path::Path;
+    use std::process::Child;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    struct ChildGuard(Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let tag = (SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0))
+        % 100_000;
+    let state_air = std::env::temp_dir().join(format!("sa-{tag}"));
+    let state_lan = std::env::temp_dir().join(format!("sl-{tag}"));
+    let _ = fs::remove_dir_all(&state_air);
+    let _ = fs::remove_dir_all(&state_lan);
+    fs::create_dir_all(&state_air)?;
+    fs::create_dir_all(&state_lan)?;
+    let sair = state_air.to_str().ok_or("non-utf8 state_air")?;
+    let slan = state_lan.to_str().ok_or("non-utf8 state_lan")?;
+
+    // 1. Offline mode blocks --relay without contacting any socket.
+    let off = run_srx(&[
+        "id",
+        "sync",
+        "--offline",
+        "--relay",
+        "http://127.0.0.1:1",
+        "--state-dir",
+        sair,
+        "--json",
+    ])?;
+    assert_eq!(off["ok"], serde_json::json!(false));
+    assert_eq!(off["code"], serde_json::json!("ID_AIRGAP_BLOCKED"));
+
+    // 2. Non-loopback plain HTTP relay URL is refused fail-closed.
+    let bad_url = Command::new(SRX_BIN)
+        .args([
+            "id",
+            "sync",
+            "--relay",
+            "http://example.com:7840",
+            "--state-dir",
+            sair,
+            "--json",
+        ])
+        .output()?;
+    assert!(!bad_url.status.success());
+
+    // Start local loopback HTTP stub tracking hits.
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    listener.set_nonblocking(true)?;
+    let port = listener.local_addr()?.port();
+    let relay_url = format!("http://127.0.0.1:{port}");
+    let hits = Arc::new(AtomicUsize::new(0));
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hits_bg = Arc::clone(&hits);
+    let done_bg = Arc::clone(&done);
+    let server = std::thread::spawn(move || {
+        while !done_bg.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let mut req_buf = [0u8; 1024];
+                    let _ = stream.read(&mut req_buf);
+                    hits_bg.fetch_add(1, Ordering::Relaxed);
+                    let body = r#"{"pending_envelopes":2,"pad_buckets_bytes":[4096,65536]}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    let srxd_bin = Path::new(SRX_BIN).with_file_name(srx_sys::platform_bin_name("srxd"));
+    assert!(srxd_bin.is_file());
+
+    // 3. AirgapLocal daemon blocks sync before contacting relay (hits == 0).
+    let child_air = Command::new(&srxd_bin)
+        .arg("--state-dir")
+        .arg(&state_air)
+        .arg("--workspace")
+        .arg(&state_air)
+        .spawn()?;
+    let guard_air = ChildGuard(child_air);
+    for _ in 0..80 {
+        if state_air.join("client.sock").exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let sync_air = run_srx(&[
+        "id",
+        "sync",
+        "--via-daemon",
+        "--relay",
+        &relay_url,
+        "--token",
+        "tok-cli-test",
+        "--state-dir",
+        sair,
+        "--json",
+    ])?;
+    assert_eq!(sync_air["ok"], serde_json::json!(false));
+    assert_eq!(sync_air["code"], serde_json::json!("ID_AIRGAP_BLOCKED"));
+    assert_eq!(hits.load(Ordering::Relaxed), 0);
+    drop(guard_air);
+
+    // 4. LanVpnMesh daemon allows sync and queries BlindMailbox status endpoint.
+    let child_lan = Command::new(&srxd_bin)
+        .arg("--state-dir")
+        .arg(&state_lan)
+        .arg("--workspace")
+        .arg(&state_lan)
+        .arg("--egress")
+        .arg("lan")
+        .spawn()?;
+    let guard_lan = ChildGuard(child_lan);
+    for _ in 0..80 {
+        if state_lan.join("client.sock").exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let _ = run_srx(&[
+        "id",
+        "init",
+        "--label",
+        "LanCliHost",
+        "--via-daemon",
+        "--state-dir",
+        slan,
+        "--json",
+    ])?;
+    let sync_lan = run_srx(&[
+        "id",
+        "sync",
+        "--via-daemon",
+        "--relay",
+        &relay_url,
+        "--token",
+        "tok-cli-test",
+        "--state-dir",
+        slan,
+        "--json",
+    ])?;
+    assert_eq!(sync_lan["ok"], serde_json::json!(true));
+    assert_eq!(sync_lan["relay"]["pending_envelopes"], serde_json::json!(2));
+    assert_eq!(hits.load(Ordering::Relaxed), 1);
+
+    done.store(true, Ordering::Relaxed);
+    let _ = server.join();
+    drop(guard_lan);
+    let _ = fs::remove_dir_all(&state_air);
+    let _ = fs::remove_dir_all(&state_lan);
+    Ok(())
+}
