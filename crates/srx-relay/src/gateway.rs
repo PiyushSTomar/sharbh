@@ -11,28 +11,29 @@ use srx_proto::{
     CMD_CHAT_SESSION_CREATE, CMD_CHAT_SESSION_DELETE, CMD_CHAT_SESSION_EXPORT,
     CMD_CHAT_SESSION_GET, CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE,
     CMD_CHAT_SESSION_UPDATE, CMD_CUSTOMIZATION_LIST, CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST,
-    CMD_DIFF_COMMENT_RESOLVE, CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_INDEX_STATUS,
-    CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK,
-    CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE,
-    CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE,
-    CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_PUSH_CLEAR,
-    CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
-    CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
-    CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
-    CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
-    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
-    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE,
-    CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
-    CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
-    CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
-    CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WORKER_DONE, CMD_WORKER_START,
-    CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
-    CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS,
-    CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq, DiffCommentListReq, GateListReq,
-    McpGrantsListReq, PairedDeviceRecord, PinSyncReq, PlanGetRequest, PluginActionReq,
-    PluginApproveReq, SessionReadReq, SessionReadResp, SessionResizeReq, SessionWriteReq,
-    SurfaceKind, SwarmPushEvent, TaskListReq, ThreadCheckpointListReq, ThreadQueueListReq,
-    rpc_kind,
+    CMD_DIFF_COMMENT_RESOLVE, CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_ID_DEVICE_ADD,
+    CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV, CMD_ID_RECOVERY_EXPORT,
+    CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_SYNC, CMD_INDEX_STATUS, CMD_LEARN_APPLY,
+    CMD_LEARN_DRAFT, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
+    CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
+    CMD_MCP_STATUS, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST,
+    CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER,
+    CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
+    CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
+    CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ,
+    CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
+    CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
+    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
+    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
+    CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
+    CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
+    CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKTREE_COMMIT,
+    CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT,
+    CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD,
+    ChatSessionListReq, DiffCommentListReq, GateListReq, McpGrantsListReq, PairedDeviceRecord,
+    PinSyncReq, PlanGetRequest, PluginActionReq, PluginApproveReq, SessionReadReq, SessionReadResp,
+    SessionResizeReq, SessionWriteReq, SurfaceKind, SwarmPushEvent, TaskListReq,
+    ThreadCheckpointListReq, ThreadQueueListReq, rpc_kind,
 };
 #[cfg(unix)]
 use srx_proto::{LocalRpcClient, SocketPlane, SwarmEventSubscribeRequest};
@@ -53,6 +54,7 @@ const MAX_HTTP_HEADERS: usize = 128;
 const MAX_HTTP_QUERY_PARAMS: usize = 64;
 const MAX_HTTP_BODY_BYTES: usize = 1024 * 1024;
 const MAX_PLAN_MUTATE_BODY_BYTES: usize = 64 * 1024;
+const MAX_IDENTITY_BODY_BYTES: usize = 64 * 1024;
 const MAX_WS_FRAME_BYTES: usize = 256 * 1024;
 const MAX_WS_SESSION_ID_BYTES: usize = 128;
 
@@ -670,6 +672,21 @@ async fn handle_client(
         .await;
     }
 
+    if req.method == "POST"
+        && req.path.starts_with("/api/v1/identity/")
+        && req.body.len() > MAX_IDENTITY_BODY_BYTES
+    {
+        let err = serde_json::json!({ "error": "identity request payload exceeds 64 KiB cap" });
+        return write_json(
+            &mut stream,
+            413,
+            "Payload Too Large",
+            &err,
+            origin.as_deref(),
+        )
+        .await;
+    }
+
     if req.method == "POST" && req.path == "/api/v1/approvals/decide-signed" {
         let signed_req: ApprovalDecideSignedReq = match serde_json::from_slice(&req.body) {
             Ok(v) => v,
@@ -862,6 +879,17 @@ fn extract_mermaid_fence(markdown: &str) -> String {
 fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/v1/status") => Some((CMD_PING, Vec::new())),
+        ("GET", "/api/v1/identity/status") => Some((CMD_ID_STATUS, Vec::new())),
+        ("POST", "/api/v1/identity/init") => Some((CMD_ID_INIT, req.body.clone())),
+        ("POST", "/api/v1/identity/unlink") => Some((CMD_ID_UNLINK, Vec::new())),
+        ("GET", "/api/v1/identity/devices") => Some((CMD_ID_DEVICE_LIST, Vec::new())),
+        ("POST", "/api/v1/identity/devices/add") => Some((CMD_ID_DEVICE_ADD, req.body.clone())),
+        ("POST", "/api/v1/identity/devices/revoke") => {
+            Some((CMD_ID_DEVICE_REVOKE, req.body.clone()))
+        }
+        ("POST", "/api/v1/identity/link-tv") => Some((CMD_ID_LINK_TV, req.body.clone())),
+        ("GET", "/api/v1/identity/recovery/export") => Some((CMD_ID_RECOVERY_EXPORT, Vec::new())),
+        ("POST", "/api/v1/identity/sync") => Some((CMD_ID_VAULT_SYNC, req.body.clone())),
         ("GET", "/api/v1/plan/items") => Some((rpc_kind::PLAN_LIST, Vec::new())),
         ("GET", "/api/v1/plan/item") => {
             let key = req.query.get("key")?.clone();
