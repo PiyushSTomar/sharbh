@@ -296,7 +296,7 @@ fn identity_rpcs_reject_bad_labels_reasons_and_unsafe_files()
                 .is_err()
         );
 
-        // Symlinked srx-identity.db rejected by status and identity_is_active returns false.
+        // Symlinked srx-identity.db rejected by status, validate_identity_ctx_tlv, and identity_is_active returns false.
         let db_path = state_dir.join("srx-identity.db");
         let real_db = state_dir.join("real-identity.db");
         fs::rename(&db_path, &real_db)?;
@@ -306,6 +306,12 @@ fn identity_rpcs_reject_bad_labels_reasons_and_unsafe_files()
             rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_STATUS, vec![]))
                 .is_err()
         );
+        let ctx = srx_proto::IdentityCtxTlv {
+            srx_id: [0x11; 32],
+            vault_epoch: 1,
+        };
+        let ext_bytes = srx_proto::encode_ext_tlv(&[ctx.to_tlv_entry()])?;
+        assert!(srxd::identity::validate_identity_ctx_tlv(&state_dir, &ext_bytes).is_err());
     }
 
     let _ = fs::remove_dir_all(&state_dir);

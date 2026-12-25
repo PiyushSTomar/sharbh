@@ -221,8 +221,9 @@ pub fn validate_identity_ctx_tlv(state_dir: &Path, ext_bytes: &[u8]) -> Result<(
     };
     let ctx = IdentityCtxTlv::from_tlv_entry(&entry)
         .map_err(|e| DaemonError::BadRequest(format!("invalid identity context TLV: {e}")))?;
+    reject_dir_symlink(state_dir)?;
     let path = identity_db_path(state_dir);
-    if !path.is_file() {
+    if !reject_symlink_if_exists(&path, IDENTITY_DB_FILENAME)? {
         return Err(DaemonError::BadRequest(
             "identity context supplied while local SrxId is inactive".to_owned(),
         ));
@@ -236,7 +237,11 @@ pub fn validate_identity_ctx_tlv(state_dir: &Path, ext_bytes: &[u8]) -> Result<(
             "identity context supplied while local SrxId is inactive".to_owned(),
         ));
     };
-    if ctx.srx_id != root.srx_id {
+    let mut diff = 0u8;
+    for (a, b) in ctx.srx_id.iter().zip(root.srx_id.iter()) {
+        diff |= a ^ b;
+    }
+    if diff != 0 {
         return Err(DaemonError::BadRequest(
             "identity context SrxId mismatch".to_owned(),
         ));
