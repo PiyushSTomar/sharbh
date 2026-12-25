@@ -7,10 +7,13 @@
 //! Pure Rust with zero `iroh` or `candle` dependencies so both default `srx-llm`
 //! and `--features local-infer` share identical invariants.
 
+use serde::{Deserialize, Serialize};
 use srx_proto::{
     ActivationQuantHeader, DonorProfile, EgressTier, MAX_PIPELINE_RTT_US, MIN_PIPELINE_BW_MBPS,
     MeshTrustTier, PipelineStagePlan, WiredLinkMetrics,
 };
+use std::collections::BTreeSet;
+use std::path::{Component, Path};
 
 /// Fail-closed reason wired pipeline parallelism is rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -543,5 +546,419 @@ pub fn read_srxt_frame<R: std::io::Read>(r: &mut R) -> Result<SrxtFrame, String>
         kind,
         flags,
         payload,
+    })
+}
+
+/// Hard upper bound on nodes accepted by [`build_fleet_pipeline_plan`].
+pub const MAX_FLEET_PIPELINE_NODES: usize = 16;
+
+/// One machine in a wired `PersonalFleet` pipeline plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetNodeSpec {
+    pub name: String,
+    pub budget_mib: u32,
+    pub device: String,
+}
+
+/// Options governing [`build_fleet_pipeline_plan`] topology, quantization, and gate checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FleetPipelineOptions {
+    pub model_path: String,
+    pub context_tokens: u32,
+    pub kv_quant: crate::fit::KvQuantMode,
+    pub group_size: u16,
+    pub ring: bool,
+    pub egress: EgressTier,
+    pub trust_tier: MeshTrustTier,
+    pub donor_profile: DonorProfile,
+    pub link: WiredLinkMetrics,
+    pub sock_dir: String,
+    pub state_dir: String,
+}
+
+/// Per-node stage assignment and ready-to-run command arrays inside [`FleetPipelinePlan`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetStageAssignment {
+    pub node: String,
+    pub role: String,
+    pub device: String,
+    pub stage: PipelineStagePlan,
+    pub layer_count: u16,
+    pub budget_mib: u32,
+    pub est_weights_mib: u32,
+    pub est_kv_mib: u32,
+    pub est_total_mib: u32,
+    pub fits: bool,
+    pub tensor_sock: Option<String>,
+    pub proxy_sock: Option<String>,
+    pub serve_stage_argv: Vec<String>,
+    pub mesh_argv: Vec<String>,
+}
+
+/// Complete capacity-weighted multi-host pipeline plan emitted by `srx-llm pipe-plan`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetPipelinePlan {
+    pub model_path: String,
+    pub architecture: String,
+    pub quant_label: String,
+    pub topology: String,
+    pub total_layers: u16,
+    pub context_tokens: u32,
+    pub kv_quant: String,
+    pub group_size: u16,
+    pub egress: String,
+    pub all_stages_fit: bool,
+    pub est_model_weights_mib: u32,
+    pub est_total_kv_mib: u32,
+    pub total_fleet_budget_mib: u64,
+    pub stages: Vec<FleetStageAssignment>,
+    pub pipe_run_argv: Vec<String>,
+}
+
+fn validate_clean_plan_path(raw: &str, label: &str) -> Result<(), String> {
+    if raw.is_empty()
+        || raw.chars().any(char::is_control)
+        || Path::new(raw)
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(format!("invalid {label} path"));
+    }
+    Ok(())
+}
+
+/// Parses `<name>:<budget_mib>` or `<name>:<budget_mib>:<device>` for `srx-llm pipe-plan`.
+pub fn parse_fleet_node_spec(raw: &str) -> Result<FleetNodeSpec, String> {
+    if raw.is_empty() || raw.chars().any(char::is_control) {
+        return Err("invalid --node specification".to_owned());
+    }
+    let parts: Vec<&str> = raw.split(':').collect();
+    if parts.len() != 2 && parts.len() != 3 {
+        return Err(format!(
+            "invalid --node '{raw}': expected <name>:<budget_mib>[:<device>]"
+        ));
+    }
+    let name = parts[0];
+    if name.is_empty()
+        || name.len() > 32
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(format!(
+            "invalid node name '{name}': use 1..=32 ASCII letters, digits, '-' or '_'"
+        ));
+    }
+    let budget_mib: u32 = parts[1]
+        .parse()
+        .map_err(|_| format!("invalid budget_mib '{}' for node '{name}'", parts[1]))?;
+    if budget_mib == 0 {
+        return Err(format!("budget_mib must be > 0 for node '{name}'"));
+    }
+    let device = if parts.len() == 3 {
+        parts[2].to_ascii_lowercase()
+    } else {
+        "cpu".to_owned()
+    };
+    if device != "cpu" && device != "metal" {
+        return Err(format!(
+            "invalid device '{device}' for node '{name}': expected 'cpu' or 'metal'"
+        ));
+    }
+    Ok(FleetNodeSpec {
+        name: name.to_owned(),
+        budget_mib,
+        device,
+    })
+}
+
+fn format_reject_reason(reason: PipelineRejectReason) -> &'static str {
+    match reason {
+        PipelineRejectReason::AirgapForbidden => {
+            "wired pipeline planning rejected under airgap-local egress"
+        }
+        PipelineRejectReason::TrustTierMustBePersonalFleet => {
+            "wired pipeline planning requires personal-fleet trust tier"
+        }
+        PipelineRejectReason::DonorMustBeDedicated => {
+            "wired pipeline planning requires dedicated donor profile"
+        }
+        PipelineRejectReason::LinkNotWired => "wired pipeline planning requires a wired link",
+        PipelineRejectReason::RttExceeds2Ms => {
+            "wired pipeline planning requires link RTT <= 2000 us"
+        }
+        PipelineRejectReason::BandwidthBelow5Gbps => {
+            "wired pipeline planning requires link bandwidth >= 5000 Mbps"
+        }
+    }
+}
+
+fn egress_cli_label(egress: EgressTier) -> &'static str {
+    match egress {
+        EgressTier::AirgapLocal => "airgap-local",
+        EgressTier::LanVpnMesh => "lan-vpn-mesh",
+        EgressTier::InternetRelay => "internet-relay",
+    }
+}
+
+fn kv_quant_cli_label(kv_quant: crate::fit::KvQuantMode) -> &'static str {
+    match kv_quant {
+        crate::fit::KvQuantMode::F16 => "f16",
+        crate::fit::KvQuantMode::Q8_0 => "q8_0",
+        crate::fit::KvQuantMode::Q4_0 => "q4_0",
+    }
+}
+
+/// Builds a fail-closed, capacity-weighted multi-host pipeline plan from a parsed GGUF header.
+pub fn build_fleet_pipeline_plan(
+    header: &crate::fit::GgufHeaderSummary,
+    nodes: &[FleetNodeSpec],
+    opts: &FleetPipelineOptions,
+) -> Result<FleetPipelinePlan, String> {
+    if let Err(reason) =
+        check_wired_pipeline_gate(opts.egress, opts.trust_tier, opts.donor_profile, opts.link)
+    {
+        return Err(format_reject_reason(reason).to_owned());
+    }
+    if nodes.len() < 2 {
+        return Err("pipe-plan requires at least 2 --node entries".to_owned());
+    }
+    if nodes.len() > MAX_FLEET_PIPELINE_NODES {
+        return Err(format!(
+            "pipe-plan node count {} exceeds cap {MAX_FLEET_PIPELINE_NODES}",
+            nodes.len()
+        ));
+    }
+    if opts.group_size == 0 {
+        return Err("--group-size must be > 0".to_owned());
+    }
+    if opts.context_tokens == 0 {
+        return Err("--ctx must be > 0".to_owned());
+    }
+    validate_clean_plan_path(&opts.model_path, "--gguf")?;
+    validate_clean_plan_path(&opts.sock_dir, "--sock-dir")?;
+    validate_clean_plan_path(&opts.state_dir, "--state-dir")?;
+
+    let mut seen_names = BTreeSet::new();
+    let mut caps = Vec::with_capacity(nodes.len());
+    let mut total_fleet_budget_mib: u64 = 0;
+    for node in nodes {
+        if node.budget_mib == 0 {
+            return Err(format!("budget_mib must be > 0 for node '{}'", node.name));
+        }
+        if !seen_names.insert(node.name.as_str()) {
+            return Err(format!("duplicate node name '{}'", node.name));
+        }
+        caps.push(node.budget_mib);
+        total_fleet_budget_mib = total_fleet_budget_mib.saturating_add(u64::from(node.budget_mib));
+    }
+
+    let total_layers_u32 = header
+        .block_count
+        .ok_or_else(|| "gguf metadata is missing block_count".to_owned())?;
+    let total_layers = u16::try_from(total_layers_u32)
+        .map_err(|_| format!("block_count {total_layers_u32} exceeds u16::MAX"))?;
+    let head_count = header.head_count.unwrap_or(1).max(1);
+    let kv_heads = header.head_count_kv.unwrap_or(head_count).max(1);
+    let head_dim = header
+        .key_length
+        .or_else(|| header.embedding_length.map(|emb| (emb / head_count).max(1)))
+        .unwrap_or(128)
+        .max(1);
+
+    let mut raw_stages = plan_pipeline_stages(total_layers, &caps)?;
+    if opts.ring {
+        for stage in &mut raw_stages {
+            stage.owns_lm_head = stage.stage_index == 0;
+        }
+    }
+
+    let est_model_weights_mib_u64 = header.file_size_bytes.div_ceil(1_048_576).max(1);
+    let est_model_weights_mib = u32::try_from(est_model_weights_mib_u64).unwrap_or(u32::MAX);
+    let egress_str = egress_cli_label(opts.egress);
+    let kv_flag = kv_quant_cli_label(opts.kv_quant);
+    let sock_dir = opts.sock_dir.trim_end_matches('/');
+    let state_dir = opts.state_dir.trim_end_matches('/');
+
+    let mut stages = Vec::with_capacity(nodes.len());
+    let mut pipe_run_argv = vec![
+        "srx-llm".to_owned(),
+        "pipe-run".to_owned(),
+        "--gguf".to_owned(),
+        opts.model_path.clone(),
+    ];
+    let mut coord_mesh_argv = vec![
+        "srx-mesh".to_owned(),
+        "--store-dir".to_owned(),
+        format!("{state_dir}/{}/store", nodes[0].name),
+        "--data-dir".to_owned(),
+        format!("{state_dir}/{}/data", nodes[0].name),
+        "--staging-dir".to_owned(),
+        format!("{state_dir}/{}/staging", nodes[0].name),
+        "--egress".to_owned(),
+        egress_str.to_owned(),
+        "--enable-tensor".to_owned(),
+    ];
+
+    let mut all_stages_fit = true;
+    let mut est_total_kv_mib: u32 = 0;
+
+    for (idx, (node, stage)) in nodes.iter().zip(raw_stages).enumerate() {
+        let layer_count = stage.end_layer.saturating_sub(stage.start_layer);
+        let weight_num =
+            u128::from(est_model_weights_mib_u64).saturating_mul(u128::from(layer_count));
+        let est_weights_mib = u32::try_from(weight_num.div_ceil(u128::from(total_layers.max(1))))
+            .unwrap_or(u32::MAX)
+            .max(1);
+        let kv_bytes = opts
+            .kv_quant
+            .kv_bytes_per_token(u32::from(layer_count), kv_heads, head_dim)
+            .saturating_mul(u128::from(opts.context_tokens));
+        let est_kv_mib = u32::try_from(kv_bytes.div_ceil(1_048_576)).unwrap_or(u32::MAX);
+        est_total_kv_mib = est_total_kv_mib.saturating_add(est_kv_mib);
+        let est_total_mib = est_weights_mib.saturating_add(est_kv_mib);
+        let fits = est_total_mib <= node.budget_mib;
+        if !fits {
+            all_stages_fit = false;
+        }
+
+        if idx == 0 {
+            stages.push(FleetStageAssignment {
+                node: node.name.clone(),
+                role: "coordinator".to_owned(),
+                device: node.device.clone(),
+                stage,
+                layer_count,
+                budget_mib: node.budget_mib,
+                est_weights_mib,
+                est_kv_mib,
+                est_total_mib,
+                fits,
+                tensor_sock: None,
+                proxy_sock: None,
+                serve_stage_argv: Vec::new(),
+                mesh_argv: Vec::new(),
+            });
+            continue;
+        }
+
+        let tensor_sock = format!("{sock_dir}/{}-stage{idx}.sock", node.name);
+        let proxy_sock = format!("{sock_dir}/proxy-stage{idx}.sock");
+        let addr_file = format!("{state_dir}/{}/endpoint_addr.json", node.name);
+
+        let mut serve_stage_argv = vec![
+            "srx-llm".to_owned(),
+            "serve-stage".to_owned(),
+            "--gguf".to_owned(),
+            opts.model_path.clone(),
+            "--stage-index".to_owned(),
+            stage.stage_index.to_string(),
+            "--stage-count".to_owned(),
+            stage.stage_count.to_string(),
+            "--start-layer".to_owned(),
+            stage.start_layer.to_string(),
+            "--end-layer".to_owned(),
+            stage.end_layer.to_string(),
+            "--tensor-sock".to_owned(),
+            tensor_sock.clone(),
+            "--group-size".to_owned(),
+            opts.group_size.to_string(),
+            "--device".to_owned(),
+            node.device.clone(),
+            "--max-ctx".to_owned(),
+            opts.context_tokens.to_string(),
+            "--kv-quant".to_owned(),
+            kv_flag.to_owned(),
+        ];
+        if opts.ring {
+            serve_stage_argv.push("--ring".to_owned());
+        }
+
+        let mesh_argv = vec![
+            "srx-mesh".to_owned(),
+            "--store-dir".to_owned(),
+            format!("{state_dir}/{}/store", node.name),
+            "--data-dir".to_owned(),
+            format!("{state_dir}/{}/data", node.name),
+            "--staging-dir".to_owned(),
+            format!("{state_dir}/{}/staging", node.name),
+            "--egress".to_owned(),
+            egress_str.to_owned(),
+            "--enable-tensor".to_owned(),
+            "--tensor-sock".to_owned(),
+            tensor_sock.clone(),
+            "--allow-peer".to_owned(),
+            format!("<{}-endpoint-id>", nodes[0].name),
+        ];
+
+        coord_mesh_argv.push("--allow-peer".to_owned());
+        coord_mesh_argv.push(format!("<{}-endpoint-id>", node.name));
+        coord_mesh_argv.push("--tensor-proxy".to_owned());
+        coord_mesh_argv.push(format!("{proxy_sock}={addr_file}"));
+
+        pipe_run_argv.push("--stage-spec".to_owned());
+        pipe_run_argv.push(format!(
+            "{}:{}:{proxy_sock}",
+            stage.start_layer, stage.end_layer
+        ));
+
+        stages.push(FleetStageAssignment {
+            node: node.name.clone(),
+            role: "donor".to_owned(),
+            device: node.device.clone(),
+            stage,
+            layer_count,
+            budget_mib: node.budget_mib,
+            est_weights_mib,
+            est_kv_mib,
+            est_total_mib,
+            fits,
+            tensor_sock: Some(tensor_sock),
+            proxy_sock: Some(proxy_sock),
+            serve_stage_argv,
+            mesh_argv,
+        });
+    }
+
+    if let Some(coord) = stages.first_mut() {
+        coord.mesh_argv = coord_mesh_argv;
+    }
+
+    pipe_run_argv.extend([
+        "--prompt".to_owned(),
+        "<prompt>".to_owned(),
+        "--group-size".to_owned(),
+        opts.group_size.to_string(),
+        "--device".to_owned(),
+        nodes[0].device.clone(),
+        "--max-ctx".to_owned(),
+        opts.context_tokens.to_string(),
+        "--kv-quant".to_owned(),
+        kv_flag.to_owned(),
+    ]);
+    if opts.ring {
+        pipe_run_argv.push("--ring".to_owned());
+    }
+
+    Ok(FleetPipelinePlan {
+        model_path: opts.model_path.clone(),
+        architecture: header.architecture.clone(),
+        quant_label: header.quant_label.clone(),
+        topology: if opts.ring {
+            "ring".to_owned()
+        } else {
+            "linear".to_owned()
+        },
+        total_layers,
+        context_tokens: opts.context_tokens,
+        kv_quant: opts.kv_quant.as_str().to_owned(),
+        group_size: opts.group_size,
+        egress: egress_str.to_owned(),
+        all_stages_fit,
+        est_model_weights_mib,
+        est_total_kv_mib,
+        total_fleet_budget_mib,
+        stages,
+        pipe_run_argv,
     })
 }

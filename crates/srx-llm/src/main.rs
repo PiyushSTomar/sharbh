@@ -44,6 +44,9 @@ fn print_help() {
         "  srx-llm pipe-run --gguf <path> --stage-spec <start:end:sock>... (--tokens <t0,t1,...> | --prompt <text>) [--steps <n>] [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>] [--grammar <json-object|json-schema:<json>|lark:<rules>>] [--ring] [--ignore-eos] [--verify-full] [--json]"
     );
     println!(
+        "  srx-llm pipe-plan --gguf <path> --node <name>:<budget_mib>[:<device>]... [--ctx <tokens>] [--kv-quant <f16|q8_0|q4_0>] [--group-size <n>] [--linear] [--egress <airgap-local|lan-vpn-mesh|internet-relay>] [--trust <personal-fleet|team-peer>] [--donor-profile <off|opportunistic|dedicated>] [--wireless] [--rtt-us <us>] [--bandwidth-mbps <mbps>] [--sock-dir <dir>] [--state-dir <dir>] [--json]"
+    );
+    println!(
         "  srx-llm serve-verify --gguf <path> --spec-sock <path> [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>]"
     );
     println!(
@@ -3775,7 +3778,6 @@ mod serve_impl {
     }
 }
 
-#[cfg(any(all(feature = "local-infer", unix), test))]
 fn parse_strict_kv_quant_flag(args: &[String]) -> Result<Option<srx_llm::KvQuantMode>, String> {
     match parse_flag_val(args, "--kv-quant")? {
         Some(raw) => {
@@ -5470,6 +5472,181 @@ fn run_spec_run(_args: &[String]) -> Result<(), String> {
     Err("spec-run requires a Unix build with feature local-infer".to_owned())
 }
 
+fn run_pipe_plan(args: &[String]) -> Result<(), String> {
+    use srx_llm::{
+        FleetPipelineOptions, KvQuantMode, build_fleet_pipeline_plan, parse_fleet_node_spec,
+        parse_gguf_header,
+    };
+    use srx_proto::{DonorProfile, MeshTrustTier, WiredLinkMetrics};
+    use std::path::Path;
+
+    let gguf_raw =
+        parse_flag_val(args, "--gguf")?.ok_or_else(|| "missing required --gguf".to_owned())?;
+    reject_cli_control(gguf_raw, "--gguf")?;
+    if gguf_raw.is_empty() {
+        return Err("--gguf must not be empty".to_owned());
+    }
+
+    let mut nodes = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--node" {
+            let Some(val) = args.get(i + 1) else {
+                return Err("missing value for --node".to_owned());
+            };
+            reject_cli_control(val, "--node")?;
+            nodes.push(parse_fleet_node_spec(val)?);
+            i += 2;
+            continue;
+        }
+        if let Some(val) = args[i].strip_prefix("--node=") {
+            reject_cli_control(val, "--node")?;
+            nodes.push(parse_fleet_node_spec(val)?);
+        }
+        i += 1;
+    }
+
+    let header = parse_gguf_header(Path::new(gguf_raw)).map_err(|e| e.to_string())?;
+    let context_tokens: u32 = match parse_flag_val(args, "--ctx")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--ctx")?;
+            raw.parse::<u32>()
+                .map_err(|_| format!("invalid --ctx '{raw}'"))?
+        }
+        None => header.context_length.unwrap_or(4_096).clamp(1, 4_096),
+    };
+    let kv_quant = parse_strict_kv_quant_flag(args)?.unwrap_or(KvQuantMode::Q8_0);
+    let group_size: u16 = match parse_flag_val(args, "--group-size")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--group-size")?;
+            raw.parse::<u16>()
+                .map_err(|_| format!("invalid --group-size '{raw}'"))?
+        }
+        None => 32,
+    };
+    let egress = match parse_flag_val(args, "--egress")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--egress")?;
+            parse_egress(raw).ok_or_else(|| format!("invalid --egress '{raw}'"))?
+        }
+        None => EgressTier::LanVpnMesh,
+    };
+    let trust_tier = match parse_flag_val(args, "--trust")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--trust")?;
+            match raw.to_ascii_lowercase().as_str() {
+                "personal-fleet" | "personal_fleet" | "personal" => MeshTrustTier::PersonalFleet,
+                "team-peer" | "team_peer" | "team" => MeshTrustTier::TeamPeer,
+                other => {
+                    return Err(format!(
+                        "invalid --trust '{other}': expected 'personal-fleet' or 'team-peer'"
+                    ));
+                }
+            }
+        }
+        None => MeshTrustTier::PersonalFleet,
+    };
+    let donor_profile = match parse_flag_val(args, "--donor-profile")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--donor-profile")?;
+            match raw.to_ascii_lowercase().as_str() {
+                "off" => DonorProfile::Off,
+                "opportunistic" => DonorProfile::Opportunistic,
+                "dedicated" => DonorProfile::Dedicated,
+                other => {
+                    return Err(format!(
+                        "invalid --donor-profile '{other}': expected 'off', 'opportunistic', or 'dedicated'"
+                    ));
+                }
+            }
+        }
+        None => DonorProfile::Dedicated,
+    };
+    let rtt_us: u32 = match parse_flag_val(args, "--rtt-us")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--rtt-us")?;
+            raw.parse::<u32>()
+                .map_err(|_| format!("invalid --rtt-us '{raw}'"))?
+        }
+        None => 500,
+    };
+    let bandwidth_mbps: u32 = match parse_flag_val(args, "--bandwidth-mbps")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--bandwidth-mbps")?;
+            raw.parse::<u32>()
+                .map_err(|_| format!("invalid --bandwidth-mbps '{raw}'"))?
+        }
+        None => 10_000,
+    };
+    let sock_dir = parse_flag_val(args, "--sock-dir")?.unwrap_or("/tmp/srx-pipe");
+    reject_cli_control(sock_dir, "--sock-dir")?;
+    let state_dir = parse_flag_val(args, "--state-dir")?.unwrap_or(".srx/mesh");
+    reject_cli_control(state_dir, "--state-dir")?;
+    let ring = !args.iter().any(|a| a == "--linear");
+    let wired = !args.iter().any(|a| a == "--wireless");
+    let as_json = args.iter().any(|a| a == "--json");
+
+    let plan = build_fleet_pipeline_plan(
+        &header,
+        &nodes,
+        &FleetPipelineOptions {
+            model_path: gguf_raw.to_owned(),
+            context_tokens,
+            kv_quant,
+            group_size,
+            ring,
+            egress,
+            trust_tier,
+            donor_profile,
+            link: WiredLinkMetrics {
+                wired,
+                rtt_us,
+                bandwidth_mbps,
+            },
+            sock_dir: sock_dir.to_owned(),
+            state_dir: state_dir.to_owned(),
+        },
+    )?;
+
+    if as_json {
+        let out = serde_json::to_string_pretty(&plan)
+            .map_err(|e| format!("encode pipe-plan JSON: {e}"))?;
+        println!("{out}");
+    } else {
+        println!(
+            "pipe-plan arch={} quant={} topology={} layers={} ctx={} kv_quant={} all_fit={}",
+            plan.architecture,
+            plan.quant_label,
+            plan.topology,
+            plan.total_layers,
+            plan.context_tokens,
+            plan.kv_quant,
+            plan.all_stages_fit
+        );
+        for s in &plan.stages {
+            println!(
+                "  stage={} node={} role={} layers={}..{} est_mib={} budget_mib={} fits={}",
+                s.stage.stage_index,
+                s.node,
+                s.role,
+                s.stage.start_layer,
+                s.stage.end_layer,
+                s.est_total_mib,
+                s.budget_mib,
+                s.fits
+            );
+            if !s.serve_stage_argv.is_empty() {
+                println!("    serve: {}", s.serve_stage_argv.join(" "));
+            }
+            if !s.mesh_argv.is_empty() {
+                println!("    mesh:  {}", s.mesh_argv.join(" "));
+            }
+        }
+        println!("  run: {}", plan.pipe_run_argv.join(" "));
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -5690,6 +5867,13 @@ async fn main() -> ExitCode {
             }
         },
         "pipe-run" => match run_pipe_run(rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        "pipe-plan" => match run_pipe_plan(rest) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("error: {err}");

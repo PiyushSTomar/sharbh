@@ -3179,11 +3179,14 @@ impl DaemonRuntime {
                     enable_tensor: bool,
                     #[serde(default)]
                     tensor_sock: Option<String>,
+                    #[serde(default)]
+                    spec_sock: Option<String>,
                 }
                 let req = if env.body_bytes.is_empty() {
                     EnableMeshReq {
                         enable_tensor: false,
                         tensor_sock: None,
+                        spec_sock: None,
                     }
                 } else {
                     decode_json::<EnableMeshReq>(&env.body_bytes)?
@@ -3195,6 +3198,10 @@ impl DaemonRuntime {
                 }
                 if let Some(ref raw) = req.tensor_sock {
                     crate::mesh::validate_tensor_sock_path(Path::new(raw))
+                        .map_err(DaemonError::BadRequest)?;
+                }
+                if let Some(ref raw) = req.spec_sock {
+                    crate::mesh::validate_spec_sock_path(Path::new(raw))
                         .map_err(DaemonError::BadRequest)?;
                 }
                 let now_ns = SystemClock.now_ns();
@@ -3228,7 +3235,7 @@ impl DaemonRuntime {
                 if self.worker_sock.exists()
                     && let Some(bin_path) = srx_sys::resolve_helper_bin("srx-mesh")
                 {
-                    let _ = msup.spawn_worker_if_present(
+                    let _ = msup.spawn_worker_with_sockets(
                         &bin_path,
                         &self.config.state_dir.join("mesh-store"),
                         &self.config.state_dir.join("mesh-data"),
@@ -3238,9 +3245,21 @@ impl DaemonRuntime {
                         &allowed_peers_hex,
                         req.enable_tensor,
                         req.tensor_sock.as_deref().map(Path::new),
+                        req.spec_sock.as_deref().map(Path::new),
                     );
                 }
-                encode_json(&resp)
+                let mut out = serde_json::to_value(&resp)
+                    .map_err(|e| DaemonError::Io(format!("encode mesh enable response: {e}")))?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert(
+                        "spec_sock".to_owned(),
+                        match req.spec_sock {
+                            Some(s) => serde_json::Value::String(s),
+                            None => serde_json::Value::Null,
+                        },
+                    );
+                }
+                encode_json(&out)
             }
             rpc_kind::CMD_MESH_DISABLE => {
                 if plane == SocketPlane::Worker {

@@ -36,6 +36,8 @@ pub enum MeshCommand {
         #[arg(long)]
         tensor_sock: Option<PathBuf>,
         #[arg(long)]
+        spec_sock: Option<PathBuf>,
+        #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
@@ -229,6 +231,7 @@ pub fn cmd_mesh(cmd: MeshCommand) -> Result<(), String> {
         MeshCommand::Enable {
             enable_tensor,
             tensor_sock,
+            spec_sock,
             state_dir,
             json,
         } => {
@@ -236,16 +239,21 @@ pub fn cmd_mesh(cmd: MeshCommand) -> Result<(), String> {
                 return Err("--tensor-sock requires --enable-tensor".to_owned());
             }
             let dir = state_dir.unwrap_or_else(default_state_dir);
-            let resp: serde_json::Value = if enable_tensor {
+            let resp: serde_json::Value = if enable_tensor || spec_sock.is_some() {
                 let payload = serde_json::json!({
-                    "enable_tensor": true,
+                    "enable_tensor": enable_tensor,
                     "tensor_sock": tensor_sock.as_ref().map(|p| p.to_string_lossy().into_owned()),
+                    "spec_sock": spec_sock.as_ref().map(|p| p.to_string_lossy().into_owned()),
                 });
                 rpc_call(&dir, SocketPlane::Client, CMD_MESH_ENABLE, &payload)?
             } else {
                 rpc_call_empty(&dir, SocketPlane::Client, CMD_MESH_ENABLE)?
             };
-            emit_json_or_text(&resp, json, "compute mesh enabled")
+            let text = match spec_sock {
+                Some(ref p) => format!("compute mesh enabled (spec_sock={})", p.display()),
+                None => "compute mesh enabled".to_owned(),
+            };
+            emit_json_or_text(&resp, json, &text)
         }
         MeshCommand::Disable { state_dir, json } => {
             let dir = state_dir.unwrap_or_else(default_state_dir);

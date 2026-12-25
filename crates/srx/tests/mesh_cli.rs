@@ -77,6 +77,7 @@ fn mesh_setup_json_and_help_surfaces_match_contract() -> Result<(), String> {
     let enable_text = String::from_utf8_lossy(&enable_help.stdout);
     assert!(enable_text.contains("--enable-tensor"));
     assert!(enable_text.contains("--tensor-sock"));
+    assert!(enable_text.contains("--spec-sock"));
     Ok(())
 }
 
@@ -288,6 +289,10 @@ fn mesh_cli_live_uds_roundtrip_all_subcommands() -> Result<(), String> {
     };
 
     assert_eq!(run(&["mesh", "enable"])?["enabled"], true);
+    assert_eq!(
+        run(&["mesh", "enable", "--spec-sock", "/tmp/srx-spec.sock"])?["enabled"],
+        true
+    );
     assert_eq!(run(&["mesh", "status"])?["paired_peers"], 1);
     assert_eq!(
         run(&["mesh", "peers"])?["peers"][0]["peer_short_id"],

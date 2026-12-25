@@ -159,6 +159,20 @@ pub fn validate_tensor_sock_path(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Validates that an optional `--spec-sock` path is clean and not a symlink.
+pub fn validate_spec_sock_path(path: &Path) -> Result<(), String> {
+    validate_clean_abs_or_rel_path(path, "spec_sock")?;
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && meta.file_type().is_symlink()
+    {
+        return Err(format!(
+            "spec_sock must not be a symlink: {}",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
 fn is_valid_peer_hex(raw: &str) -> bool {
     if raw.len() != 64 || !raw.is_ascii() {
         return false;
@@ -577,6 +591,35 @@ impl MeshSupervisor {
         enable_tensor: bool,
         tensor_sock: Option<&Path>,
     ) -> Result<bool, String> {
+        self.spawn_worker_with_sockets(
+            bin_path,
+            store_dir,
+            data_dir,
+            staging_dir,
+            worker_sock,
+            egress,
+            allowed_peers_hex,
+            enable_tensor,
+            tensor_sock,
+            None,
+        )
+    }
+
+    /// Spawns `srx-mesh` with optional `--tensor-sock` and `--spec-sock` worker sockets.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_worker_with_sockets(
+        &mut self,
+        bin_path: &Path,
+        store_dir: &Path,
+        data_dir: &Path,
+        staging_dir: &Path,
+        worker_sock: &Path,
+        egress: EgressTier,
+        allowed_peers_hex: &[String],
+        enable_tensor: bool,
+        tensor_sock: Option<&Path>,
+        spec_sock: Option<&Path>,
+    ) -> Result<bool, String> {
         if egress == EgressTier::AirgapLocal {
             self.stop_worker();
             return Err("compute mesh blocked under AirgapLocal (Cedar inv-15a)".to_owned());
@@ -591,6 +634,9 @@ impl MeshSupervisor {
         validate_clean_abs_or_rel_path(worker_sock, "worker_sock")?;
         if let Some(ts) = tensor_sock {
             validate_tensor_sock_path(ts)?;
+        }
+        if let Some(ss) = spec_sock {
+            validate_spec_sock_path(ss)?;
         }
         if allowed_peers_hex.len() > MAX_ALLOWED_MESH_PEERS {
             return Err(format!(
@@ -667,6 +713,9 @@ impl MeshSupervisor {
             if let Some(ts) = tensor_sock {
                 cmd.args(["--tensor-sock"]).arg(ts);
             }
+        }
+        if let Some(ss) = spec_sock {
+            cmd.args(["--spec-sock"]).arg(ss);
         }
         cmd.stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

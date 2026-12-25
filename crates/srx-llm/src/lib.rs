@@ -87,12 +87,13 @@ pub use lease::{
     estimate_max_request_cost_micros,
 };
 pub use pipeline::{
-    ACTIVATION_WIRE_HEADER_LEN, FINAL_LOGITS_HEADER_LEN, MAX_ACTIVATION_WIRE_BYTES,
+    ACTIVATION_WIRE_HEADER_LEN, FINAL_LOGITS_HEADER_LEN, FleetNodeSpec, FleetPipelineOptions,
+    FleetPipelinePlan, FleetStageAssignment, MAX_ACTIVATION_WIRE_BYTES, MAX_FLEET_PIPELINE_NODES,
     PipelineRejectReason, QuantizedActivationBlock, SRXT_HEADER_LEN, SRXT_MAGIC, SRXT_VERSION,
-    SrxtFrame, SrxtFrameKind, check_wired_pipeline_gate, decode_final_logits_wire,
-    decode_quantized_activation_wire, dequantize_activation_group_i8, encode_final_logits_wire,
-    encode_quantized_activation_wire, plan_pipeline_stages, quantize_activation_group_i8,
-    read_srxt_frame, write_srxt_frame,
+    SrxtFrame, SrxtFrameKind, build_fleet_pipeline_plan, check_wired_pipeline_gate,
+    decode_final_logits_wire, decode_quantized_activation_wire, dequantize_activation_group_i8,
+    encode_final_logits_wire, encode_quantized_activation_wire, parse_fleet_node_spec,
+    plan_pipeline_stages, quantize_activation_group_i8, read_srxt_frame, write_srxt_frame,
 };
 pub use pool::{
     ACCOUNT_ID_DOMAIN, DEFAULT_REFRESH_TIMEOUT_MS, MAX_ACCOUNTS_PER_PROVIDER,

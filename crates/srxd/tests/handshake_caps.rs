@@ -780,6 +780,28 @@ fn mesh_supervisor_blocks_local_origin_spoofed_hb_flag_injection_and_hardlinks()
             )
             .is_err()
         );
+        let sym_spec = root.join("sym-spec.sock");
+        std::os::unix::fs::symlink(root.join("target-spec.sock"), &sym_spec)
+            .map_err(|e| e.to_string())?;
+        assert!(srxd::mesh::validate_spec_sock_path(&sym_spec).is_err());
+        assert!(
+            srxd::mesh::validate_spec_sock_path(std::path::Path::new("../escape.sock")).is_err()
+        );
+        assert!(
+            sup.spawn_worker_with_sockets(
+                &fake_bin,
+                &store_dir,
+                &data_dir,
+                &staging,
+                &root.join("w.sock"),
+                EgressTier::LanVpnMesh,
+                &[],
+                false,
+                None,
+                Some(&sym_spec),
+            )
+            .is_err()
+        );
 
         // Hardlinked staged blob (nlink > 1) rejected before entering verified_dir.
         let hl_payload = b"hardlinked-blob-bytes";

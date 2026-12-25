@@ -3057,3 +3057,247 @@ fn spec_run_serve_verify_matches_full_target_and_supports_failover()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn fleet_pipeline_planner_splits_by_capacity_and_enforces_wired_gates() -> Result<(), String> {
+    use srx_llm::{
+        FleetPipelineOptions, GgufHeaderSummary, KvQuantMode, build_fleet_pipeline_plan,
+        parse_fleet_node_spec,
+    };
+    use srx_proto::{DonorProfile, EgressTier, MeshTrustTier, WiredLinkMetrics};
+
+    let header = GgufHeaderSummary {
+        version: 3,
+        tensor_count: 100,
+        file_size_bytes: 12 * 1024 * 1024 * 1024,
+        architecture: "qwen3moe".to_owned(),
+        name: Some("test-moe".to_owned()),
+        file_type: Some(7),
+        quant_label: "Q8_0".to_owned(),
+        block_count: Some(6),
+        embedding_length: Some(2048),
+        head_count: Some(16),
+        head_count_kv: Some(4),
+        key_length: Some(128),
+        context_length: Some(32_768),
+        sliding_window: None,
+        expert_count: Some(32),
+        expert_used_count: Some(4),
+    };
+    let nodes = vec![
+        parse_fleet_node_spec("coord:8192:metal")?,
+        parse_fleet_node_spec("donor1:16384:metal")?,
+        parse_fleet_node_spec("donor2:8192")?,
+    ];
+    assert_eq!(nodes[2].device, "cpu");
+    let opts = FleetPipelineOptions {
+        model_path: "/models/test.gguf".to_owned(),
+        context_tokens: 4096,
+        kv_quant: KvQuantMode::Q8_0,
+        group_size: 32,
+        ring: true,
+        egress: EgressTier::LanVpnMesh,
+        trust_tier: MeshTrustTier::PersonalFleet,
+        donor_profile: DonorProfile::Dedicated,
+        link: WiredLinkMetrics {
+            wired: true,
+            rtt_us: 500,
+            bandwidth_mbps: 10_000,
+        },
+        sock_dir: "/tmp/srx-plan".to_owned(),
+        state_dir: ".srx/mesh".to_owned(),
+    };
+
+    let plan = build_fleet_pipeline_plan(&header, &nodes, &opts)?;
+    assert_eq!(plan.topology, "ring");
+    assert_eq!(plan.total_layers, 6);
+    assert_eq!(plan.stages.len(), 3);
+    assert_eq!(
+        plan.stages.iter().map(|s| s.layer_count).sum::<u16>(),
+        plan.total_layers
+    );
+    assert!(plan.stages[0].stage.owns_lm_head);
+    assert!(!plan.stages[1].stage.owns_lm_head);
+    assert!(!plan.stages[2].stage.owns_lm_head);
+    assert!(plan.all_stages_fit);
+    assert!(plan.pipe_run_argv.iter().any(|a| a == "--ring"));
+    let header_12 = GgufHeaderSummary {
+        block_count: Some(12),
+        ..header.clone()
+    };
+    let plan_12 = build_fleet_pipeline_plan(&header_12, &nodes, &opts)?;
+    assert_eq!(
+        plan_12
+            .stages
+            .iter()
+            .map(|s| s.layer_count)
+            .collect::<Vec<_>>(),
+        vec![3, 6, 3]
+    );
+    assert!(
+        plan.stages[1]
+            .serve_stage_argv
+            .iter()
+            .any(|a| a == "serve-stage")
+    );
+    assert!(
+        plan.stages[0]
+            .mesh_argv
+            .iter()
+            .any(|a| a == "--tensor-proxy")
+    );
+
+    // Fail-closed gate rejections.
+    assert!(
+        build_fleet_pipeline_plan(
+            &header,
+            &nodes,
+            &FleetPipelineOptions {
+                egress: EgressTier::AirgapLocal,
+                ..opts.clone()
+            }
+        )
+        .is_err()
+    );
+    assert!(
+        build_fleet_pipeline_plan(
+            &header,
+            &nodes,
+            &FleetPipelineOptions {
+                trust_tier: MeshTrustTier::TeamPeer,
+                ..opts.clone()
+            }
+        )
+        .is_err()
+    );
+    assert!(
+        build_fleet_pipeline_plan(
+            &header,
+            &nodes,
+            &FleetPipelineOptions {
+                donor_profile: DonorProfile::Opportunistic,
+                ..opts.clone()
+            }
+        )
+        .is_err()
+    );
+    assert!(
+        build_fleet_pipeline_plan(
+            &header,
+            &nodes,
+            &FleetPipelineOptions {
+                link: WiredLinkMetrics {
+                    wired: false,
+                    rtt_us: 500,
+                    bandwidth_mbps: 10_000,
+                },
+                ..opts.clone()
+            }
+        )
+        .is_err()
+    );
+    assert!(
+        build_fleet_pipeline_plan(
+            &header,
+            &nodes,
+            &FleetPipelineOptions {
+                link: WiredLinkMetrics {
+                    wired: true,
+                    rtt_us: 3_000,
+                    bandwidth_mbps: 10_000,
+                },
+                ..opts.clone()
+            }
+        )
+        .is_err()
+    );
+    assert!(
+        build_fleet_pipeline_plan(
+            &header,
+            &nodes,
+            &FleetPipelineOptions {
+                link: WiredLinkMetrics {
+                    wired: true,
+                    rtt_us: 500,
+                    bandwidth_mbps: 1_000,
+                },
+                ..opts.clone()
+            }
+        )
+        .is_err()
+    );
+    assert!(build_fleet_pipeline_plan(&header, &nodes[..1], &opts).is_err());
+    assert!(parse_fleet_node_spec("bad name:1024").is_err());
+    assert!(parse_fleet_node_spec("a:0").is_err());
+    assert!(parse_fleet_node_spec("a:1024:cuda").is_err());
+    Ok(())
+}
+
+#[cfg(all(feature = "local-infer", unix))]
+#[test]
+fn pipe_plan_cli_binary_emits_ring_plan_and_rejects_invalid_gates()
+-> Result<(), Box<dyn std::error::Error>> {
+    let gguf_bytes = build_synthetic_qwen3moe_gguf_with_tokenizer(6, true)?;
+    let dir = std::path::PathBuf::from(format!(
+        "/tmp/srx-pp-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() % 1_000_000_000)
+    ));
+    std::fs::create_dir_all(&dir)?;
+    let gguf_path = dir.join("model.gguf");
+    std::fs::write(&gguf_path, &gguf_bytes)?;
+
+    let bin = env!("CARGO_BIN_EXE_srx-llm");
+    let ok = std::process::Command::new(bin)
+        .args(["pipe-plan", "--gguf"])
+        .arg(&gguf_path)
+        .args([
+            "--node",
+            "coord:8192:metal",
+            "--node",
+            "donor1:16384:metal",
+            "--node",
+            "donor2:8192:cpu",
+            "--ctx",
+            "64",
+            "--kv-quant",
+            "q8_0",
+            "--json",
+        ])
+        .output()?;
+    if !ok.status.success() {
+        return Err(format!(
+            "pipe-plan failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&ok.stdout),
+            String::from_utf8_lossy(&ok.stderr)
+        )
+        .into());
+    }
+    let val: serde_json::Value = serde_json::from_slice(&ok.stdout)?;
+    assert_eq!(val["topology"], "ring");
+    assert_eq!(val["total_layers"], 6);
+    assert_eq!(val["all_stages_fit"], true);
+    assert_eq!(val["stages"].as_array().map(Vec::len), Some(3));
+
+    for bad_args in [
+        vec!["--egress", "airgap-local"],
+        vec!["--trust", "team-peer"],
+        vec!["--donor-profile", "opportunistic"],
+        vec!["--wireless"],
+        vec!["--rtt-us", "3000"],
+        vec!["--bandwidth-mbps", "1000"],
+    ] {
+        let out = std::process::Command::new(bin)
+            .args(["pipe-plan", "--gguf"])
+            .arg(&gguf_path)
+            .args(["--node", "a:4096", "--node", "b:4096"])
+            .args(&bad_args)
+            .output()?;
+        assert!(!out.status.success(), "expected failure for {bad_args:?}");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
