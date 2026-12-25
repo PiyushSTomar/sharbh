@@ -874,6 +874,21 @@ pub fn check_version_consistency(repo_root: &Path) -> Result<Vec<String>, String
         }
     }
 
+    let font_manifest = repo_root.join("brand/fonts/sharbh/MANIFEST.toml");
+    if font_manifest.is_file() {
+        let text = fs::read_to_string(&font_manifest)
+            .map_err(|e| format!("Cannot read brand/fonts/sharbh/MANIFEST.toml: {e}"))?;
+        match parse_top_level_toml_string_field(&text, "version") {
+            Some(found) if found == expected => {}
+            Some(found) => errors.push(format!(
+                "brand/fonts/sharbh/MANIFEST.toml version '{found}' does not match VERSION '{expected}'. Run 'cargo xtask font sync-manifest'."
+            )),
+            None => errors.push(
+                "brand/fonts/sharbh/MANIFEST.toml missing top-level version field.".to_owned(),
+            ),
+        }
+    }
+
     if !is_pre_ade_version(&current)
         && repo_root.join("plan").is_dir()
         && let Err(msg) = check_usable_ade_gate(repo_root, &current)
@@ -882,6 +897,28 @@ pub fn check_version_consistency(repo_root: &Path) -> Result<Vec<String>, String
     }
 
     Ok(errors)
+}
+
+fn parse_top_level_toml_string_field(text: &str, key: &str) -> Option<String> {
+    for raw in text.lines() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if trimmed.starts_with('[') {
+            return None;
+        }
+        if let Some((lhs, rhs)) = trimmed.split_once('=')
+            && lhs.trim() == key
+        {
+            let val = rhs.trim();
+            if val.len() >= 2 && val.starts_with('"') && val.ends_with('"') {
+                return Some(val[1..val.len() - 1].to_owned());
+            }
+            return None;
+        }
+    }
+    None
 }
 
 fn sync_extra_version_files(repo_root: &Path, version: &str) -> Result<(), String> {
@@ -3797,5 +3834,38 @@ mod attack_proof_tests {
         let (capped, trunc_over) = drain_bounded_stream(std::io::Cursor::new(b"v0.1.0-extra"), 6);
         assert_eq!(capped, b"v0.1.0");
         assert!(trunc_over);
+    }
+
+    #[test]
+    fn version_check_guards_font_manifest_top_level_version()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = temp_test_dir("font-manifest-ver");
+        let manifest_path = dir.join("brand/fonts/sharbh/MANIFEST.toml");
+        if let Some(parent) = manifest_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(dir.join("VERSION"), "0.0.1\n")?;
+        fs::write(
+            &manifest_path,
+            "schema_version = 1\nversion = \"0.0.1\"\n\n[[fonts]]\nversion = \"9.9.9\"\n",
+        )?;
+        let ok_errs = super::check_version_consistency(&dir)?;
+        assert!(ok_errs.is_empty(), "unexpected errors: {ok_errs:?}");
+
+        fs::write(
+            &manifest_path,
+            "schema_version = 1\nversion = \"0.1.0-alpha.1\"\n\n[[fonts]]\nfile = \"a.ttf\"\n",
+        )?;
+        let drift_errs = super::check_version_consistency(&dir)?;
+        assert!(
+            drift_errs
+                .iter()
+                .any(|e| e.contains("brand/fonts/sharbh/MANIFEST.toml")
+                    && e.contains("0.1.0-alpha.1")),
+            "expected font manifest drift error, got: {drift_errs:?}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

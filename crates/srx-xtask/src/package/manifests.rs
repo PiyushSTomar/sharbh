@@ -1082,10 +1082,7 @@ mod tests {
 
     #[test]
     fn resolve_release_tag_and_channel_support_checkpoint_tags() {
-        assert_eq!(
-            resolve_release_tag("0.0.1", Some("v0.0.1-r1")),
-            "v0.0.1-r1"
-        );
+        assert_eq!(resolve_release_tag("0.0.1", Some("v0.0.1-r1")), "v0.0.1-r1");
         assert_eq!(resolve_release_tag("0.0.1", Some("  ")), "v0.0.1");
         assert_eq!(resolve_release_tag("0.0.1", Some("0.0.1-r1")), "v0.0.1");
         assert_eq!(
