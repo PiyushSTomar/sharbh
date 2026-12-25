@@ -938,7 +938,14 @@ mod override_catalog_tests {
         long_ttl.expires_ns = long_ttl.issued_ns + srx_policy::MAX_PRICING_RATE_CARD_TTL_NS + 1;
         assert!(OverrideModelCatalog::new(StaticModelCatalog::new(), long_ttl).is_err());
 
-        for bad_scope in ["", " acme", "acme ", "ac\u{202E}me", "ac\x00me"] {
+        for bad_scope in [
+            "",
+            " acme",
+            "acme ",
+            "acme corp",
+            "ac\u{202E}me",
+            "ac\x00me",
+        ] {
             let mut card = sample_card(true, 1_000_000);
             card.org_scope = bad_scope.to_owned();
             assert!(
@@ -947,7 +954,7 @@ mod override_catalog_tests {
             );
         }
 
-        for bad_model in ["", " gpt-5", "gpt-5 ", "gpt\u{202E}5", "gpt\x075"] {
+        for bad_model in ["", " gpt-5", "gpt-5 ", "gpt 5", "gpt\u{202E}5", "gpt\x075"] {
             let mut card = sample_card(true, 1_000_000);
             card.overrides.insert(
                 bad_model.to_owned(),
@@ -961,6 +968,15 @@ mod override_catalog_tests {
                 "expected invalid model_id '{bad_model:?}' to fail"
             );
         }
+
+        let high_in = sample_card(true, srx_policy::MAX_PRICING_RATE_MICRO_USD_PER_MTOK + 1);
+        assert!(OverrideModelCatalog::new(StaticModelCatalog::new(), high_in).is_err());
+
+        let mut high_out = sample_card(true, 1_000_000);
+        if let Some(entry) = high_out.overrides.get_mut("gpt-5") {
+            entry.output_micro_usd_per_mtok = srx_policy::MAX_PRICING_RATE_MICRO_USD_PER_MTOK + 1;
+        }
+        assert!(OverrideModelCatalog::new(StaticModelCatalog::new(), high_out).is_err());
     }
 
     #[test]

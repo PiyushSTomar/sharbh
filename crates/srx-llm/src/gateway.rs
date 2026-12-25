@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 const MAX_SCALAR_HEADER_BYTES: usize = 128;
+const MAX_ROUTE_ATTESTATION_HEADER_BYTES: usize = 8_192;
 const MAX_ATTESTATION_HEADER_BYTES: usize = 8 * 1024;
 
 fn is_unsafe_header_value(raw: &str, max_bytes: usize) -> bool {
@@ -213,6 +214,30 @@ impl GatewayAttestationVerifier {
             }
             return Ok(None);
         };
+        if raw.is_empty()
+            || raw.len() > MAX_ROUTE_ATTESTATION_HEADER_BYTES
+            || raw.chars().any(|c| {
+                c.is_whitespace()
+                    || c.is_control()
+                    || matches!(
+                        c,
+                        '\u{061C}'
+                            | '\u{200E}'
+                            | '\u{200F}'
+                            | '\u{202A}'..='\u{202E}'
+                            | '\u{2066}'..='\u{2069}'
+                    )
+            })
+        {
+            return Err(LlmError::RouteAttestationInvalid {
+                detail: "invalid or oversized x-srx-route-attestation header".to_owned(),
+            });
+        }
+        if self.trusted_keys.is_empty() {
+            return Err(LlmError::RouteAttestationInvalid {
+                detail: "no trusted gateway attestation keys configured".to_owned(),
+            });
+        }
         let verified = srx_policy::verify_route_attestation_header(
             raw,
             &self.trusted_keys,
@@ -270,5 +295,39 @@ pub fn evaluate_canary_response(
         expected_sha256: spec.expected_canonical_sha256.clone(),
         actual_sha256,
         checked_utc_secs,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gateway_attestation_verifier_rejects_malformed_and_unpinned_headers() {
+        let empty_verifier = GatewayAttestationVerifier::new();
+        assert!(matches!(
+            empty_verifier.verify_header(Some("abc"), None),
+            Err(LlmError::RouteAttestationInvalid { .. })
+        ));
+
+        let verifier = GatewayAttestationVerifier::new().with_trusted_key("k1", "aa".repeat(32));
+        assert!(matches!(
+            verifier.verify_header(Some(""), None),
+            Err(LlmError::RouteAttestationInvalid { .. })
+        ));
+        let oversized = "a".repeat(MAX_ROUTE_ATTESTATION_HEADER_BYTES + 1);
+        assert!(matches!(
+            verifier.verify_header(Some(&oversized), None),
+            Err(LlmError::RouteAttestationInvalid { .. })
+        ));
+        for bad in ["a b", "a\nb", "a\u{202e}b", "a\u{0007}b"] {
+            assert!(
+                matches!(
+                    verifier.verify_header(Some(bad), None),
+                    Err(LlmError::RouteAttestationInvalid { .. })
+                ),
+                "expected rejection for header {bad:?}"
+            );
+        }
     }
 }
