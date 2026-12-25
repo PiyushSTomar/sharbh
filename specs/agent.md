@@ -1204,3 +1204,5 @@ pub trait ForgeProvider: Send + Sync + 'static {
 | [`2411.01076v4`](https://arxiv.org/abs/2411.01076v4) | `threat` | [decoding](../research/decoding.md) | Speculative token counts leak prompts; pad frames and aggregate counts across remote `srx-llm` streams. |
 | [`2507.09089v2`](https://arxiv.org/abs/2507.09089v2) | `counterpoint` | [agents](../research/agents.md) | AI slowed experienced maintainers by 19%; track wall-clock task time and keep fast manual paths. |
 | [`2506.22776v1`](https://arxiv.org/abs/2506.22776v1) | `counterpoint` | [decoding](../research/decoding.md) | Quantized code models often beat full-precision robustness; evaluate both accuracy and robustness in `srx-llm`. |
+| [`10.1145/3695053.3730999`](https://doi.org/10.1145/3695053.3730999) | `adopt` | [decoding](../research/decoding.md) | WindServe dynamic phase scheduling grounds adaptive prefill and decode backpressure inside `srx-llm`. |
+| [`10.18653/v1/2024.acl-long.431`](https://doi.org/10.18653/v1/2024.acl-long.431) | `adopt` | [memory](../research/memory.md) | DraCo dataflow context graphs supplement `srx-index` lexical lookup for cross-file prompt retrieval. |

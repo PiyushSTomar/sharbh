@@ -1,5 +1,5 @@
 schema: sharbh.research-catalog/v1
-updated: 2026-12-24
+updated: 2026-12-25
 domains:
   - slug: agents
     title: Coding Agents and ADE Benchmarks
@@ -568,6 +568,20 @@ swept:
     admitted: 12
     rejected: 0
     notes: "Batch 22: counterpoint-floor sweep across all 12 domains to reach >=3 counterpoints and >=19 papers per domain"
+  - from: 2015-01-01
+    to: 2026-12-25
+    run: 2026-12-25
+    battery: targeted
+    domains:
+      - crdt
+      - decoding
+      - memory
+      - orchestration
+      - terminal
+    hits_evaluated: 18
+    admitted: 5
+    rejected: 0
+    notes: "Batch 23: peer-reviewed DOI sweep across 5 pr=8 domains to reach >=20 papers and >=9 peer-reviewed per domain"
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -13161,6 +13175,221 @@ papers:
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-24
+  - canonical_id: doi:10.1145/3133933
+    pinned_id: 10.1145/3133933
+    channel: doi
+    title: Verifying strong eventual consistency in distributed systems
+    authors:
+      - Victor B. F. Gomes
+      - Martin Kleppmann
+      - Dominic P. Mulligan
+      - Alastair R. Beresford
+    published: 2017-10-12
+    venue: Proceedings of the ACM on Programming Languages
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3133933
+    pdf_url: null
+    doi: 10.1145/3133933
+    code_url: null
+    domain: crdt
+    subdomain: formal-verification
+    sharbh_components:
+      - srx-collab
+      - srx-verify
+    target_artifacts:
+      - specs/collab.md
+    relation: validate
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Presents an Isabelle/HOL framework with an axiomatic network model and proves strong eventual consistency for three CRDT algorithms.
+    claims:
+      - id: C1
+        claim: Formal CRDT convergence proofs require an explicit axiomatic network model to avoid errors from prior mechanized proofs.
+        evidence: "OOPSLA 2017 Isabelle/HOL proofs cover RGA, OR-Set, and Increment-Decrement Counter under all network behaviors."
+        sharbh_implication: Ground `srx-collab` CRDT property tests and convergence checks on explicit message reorder and drop network models.
+        target_artifact: specs/collab.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: doi:10.1145/3695053.3730999
+    pinned_id: 10.1145/3695053.3730999
+    channel: doi
+    title: "WindServe: Efficient Phase-Disaggregated LLM Serving with Stream-based Dynamic Scheduling"
+    authors:
+      - Jingqi Feng
+      - Yukai Huang
+      - Rui Zhang
+      - Sicheng Liang
+      - Ming Yan
+      - Jie Wu
+    published: 2025-06-21
+    venue: Proceedings of the 52nd Annual International Symposium on Computer Architecture
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3695053.3730999
+    pdf_url: null
+    doi: 10.1145/3695053.3730999
+    code_url: null
+    domain: decoding
+    subdomain: serving-schedulers
+    sharbh_components:
+      - srx-llm
+      - srx-daemon
+    target_artifacts:
+      - specs/agent.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Proposes stream-based dynamic scheduling for phase-disaggregated LLM servers to remove imbalance from static prefill and decode splits.
+    claims:
+      - id: C1
+        claim: Coarse static disaggregation of prefill and decode phases leaves compute resources imbalanced and creates performance bottlenecks.
+        evidence: ISCA 2025 analyzes interference between compute-bound prefill and memory-bound decode phases under static placement.
+        sharbh_implication: Keep `srx-llm` local router backpressure and queue policies dynamic across prompt prefill and token decode workloads.
+        target_artifact: specs/agent.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: doi:10.18653/v1/2024.acl-long.431
+    pinned_id: 10.18653/v1/2024.acl-long.431
+    channel: doi
+    title: Dataflow-Guided Retrieval Augmentation for Repository-Level Code Completion
+    authors:
+      - Wei Cheng
+      - Yuhan Wu
+      - Wei Hu
+    published: 2024-01-01
+    venue: "Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2024.acl-long.431
+    pdf_url: null
+    doi: 10.18653/v1/2024.acl-long.431
+    code_url: null
+    domain: memory
+    subdomain: code-retrieval
+    sharbh_components:
+      - srx-agent
+      - srx-index
+    target_artifacts:
+      - specs/agent.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Builds a repository context graph from extended dataflow analysis to retrieve cross-file context for code completion prompts.
+    claims:
+      - id: C1
+        claim: Dataflow-guided repository context graphs outperform import-only and text-similarity retrieval for cross-file code completion.
+        evidence: ACL 2024 evaluation on ReccEval reports 3.43% higher exact match and 3.27% higher identifier F1 on average.
+        sharbh_implication: Supplement `srx-index` lexical lookup with AST and dataflow symbol edges when assembling `srx-agent` prompt context.
+        target_artifact: specs/agent.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: doi:10.1145/2741948.2741964
+    pinned_id: 10.1145/2741948.2741964
+    channel: doi
+    title: Large-scale cluster management at Google with Borg
+    authors:
+      - Abhishek Verma
+      - Luis Pedrosa
+      - Madhukar Korupolu
+      - David Oppenheimer
+      - Eric Tune
+      - John Wilkes
+    published: 2015-04-17
+    venue: Proceedings of the Tenth European Conference on Computer Systems
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/2741948.2741964
+    pdf_url: null
+    doi: 10.1145/2741948.2741964
+    code_url: null
+    domain: orchestration
+    subdomain: cluster-schedulers
+    sharbh_components:
+      - srx-daemon
+      - srx-compute
+    target_artifacts:
+      - specs/kernel.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "Summarizes Google Borg architecture, admission control, task packing, failure recovery, and declarative job specifications over one decade."
+    claims:
+      - id: C1
+        claim: "Admission control, task packing, and failure-domain scheduling improve cluster utilization and fault recovery together."
+        evidence: EuroSys 2015 analyzes production Borg clusters that run hundreds of thousands of jobs across tens of thousands of machines.
+        sharbh_implication: "Ground `srx-daemon` task placement budgets, health checks, and declarative job records in Borg baseline trade-offs."
+        target_artifact: specs/kernel.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: doi:10.1109/saner60148.2024.00048
+    pinned_id: 10.1109/saner60148.2024.00048
+    channel: doi
+    title: Shrec:a Sre Behaviour Knowledge Graph Model for Shell Command Recommendations
+    authors:
+      - Andrea Tonon
+      - Bora Caglayan
+      - MingXue Wang
+      - Peng Hu
+      - Fei Shen
+      - Puchao Zhang
+    published: 2024-03-12
+    venue: "2024 IEEE International Conference on Software Analysis, Evolution and Reengineering (SANER)"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/saner60148.2024.00048
+    pdf_url: null
+    doi: 10.1109/saner60148.2024.00048
+    code_url: null
+    domain: terminal
+    subdomain: shell-assistance
+    sharbh_components:
+      - srx-pty
+      - srx-store
+    target_artifacts:
+      - specs/pty.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Extracts an operator behavior knowledge graph from historical shell operations to recommend complex shell commands in real time.
+    claims:
+      - id: C1
+        claim: Behavior graphs built from historical shell sessions help operators recall and reuse long parameterized commands.
+        evidence: SANER 2024 empirical study evaluates SHREC on real industrial shell command logs from site reliability engineers.
+        sharbh_implication: Model local `srx-pty` command history as a structured sequence graph for offline privacy-safe command suggestions.
+        target_artifact: specs/pty.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
 rejected:
   - canonical_id: arxiv:2612.26821
     title: "Triptych: Benchmarking LLM Agents on RTL Bugs with Linked Root Causes, Assertions, and Stimuli"

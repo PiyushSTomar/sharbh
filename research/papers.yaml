@@ -1227,6 +1227,31 @@
   relation: adopt
   sharbh_components: "srx-kernel, EGM, Refinery"
   summary: Tricorder integrates low-noise static analyzers into code review with feedback loops that suppress unhelpful warnings automatically.
+- id: 10.1145/2741948.2741964
+  canonical_id: doi:10.1145/2741948.2741964
+  channel: doi
+  title: Large-scale cluster management at Google with Borg
+  authors:
+    - Abhishek Verma
+    - Luis Pedrosa
+    - Madhukar Korupolu
+    - David Oppenheimer
+    - Eric Tune
+    - John Wilkes
+  published: 2015-04-17
+  venue: Proceedings of the Tenth European Conference on Computer Systems
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/2741948.2741964
+  pdf_url: null
+  doi: 10.1145/2741948.2741964
+  domain: orchestration
+  subdomain: cluster-schedulers
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-daemon, srx-compute"
+  summary: "Summarizes Google Borg architecture, admission control, task packing, failure recovery, and declarative job specifications over one decade."
 - id: 10.1145/2465351.2465386
   canonical_id: doi:10.1145/2465351.2465386
   channel: doi
@@ -2883,6 +2908,28 @@
   relation: threat
   sharbh_components: "srx-agent, srx-llm"
   summary: Finds large language model accuracy drops sharply when relevant information sits in the middle of long input contexts.
+- id: 10.18653/v1/2024.acl-long.431
+  canonical_id: doi:10.18653/v1/2024.acl-long.431
+  channel: doi
+  title: Dataflow-Guided Retrieval Augmentation for Repository-Level Code Completion
+  authors:
+    - Wei Cheng
+    - Yuhan Wu
+    - Wei Hu
+  published: 2024-01-01
+  venue: "Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/v1/2024.acl-long.431
+  pdf_url: null
+  doi: 10.18653/v1/2024.acl-long.431
+  domain: memory
+  subdomain: code-retrieval
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-agent, srx-index"
+  summary: Builds a repository context graph from extended dataflow analysis to retrieve cross-file context for code completion prompts.
 - id: 2310.08560v2
   canonical_id: arxiv:2310.08560
   channel: arxiv
@@ -3239,6 +3286,31 @@
   relation: counterpoint
   sharbh_components: srx-llm
   summary: "This benchmark challenges the assumption that quantization always weakens code-generation models. Across four model families, quantized checkpoints often resist prompt attacks and weight noise better than full-precision baselines."
+- id: 10.1145/3695053.3730999
+  canonical_id: doi:10.1145/3695053.3730999
+  channel: doi
+  title: "WindServe: Efficient Phase-Disaggregated LLM Serving with Stream-based Dynamic Scheduling"
+  authors:
+    - Jingqi Feng
+    - Yukai Huang
+    - Rui Zhang
+    - Sicheng Liang
+    - Ming Yan
+    - Jie Wu
+  published: 2025-06-21
+  venue: Proceedings of the 52nd Annual International Symposium on Computer Architecture
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3695053.3730999
+  pdf_url: null
+  doi: 10.1145/3695053.3730999
+  domain: decoding
+  subdomain: serving-schedulers
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-llm, srx-daemon"
+  summary: Proposes stream-based dynamic scheduling for phase-disaggregated LLM servers to remove imbalance from static prefill and decode splits.
 - id: 2502.05111v2
   canonical_id: arxiv:2502.05111
   channel: arxiv
@@ -4012,6 +4084,29 @@
   relation: adopt
   sharbh_components: "srx-collab, DeltaDB, loro"
   summary: This JPDC 2018 article introduces delta-state CRDTs that ship compact incremental mutations while keeping state-based convergence guarantees.
+- id: 10.1145/3133933
+  canonical_id: doi:10.1145/3133933
+  channel: doi
+  title: Verifying strong eventual consistency in distributed systems
+  authors:
+    - Victor B. F. Gomes
+    - Martin Kleppmann
+    - Dominic P. Mulligan
+    - Alastair R. Beresford
+  published: 2017-10-12
+  venue: Proceedings of the ACM on Programming Languages
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3133933
+  pdf_url: null
+  doi: 10.1145/3133933
+  domain: crdt
+  subdomain: formal-verification
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-collab, srx-verify"
+  summary: Presents an Isabelle/HOL framework with an axiomatic network model and proves strong eventual consistency for three CRDT algorithms.
 - id: 10.1109/tpds.2017.2697382
   canonical_id: doi:10.1109/tpds.2017.2697382
   channel: doi
@@ -5564,6 +5659,31 @@
   relation: threat
   sharbh_components: "srx-pty, srx-sandbox"
   summary: "Rehberger catalogs real-world prompt injection exploits across production LLM tools, showing concrete Confidentiality, Integrity, and Availability failures."
+- id: 10.1109/saner60148.2024.00048
+  canonical_id: doi:10.1109/saner60148.2024.00048
+  channel: doi
+  title: Shrec:a Sre Behaviour Knowledge Graph Model for Shell Command Recommendations
+  authors:
+    - Andrea Tonon
+    - Bora Caglayan
+    - MingXue Wang
+    - Peng Hu
+    - Fei Shen
+    - Puchao Zhang
+  published: 2024-03-12
+  venue: "2024 IEEE International Conference on Software Analysis, Evolution and Reengineering (SANER)"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/saner60148.2024.00048
+  pdf_url: null
+  doi: 10.1109/saner60148.2024.00048
+  domain: terminal
+  subdomain: shell-assistance
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-pty, srx-store"
+  summary: Extracts an operator behavior knowledge graph from historical shell operations to recommend complex shell commands in real time.
 - id: 10.52202/075280-1035
   canonical_id: doi:10.52202/075280-1035
   channel: doi
