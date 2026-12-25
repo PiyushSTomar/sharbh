@@ -678,6 +678,14 @@
 | **Feast** (`feast`) | Open-source, **Apache-2.0** | Python + Go + Java | ML feature store (`v0.69.0`, `7,413` stars). | **Interop** | Audit `pull_request_target` CI & auth (see [feast](../dossiers/feast/README.md)). |
 | **DataHub** (`datahub`) | Open-source, **Apache-2.0** | Python + Java + React | Metadata graph + `/mcp` ON (`v1.10.0`, `13,152` stars). | **Interop** | Gate `/mcp` read-only; enforce LDAPS (see [datahub](../dossiers/datahub/README.md)). |
 | **Kestra** (`kestra`) | Open-source, **Apache-2.0** | Java YAML orchestrator | Event-driven flows + UI (`v2.1.2`, `30,603` stars). | **Interop** | Pin `v2.1.2+`; cap webhooks + case-sensitive DB (see [kestra](../dossiers/kestra/README.md)). |
+| **OpenMetadata** (`openmetadata`) | Open-source, **Apache-2.0** | Java + Python + TS | Metadata context + `/mcp` (`2.1.2-release`, `16,182` stars). | **Interop** | Gate `/mcp` read-only; isolate bot JWTs (see [openmetadata](../dossiers/openmetadata/README.md)). |
+| **Redash** (`redash`) | Open-source, **BSD-2-Clause** | TypeScript + Python BI | SQL editor + dashboards (`v26.9.0`, `28,932` stars). | **Interop** | Pin `v26.9.0+`; disable custom JS viz (see [redash](../dossiers/redash/README.md)). |
+| **Great Expectations** (`great-expectations`) | Open-source, **Apache-2.0** | Python data quality | Expectation suites (`1.25.0`, `12,011` stars). | **Interop** | Sandbox custom plugins; note `fivetran` transfer (see [great-expectations](../dossiers/great-expectations/README.md)). |
+| **Apache Pinot** (`pinot`) | Open-source, **Apache-2.0** | Java real-time OLAP | Low-latency SQL + vector (`release-1.6.1`, `6,189` stars). | **Interop** | Disable script transforms; enforce RBAC/TLS (see [pinot](../dossiers/pinot/README.md)). |
+| **Apache Druid** (`druid`) | Open-source, **Apache-2.0** | Java real-time OLAP | Columnar + MSQ SQL (`druid-39.0.0`, `14,108` stars). | **Interop** | Keep JS disabled; lock Coordinator/Router (see [druid](../dossiers/druid/README.md)). |
+| **Apache Beam** (`beam`) | Open-source, **Apache-2.0** | Java / Py / Go / TS | Unified batch/stream SDK (`v2.79.0`, `8,751` stars). | **Interop** | Prefer Arrow coders; lock Expansion Service (see [beam](../dossiers/beam/README.md)). |
+| **Metaflow** (`metaflow`) | Open-source, **Apache-2.0** | Python + R ML DAGs | FlowSpec + cloud dispatch (`2.19.41`, `10,422` stars). | **Interop** | Isolate pickle artifacts; scope IAM roles (see [metaflow](../dossiers/metaflow/README.md)). |
+| **DVC** (`dvc`) | Open-source, **Apache-2.0** | Python data versioning | Git pointers + `repro` (`3.68.0`, `16,066` stars). | **Interop** | Pin `>= 3.68.0` (`GHSA-q99v-x3gx-qh5f`); sandbox pull (see [dvc](../dossiers/dvc/README.md)). |
 
 ---
 

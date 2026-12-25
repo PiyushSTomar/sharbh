@@ -218,6 +218,13 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `apache/incubator-hudi` | [hudi](./hudi/README.md) | Graduated to `apache/hudi` (verified 2026-12-25) |
 | `linkedin/datahub` | [datahub](./datahub/README.md) | Transferred to `datahub-project/datahub` (verified 2026-12-25) |
 | `gojek/feast` | [feast](./feast/README.md) | Transferred to `feast-dev/feast` (verified 2026-12-25) |
+| `great-expectations/great_expectations` | [great-expectations](./great-expectations/README.md) | Transferred to `fivetran/great_expectations` (verified 2026-12-26) |
+| `iterative/dvc` | [dvc](./dvc/README.md) | Transferred to `treeverse/dvc` (verified 2026-12-26) |
+| `apache/incubator-pinot` | [pinot](./pinot/README.md) | Graduated to `apache/pinot` (verified 2026-12-26) |
+| `druid-io/druid` | [druid](./druid/README.md) | Donated to `apache/druid` (verified 2026-12-26) |
+| `apache/incubator-druid` | [druid](./druid/README.md) | Graduated to `apache/druid` (verified 2026-12-26) |
+| `apache/incubator-beam` | [beam](./beam/README.md) | Graduated to `apache/beam` (verified 2026-12-26) |
+| `EverythingMe/redash` | [redash](./redash/README.md) | Transferred to `getredash/redash` (verified 2026-12-26) |
 
 ---
 

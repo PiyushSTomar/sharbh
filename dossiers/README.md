@@ -721,6 +721,14 @@
 | Feast | [feast](./feast/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | DataHub | [datahub](./datahub/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Kestra | [kestra](./kestra/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| OpenMetadata | [openmetadata](./openmetadata/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Redash | [redash](./redash/README.md) | Open-source, **BSD-2-Clause** | **Interop** |
+| Great Expectations | [great-expectations](./great-expectations/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache Pinot | [pinot](./pinot/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache Druid | [druid](./druid/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache Beam | [beam](./beam/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Metaflow | [metaflow](./metaflow/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| DVC | [dvc](./dvc/README.md) | Open-source, **Apache-2.0** | **Interop** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 
