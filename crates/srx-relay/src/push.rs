@@ -14,8 +14,17 @@ use srx_proto::{
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+use subtle::ConstantTimeEq;
 use tokio::sync::Mutex;
 use zeroize::Zeroizing;
+
+fn parse_strong_verifying_key(bytes: &[u8; 32]) -> Result<VerifyingKey, RelayError> {
+    let vk = VerifyingKey::from_bytes(bytes).map_err(|_| RelayError::ChallengeFailed)?;
+    if vk.is_weak() {
+        return Err(RelayError::ChallengeFailed);
+    }
+    Ok(vk)
+}
 
 pub use srx_proto::{
     EncryptedPushBox, MAX_PAIRING_TTL_NS, MAX_PUSH_BOX_BYTES, MAX_PUSH_BOX_TTL_NS, PushEventKind,
@@ -291,8 +300,7 @@ pub fn verify_push_box_envelope(
     {
         return Err(RelayError::NonceReplayed);
     }
-    let pk = VerifyingKey::from_bytes(&push_box.sender_node_id)
-        .map_err(|_| RelayError::ChallengeFailed)?;
+    let pk = parse_strong_verifying_key(&push_box.sender_node_id)?;
     let sig = Signature::from_bytes(&push_box.ed25519_sig);
     let msg = push_box_signing_bytes(push_box);
     pk.verify_strict(&msg, &sig)
@@ -484,10 +492,7 @@ impl InMemoryRelayHub {
 
     /// Issues a single-use CSPRNG Ed25519 challenge bound to `peer_pubkey`.
     pub async fn issue_challenge(&self, peer_pubkey: [u8; 32]) -> Result<[u8; 32], RelayError> {
-        let vk = VerifyingKey::from_bytes(&peer_pubkey).map_err(|_| RelayError::ChallengeFailed)?;
-        if vk.is_weak() {
-            return Err(RelayError::ChallengeFailed);
-        }
+        let _vk = parse_strong_verifying_key(&peer_pubkey)?;
         let now_ns = (self.now_ns_fn)();
         let mut guard = self.state.lock().await;
         let _ = Self::purge_expired_locked(&mut guard, now_ns);
@@ -514,7 +519,7 @@ impl InMemoryRelayHub {
         peer_pubkey: &[u8; 32],
         sig: &[u8; 64],
     ) -> Result<(), RelayError> {
-        let pk = VerifyingKey::from_bytes(peer_pubkey).map_err(|_| RelayError::ChallengeFailed)?;
+        let pk = parse_strong_verifying_key(peer_pubkey)?;
         let signature = Signature::from_bytes(sig);
         pk.verify_strict(challenge, &signature)
             .map_err(|_| RelayError::ChallengeFailed)?;
@@ -590,8 +595,7 @@ impl InMemoryRelayHub {
             .get(&box_id)
             .map(|b| (b.sender_node_id, b.expires_ns))
             .ok_or(RelayError::ChallengeFailed)?;
-        let pk =
-            VerifyingKey::from_bytes(&sender_pk_bytes).map_err(|_| RelayError::ChallengeFailed)?;
+        let pk = parse_strong_verifying_key(&sender_pk_bytes)?;
         let sig = Signature::from_bytes(sender_sig);
         let msg = clear_event_signing_bytes_v2(&box_id, &sender_pk_bytes, expires_ns);
         pk.verify_strict(&msg, &sig)
@@ -697,7 +701,7 @@ impl RelayPushTransport for InMemoryRelayHub {
         peer_pubkey: &[u8; 32],
         sig: &[u8; 64],
     ) -> Result<(), RelayError> {
-        let pk = VerifyingKey::from_bytes(peer_pubkey).map_err(|_| RelayError::ChallengeFailed)?;
+        let pk = parse_strong_verifying_key(peer_pubkey)?;
         let signature = Signature::from_bytes(sig);
         pk.verify_strict(challenge, &signature)
             .map_err(|_| RelayError::ChallengeFailed)
@@ -799,8 +803,7 @@ impl RelayPushTransport for InMemoryRelayHub {
             .get(&box_id)
             .map(|b| (b.sender_node_id, b.expires_ns))
             .ok_or(RelayError::ChallengeFailed)?;
-        let pk =
-            VerifyingKey::from_bytes(&sender_pk_bytes).map_err(|_| RelayError::ChallengeFailed)?;
+        let pk = parse_strong_verifying_key(&sender_pk_bytes)?;
         let sig = Signature::from_bytes(sender_sig);
         let msg = clear_event_signing_bytes(&box_id);
         pk.verify_strict(&msg, &sig)
@@ -884,8 +887,7 @@ impl BridgeSession {
         {
             return Err(RelayError::NonceReplayed);
         }
-        let pk = VerifyingKey::from_bytes(&ticket.host_node_id)
-            .map_err(|_| RelayError::ChallengeFailed)?;
+        let pk = parse_strong_verifying_key(&ticket.host_node_id)?;
         let sig = Signature::from_bytes(&ticket.host_sig);
         let msg = pairing_ticket_signing_bytes(ticket);
         pk.verify_strict(&msg, &sig)
@@ -1061,7 +1063,8 @@ pub fn pad_mailbox_ciphertext(raw: &[u8]) -> Result<Vec<u8>, RelayError> {
     Ok(padded)
 }
 
-/// Unpads a fixed `4 KiB` or `64 KiB` mailbox ciphertext bucket, rejecting non-zero pad bytes.
+/// Unpads a fixed `4 KiB` or `64 KiB` mailbox ciphertext bucket, rejecting non-zero pad bytes
+/// and non-canonical bucket sizes.
 pub fn unpad_mailbox_ciphertext(padded: &[u8]) -> Result<Vec<u8>, RelayError> {
     if padded.len() != MAILBOX_PAD_SMALL_BYTES && padded.len() != MAILBOX_PAD_LARGE_BYTES {
         return Err(RelayError::ConfigInvalid {
@@ -1074,7 +1077,16 @@ pub fn unpad_mailbox_ciphertext(padded: &[u8]) -> Result<Vec<u8>, RelayError> {
             detail: "invalid mailbox plaintext length prefix".to_owned(),
         });
     }
-    if padded[4 + len..].iter().any(|&b| b != 0) {
+    if padded.len() == MAILBOX_PAD_LARGE_BYTES && 4 + len <= MAILBOX_PAD_SMALL_BYTES {
+        return Err(RelayError::ConfigInvalid {
+            detail: "non-canonical mailbox padding bucket".to_owned(),
+        });
+    }
+    let mut non_zero = 0u8;
+    for &b in &padded[4 + len..] {
+        non_zero |= b;
+    }
+    if !bool::from(non_zero.ct_eq(&0u8)) {
         return Err(RelayError::ConfigInvalid {
             detail: "non-zero padding byte in mailbox bucket".to_owned(),
         });

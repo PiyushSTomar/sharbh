@@ -25,6 +25,13 @@ fn mailbox_padding_uses_4k_and_64k_buckets_and_rejects_tamper() -> Result<(), Re
 
     let oversized = vec![0xEFu8; MAILBOX_PAD_LARGE_BYTES];
     assert!(pad_mailbox_ciphertext(&oversized).is_err());
+    assert!(pad_mailbox_ciphertext(&[]).is_err());
+
+    // Small payload packed into a 64 KiB bucket must be rejected as non-canonical.
+    let mut non_canonical = vec![0u8; MAILBOX_PAD_LARGE_BYTES];
+    non_canonical[..4].copy_from_slice(&(small.len() as u32).to_le_bytes());
+    non_canonical[4..4 + small.len()].copy_from_slice(&small);
+    assert!(unpad_mailbox_ciphertext(&non_canonical).is_err());
 
     let mut bad_pad = padded_small;
     bad_pad[MAILBOX_PAD_SMALL_BYTES - 1] = 1;
@@ -71,6 +78,15 @@ fn identity_sync_push_box_hides_vault_metadata_and_fits_ceiling()
     assert!(encoded.len() <= MAX_PUSH_BOX_BYTES);
     assert!(!push_box.ciphertext.windows(9).any(|w| w == b"workspace"));
     assert!(!push_box.ciphertext.windows(5).any(|w| w == b"epoch"));
+    let mut weak_box = push_box;
+    weak_box.sender_node_id = [0u8; 32];
+    weak_box.sender_node_id[0] = 1; // Ed25519 identity point (weak / small-order)
+    assert!(verify_push_box_envelope(&weak_box, 1_000).is_err());
+    let zero_box = srx_proto::EncryptedPushBox {
+        sender_node_id: [0u8; 32],
+        ..weak_box
+    };
+    assert!(verify_push_box_envelope(&zero_box, 1_000).is_err());
     Ok(())
 }
 
@@ -81,7 +97,7 @@ mod props {
     proptest! {
         #[test]
         fn mailbox_padding_buckets_round_trip(
-            len in 0usize..=(MAILBOX_PAD_LARGE_BYTES - 4),
+            len in 1usize..=(MAILBOX_PAD_LARGE_BYTES - 4),
             fill in any::<u8>(),
         ) {
             let payload = vec![fill; len];
