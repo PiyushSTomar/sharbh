@@ -23,7 +23,7 @@
 > One local-first pure-Rust runtime to run, isolate, and verify code agents across six native surfaces with zero Docker and zero leaked secrets.
 <!-- srx:sync:end:narrative_positioning -->
 
-Sharbh lands first as a **local-first Rust policy proxy and containment runtime** for code agents (`Claude Code`, `Codex`, `OpenCode`, and `MCP`). Regulated teams unblock agent adoption with zero raw keys in child shells, zero Docker, and an offline 4-layer containment proof (`srx verify drill`, [Containment Proof](./proof.md)).
+Sharbh lands first as a **local-first Rust policy proxy and containment runtime** for code agents (`Claude Code`, `Codex`, `OpenCode`, and `MCP`). Regulated teams start with four offline commands (`srx scan`, `srx init`, `srx wrap`, `srx demo`), zero raw keys, and zero Docker ([Containment Proof](./proof.md)).
 
 After the policy proxy lands, developers expand into the unified `Apache-2.0` pure-Rust Agentic Development Environment (ADE) across six client surfaces: `CLI`/`TUI`, `Desktop GUI`, `Web`, `Mobile`, `Tablet`, and `TV`. Organizations standardize on the self-hosted **Enterprise Fleet Control Plane** ([business.md](./business.md), [enterprise.md](./enterprise.md)).
 
@@ -96,15 +96,15 @@ Sharbh uses a bottom-up product-led growth (PLG) motion grounded in technical tr
 
 ```mermaid
 flowchart LR
-    Discover["Discover (sharbh.dev, ADEMark, Homebrew)"] --> Land["Land (srx CLI/TUI + AGENTS.md / MCP)"]
+    Discover["Discover (sharbh.dev, ADEMark, Homebrew)"] --> Land["Land (srx scan, init, wrap, demo)"]
     Land --> Expand["Expand (CoW Worktrees + Refinery + Mobile iroh)"]
     Expand --> Standardize["Standardize (AirgapLocal + Cedar/cvc5 + srx-audit.db)"]
     Standardize --> Advocate["Advocate (Public Receipts + OSS Contributions)"]
     Advocate --> Discover
 ```
 
-1. **Discover:** Engineers and security leads find Sharbh via `sharbh.dev/contain/`, runnable `srx verify drill` proofs, `ADEMark` benchmarks, `CEDAR BREACH`, or package managers without an account.
-2. **Land (First 5 Minutes):** One signed install wraps existing CLI agents (`Claude Code`, `Codex`, `OpenCode`) with `ByoProxyInjected` key isolation, zero editor lock-in, and existing `AGENTS.md`, `SKILL.md`, and `MCP` configs.
+1. **Discover:** Engineers and security leads find Sharbh via `sharbh.dev/contain/`, `srx scan --path .`, `srx demo`, `ADEMark` benchmarks, or package managers without an account.
+2. **Land (First 5 Minutes):** Run `srx scan`, `srx init`, `srx wrap`, and `srx demo` offline with zero editor lock-in. Wrap `Claude Code`, `Codex`, or `OpenCode` with `ByoProxyInjected` key isolation.
 3. **Expand (Week 1 to Week 4):** Operators adopt CoW worktrees, crash-surviving `srx-pty` sessions, `Refinery` sequential merges, `sharbh-fonts`, and `iroh` QR mobile approvals.
 4. **Standardize (Enterprise Gate):** Security teams deploy signed `OrgMdm` policy packs, `srx-control` CI checks, `ScopedReverseProxy` keyring custody, `cvc5`-checked `Cedar` rules, and tamper-evident `srx-audit.db` `DSSE` receipts.
 5. **Advocate:** Maintainers share verified `ADEMark` deltas, containment receipts, clean-room dossiers, and pure-Rust `xtask` patterns back to developer communities.

@@ -108,7 +108,7 @@ slides:
     lead: "Sharbh ships runnable security proofs before claiming commercial traction."
     epistemic_tier: "shipped_001"
     hero_visual: "assets/pitch/slide-06.svg"
-    hero_alt: "Four-card matrix of live offline proofs: srx scan, srx wrap, srx demo, and clean-room Apache-2.0 audits and portal."
+    hero_alt: "Four-card matrix of live offline proofs: srx scan, srx init, srx wrap, srx demo, and clean-room Apache-2.0 audits and portal."
     telemetry_refs:
       - "facts.version"
       - "facts.dossier_count"
@@ -116,7 +116,7 @@ slides:
       - "facts.paper_count"
       - "facts.git_sha"
     bullets:
-      - "Run srx scan, srx wrap, and srx demo offline with zero leaked keys."
+      - "Run srx scan, srx init, srx wrap, and srx demo offline with zero leaked keys."
       - "Zero revenue, zero customers, and pre-incorporation status today."
       - "Clean-room Apache-2.0 gates and zero-JS portal run live today."
     diligence_refs:
@@ -154,11 +154,11 @@ slides:
     lead: "Wrap existing agents in minutes; expand into enterprise governance."
     epistemic_tier: "target_model_pre_revenue"
     hero_visual: "assets/pitch/slide-08.svg"
-    hero_alt: "Three-stage funnel from srx scan and srx wrap to srx demo CI policy validation and annual enterprise bundles."
+    hero_alt: "Three-stage funnel from srx scan, srx init, and srx wrap to srx demo CI policy validation and annual enterprise bundles."
     telemetry_refs:
       - "facts.dossier_count"
     bullets:
-      - "Audit exposure with srx scan; wrap Claude Code, Codex, and OpenCode via srx wrap."
+      - "Audit with srx scan, create policies with srx init, and wrap agents via srx wrap."
       - "Run srx demo offline and validate tighten-only Cedar packs in CI."
       - "Convert regulated teams into 90-day pilots and fleet rollouts."
     diligence_refs:

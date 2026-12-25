@@ -35,7 +35,7 @@ No. Under Enterprise contracts, zero customer source code, bearer keys, prompts,
 
 ### How does Sharbh wrap third-party coding agents safely?
 
-`ByoProxyInjected` strips raw API keys from child process environments. The local `srx-proxy` process injects credentials only for pinned, receipted requests.
+`srx scan --path .` audits ambient keys, `.env` presence, and `MCP` configs offline without secret reads. `srx init` creates a tighten-only `.srx/policy.cedar` and `.srx/config.toml` baseline. `srx wrap -- <cmd>` removes ambient provider keys from child process environments before execution. The local `srx-proxy` process (`ByoProxyInjected`) injects credentials only for pinned, receipted requests.
 
 ### How does Sharbh support air-gapped networks?
 

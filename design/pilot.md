@@ -18,10 +18,11 @@ This kit helps a Chief Information Security Officer (`CISO`) or Platform Securit
 
 ```mermaid
 flowchart LR
-    S1["1. Verify Archive (0-2 min)"] --> S2["2. Run Drill Proof (2-5 min)"]
-    S2 --> S3["3. Stage OrgMdm + Cedar (5-9 min)"]
-    S3 --> S4["4. Inspect Doctor + Report (9-12 min)"]
-    S4 --> S5["5. Export DSSE Bundle (12-15 min)"]
+    S1["1. Verify Archive (0-2 min)"] --> S2["2. Scan, Init, Wrap (2-4 min)"]
+    S2 --> S3["3. Run Drill Proof (4-7 min)"]
+    S3 --> S4["4. Stage OrgMdm + Cedar (7-10 min)"]
+    S4 --> S5["5. Inspect Doctor + Report (10-12 min)"]
+    S5 --> S6["6. Export DSSE Bundle (12-15 min)"]
 ```
 
 ---
@@ -39,7 +40,19 @@ ssh-keygen -Y verify -f .srx/allowed_signers -I sarvex@sharbh -n file -s SHA256S
 
 Confirm both commands exit `0`. The archive ships `9` CLI binaries (`V01_CLI_BINS`), including `srx`, `srx-proxy`, `srx-jail`, and `srx-oracle`.
 
-### Step 2 (Minutes 2–5): Run the Offline 4-Layer Containment Proof
+### Step 2 (Minutes 2–4): Audit Exposure, Create Baseline, and Wrap an Agent
+
+Run the offline exposure audit, baseline preview, and agent wrapper preview:
+
+```text
+srx scan --path . --sarif
+srx init --dry-run
+srx wrap --dry-run -- claude
+```
+
+`srx scan` audits ambient key names, `.env` presence, unpinned `MCP` runners, and host sandbox posture offline. It never reads secret values. `srx init --dry-run` previews a tighten-only `.srx/policy.cedar` and `.srx/config.toml` baseline. Omit `--dry-run` to write both files and clear `SRX-SCAN-POLICY-001`. `srx wrap --dry-run -- claude` previews fail-closed OS confinement and ambient key removal for external agents (`Claude Code`, `Codex`, `OpenCode`) with zero editor lock-in.
+
+### Step 3 (Minutes 4–7): Run the Offline 4-Layer Containment Proof
 
 Run the standalone drill with zero daemon and zero internet access:
 
@@ -69,7 +82,7 @@ srx audit verify-bundle ./proof/audit.dsse.json --verifying-key-hex 000000000000
 
 Confirm the command exits non-zero. Confirm `./proof` contains no raw private seed file. See [Containment Proof](./proof.md) for details.
 
-### Step 3 (Minutes 5–9): Stage and Verify Root-Owned `OrgMdm`
+### Step 4 (Minutes 7–10): Stage and Verify Root-Owned `OrgMdm`
 
 Sharbh reads organization policy (`ConfigLayer::OrgMdm = 4`) as a tighten-only floor. Lower workspace configs must not weaken it.
 
@@ -96,7 +109,7 @@ srx policy import --bundle org-reload-v2.json --roots org-quorum-roots.json --ch
 cargo xtask enterprise pilot --json
 ```
 
-### Step 4 (Minutes 9–12): Inspect Air-Gap Posture and Audit Integrity
+### Step 5 (Minutes 10–12): Inspect Air-Gap Posture and Audit Integrity
 
 Run the offline posture diagnostic and the confinement report:
 
@@ -113,7 +126,7 @@ Inspect these output fields:
 * `policy_bundle_sha256`, `org_mdm_sha256`, and `advisory_db_sha256`.
 * `audit_db_present`, `chain_ok`, and `tables` across all `7` SQLite audit tables.
 
-### Step 5 (Minutes 12–15): Export and Verify an Auditor `DSSE` Bundle
+### Step 6 (Minutes 12–15): Export and Verify an Auditor `DSSE` Bundle
 
 Export a redacted, hash-chained `in-toto v1 + DSSE` bundle with your organization signing key. Reuse `./org-mdm.seed`, or run `srx policy keygen --out ./org-audit.seed --verifying-key-out ./org-audit.pub.hex --json` for a separate key:
 
@@ -262,4 +275,4 @@ Commercial pricing, legal terms, and liability scope live in [Business Model](./
 | [`2503.18813v2`](https://arxiv.org/abs/2503.18813v2) | `adopt` | [security](../research/security.md) | CaMeL capability isolation anchors the proxy secret-injection and air-gap steps. |
 | [`W2967772953`](https://openalex.org/W2967772953) | `adopt` | [security](../research/security.md) | `in-toto` grounds offline `DSSE` evidence bundles and auditor verification. |
 | [`10.1109/proc.1975.9939`](https://doi.org/10.1109/proc.1975.9939) | `baseline` | [security](../research/security.md) | Saltzer and Schroeder fail-safe defaults ground root-owned `OrgMdm` permissions. |
-| [`2612.06013v1`](https://arxiv.org/abs/2612.06013v1) | `threat` | [verification](../research/verification.md) | Model-checker testing motivates negative wrong-key and tamper tests in Step 2. |
+| [`2612.06013v1`](https://arxiv.org/abs/2612.06013v1) | `threat` | [verification](../research/verification.md) | Model-checker testing motivates negative wrong-key and tamper tests in Step 3. |

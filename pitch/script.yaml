@@ -67,14 +67,14 @@ slides:
         text: "Pre-GA status: all figures remain unmeasured target budgets."
   - slide_id: "evidence"
     duration_sec: 24
-    narration: "Sharbh ships runnable security proofs before claiming commercial traction. Revenue is zero, customers are zero, and incorporation awaits Pilot one Letter of Intent. Today, engineers run srx scan for offline exposure audits, srx wrap for fail-closed agent sandboxing, and srx demo for a signed four-layer containment drill."
+    narration: "Sharbh ships runnable security proofs before claiming commercial traction. Revenue is zero, customers are zero, and incorporation awaits Pilot one Letter of Intent. Today, engineers run srx scan to audit exposure, srx init to create policies, srx wrap to sandbox agents, and srx demo for a signed four-layer containment drill."
     captions:
       - start_sec: 0
         end_sec: 8
         text: "Revenue is zero and Sharbh remains pre-incorporation today."
       - start_sec: 8
         end_sec: 16
-        text: "Run srx scan, srx wrap, and srx demo offline with zero leaked keys."
+        text: "Run srx scan, srx init, srx wrap, and srx demo offline."
       - start_sec: 16
         end_sec: 24
         text: "Audits, Apache-2.0 checks, and zero-JS portal run live today."
@@ -93,11 +93,11 @@ slides:
         text: "Zero token markup on BYOK or local open-weight models."
   - slide_id: "gtm"
     duration_sec: 22
-    narration: "Engineers audit local exposure in seconds with srx scan and wrap Claude Code, Codex, or OpenCode with srx wrap and zero editor lock-in. Security teams run srx demo offline in under 60 seconds and validate Cedar policy packs in CI. That wedge converts directly into 90-day enterprise pilots and fleet-wide standardization."
+    narration: "Engineers run srx scan to audit exposure, srx init to create Cedar baselines, and srx wrap around Claude Code, Codex, or OpenCode with zero editor lock-in. Security teams run srx demo offline in under 60 seconds and validate policy packs in CI. That wedge converts directly into 90-day enterprise pilots and fleet-wide standardization."
     captions:
       - start_sec: 0
         end_sec: 7
-        text: "Run srx scan and wrap existing agents with srx wrap."
+        text: "Run srx scan, srx init, and srx wrap around existing agents."
       - start_sec: 7
         end_sec: 15
         text: "Prove 4-layer containment with srx demo and CI Cedar checks."
