@@ -6499,7 +6499,7 @@ fn render_investors_page(
 
     out.push_str(&format!(
         "<section class=\"pitch-section nx-section\" aria-label=\"Developer Proof Studio\">\n{island_cta}\n</section>\n\
-<section id=\"labs\" class=\"pitch-section\" aria-label=\"Sharbh Trika Investor Briefs\">\n\
+<section id=\"trinity-briefs\" class=\"pitch-section\" aria-label=\"Sharbh Trika Investor Briefs\">\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA &middot; CROSS-SITE BRIEFS</div><h2>Inspect All Three Investor Pages</h2></div></div>\n\
 {trinity_flow}\n\
 <div class=\"pitch-trinity-grid\">\n\
