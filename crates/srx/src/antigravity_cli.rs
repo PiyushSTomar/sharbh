@@ -761,6 +761,22 @@ pub struct SettingsSetArgs {
     #[arg(long)]
     byo_quota_telemetry: Option<bool>,
     #[arg(long)]
+    agent_mode: Option<String>,
+    #[arg(long)]
+    compaction_buffer: Option<u8>,
+    #[arg(long)]
+    theme: Option<String>,
+    #[arg(long)]
+    diff_mode: Option<String>,
+    #[arg(long)]
+    show_thinking: Option<bool>,
+    #[arg(long)]
+    keymap_mode: Option<String>,
+    #[arg(long)]
+    two_phase_revert: Option<bool>,
+    #[arg(long)]
+    voice_safety_gate: Option<bool>,
+    #[arg(long)]
     project_scoped: bool,
     #[arg(long)]
     json: bool,
@@ -799,7 +815,7 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                 );
             } else {
                 println!(
-                    "model={} thinking={} preset={} sandbox={} files={} internet={} browser_allow={} provider={} env={} delivery={} port={} hooks_blocked={} device_approval={}",
+                    "model={} thinking={} preset={} sandbox={} files={} internet={} browser_allow={} provider={} env={} delivery={} port={} hooks_blocked={} device_approval={} agent_mode={} compaction_buffer={} theme={} diff_mode={} show_thinking={} keymap={} two_phase_revert={} voice_gate={}",
                     s.active_model,
                     s.thinking_level,
                     s.preset,
@@ -813,7 +829,15 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                     s.control_plane_port
                         .saturating_add(s.control_plane_port_offset),
                     s.t3_untrusted_hooks_blocked,
-                    s.require_approval_for_new_devices
+                    s.require_approval_for_new_devices,
+                    s.default_agent_mode,
+                    s.compaction_buffer_pct,
+                    s.theme_slug,
+                    s.diff_mode,
+                    s.show_thinking,
+                    s.keymap_mode,
+                    s.two_phase_revert,
+                    s.voice_safety_gate
                 );
             }
             Ok(())
@@ -842,6 +866,14 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                 t3_untrusted_hooks_blocked,
                 require_device_approval,
                 byo_quota_telemetry,
+                agent_mode,
+                compaction_buffer,
+                theme,
+                diff_mode,
+                show_thinking,
+                keymap_mode,
+                two_phase_revert,
+                voice_safety_gate,
                 project_scoped,
                 json,
             } = *args;
@@ -868,6 +900,14 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                 t3_untrusted_hooks_blocked,
                 require_approval_for_new_devices: require_device_approval,
                 show_byo_quota_telemetry: byo_quota_telemetry,
+                default_agent_mode: agent_mode,
+                compaction_buffer_pct: compaction_buffer,
+                theme_slug: theme,
+                diff_mode,
+                show_thinking,
+                keymap_mode,
+                two_phase_revert,
+                voice_safety_gate,
                 project_scoped,
                 trusted_workspace: !project_scoped,
             };

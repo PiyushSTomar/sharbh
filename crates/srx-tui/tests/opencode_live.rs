@@ -161,11 +161,11 @@ mod unix_tui_opencode_tests {
         assert!(log.contains("[settings] 14 categories"), "{log}");
         assert!(log.contains("[keybinds]"), "{log}");
         assert!(
-            log.contains("[delivery] Inbox delivery mode set to queue."),
+            log.contains("[delivery] Inbox delivery mode persisted as queue."),
             "{log}"
         );
         assert!(
-            log.contains("[effort] Reasoning effort set to high."),
+            log.contains("[effort] Reasoning effort persisted as high (thinking=high)."),
             "{log}"
         );
         assert!(log.contains("[pins] rev="), "{log}");
@@ -524,6 +524,34 @@ mod unix_tui_opencode_tests {
             Some(&work_dir),
             Some(&bridge),
         );
+        // Wave 13: /delivery, /effort, and /settings set persist to srxd.
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/delivery queue",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/effort high",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/settings set diff_mode split",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let persisted = bridge
+            .settings_get()
+            .unwrap_or_else(|e| panic!("settings_get after TUI commands: {e}"));
+        assert_eq!(persisted.default_prompt_delivery, "queue");
+        assert_eq!(persisted.thinking_level, "high");
+        assert_eq!(persisted.diff_mode, "split");
         let w6_log = app.chat_lines.join("\n");
         assert!(
             w6_log.contains(&format!("[fork] forked {sid} -> ")),

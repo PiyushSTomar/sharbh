@@ -688,7 +688,7 @@ pub fn dispatch_submitted_line(
             app.push_chat_line("[models] 42 offline providers ready (`srx models` for full list).");
             return TuiLoopAction::Continue;
         }
-        "/settings" => {
+        "/settings" if rest.trim().is_empty() => {
             let modal = crate::opencode::PickerModal::open(
                 crate::opencode::PickerKind::SettingsPicker,
                 &[],
@@ -714,15 +714,45 @@ pub fn dispatch_submitted_line(
         "/delivery" => {
             let mode = rest.trim().to_ascii_lowercase();
             let chosen = if mode == "queue" { "queue" } else { "steer" };
+            #[cfg(unix)]
+            if let Some(b) = bridge {
+                match b.settings_update(&srx_proto::AntigravitySettingsUpdateReq {
+                    default_prompt_delivery: Some(chosen.to_owned()),
+                    ..srx_proto::AntigravitySettingsUpdateReq::default()
+                }) {
+                    Ok(s) => app.push_chat_line(&format!(
+                        "[delivery] Inbox delivery mode persisted as {}.",
+                        s.default_prompt_delivery
+                    )),
+                    Err(e) => app.push_chat_line(&format!("[delivery] {e}")),
+                }
+                return TuiLoopAction::Continue;
+            }
             app.push_chat_line(&format!("[delivery] Inbox delivery mode set to {chosen}."));
             return TuiLoopAction::Continue;
         }
         "/effort" => {
             let lvl = rest.trim().to_ascii_lowercase();
-            let chosen = match lvl.as_str() {
-                "low" | "medium" | "high" | "max" => lvl.as_str(),
-                _ => "medium",
+            let (chosen, wire_lvl) = match lvl.as_str() {
+                "low" => ("low", "low"),
+                "high" => ("high", "high"),
+                "max" | "xhigh" => ("max", "xhigh"),
+                _ => ("medium", "medium"),
             };
+            #[cfg(unix)]
+            if let Some(b) = bridge {
+                match b.settings_update(&srx_proto::AntigravitySettingsUpdateReq {
+                    thinking_level: Some(wire_lvl.to_owned()),
+                    ..srx_proto::AntigravitySettingsUpdateReq::default()
+                }) {
+                    Ok(s) => app.push_chat_line(&format!(
+                        "[effort] Reasoning effort persisted as {chosen} (thinking={}).",
+                        s.thinking_level
+                    )),
+                    Err(e) => app.push_chat_line(&format!("[effort] {e}")),
+                }
+                return TuiLoopAction::Continue;
+            }
             app.push_chat_line(&format!("[effort] Reasoning effort set to {chosen}."));
             return TuiLoopAction::Continue;
         }
@@ -2368,6 +2398,40 @@ pub fn dispatch_submitted_line(
                     },
                     "keep_awake" => match parse_bool("keep_awake", val) {
                         Ok(b) => req.keep_awake = Some(b),
+                        Err(msg) => {
+                            app.push_chat_line(&msg);
+                            return TuiLoopAction::Continue;
+                        }
+                    },
+                    "agent_mode" => req.default_agent_mode = Some(val.to_owned()),
+                    "compaction_buffer" => match val.parse::<u8>() {
+                        Ok(pct) => req.compaction_buffer_pct = Some(pct),
+                        Err(_) => {
+                            app.push_chat_line(
+                                "[settings] compaction_buffer must be an integer 5..=50.",
+                            );
+                            return TuiLoopAction::Continue;
+                        }
+                    },
+                    "theme" => req.theme_slug = Some(val.to_owned()),
+                    "diff_mode" => req.diff_mode = Some(val.to_owned()),
+                    "show_thinking" => match parse_bool("show_thinking", val) {
+                        Ok(b) => req.show_thinking = Some(b),
+                        Err(msg) => {
+                            app.push_chat_line(&msg);
+                            return TuiLoopAction::Continue;
+                        }
+                    },
+                    "keymap_mode" => req.keymap_mode = Some(val.to_owned()),
+                    "two_phase_revert" => match parse_bool("two_phase_revert", val) {
+                        Ok(b) => req.two_phase_revert = Some(b),
+                        Err(msg) => {
+                            app.push_chat_line(&msg);
+                            return TuiLoopAction::Continue;
+                        }
+                    },
+                    "voice_safety_gate" => match parse_bool("voice_safety_gate", val) {
+                        Ok(b) => req.voice_safety_gate = Some(b),
                         Err(msg) => {
                             app.push_chat_line(&msg);
                             return TuiLoopAction::Continue;

@@ -721,6 +721,60 @@ mod unix_opencode_cli_tests {
         let _ = std::fs::remove_dir_all(&oc_src);
         let _ = std::fs::remove_dir_all(&oc_repo);
 
+        // Wave 13: persisted OpenCode settings via `srx settings set|show` and tighten-only clamp.
+        let set_oc = run_srx(&[
+            "settings",
+            "set",
+            "--agent-mode",
+            "Plan",
+            "--compaction-buffer",
+            "30",
+            "--diff-mode",
+            "split",
+            "--show-thinking",
+            "true",
+            "--keymap-mode",
+            "vim",
+            "--theme",
+            "sharbh-light",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            set_oc.status.success(),
+            "srx settings set failed: {}",
+            String::from_utf8_lossy(&set_oc.stderr)
+        );
+        let show_oc = run_srx(&["settings", "show", "--state-dir", &state_str, "--json"]);
+        assert!(show_oc.status.success());
+        let show_json: Value = serde_json::from_slice(&show_oc.stdout)
+            .unwrap_or_else(|e| panic!("parse settings show: {e}"));
+        assert_eq!(show_json["default_agent_mode"].as_str(), Some("Plan"));
+        assert_eq!(show_json["compaction_buffer_pct"].as_u64(), Some(30));
+        assert_eq!(show_json["diff_mode"].as_str(), Some("split"));
+        assert_eq!(show_json["show_thinking"].as_bool(), Some(true));
+        assert_eq!(show_json["keymap_mode"].as_str(), Some("vim"));
+        assert_eq!(show_json["theme_slug"].as_str(), Some("sharbh-light"));
+
+        let clamped_oc = run_srx(&[
+            "settings",
+            "set",
+            "--project-scoped",
+            "--voice-safety-gate",
+            "false",
+            "--two-phase-revert",
+            "false",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(clamped_oc.status.success());
+        let clamped_json: Value = serde_json::from_slice(&clamped_oc.stdout)
+            .unwrap_or_else(|e| panic!("parse clamped settings: {e}"));
+        assert_eq!(clamped_json["voice_safety_gate"].as_bool(), Some(true));
+        assert_eq!(clamped_json["two_phase_revert"].as_bool(), Some(true));
+
         // `srx pair-qr`, `srx uninstall --dry-run`, `srx upgrade` (fail-closed without manifest).
         let qr = run_srx(&["pair-qr", "--surface", "ios", "--state-dir", &state_str]);
         assert!(qr.status.success());
