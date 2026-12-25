@@ -2113,3 +2113,78 @@ fn srx_proximity_cli_transport_l2cap_self_test_and_worker_sync_with_spool()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn delivery_tombstone_fixed_wire_codec_matches_nostd_contract_and_fails_closed()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_collab::dtn::{
+        DTN_MAX_HOPS, DTN_TOMBSTONE_WIRE_BYTES, DTN_TOMBSTONE_WIRE_VERSION, DeliveryTombstone,
+        DtnSpoolBundle, ProximityDtnSpool, compute_dtn_bundle_id, pad_proximity_envelope,
+        sign_delivery_tombstone,
+    };
+
+    assert_eq!(DTN_TOMBSTONE_WIRE_BYTES, 137);
+    let sk = SigningKey::from_bytes(&[0x42u8; 32]);
+    let vk = sk.verifying_key().to_bytes();
+    let padded = pad_proximity_envelope(b"tombstone-wire-parity")?;
+    let bundle_id = compute_dtn_bundle_id(&padded);
+    let delivered_ns = 1_700_000_000_000i64;
+
+    let tomb = sign_delivery_tombstone(bundle_id, delivered_ns, &sk);
+    let wire = tomb.encode_wire()?;
+    assert_eq!(wire[0], DTN_TOMBSTONE_WIRE_VERSION);
+    let decoded = DeliveryTombstone::decode_wire(&wire)?;
+    assert_eq!(decoded, tomb);
+
+    // Decoded tombstone purges matching spool bundle.
+    let mut spool = ProximityDtnSpool::new();
+    assert!(spool.insert(
+        DtnSpoolBundle {
+            bundle_id,
+            hop_count: 0,
+            max_hops: DTN_MAX_HOPS,
+            expires_ns: delivered_ns + 60_000_000_000,
+            local_origin: true,
+            padded_wire: padded,
+        },
+        delivered_ns
+    )?);
+    spool.register_tombstone_key(bundle_id, vk);
+    assert!(spool.apply_tombstone(&decoded)?);
+    assert!(spool.is_empty());
+    assert!(spool.is_tombstoned(&bundle_id));
+
+    // Fail-closed wire checks.
+    assert!(DeliveryTombstone::decode_wire(&wire[..136]).is_err());
+    let mut trailing = wire.to_vec();
+    trailing.push(0x00);
+    assert!(DeliveryTombstone::decode_wire(&trailing).is_err());
+    let mut bad_ver = wire;
+    bad_ver[0] = DTN_TOMBSTONE_WIRE_VERSION + 1;
+    assert!(DeliveryTombstone::decode_wire(&bad_ver).is_err());
+    assert!(
+        DeliveryTombstone {
+            bundle_id: [0u8; 32],
+            ..tomb.clone()
+        }
+        .encode_wire()
+        .is_err()
+    );
+    assert!(
+        DeliveryTombstone {
+            delivered_ns: 0,
+            ..tomb.clone()
+        }
+        .encode_wire()
+        .is_err()
+    );
+    assert!(
+        DeliveryTombstone {
+            signature: vec![0u8; 63],
+            ..tomb
+        }
+        .encode_wire()
+        .is_err()
+    );
+    Ok(())
+}

@@ -2637,6 +2637,11 @@ impl DiscoveryEpochState {
     }
 }
 
+/// Wire format version for fixed-size [`DeliveryTombstone`] frames (matches `shulni`).
+pub const DTN_TOMBSTONE_WIRE_VERSION: u8 = 1;
+/// Fixed wire size for [`DeliveryTombstone`] (`1 + 32 + 8 + 32 + 64 = 137` bytes).
+pub const DTN_TOMBSTONE_WIRE_BYTES: usize = 1 + 32 + 8 + 32 + 64;
+
 /// One-time signed delivery tombstone allowing blind carriers to purge delivered bundles.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2645,6 +2650,62 @@ pub struct DeliveryTombstone {
     pub delivered_ns: i64,
     pub tombstone_vk: [u8; 32],
     pub signature: Vec<u8>,
+}
+
+impl DeliveryTombstone {
+    /// Encodes this tombstone into 137 bytes matching `shulni`'s `SnDtnDeliveryTombstone`.
+    pub fn encode_wire(&self) -> Result<[u8; DTN_TOMBSTONE_WIRE_BYTES], CollabError> {
+        if self.bundle_id == [0u8; 32]
+            || self.delivered_ns <= 0
+            || self.tombstone_vk == [0u8; 32]
+            || self.signature.len() != 64
+        {
+            return Err(CollabError::Transport(
+                "invalid delivery tombstone fields for wire encoding".into(),
+            ));
+        }
+        let mut out = [0u8; DTN_TOMBSTONE_WIRE_BYTES];
+        out[0] = DTN_TOMBSTONE_WIRE_VERSION;
+        out[1..33].copy_from_slice(&self.bundle_id);
+        out[33..41].copy_from_slice(&self.delivered_ns.to_le_bytes());
+        out[41..73].copy_from_slice(&self.tombstone_vk);
+        out[73..137].copy_from_slice(&self.signature);
+        Ok(out)
+    }
+
+    /// Decodes a 137-byte tombstone frame, rejecting bad versions or zero/invalid fields.
+    pub fn decode_wire(raw: &[u8]) -> Result<Self, CollabError> {
+        if raw.len() != DTN_TOMBSTONE_WIRE_BYTES {
+            return Err(CollabError::Transport(format!(
+                "invalid tombstone wire length {} (expected {DTN_TOMBSTONE_WIRE_BYTES})",
+                raw.len()
+            )));
+        }
+        if raw[0] != DTN_TOMBSTONE_WIRE_VERSION {
+            return Err(CollabError::Transport(format!(
+                "unsupported tombstone wire version {}",
+                raw[0]
+            )));
+        }
+        let mut bundle_id = [0u8; 32];
+        bundle_id.copy_from_slice(&raw[1..33]);
+        let delivered_ns = i64::from_le_bytes([
+            raw[33], raw[34], raw[35], raw[36], raw[37], raw[38], raw[39], raw[40],
+        ]);
+        let mut tombstone_vk = [0u8; 32];
+        tombstone_vk.copy_from_slice(&raw[41..73]);
+        if bundle_id == [0u8; 32] || delivered_ns <= 0 || tombstone_vk == [0u8; 32] {
+            return Err(CollabError::Transport(
+                "invalid delivery tombstone fields in wire frame".into(),
+            ));
+        }
+        Ok(Self {
+            bundle_id,
+            delivered_ns,
+            tombstone_vk,
+            signature: raw[73..137].to_vec(),
+        })
+    }
 }
 
 fn tombstone_signing_bytes(bundle_id: [u8; 32], delivered_ns: i64) -> Vec<u8> {
