@@ -209,6 +209,7 @@ bitflags! {
         const QUOTA_POOL_V1         = 1 << 28;
         const SHELL_DRAWER_V1       = 1 << 29;
         const OPENCODE_SYNC_V1      = 1 << 30;
+        const COLLAB_LIVE_V1        = 1 << 31;
     }
 }
 
@@ -254,6 +255,7 @@ pub mod rpc_kind {
     // Note: `daemon_rpc.rs` reserves `0x00B8..=0x00BF` for Zed Delta provenance RPCs (`0x00B7` free).
     // Note: `daemon_rpc.rs` reserves `0x00C0..=0x00C1` for IDE state and passive VS Code import preview.
     // Note: `daemon_rpc.rs` reserves `0x00C2..=0x00CD` for Wave 3 shell drawer, file, diff, media, task, and webview RPCs (`0x00B7` and `0x00CE..=0x00CF` free).
+    // Note: `daemon_rpc.rs` reserves `0x00D0..=0x00D4` for live collaboration worker RPCs (`CapFlags::COLLAB_LIVE_V1 = 1 << 31`).
     pub const CMD_EDITOR_OPEN: u16 = crate::daemon_rpc::CMD_EDITOR_OPEN;
     pub const CMD_EDITOR_WAIT_EVENT: u16 = crate::daemon_rpc::CMD_EDITOR_WAIT_EVENT;
     pub const CMD_EDITOR_AUDIT_SAVE: u16 = crate::daemon_rpc::CMD_EDITOR_AUDIT_SAVE;
@@ -275,6 +277,11 @@ pub mod rpc_kind {
     pub const CMD_BG_TASKS_SUMMARY: u16 = crate::daemon_rpc::CMD_BG_TASKS_SUMMARY;
     pub const CMD_WEBVIEW_HEALTH: u16 = crate::daemon_rpc::CMD_WEBVIEW_HEALTH;
     pub const CMD_WEBVIEW_RESTART: u16 = crate::daemon_rpc::CMD_WEBVIEW_RESTART;
+    pub const CMD_COLLAB_JOIN: u16 = crate::daemon_rpc::CMD_COLLAB_JOIN;
+    pub const CMD_COLLAB_LEAVE: u16 = crate::daemon_rpc::CMD_COLLAB_LEAVE;
+    pub const CMD_COLLAB_FOLLOW: u16 = crate::daemon_rpc::CMD_COLLAB_FOLLOW;
+    pub const CMD_COLLAB_VOICE_STATE: u16 = crate::daemon_rpc::CMD_COLLAB_VOICE_STATE;
+    pub const CMD_COLLAB_PEER_CURSORS: u16 = crate::daemon_rpc::CMD_COLLAB_PEER_CURSORS;
 
     pub const PROJECT_ACTIVITY_START: u16 = 0x0110;
     pub const PROJECT_ACTIVITY_END: u16 = 0x0113;

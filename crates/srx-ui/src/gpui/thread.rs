@@ -359,12 +359,19 @@ pub fn render_thread_stage(
         .border_1()
         .border_color(rgba8(zone1_accent_border_ref(theme_id, chrome, intent)))
         .text_xs()
-        .child(div().text_color(rgba8(chrome.fg_secondary)).child(format!(
-            "Delta · {} · {} ops · {} open comments",
-            view.zed_delta.active_worktree_id,
-            view.zed_delta.ops().len(),
-            open_comments.len()
-        )))
+        .child(div().text_color(rgba8(chrome.fg_secondary)).child({
+            let thread_kind = if view.zed_collab.peers().is_empty() {
+                "Thread"
+            } else {
+                "Multiplayer Thread"
+            };
+            format!(
+                "{thread_kind} · {} · {} ops · {} open comments",
+                view.zed_delta.active_worktree_id,
+                view.zed_delta.ops().len(),
+                open_comments.len()
+            )
+        }))
         .child(
             div()
                 .flex()

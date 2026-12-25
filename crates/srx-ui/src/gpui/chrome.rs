@@ -346,6 +346,43 @@ pub fn render_titlebar(
                         .child(icon("shield", 12.0, fg))
                         .child(label)
                 })
+                .when_some(
+                    multiplayer_pill_label(
+                        view.zed_collab.peers().len(),
+                        view.zed_collab.in_call,
+                        view.zed_collab.following_peer.as_deref(),
+                    ),
+                    |el, label| {
+                        let accent =
+                            crate::gpui::code::parse_hex_rgba8(view.zed_delta.player_color_hex(0))
+                                .map(|[r, g, b, a]| srx_icons::theme::Rgba8 { r, g, b, a })
+                                .unwrap_or(chrome.accent_primary);
+                        el.child(
+                            div()
+                                .id("btn-titlebar-multiplayer-pill")
+                                .debug_selector(|| "btn-titlebar-multiplayer-pill".to_owned())
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(dm.capsule_gap_px as f32))
+                                .h(px(28.0))
+                                .px(px(dm.capsule_pad_px as f32))
+                                .rounded(px(pill_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(accent))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba8(accent))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.toggle_inspector(Some(InspectorTab::Agents));
+                                    cx.notify();
+                                }))
+                                .child(label),
+                        )
+                    },
+                )
                 .child(drawer_pill(
                     "btn-rail-toggle",
                     "panel-left",
@@ -1000,4 +1037,49 @@ fn canvas_tool_btn(
         .cursor_pointer()
         .on_click(on_click)
         .child(label)
+}
+
+/// Formats the compact titlebar Multiplayer Thread pill label, or `None` when idle.
+pub(crate) fn multiplayer_pill_label(
+    peer_count: usize,
+    in_call: bool,
+    following_peer: Option<&str>,
+) -> Option<String> {
+    if peer_count == 0 && !in_call {
+        return None;
+    }
+    if let Some(target) = following_peer {
+        return Some(format!(
+            "Multiplayer · {peer_count} peers · following {target}"
+        ));
+    }
+    if peer_count == 1 {
+        Some("Multiplayer · 1 peer".to_owned())
+    } else if peer_count == 0 {
+        Some("Multiplayer · call active".to_owned())
+    } else {
+        Some(format!("Multiplayer · {peer_count} peers"))
+    }
+}
+
+#[cfg(test)]
+mod multiplayer_pill_tests {
+    use super::multiplayer_pill_label;
+
+    #[test]
+    fn hidden_until_peer_joins_or_call_active() {
+        assert_eq!(multiplayer_pill_label(0, false, None), None);
+        assert_eq!(
+            multiplayer_pill_label(0, true, None),
+            Some("Multiplayer · call active".to_owned())
+        );
+        assert_eq!(
+            multiplayer_pill_label(1, false, None),
+            Some("Multiplayer · 1 peer".to_owned())
+        );
+        assert_eq!(
+            multiplayer_pill_label(3, true, Some("alice")),
+            Some("Multiplayer · 3 peers · following alice".to_owned())
+        );
+    }
 }

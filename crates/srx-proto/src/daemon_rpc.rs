@@ -141,6 +141,13 @@ pub const CMD_WEBVIEW_RESTART: u16 = 0x00CD;
 pub const CMD_EVENTS_SUBSCRIBE: u16 = 0x00CE;
 pub const CMD_DEVICE_APPROVAL_CHECK: u16 = 0x00CF;
 
+// Live collaboration worker opcodes (`0x00D0..=0x00D4`, gated by `CapFlags::COLLAB_LIVE_V1`).
+pub const CMD_COLLAB_JOIN: u16 = 0x00D0;
+pub const CMD_COLLAB_LEAVE: u16 = 0x00D1;
+pub const CMD_COLLAB_FOLLOW: u16 = 0x00D2;
+pub const CMD_COLLAB_VOICE_STATE: u16 = 0x00D3;
+pub const CMD_COLLAB_PEER_CURSORS: u16 = 0x00D4;
+
 /// Maximum inline byte budget for Wave 3 shell drawer RPC payloads (`64 KiB`).
 pub const MAX_SHELL_RPC_INLINE_BYTES: usize = 64 * 1024;
 /// Inline payload page ceiling (`48 KiB`) keeping replies under `SocketPlane::Client`'s `64 KiB` cap.
@@ -3751,6 +3758,201 @@ mod opencode_phase1_tests {
         assert_eq!(
             serde_json::from_str::<PendingApprovalRecord>(&bound_json).ok(),
             Some(bound)
+        );
+    }
+}
+
+// ============================================================================
+// Live collaboration worker RPCs (`0x00D0..=0x00D4`, gated by `CapFlags::COLLAB_LIVE_V1`)
+// ============================================================================
+
+/// Request payload for `CMD_COLLAB_JOIN` (`0x00D0`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabJoinReq {
+    pub thread_id: String,
+    pub relay_url: Option<String>,
+    pub egress: crate::EgressTier,
+    pub plane: crate::SocketPlane,
+    pub proto_version: crate::ProtoVersion,
+}
+
+/// Response payload for `CMD_COLLAB_JOIN` (`0x00D0`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabJoinResp {
+    pub joined: bool,
+    pub room_id: String,
+    pub peer_count: u32,
+}
+
+/// Request payload for `CMD_COLLAB_LEAVE` (`0x00D1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabLeaveReq {
+    pub room_id: String,
+}
+
+/// Response payload for `CMD_COLLAB_LEAVE` (`0x00D1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabLeaveResp {
+    pub left: bool,
+    pub idle_reap_started: bool,
+}
+
+/// Request payload for `CMD_COLLAB_FOLLOW` (`0x00D2`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabFollowReq {
+    pub target_node_id: Option<[u8; 32]>,
+}
+
+/// Response payload for `CMD_COLLAB_FOLLOW` (`0x00D2`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabFollowResp {
+    pub following_node_id: Option<[u8; 32]>,
+}
+
+/// Request payload for `CMD_COLLAB_VOICE_STATE` (`0x00D3`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabVoiceStateReq {
+    pub room_id: String,
+    pub muted: bool,
+    pub deafened: bool,
+}
+
+/// Response payload for `CMD_COLLAB_VOICE_STATE` (`0x00D3`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabVoiceStateResp {
+    pub muted: bool,
+    pub deafened: bool,
+}
+
+/// One bounded remote peer cursor entry carried by `CMD_COLLAB_PEER_CURSORS` (`0x00D4`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabPeerCursorDto {
+    pub node_id: [u8; 32],
+    pub device_label: String,
+    pub doc_id: String,
+    pub line: u32,
+    pub col: u32,
+    pub updated_lamport: u64,
+}
+
+/// Request payload for `CMD_COLLAB_PEER_CURSORS` (`0x00D4`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabPeerCursorsReq {
+    pub room_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc_id: Option<String>,
+}
+
+/// Response payload for `CMD_COLLAB_PEER_CURSORS` (`0x00D4`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabPeerCursorsResp {
+    pub cursors: Vec<CollabPeerCursorDto>,
+}
+
+#[cfg(test)]
+mod collab_live_v1_tests {
+    use super::*;
+    use crate::version::{CapFlags, rpc_kind};
+
+    #[test]
+    fn collab_live_v1_cap_and_disjoint_opcodes() {
+        assert_eq!(CapFlags::COLLAB_LIVE_V1.bits(), 1u64 << 31);
+        assert!(!CapFlags::COLLAB_LIVE_V1.intersects(CapFlags::OPENCODE_SYNC_V1));
+        assert!(!CapFlags::COLLAB_LIVE_V1.intersects(CapFlags::SHELL_DRAWER_V1));
+        let opcodes = [
+            rpc_kind::CMD_COLLAB_JOIN,
+            rpc_kind::CMD_COLLAB_LEAVE,
+            rpc_kind::CMD_COLLAB_FOLLOW,
+            rpc_kind::CMD_COLLAB_VOICE_STATE,
+            rpc_kind::CMD_COLLAB_PEER_CURSORS,
+        ];
+        for (idx, op) in opcodes.iter().enumerate() {
+            assert_eq!(*op, 0x00D0 + idx as u16);
+        }
+    }
+
+    #[test]
+    fn collab_live_v1_dtos_roundtrip_and_deny_unknown_fields() {
+        let join = CollabJoinReq {
+            thread_id: String::from("thread-42"),
+            relay_url: Some(String::from("https://relay.example.org/p2p")),
+            egress: crate::EgressTier::InternetRelay,
+            plane: crate::SocketPlane::Client,
+            proto_version: crate::ProtoVersion::CURRENT,
+        };
+        let encoded = serde_json::to_string(&join).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CollabJoinReq>(&encoded).ok(),
+            Some(join)
+        );
+        let bad = r#"{"thread_id":"t","relay_url":null,"egress":0,"plane":1,"proto_version":{"major":1,"minor":0},"extra":true}"#;
+        assert!(serde_json::from_str::<CollabJoinReq>(bad).is_err());
+
+        let leave = CollabLeaveResp {
+            left: true,
+            idle_reap_started: true,
+        };
+        let encoded = serde_json::to_string(&leave).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CollabLeaveResp>(&encoded).ok(),
+            Some(leave)
+        );
+
+        let follow = CollabFollowReq {
+            target_node_id: Some([7u8; 32]),
+        };
+        let encoded = serde_json::to_string(&follow).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CollabFollowReq>(&encoded).ok(),
+            Some(follow)
+        );
+
+        let voice = CollabVoiceStateResp {
+            muted: true,
+            deafened: false,
+        };
+        let encoded = serde_json::to_string(&voice).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CollabVoiceStateResp>(&encoded).ok(),
+            Some(voice)
+        );
+
+        let req = CollabPeerCursorsReq {
+            room_id: String::from("room-1"),
+            doc_id: None,
+        };
+        let encoded = serde_json::to_string(&req).unwrap_or_default();
+        assert!(!encoded.contains("doc_id"));
+        assert_eq!(
+            serde_json::from_str::<CollabPeerCursorsReq>(&encoded).ok(),
+            Some(req)
+        );
+
+        let resp = CollabPeerCursorsResp {
+            cursors: alloc::vec![CollabPeerCursorDto {
+                node_id: [3u8; 32],
+                device_label: String::from("alice"),
+                doc_id: String::from("src/lib.rs"),
+                line: 12,
+                col: 4,
+                updated_lamport: 99,
+            }],
+        };
+        let encoded = serde_json::to_string(&resp).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CollabPeerCursorsResp>(&encoded).ok(),
+            Some(resp)
         );
     }
 }

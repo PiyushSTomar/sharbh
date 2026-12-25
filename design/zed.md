@@ -20,7 +20,7 @@ flowchart LR
     Daemon --> Tui
     Daemon --> Web
     Daemon --> Mobile["Mobile Companion (srx-mobile)"]
-    Daemon -->|"on-demand UDS"| Collab["srx-collab-worker (loro, iroh, str0m)"]
+    Daemon -->|"on-demand UDS"| Collab["srx-collab-worker (iroh, CRDT, AV)"]
     Vcs["srx-vcs DeltaLog"] --> Cli["CLI srx zed and srx delta"]
 ```
 
@@ -126,7 +126,7 @@ Waves 1–10 deliver Zed config import, provenance RPCs, and multi-surface views
 * **Resolve all six security gaps:** Unify workspace trust to fail-closed `false`. Clamp untrusted `.zed/` and project overrides from Git `HEAD`. Enforce `PreviewUrlGuard` and one shared `srx-policy` relay validator. Route `srx://thread/` through `DeepLinkGuard`. Apply `srxd`-owned browser taint. Unify secret scrubs and BiDi rejection.
 * **Harden PDF action scans without SHM risks:** Decode bounded `/FlateDecode`, `/ASCII85Decode`, `/ASCIIHexDecode`, chained `/Filter`, and `/ObjStm` streams inside `srx-webview/src/pdf.rs`. Keep `#![forbid(unsafe_code)]` and zero pixel SHM in `srx-ui`.
 * **Deliver Multiplayer Threads (`0H`, `FF-105`, `FF-163`):** Ship the zero-control idle state, single header pill when joined, Zed `players` peer cursors, and local follow-cycle checks in `srx-ui/src/zed_collab.rs`.
-* **Isolate `srx-collab-worker`:** Follow `crates/srx-collab/Cargo.toml`'s `required-features` `[[bin]]` pattern behind `collab-live` (`loro`, `iroh`, `str0m`), supervised by `srxd::sup` over opcodes `0x00D0..=0x00D4` (`CapFlags::COLLAB_LIVE_V1 = 1 << 30`). Gate the UI via `ToolCapability::Unavailable` if the worker binary is absent.
+* **Isolate `srx-collab-worker`:** Follow `crates/srx-collab/Cargo.toml`'s `required-features` `[[bin]]` pattern behind `collab-live = ["blob-iroh"]` using clean-room `Apache-2.0` CRDT (`LocalCrdtStore`) and AV signaling (`AudioCallRoom`). Supervise it via `srxd::sup` over opcodes `0x00D0..=0x00D4` (`CapFlags::COLLAB_LIVE_V1 = 1 << 31`). Gate the UI via `ToolCapability::Unavailable` if the worker binary is absent.
 * **Keep linkage walls intact:** Extend `crates/srx-xtask/src/gui.rs` (`cargo xtask gui wall`) to check `srx-ui` and `srxd` with real crate names (`webkit2gtk-sys`, `webview2-com`, `rusqlite`, `iroh`, `loro`, `str0m`, `ort`, `wasmtime`, `gix`).
 
 ## Non-Goals
@@ -160,7 +160,7 @@ None. Shell ownership, opcode allocation, `CapFlags`, and `srx-collab` feature i
 
 * **Given:** A user opens `srx://thread/room-42?relay=https://relay.example.org` under connected egress (not `AirgapLocal`).
 * **When:** The user confirms the `SafetyCapsule` modal (`>= 500 ms` dwell) that displays `relay.example.org`.
-* **Then:** `srxd::sup` starts `srx-collab-worker` (`loro`, `iroh`, `str0m`). One header pill shows peer count, follow toggle, mute/deafen, and leave controls. Peer cursors render in Zed `players` colors. `srx-collab-worker` verifies `Ed25519`/`SSHSIG` per delta and taints `RemotePeer` input (`INV-GUI-09`). After the user leaves and the `60 s` `ConfigLayer` idle TTL expires, `srxd::sup` stops the worker and releases its memory to `0 MiB`.
+* **Then:** `srxd::sup` starts `srx-collab-worker` (`iroh`, clean-room CRDT, AV signaling). One header pill shows peer count, follow toggle, mute/deafen, and leave controls. Peer cursors render in Zed `players` colors. `srx-collab-worker` verifies `Ed25519`/`SSHSIG` per delta and denies `RemotePeer` local execution (`INV-GUI-09`). After the user leaves and the `60 s` `ConfigLayer` idle TTL expires, `srxd::sup` stops the worker and releases its memory to `0 MiB`.
 
 ## Technical Plan (Architecture)
 
@@ -203,18 +203,18 @@ Harden `crates/srx-webview/src/pdf.rs` with `miniz_oxide` (`MIT OR Apache-2.0`, 
 
 Follow the feature-gated `[[bin]]` pattern in `crates/srx-collab/Cargo.toml` (the same pattern as `srx-blob`, `srx-mesh`, and `srx-proximity`):
 
-* Add feature `collab-live = ["blob-iroh", "dep:loro", "dep:str0m"]` and `[[bin]] name = "srx-collab-worker"` with `required-features = ["collab-live"]`.
-* Keep `LocalCrdtStore` (`crates/srx-collab/src/crdt.rs`) as the Lamport key-value store for pins and COBs. Use `loro` (snapshot cap `<= 8 MiB`) strictly for concurrent text document bodies.
+* Add feature `collab-live = ["blob-iroh"]` and `[[bin]] name = "srx-collab-worker"` with `required-features = ["collab-live"]`.
+* Use Sharbh's clean-room `Apache-2.0` `LocalCrdtStore` (snapshot cap `<= 8 MiB`) and `AudioCallRoom`. Upstream `loro` pulls `imbl` (`MPL-2.0+`) and `xxhash-rust` (`BSL-1.0`), and `str0m` pulls `dimpl` (`aws-lc-rs`).
 * Keep `CobOp` (`crates/srx-collab/src/lib.rs`) unmodified so signed `#[serde(deny_unknown_fields)]` objects stay compatible.
 * Reuse `ProtoVersion` and `CapFlags` (`ClientHello`/`ServerHello` in `crates/srx-proto/src/version.rs`), `SocketPlane`, and `srx_policy::ActorPrincipal` (extended with `RemotePeer { peer_id }` only if needed). Do not add `ToolKind`, `ToolSession`, `ToolEvent`, or a second `ActorPrincipal`.
 * Supervise `srx-collab-worker` through `srxd::sup`. Reuse the watchdog and `60 s` idle reap TTL in `ConfigLayer` (`~/.config/srx/config.toml`).
 * Verify `Ed25519`/`SSHSIG` on every peer delta (`FF-105`). Mark `RemotePeer` edits and comments as untrusted (`INV-GUI-09`).
-* Suppress `str0m` ICE local-IP candidates under `AirgapLocal`. Gate OS audio behind an abstract audio sink trait so headless builds link zero audio libraries.
+* Suppress ICE local-IP candidates under `AirgapLocal`. Gate OS audio behind an abstract audio sink trait so headless builds link zero audio libraries.
 * Fix `CollabWorkbenchModel::set_peer_follow` in `crates/srx-ui/src/zed_collab.rs` directly (reject cycles and enforce `MAX_FOLLOW_PEERS`). Do not import `srx-collab`.
 * Show zero collaboration controls until the user joins a room. When joined, display one compact header pill (peer count, follow toggle, mute/deafen, leave).
 * Render peer cursors in `crates/srx-ui/src/gpui/code.rs` with Zed theme `players` colors. Key line-decoration caches on `(rel_path, BufferRev, annotations_rev)` with a bounded LRU cap.
 
-#### Disjoint `CMD_COLLAB_*` Opcodes (`CapFlags::COLLAB_LIVE_V1 = 1 << 30`)
+#### Disjoint `CMD_COLLAB_*` Opcodes (`CapFlags::COLLAB_LIVE_V1 = 1 << 31`)
 
 `0x00C2..=0x00CD` belongs to [workbench.md](./workbench.md) Wave 3 (`SHELL_DRAWER_V1 = 1 << 29`).
 Allocate five disjoint opcodes in `0x00D0..=0x00D4`:
@@ -279,7 +279,7 @@ Allocate five disjoint opcodes in `0x00D0..=0x00D4`:
 
 * **Security and Privacy:** Fail-closed `workspace_trusted` (`false`), committed-`HEAD` `.zed/` clamp (`INV-SURF-02`), `PreviewUrlGuard` (`INV-GUI-07`), shared `srx-policy` relay validator, `DeepLinkGuard` `>= 500 ms` dwell modal (`INV-GUI-01`), `srxd`-owned taint, `LinearSecretMatcher`, BiDi `Cf` rejection, `SSHSIG` verification, bounded PDF filter scan, and `TvKioskReadOnly`.
 * **Performance and Footprint:** Inherit [workbench.md](./workbench.md) Wave 3 and [surfaces.md](../specs/surfaces.md): `< 100 ms` cold start, `Dormant0Hz` when idle, uncapped VRR (`FF-214`), `<= 180 MiB` PSS (`<= 250 MiB` `VmRSS`, `+60 MiB` at `4K`, `<= 320 MiB` active) for `srx-ui`, `< 50 MiB` RSS for `srxd`, and `0 MiB` for closed workers.
-* **Compatibility:** Negotiate `ProtoVersion` and `CapFlags::COLLAB_LIVE_V1 = 1 << 30` through `ClientHello`/`ServerHello`. Leave `CobOp`, `ui-state.v1.json`, `workbench-layout.v1.json`, and `srx_mobile.h` unchanged.
+* **Compatibility:** Negotiate `ProtoVersion` and `CapFlags::COLLAB_LIVE_V1 = 1 << 31` through `ClientHello`/`ServerHello`. Leave `CobOp`, `ui-state.v1.json`, `workbench-layout.v1.json`, and `srx_mobile.h` unchanged.
 
 ---
 
@@ -343,11 +343,11 @@ Allocate five disjoint opcodes in `0x00D0..=0x00D4`:
 
 9. **`crates/srx-proto/src/version.rs` and `crates/srx-proto/src/daemon_rpc.rs`** (Modify)
    * **Scope:** Disjoint collaboration capability flag and opcodes.
-   * **Changes:** Add `CapFlags::COLLAB_LIVE_V1 = 1 << 30`. Add `CMD_COLLAB_JOIN` (`0x00D0`), `CMD_COLLAB_LEAVE` (`0x00D1`), `CMD_COLLAB_FOLLOW` (`0x00D2`), `CMD_COLLAB_VOICE_STATE` (`0x00D3`), and `CMD_COLLAB_PEER_CURSORS` (`0x00D4`). Reuse `ProtoVersion`, `SocketPlane`, and `srx_policy::ActorPrincipal`.
+   * **Changes:** Add `CapFlags::COLLAB_LIVE_V1 = 1 << 31`. Add `CMD_COLLAB_JOIN` (`0x00D0`), `CMD_COLLAB_LEAVE` (`0x00D1`), `CMD_COLLAB_FOLLOW` (`0x00D2`), `CMD_COLLAB_VOICE_STATE` (`0x00D3`), and `CMD_COLLAB_PEER_CURSORS` (`0x00D4`). Reuse `ProtoVersion`, `SocketPlane`, and `srx_policy::ActorPrincipal`.
 
 10. **`crates/srx-collab/Cargo.toml` and `crates/srx-collab/src/bin/srx-collab-worker.rs`** (Modify / Create) and **`crates/srx-collab/tests/lazy_collab_worker.rs`** (Create)
-    * **Scope:** Feature-gated collaboration worker (`loro`, `iroh`, `str0m`).
-    * **Changes:** Add `collab-live = ["blob-iroh", "dep:loro", "dep:str0m"]` and `[[bin]] name = "srx-collab-worker"` with `required-features = ["collab-live"]`. Verify `Ed25519`/`SSHSIG` per delta and cap `loro` snapshots at `<= 8 MiB`. Suppress ICE local-IP candidates under `AirgapLocal`. Keep `CobOp` unchanged. Test concurrent merges, follow-cycle rejection, `AirgapLocal` block, cloud-host refusal, `RemotePeer` denial, and worker stop after idle TTL.
+    * **Scope:** Feature-gated collaboration worker (`blob-iroh`, clean-room CRDT, AV signaling).
+    * **Changes:** Add `collab-live = ["blob-iroh"]` and `[[bin]] name = "srx-collab-worker"` with `required-features = ["collab-live"]`. Verify `Ed25519`/`SSHSIG` per delta and cap snapshots at `<= 8 MiB`. Suppress ICE local-IP candidates under `AirgapLocal`. Keep `CobOp` unchanged. Test concurrent merges, follow-cycle rejection, `AirgapLocal` block, cloud-host refusal, `RemotePeer` denial, and worker stop after idle TTL.
 
 11. **`crates/srx-ui/src/gpui/thread.rs`, `crates/srx-ui/src/gpui/chrome.rs`, `crates/srx-ui/src/gpui/code.rs`, and `crates/srx-ui/src/gpui/tests.rs`** (Modify)
     * **Scope:** Multiplayer Threads UI labels and cached peer cursors.

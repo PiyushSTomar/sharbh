@@ -1084,7 +1084,7 @@ fn render_agents_body(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgba8(chrome.fg_primary))
-                    .child("Zed & Delta Workbench"),
+                    .child("Thread & Editor Workbench"),
             )
             .child(div().text_color(rgba8(chrome.fg_secondary)).child(format!(
                 "Keymap: {} · Theme: {} · Snippets: {}",
@@ -1093,7 +1093,7 @@ fn render_agents_body(
                 view.zed_delta.snippets.entries().len()
             )))
             .child(div().text_color(rgba8(chrome.fg_secondary)).child(format!(
-                "Delta: {} · {} ops · {} vwt · {} comments",
+                "Thread: {} · {} ops · {} vwt · {} comments",
                 view.zed_delta.settings.layout_style.label(),
                 view.zed_delta.ops().len(),
                 view.zed_delta.worktrees().len(),

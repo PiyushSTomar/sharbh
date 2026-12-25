@@ -514,6 +514,7 @@ pub struct SharbhDesktopView {
     last_term_bounds_cell: Rc<Cell<Option<Bounds<Pixels>>>>,
     last_term_metrics_cell: Rc<Cell<(f32, f32)>>,
     term_render_cache: Rc<RefCell<crate::gpui::pty::TerminalRenderCache>>,
+    code_decoration_cache: Rc<RefCell<crate::gpui::code::LineDecorationCache>>,
     pending_term_resize_seq: u64,
     pending_term_resize_dims: Option<(String, u16, u16)>,
     term_resize_task: Option<Task<()>>,
@@ -878,6 +879,9 @@ impl SharbhDesktopView {
                 crate::gpui::tokens::TERM_LINE_H,
             ))),
             term_render_cache: Rc::new(RefCell::new(crate::gpui::pty::TerminalRenderCache::new())),
+            code_decoration_cache: Rc::new(RefCell::new(
+                crate::gpui::code::LineDecorationCache::new(),
+            )),
             pending_term_resize_seq: 0,
             pending_term_resize_dims: None,
             term_resize_task: None,
@@ -1599,8 +1603,11 @@ impl SharbhDesktopView {
                     self.selected_run = state.runs.first().map(|r| r.id.clone());
                 }
                 if state.connected {
-                    let live_ids: BTreeSet<String> =
-                        state.sessions.iter().map(|s| s.session_id.clone()).collect();
+                    let live_ids: BTreeSet<String> = state
+                        .sessions
+                        .iter()
+                        .map(|s| s.session_id.clone())
+                        .collect();
                     if self
                         .selected_session
                         .as_ref()
@@ -4127,7 +4134,7 @@ impl SharbhDesktopView {
             ("Pairing: Approve Pending Device", "Security", "shield"),
             ("Zed: Toggle Relative Line Numbers", "Style", "list"),
             ("Zed: Toggle Inline Blame", "Delta", "git-branch"),
-            ("Zed: Toggle Layout (Classic / Delta)", "Layout", "layers"),
+            ("Zed: Toggle Layout (IDE / Thread)", "Layout", "layers"),
             ("Zed: Cycle Base Keymap", "Keymap", "code"),
             ("Zed: Cycle Theme Mode", "Theme", "refresh"),
             ("Zed: Import Workspace Config (.zed)", "Config", "settings"),
@@ -4787,7 +4794,7 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("zed: toggle inline blame");
                 self.apply_action_status(res);
             }
-            "Zed: Toggle Layout (Classic / Delta)" => {
+            "Zed: Toggle Layout (IDE / Thread)" | "Zed: Toggle Layout (Classic / Delta)" => {
                 let res = self.execute_palette_action("zed: toggle layout style");
                 self.apply_action_status(res);
             }
@@ -6111,6 +6118,12 @@ impl SharbhDesktopView {
         &self,
     ) -> Rc<RefCell<crate::gpui::pty::TerminalRenderCache>> {
         Rc::clone(&self.term_render_cache)
+    }
+
+    pub(crate) fn code_decoration_cache_handle(
+        &self,
+    ) -> Rc<RefCell<crate::gpui::code::LineDecorationCache>> {
+        Rc::clone(&self.code_decoration_cache)
     }
 
     pub(crate) fn term_bounds_cell(&self) -> Rc<Cell<Option<Bounds<Pixels>>>> {

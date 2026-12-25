@@ -28,6 +28,8 @@ pub mod plan;
 pub mod soak;
 pub mod store;
 pub mod swarm;
+#[cfg(feature = "collab-live")]
+pub mod worker;
 pub mod x25519;
 
 use serde::{Deserialize, Serialize};
@@ -104,6 +106,12 @@ pub use swarm::{
     compute_bep52_merkle_root, encode_blob_pointer_toml, parse_blob_pointer_toml,
     parse_magnet_v2_uri, sanitize_url_for_audit, sign_blob_pointer_manifest,
     verify_blob_pointer_manifest, verify_layer_shard,
+};
+#[cfg(feature = "collab-live")]
+pub use worker::{
+    CollabLiveEngine, CollabPeerOrigin, DEFAULT_WORKER_IDLE_TTL_SECS, MAX_WORKER_IDLE_TTL_SECS,
+    MAX_WORKER_SNAPSHOT_BYTES, SignedDeltaEnvelope, authorize_local_exec, filter_ice_candidates,
+    sign_delta_frame,
 };
 pub use x25519::X25519Key;
 

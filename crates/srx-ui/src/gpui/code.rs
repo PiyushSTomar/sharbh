@@ -14,8 +14,119 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, StyledText, div, prelude::FluentBuilder, px,
     uniform_list,
 };
-use srx_editor::{KeymapMode, ModalEngine};
+use srx_editor::{BufferRev, KeymapMode, ModalEngine, TextBuffer};
+use std::collections::{BTreeMap, VecDeque};
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
+
+/// Maximum cached `(rel_path, BufferRev, annotations_rev)` line-decoration maps.
+pub const MAX_DECORATION_CACHE_ENTRIES: usize = 64;
+
+/// Cache key combining path, buffer revision, and annotation/peer-cursor revision.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LineDecorationCacheKey {
+    pub rel_path: String,
+    pub buffer_rev: BufferRev,
+    pub annotations_rev: u64,
+}
+
+/// Pre-indexed line decorations for O(1) lookup inside `uniform_list`.
+#[derive(Debug, Clone, Default)]
+pub struct LineDecorationMap {
+    pub open_comment_lines: BTreeMap<usize, bool>,
+    pub breakpoints: BTreeMap<usize, bool>,
+    pub blame_by_line: BTreeMap<usize, String>,
+    pub peers_by_line: BTreeMap<usize, (String, [u8; 4])>,
+}
+
+/// Bounded LRU cache of [`LineDecorationMap`] entries.
+#[derive(Debug, Default)]
+pub struct LineDecorationCache {
+    entries: BTreeMap<LineDecorationCacheKey, LineDecorationMap>,
+    order: VecDeque<LineDecorationCacheKey>,
+    hits: u64,
+    misses: u64,
+}
+
+impl LineDecorationCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn hits(&self) -> u64 {
+        self.hits
+    }
+
+    pub fn misses(&self) -> u64 {
+        self.misses
+    }
+
+    /// Returns a cached map or populates and evicts LRU entries past [`MAX_DECORATION_CACHE_ENTRIES`].
+    pub fn get_or_insert_with(
+        &mut self,
+        key: LineDecorationCacheKey,
+        build: impl FnOnce() -> LineDecorationMap,
+    ) -> LineDecorationMap {
+        if let Some(existing) = self.entries.get(&key).cloned() {
+            self.hits = self.hits.saturating_add(1);
+            if let Some(pos) = self.order.iter().position(|k| k == &key) {
+                self.order.remove(pos);
+            }
+            self.order.push_back(key);
+            return existing;
+        }
+        self.misses = self.misses.saturating_add(1);
+        let built = build();
+        while self.entries.len() >= MAX_DECORATION_CACHE_ENTRIES {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            self.entries.remove(&oldest);
+        }
+        self.order.push_back(key.clone());
+        self.entries.insert(key, built.clone());
+        built
+    }
+}
+
+/// Computes a deterministic hash over comments, breakpoints, blame toggle, and remote peer cursors.
+pub(crate) fn compute_annotations_rev(view: &SharbhDesktopView, rel_path: &str) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    view.zed_delta.show_agent_blame.hash(&mut hasher);
+    view.zed_delta.ops().len().hash(&mut hasher);
+    for c in view.zed_delta.comments_for_file(rel_path) {
+        c.id.hash(&mut hasher);
+        c.line_1based.hash(&mut hasher);
+        c.resolved.hash(&mut hasher);
+    }
+    for bp in view.zed_dap.breakpoints() {
+        if bp.rel_path == rel_path {
+            bp.line_1based.hash(&mut hasher);
+            bp.enabled.hash(&mut hasher);
+        }
+    }
+    for (idx, p) in view
+        .zed_collab
+        .remote_cursors_for_doc(rel_path)
+        .iter()
+        .enumerate()
+    {
+        idx.hash(&mut hasher);
+        p.peer_id.hash(&mut hasher);
+        p.display_name.hash(&mut hasher);
+        p.line.hash(&mut hasher);
+        p.col.hash(&mut hasher);
+    }
+    hasher.finish()
+}
 
 /// Renders the Zed-style syntax-highlighted multi-tab code pane.
 pub fn render_code_pane(
@@ -578,22 +689,61 @@ pub fn render_code_pane(
                         .active()
                         .filter(|p| p.rel_path == rel_path)
                         .map(|p| p.replacement.lines().next().unwrap_or("").to_owned());
-                    let peer_cursors = this.zed_collab.remote_cursors_for_doc(&rel_path);
-                    let peer_labels: Vec<(usize, String, srx_icons::theme::Rgba8)> = peer_cursors
-                        .iter()
-                        .enumerate()
-                        .map(|(i, p)| {
-                            let label = p.display_name.clone();
+                    let cache_key = LineDecorationCacheKey {
+                        rel_path: rel_path.clone(),
+                        buffer_rev: doc.buffer.rev(),
+                        annotations_rev: compute_annotations_rev(this, &rel_path),
+                    };
+                    let cache_handle = this.code_decoration_cache_handle();
+                    let deco = cache_handle.borrow_mut().get_or_insert_with(cache_key, || {
+                        let mut map = LineDecorationMap::default();
+                        for c in this.zed_delta.comments_for_file(&rel_path) {
+                            if !c.resolved {
+                                map.open_comment_lines.insert(c.line_1based, true);
+                            }
+                        }
+                        for bp in this.zed_dap.breakpoints() {
+                            if bp.rel_path == rel_path {
+                                map.breakpoints.insert(bp.line_1based, bp.enabled);
+                            }
+                        }
+                        if show_blame {
+                            for line_1based in 1..=doc.line_count() {
+                                if let Some(op) =
+                                    this.zed_delta.agent_blame_at(&rel_path, line_1based)
+                                {
+                                    map.blame_by_line.insert(
+                                        line_1based,
+                                        format!(
+                                            "  // {} · {}",
+                                            op.author.short_label(),
+                                            op.summary
+                                        ),
+                                    );
+                                }
+                            }
+                        }
+                        for (i, p) in this
+                            .zed_collab
+                            .remote_cursors_for_doc(&rel_path)
+                            .iter()
+                            .enumerate()
+                        {
                             let color = parse_hex_rgba8(this.zed_delta.player_color_hex(i))
-                                .map(|[r, g, b, a]| srx_icons::theme::Rgba8 { r, g, b, a })
-                                .unwrap_or_else(|| match i % 3 {
-                                    0 => chrome.accent_primary,
-                                    1 => chrome.status_pass,
-                                    _ => chrome.status_warn,
+                                .unwrap_or_else(|| {
+                                    let fallback = match i % 3 {
+                                        0 => chrome.accent_primary,
+                                        1 => chrome.status_pass,
+                                        _ => chrome.status_warn,
+                                    };
+                                    [fallback.r, fallback.g, fallback.b, fallback.a]
                                 });
-                            (p.line, label, color)
-                        })
-                        .collect();
+                            map.peers_by_line
+                                .entry(p.line)
+                                .or_insert_with(|| (p.display_name.clone(), color));
+                        }
+                        map
+                    });
                     let lines = doc.visible_lines_with_folds(range.start, range.len());
                     let mut rows = Vec::with_capacity(lines.len());
                     for (line_no, text, is_fold_start, is_collapsed) in lines {
@@ -608,17 +758,8 @@ pub fn render_code_pane(
                             Some(GutterMarkKind::Deleted) => chrome.status_fail,
                             None => chrome.bg_canvas,
                         };
-                        let has_open_comment = this
-                            .zed_delta
-                            .comments_for_file(&rel_path)
-                            .iter()
-                            .any(|c| c.line_1based == line_no && !c.resolved);
-                        let bp_state = this
-                            .zed_dap
-                            .breakpoints()
-                            .iter()
-                            .find(|bp| bp.rel_path == rel_path && bp.line_1based == line_no)
-                            .map(|bp| bp.enabled);
+                        let has_open_comment = deco.open_comment_lines.contains_key(&line_no);
+                        let bp_state = deco.breakpoints.get(&line_no).copied();
                         let has_bookmark = doc.is_line_bookmarked(line_no);
                         let (bp_glyph, bp_color) = match bp_state {
                             Some(true) => ("●", chrome.status_fail),
@@ -632,17 +773,18 @@ pub fn render_code_pane(
                         } else {
                             format!("{line_no:>4}")
                         };
-                        let blame_eol = if show_blame {
-                            this.zed_delta.agent_blame_at(&rel_path, line_no).map(|op| {
-                                format!("  // {} · {}", op.author.short_label(), op.summary)
-                            })
-                        } else {
-                            None
-                        };
-                        let peer_here = peer_labels
-                            .iter()
-                            .find(|(pl, _, _)| *pl == line_no)
-                            .map(|(_, name, col)| (name.clone(), *col));
+                        let blame_eol = deco.blame_by_line.get(&line_no).cloned();
+                        let peer_here = deco.peers_by_line.get(&line_no).map(|(name, c)| {
+                            (
+                                name.clone(),
+                                srx_icons::theme::Rgba8 {
+                                    r: c[0],
+                                    g: c[1],
+                                    b: c[2],
+                                    a: c[3],
+                                },
+                            )
+                        });
                         let ghost_here = is_cursor.then(|| prediction_ghost.clone()).flatten();
                         let rel_bp = rel_path.clone();
                         let qd_mark = this.shell.ide().buffers.get(&rel_path).and_then(|b| {
@@ -1366,5 +1508,57 @@ mod tests {
         assert_eq!(parse_hex_rgba8("3b82f6"), None);
         assert_eq!(parse_hex_rgba8("#fff"), None);
         assert_eq!(parse_hex_rgba8("#zzzzzz"), None);
+    }
+
+    #[test]
+    fn line_decoration_cache_invalidates_on_annotations_rev_and_evicts_lru() {
+        use super::{
+            LineDecorationCache, LineDecorationCacheKey, LineDecorationMap,
+            MAX_DECORATION_CACHE_ENTRIES,
+        };
+        use srx_editor::BufferRev;
+
+        let mut cache = LineDecorationCache::new();
+        let rev = BufferRev(7);
+        let k1 = LineDecorationCacheKey {
+            rel_path: "src/lib.rs".to_owned(),
+            buffer_rev: rev,
+            annotations_rev: 1,
+        };
+        let k2 = LineDecorationCacheKey {
+            rel_path: "src/lib.rs".to_owned(),
+            buffer_rev: rev,
+            annotations_rev: 2,
+        };
+
+        let first = cache.get_or_insert_with(k1.clone(), || LineDecorationMap {
+            open_comment_lines: [(3, true)].into_iter().collect(),
+            ..LineDecorationMap::default()
+        });
+        assert_eq!(first.open_comment_lines.get(&3), Some(&true));
+        let _ = cache.get_or_insert_with(k1, LineDecorationMap::default);
+        assert_eq!(cache.hits(), 1);
+        assert_eq!(cache.misses(), 1);
+
+        // Static BufferRev with new annotations_rev forces rebuild.
+        let second = cache.get_or_insert_with(k2, || LineDecorationMap {
+            peers_by_line: [(5, ("alice".to_owned(), [0x3b, 0x82, 0xf6, 0xff]))]
+                .into_iter()
+                .collect(),
+            ..LineDecorationMap::default()
+        });
+        assert!(second.peers_by_line.contains_key(&5));
+        assert_eq!(cache.misses(), 2);
+
+        // Fill past MAX_DECORATION_CACHE_ENTRIES and confirm bounded LRU size.
+        for i in 0..(MAX_DECORATION_CACHE_ENTRIES + 10) {
+            let key = LineDecorationCacheKey {
+                rel_path: format!("f{i}.rs"),
+                buffer_rev: BufferRev(i as u64),
+                annotations_rev: 0,
+            };
+            let _ = cache.get_or_insert_with(key, LineDecorationMap::default);
+        }
+        assert_eq!(cache.len(), MAX_DECORATION_CACHE_ENTRIES);
     }
 }

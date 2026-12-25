@@ -16,6 +16,7 @@ blob-swarm = ["blob-iroh"]
 compute-mesh = ["blob-iroh"]
 identity-sync = ["dep:ring"]
 vault-history-scrub = ["dep:srx-sandbox"]
+collab-live = ["blob-iroh"]
 proximity-ble = ["dep:bao-tree", "dep:ring", "dep:postcard", "dep:srx-sandbox-sys", "srx-sandbox-sys/proximity-os", "srx-sandbox-sys/pqc-compsig", "dep:zbus"]
 
 [[bin]]
@@ -32,6 +33,11 @@ required-features = ["compute-mesh"]
 name = "srx-proximity"
 path = "src/bin/srx_proximity.rs"
 required-features = ["proximity-ble"]
+
+[[bin]]
+name = "srx-collab-worker"
+path = "src/bin/srx-collab-worker.rs"
+required-features = ["collab-live"]
 
 [lints]
 workspace = true

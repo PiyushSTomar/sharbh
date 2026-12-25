@@ -221,6 +221,10 @@ pub const FORBIDDEN_GPUI_NATIVE_CRATES: &[&str] = &[
     "wry",
     "tao",
     "rusqlite",
+    "iroh",
+    "loro",
+    "str0m",
+    "webview2-com",
     "srxd",
     "tokio",
     "reqwest",
@@ -253,10 +257,14 @@ pub const FORBIDDEN_SURFACE_CRATES: &[&str] = &[
     "libduckdb-sys",
     "gtk4-sys",
     "webkit2gtk-sys",
+    "webview2-com",
     "fltk-sys",
     "mupdf",
     "wry",
     "tao",
+    "iroh",
+    "loro",
+    "str0m",
     "srxd",
     "gpui",
     "iced",
@@ -281,10 +289,14 @@ pub const FORBIDDEN_TUI_CRATES: &[&str] = &[
     "libduckdb-sys",
     "gtk4-sys",
     "webkit2gtk-sys",
+    "webview2-com",
     "fltk-sys",
     "mupdf",
     "wry",
     "tao",
+    "iroh",
+    "loro",
+    "str0m",
     "srxd",
     "gpui",
     "iced",
@@ -295,6 +307,17 @@ pub const FORBIDDEN_TUI_CRATES: &[&str] = &[
     "aws-lc-rs",
     "onig",
     "onig_sys",
+];
+
+/// Crates forbidden anywhere in the transitive dependency tree of `srxd`.
+pub const FORBIDDEN_SRXD_CRATES: &[&str] = &[
+    "gpui",
+    "alacritty_terminal",
+    "iroh",
+    "str0m",
+    "webkit2gtk-sys",
+    "webview2-com",
+    "srx-llm",
 ];
 
 /// Crates that must appear in `deny.toml` `[bans].deny` for GUI/surface hygiene.
@@ -537,8 +560,33 @@ pub fn run_wall(repo_root: &Path) -> Result<(), String> {
         check_dependency_tree_against(pkg, &tui_stdout, FORBIDDEN_TUI_CRATES)?;
     }
 
+    let mut srxd_cmd = Command::new("cargo");
+    srxd_cmd
+        .args(["tree", "--prefix", "none", "-p", "srxd"])
+        .current_dir(repo_root);
+    let srxd_out = run_command_bounded(
+        &mut srxd_cmd,
+        CARGO_TREE_TIMEOUT,
+        MAX_SUBPROCESS_STDOUT_BYTES,
+        MAX_SUBPROCESS_STDERR_BYTES,
+    )
+    .map_err(|e| format!("Failed running cargo tree for srxd: {e}"))?;
+    if !srxd_out.status.success() {
+        return Err(format!(
+            "cargo tree failed for srxd: {}",
+            String::from_utf8_lossy(&srxd_out.stderr).trim()
+        ));
+    }
+    if srxd_out.stdout_truncated {
+        return Err(format!(
+            "cargo tree output for srxd exceeded {MAX_SUBPROCESS_STDOUT_BYTES} bytes"
+        ));
+    }
+    let srxd_stdout = String::from_utf8_lossy(&srxd_out.stdout);
+    check_dependency_tree_against("srxd", &srxd_stdout, FORBIDDEN_SRXD_CRATES)?;
+
     println!(
-        "OK: K-INV-15 surface dependency wall clean (srx-kit, srx-ui, srx-ui[gpui-native], srx-tui, srx-drive, srx-web)."
+        "OK: K-INV-15 surface dependency wall clean (srx-kit, srx-ui, srx-ui[gpui-native], srx-tui, srx-drive, srx-web, srxd)."
     );
     Ok(())
 }

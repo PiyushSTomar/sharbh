@@ -1129,7 +1129,7 @@ pub fn render_settings(
                             .text_xs()
                             .text_color(rgba8(chrome.fg_muted))
                             .child(format!(
-                                "Delta: {} · {} ops · Zero Zed/Delta Cloud",
+                                "Thread: {} · {} ops · Zero Zed/Delta Cloud",
                                 view.zed_delta.active_worktree_id,
                                 view.zed_delta.ops().len()
                             )),
