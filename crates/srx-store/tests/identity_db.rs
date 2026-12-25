@@ -5,10 +5,11 @@ use srx_kernel::{
     CheckpointCoordinator, CheckpointId, CheckpointPhase, EffectClass, HolisticCheckpoint, Oid,
     OutboxSeq,
 };
-use srx_proto::{IdLogEntry, IdLogKind, RepoHashAlgo, SignerRole, VaultId};
+use srx_proto::{FederationKind, IdLogEntry, IdLogKind, RepoHashAlgo, SignerRole, VaultId};
 use srx_store::{
-    AuditStore, IDENTITY_V1_DDL, IDENTITY_V1_USER_VERSION, IDENTITY_V2_USER_VERSION,
-    IdentityRootRow, IdentityStore, KernelStore,
+    AuditStore, FederatedBindingRow, IDENTITY_V1_DDL, IDENTITY_V1_USER_VERSION, IDENTITY_V2_DDL,
+    IDENTITY_V2_USER_VERSION, IDENTITY_V3_USER_VERSION, IdentityRootRow, IdentityStore,
+    KernelStore, resolve_profile_state_dir, validate_profile_slug,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -305,6 +306,94 @@ fn identity_db_migrates_v1_to_v2_and_enforces_tombstones_and_rotation() {
         .unwrap_or_else(|e| panic!("list tombstones: {e}"));
     assert_eq!(tombstones.len(), 1);
     assert_eq!(tombstones[0].chunk_hash, [9u8; 32]);
+
+    drop(store);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn identity_db_migrates_v2_to_v3_and_enforces_federation_and_profile_walls() {
+    let dir = temp_dir("v3-migration");
+    let path = dir.join("srx-identity.db");
+
+    {
+        let conn =
+            rusqlite::Connection::open(&path).unwrap_or_else(|e| panic!("seed v2 sqlite db: {e}"));
+        conn.execute_batch(IDENTITY_V2_DDL)
+            .unwrap_or_else(|e| panic!("apply v2 ddl: {e}"));
+        conn.pragma_update(None, "user_version", IDENTITY_V2_USER_VERSION)
+            .unwrap_or_else(|e| panic!("set v2 user_version: {e}"));
+    }
+
+    let store = IdentityStore::open(&path).unwrap_or_else(|e| panic!("migrate v2->v3: {e}"));
+    assert_eq!(IDENTITY_V3_USER_VERSION, 3);
+
+    let row = FederatedBindingRow {
+        attestation_id: [0xAB; 32],
+        kind: FederationKind::OidcJwks,
+        issuer: "https://idp.example.com".to_owned(),
+        subject: "alice".to_owned(),
+        audience: "sharbh-cli".to_owned(),
+        jwks_kid: "kid-1".to_owned(),
+        did_web: Some("did:web:idp.example.com".to_owned()),
+        issued_ns: 100,
+        expires_ns: 200,
+        revoked: false,
+    };
+    assert!(
+        store
+            .record_federated_binding(&FederatedBindingRow {
+                attestation_id: [0u8; 32],
+                ..row.clone()
+            })
+            .is_err()
+    );
+    store
+        .record_federated_binding(&row)
+        .unwrap_or_else(|e| panic!("record binding: {e}"));
+    store
+        .record_federated_binding(&row)
+        .unwrap_or_else(|e| panic!("idempotent binding: {e}"));
+    assert!(
+        store
+            .raw_exec_for_test("DELETE FROM federated_bindings")
+            .is_err()
+    );
+    assert!(
+        store
+            .revoke_federated_binding([0xAB; 32])
+            .unwrap_or_else(|e| panic!("revoke binding: {e}"))
+    );
+    let listed = store
+        .list_federated_bindings()
+        .unwrap_or_else(|e| panic!("list bindings: {e}"));
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].revoked);
+
+    // Profile slug validation and isolation walls.
+    assert_eq!(validate_profile_slug("work-2").ok(), Some("work-2".to_owned()));
+    for bad in ["", "default", "Work", "../escape", "a/b", "-lead", "a.b", "a b"] {
+        assert!(validate_profile_slug(bad).is_err(), "expected bad slug rejected: {bad}");
+    }
+    assert_eq!(
+        resolve_profile_state_dir(&dir, "default").ok(),
+        Some(dir.clone())
+    );
+    assert_eq!(
+        resolve_profile_state_dir(&dir, "work").ok(),
+        Some(dir.join("profiles").join("work"))
+    );
+
+    #[cfg(unix)]
+    {
+        let profiles_dir = dir.join("profiles");
+        let real_outside = dir.join("outside");
+        let _ = fs::create_dir_all(&profiles_dir);
+        let _ = fs::create_dir_all(&real_outside);
+        std::os::unix::fs::symlink(&real_outside, profiles_dir.join("sym"))
+            .unwrap_or_else(|e| panic!("symlink profile: {e}"));
+        assert!(resolve_profile_state_dir(&dir, "sym").is_err());
+    }
 
     drop(store);
     let _ = fs::remove_dir_all(&dir);

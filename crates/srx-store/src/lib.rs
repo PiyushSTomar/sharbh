@@ -26,8 +26,10 @@ pub use ddl::{
     KERNEL_V11_DDL, KERNEL_V11_TABLE_COUNT, KERNEL_V11_USER_VERSION,
 };
 pub use identity_db::{
-    IDENTITY_V1_DDL, IDENTITY_V1_USER_VERSION, IDENTITY_V2_DDL, IDENTITY_V2_USER_VERSION,
-    IdentityRootRow, IdentityStore, VaultDekWrapRow, VaultEpochRow, VaultPurgeTombstoneRow,
+    FederatedBindingRow, IDENTITY_V1_DDL, IDENTITY_V1_USER_VERSION, IDENTITY_V2_DDL,
+    IDENTITY_V2_USER_VERSION, IDENTITY_V3_DDL, IDENTITY_V3_USER_VERSION, IdentityRootRow,
+    IdentityStore, VaultDekWrapRow, VaultEpochRow, VaultPurgeTombstoneRow,
+    resolve_profile_state_dir, validate_profile_slug,
 };
 pub use kernel_db::{
     BotMemoryIndexRecord, BotTriggerRecord, CacheLedgerRecord, CloudLeaseRecord,

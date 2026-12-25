@@ -4,7 +4,7 @@ use crate::ddl::{apply_pragmas, chmod_sidecars_0600_nofollow, open_db_nofollow};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use srx_kernel::KernelError;
-use srx_proto::{IdLogEntry, IdLogKind, SignerRole, VaultId};
+use srx_proto::{FederationKind, IdLogEntry, IdLogKind, SignerRole, VaultId};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -14,6 +14,116 @@ pub const IDENTITY_V1_USER_VERSION: u32 = 1;
 
 /// Schema version (`PRAGMA user_version`) for `srx-identity.db` (`ADR-0027`, Vaults `0..=4` + tombstones).
 pub const IDENTITY_V2_USER_VERSION: u32 = 2;
+
+/// Schema version (`PRAGMA user_version`) for `srx-identity.db` (`ADR-0028`, `federated_bindings`).
+pub const IDENTITY_V3_USER_VERSION: u32 = 3;
+
+/// Non-rewindable `STRICT` DDL for `srx-identity.db` `v3` (`6` tables, `5` `ABORT` triggers).
+pub const IDENTITY_V3_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS identity_root (
+    srx_id BLOB PRIMARY KEY CHECK(length(srx_id) = 32),
+    genesis_pk BLOB NOT NULL,
+    pk_rec_x25519 BLOB NOT NULL CHECK(length(pk_rec_x25519) = 32),
+    min_envelope_ver INTEGER NOT NULL DEFAULT 1,
+    created_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS id_log_entries (
+    entry_hash BLOB PRIMARY KEY CHECK(length(entry_hash) = 32),
+    parent_hashes_jcs TEXT NOT NULL,
+    kind INTEGER NOT NULL,
+    signer_role INTEGER NOT NULL,
+    signer_pk BLOB NOT NULL,
+    payload_jcs TEXT NOT NULL,
+    sig BLOB NOT NULL
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS trg_id_log_no_update
+BEFORE UPDATE ON id_log_entries
+BEGIN
+    SELECT RAISE(ABORT, 'srx-identity.db id_log_entries is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_id_log_no_delete
+BEFORE DELETE ON id_log_entries
+BEGIN
+    SELECT RAISE(ABORT, 'srx-identity.db id_log_entries is append-only');
+END;
+
+CREATE TABLE IF NOT EXISTS vault_epochs (
+    vault_id INTEGER PRIMARY KEY CHECK(vault_id IN (0, 1, 2, 3, 4)),
+    current_epoch INTEGER NOT NULL,
+    envelope_ver INTEGER NOT NULL,
+    last_head_hash BLOB NOT NULL,
+    updated_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS vault_dek_wraps (
+    vault_id INTEGER NOT NULL,
+    vault_epoch INTEGER NOT NULL,
+    recipient_id BLOB NOT NULL CHECK(length(recipient_id) = 32),
+    stanza_bytes BLOB NOT NULL,
+    PRIMARY KEY (vault_id, vault_epoch, recipient_id)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS vault_purge_tombstones (
+    chunk_hash BLOB PRIMARY KEY CHECK(length(chunk_hash) = 32),
+    vault_epoch INTEGER NOT NULL,
+    purged_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS trg_purge_tombstones_no_update
+BEFORE UPDATE ON vault_purge_tombstones
+BEGIN
+    SELECT RAISE(ABORT, 'srx-identity.db vault_purge_tombstones is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_purge_tombstones_no_delete
+BEFORE DELETE ON vault_purge_tombstones
+BEGIN
+    SELECT RAISE(ABORT, 'srx-identity.db vault_purge_tombstones is append-only');
+END;
+
+CREATE TABLE IF NOT EXISTS federated_bindings (
+    attestation_id BLOB PRIMARY KEY CHECK(length(attestation_id) = 32),
+    kind INTEGER NOT NULL,
+    issuer TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    audience TEXT NOT NULL,
+    jwks_kid TEXT NOT NULL,
+    did_web TEXT,
+    issued_ns INTEGER NOT NULL,
+    expires_ns INTEGER NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0, 1))
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS trg_federated_bindings_no_delete
+BEFORE DELETE ON federated_bindings
+BEGIN
+    SELECT RAISE(ABORT, 'srx-identity.db federated_bindings is revoke-only');
+END;
+"#;
+
+const IDENTITY_V2_TO_V3_MIGRATION: &str = r#"
+CREATE TABLE IF NOT EXISTS federated_bindings (
+    attestation_id BLOB PRIMARY KEY CHECK(length(attestation_id) = 32),
+    kind INTEGER NOT NULL,
+    issuer TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    audience TEXT NOT NULL,
+    jwks_kid TEXT NOT NULL,
+    did_web TEXT,
+    issued_ns INTEGER NOT NULL,
+    expires_ns INTEGER NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0, 1))
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS trg_federated_bindings_no_delete
+BEFORE DELETE ON federated_bindings
+BEGIN
+    SELECT RAISE(ABORT, 'srx-identity.db federated_bindings is revoke-only');
+END;
+"#;
 
 /// Non-rewindable `STRICT` DDL for `srx-identity.db` `v2` (`5` tables, `4` `ABORT` triggers).
 pub const IDENTITY_V2_DDL: &str = r#"
@@ -201,6 +311,81 @@ pub struct VaultPurgeTombstoneRow {
     pub purged_ns: i64,
 }
 
+/// Row stored in `federated_bindings` (`ADR-0028`, revoke-only).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FederatedBindingRow {
+    pub attestation_id: [u8; 32],
+    pub kind: FederationKind,
+    pub issuer: String,
+    pub subject: String,
+    pub audience: String,
+    pub jwks_kid: String,
+    pub did_web: Option<String>,
+    pub issued_ns: i64,
+    pub expires_ns: i64,
+    pub revoked: bool,
+}
+
+/// Validates a non-default isolated profile slug (`[a-z0-9][a-z0-9_-]{0,31}`).
+pub fn validate_profile_slug(slug: &str) -> Result<String, KernelError> {
+    if slug.is_empty() || slug.len() > 32 {
+        return Err(KernelError::Storage(
+            "ID_PROFILE_ISOLATION_VIOLATION: profile slug must be 1..=32 ASCII bytes".to_owned(),
+        ));
+    }
+    if slug == "default" {
+        return Err(KernelError::Storage(
+            "ID_PROFILE_ISOLATION_VIOLATION: profile slug 'default' is reserved".to_owned(),
+        ));
+    }
+    let bytes = slug.as_bytes();
+    if !(bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit()) {
+        return Err(KernelError::Storage(
+            "ID_PROFILE_ISOLATION_VIOLATION: profile slug must start with lowercase letter or digit"
+                .to_owned(),
+        ));
+    }
+    if !bytes
+        .iter()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-' || *b == b'_')
+    {
+        return Err(KernelError::Storage(
+            "ID_PROFILE_ISOLATION_VIOLATION: profile slug contains forbidden characters".to_owned(),
+        ));
+    }
+    Ok(slug.to_owned())
+}
+
+/// Resolves an isolated profile state directory under `base_dir` while rejecting symlinks.
+pub fn resolve_profile_state_dir(base_dir: &Path, slug: &str) -> Result<PathBuf, KernelError> {
+    reject_symlink_dir(base_dir, "base state_dir")?;
+    if slug == "default" {
+        return Ok(base_dir.to_path_buf());
+    }
+    let clean = validate_profile_slug(slug)?;
+    let profiles_root = base_dir.join("profiles");
+    reject_symlink_dir(&profiles_root, "profiles root")?;
+    let target = profiles_root.join(clean);
+    reject_symlink_dir(&target, "profile state_dir")?;
+    Ok(target)
+}
+
+fn reject_symlink_dir(path: &Path, label: &str) -> Result<(), KernelError> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(KernelError::Storage(format!(
+                    "ID_PROFILE_ISOLATION_VIOLATION: {label} must be a real non-symlink directory"
+                )));
+            }
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(KernelError::Storage(format!("stat {label}: {e}"))),
+    }
+}
+
 /// Single-writer SQLite WAL store for `srx-identity.db` (outside `HolisticCheckpoint`).
 pub struct IdentityStore {
     conn: Mutex<Connection>,
@@ -228,29 +413,41 @@ impl IdentityStore {
         let ver: u32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|e| KernelError::Storage(format!("read identity user_version: {e}")))?;
-        if ver > IDENTITY_V2_USER_VERSION {
+        if ver > IDENTITY_V3_USER_VERSION {
             return Err(KernelError::Storage(format!(
-                "unsupported identity user_version {ver}; max supported is {IDENTITY_V2_USER_VERSION}"
+                "unsupported identity user_version {ver}; max supported is {IDENTITY_V3_USER_VERSION}"
             )));
         }
         if ver == 0 {
-            conn.execute_batch(IDENTITY_V2_DDL)
-                .map_err(|e| KernelError::Storage(format!("apply identity v2 ddl: {e}")))?;
-            conn.pragma_update(None, "user_version", IDENTITY_V2_USER_VERSION)
-                .map_err(|e| KernelError::Storage(format!("set identity user_version: {e}")))?;
+            conn.execute_batch(IDENTITY_V3_DDL)
+                .map_err(|e| KernelError::Storage(format!("apply identity v3 ddl: {e}")))?;
+            conn.pragma_update(None, "user_version", IDENTITY_V3_USER_VERSION)
+                .map_err(|e| KernelError::Storage(format!("set identity v3 user_version: {e}")))?;
         } else if ver == IDENTITY_V1_USER_VERSION {
             let tx = conn
                 .unchecked_transaction()
-                .map_err(|e| KernelError::Storage(format!("begin identity v1->v2 tx: {e}")))?;
+                .map_err(|e| KernelError::Storage(format!("begin identity v1->v3 tx: {e}")))?;
             tx.execute_batch(IDENTITY_V1_TO_V2_MIGRATION)
                 .map_err(|e| KernelError::Storage(format!("migrate identity v1->v2: {e}")))?;
-            tx.pragma_update(None, "user_version", IDENTITY_V2_USER_VERSION)
-                .map_err(|e| KernelError::Storage(format!("set identity v2 user_version: {e}")))?;
+            tx.execute_batch(IDENTITY_V2_TO_V3_MIGRATION)
+                .map_err(|e| KernelError::Storage(format!("migrate identity v2->v3: {e}")))?;
+            tx.pragma_update(None, "user_version", IDENTITY_V3_USER_VERSION)
+                .map_err(|e| KernelError::Storage(format!("set identity v3 user_version: {e}")))?;
             tx.commit()
-                .map_err(|e| KernelError::Storage(format!("commit identity v1->v2 tx: {e}")))?;
+                .map_err(|e| KernelError::Storage(format!("commit identity v1->v3 tx: {e}")))?;
+        } else if ver == IDENTITY_V2_USER_VERSION {
+            let tx = conn
+                .unchecked_transaction()
+                .map_err(|e| KernelError::Storage(format!("begin identity v2->v3 tx: {e}")))?;
+            tx.execute_batch(IDENTITY_V2_TO_V3_MIGRATION)
+                .map_err(|e| KernelError::Storage(format!("migrate identity v2->v3: {e}")))?;
+            tx.pragma_update(None, "user_version", IDENTITY_V3_USER_VERSION)
+                .map_err(|e| KernelError::Storage(format!("set identity v3 user_version: {e}")))?;
+            tx.commit()
+                .map_err(|e| KernelError::Storage(format!("commit identity v2->v3 tx: {e}")))?;
         } else {
-            conn.execute_batch(IDENTITY_V2_DDL)
-                .map_err(|e| KernelError::Storage(format!("ensure identity v2 ddl: {e}")))?;
+            conn.execute_batch(IDENTITY_V3_DDL)
+                .map_err(|e| KernelError::Storage(format!("ensure identity v3 ddl: {e}")))?;
         }
         Ok(Self {
             conn: Mutex::new(conn),
@@ -718,6 +915,96 @@ impl IdentityStore {
             });
         }
         Ok(out)
+    }
+
+    /// Records a verified stateless federation binding idempotently (`ADR-0028`).
+    pub fn record_federated_binding(&self, row: &FederatedBindingRow) -> Result<(), KernelError> {
+        if row.attestation_id == [0u8; 32] {
+            return Err(KernelError::Storage(
+                "federated binding attestation_id must not be all-zero".to_owned(),
+            ));
+        }
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO federated_bindings
+                (attestation_id, kind, issuer, subject, audience, jwks_kid, did_web, issued_ns, expires_ns, revoked)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(attestation_id) DO NOTHING",
+            params![
+                row.attestation_id.as_slice(),
+                i64::from(row.kind as u8),
+                row.issuer,
+                row.subject,
+                row.audience,
+                row.jwks_kid,
+                row.did_web,
+                row.issued_ns,
+                row.expires_ns,
+                i64::from(u8::from(row.revoked)),
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("insert federated_binding: {e}")))?;
+        Ok(())
+    }
+
+    /// Lists all recorded federated bindings ordered by `issued_ns` and `attestation_id`.
+    pub fn list_federated_bindings(&self) -> Result<Vec<FederatedBindingRow>, KernelError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT attestation_id, kind, issuer, subject, audience, jwks_kid, did_web, issued_ns, expires_ns, revoked
+                 FROM federated_bindings ORDER BY issued_ns ASC, attestation_id ASC",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_federated_bindings: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, Vec<u8>>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                    r.get::<_, i64>(7)?,
+                    r.get::<_, i64>(8)?,
+                    r.get::<_, i64>(9)?,
+                ))
+            })
+            .map_err(|e| KernelError::Storage(format!("query list_federated_bindings: {e}")))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id_b, kind_i, issuer, subject, audience, jwks_kid, did_web, issued_ns, expires_ns, revoked_i) =
+                row.map_err(|e| KernelError::Storage(format!("read federated_binding row: {e}")))?;
+            let kind_u8 = u8::try_from(kind_i)
+                .map_err(|_| KernelError::Storage("invalid federation kind".to_owned()))?;
+            out.push(FederatedBindingRow {
+                attestation_id: vec_to_32(&id_b)?,
+                kind: FederationKind::from_wire(kind_u8)
+                    .ok_or_else(|| KernelError::Storage(format!("unknown FederationKind {kind_u8}")))?,
+                issuer,
+                subject,
+                audience,
+                jwks_kid,
+                did_web,
+                issued_ns,
+                expires_ns,
+                revoked: revoked_i != 0,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Marks a federated binding revoked without deleting it (idempotent).
+    pub fn revoke_federated_binding(&self, attestation_id: [u8; 32]) -> Result<bool, KernelError> {
+        let conn = self.lock()?;
+        let changed = conn
+            .execute(
+                "UPDATE federated_bindings SET revoked = 1 WHERE attestation_id = ?1",
+                params![attestation_id.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("revoke federated_binding: {e}")))?;
+        Ok(changed > 0)
     }
 
     /// Unlinks the local identity by removing `srx-identity.db` and SQLite sidecars.
