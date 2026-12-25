@@ -1038,3 +1038,4 @@ Desktop v1 hosts the persistent `srx-mesh` worker binary inside `crates/srx-coll
 | [`2602.19231v1`](https://arxiv.org/abs/2602.19231v1) | `counterpoint` | [crdt](../research/crdt.md) | Built-in CRDT merges hide semantic conflicts; surface concurrent conflicts explicitly inside `srx-collab`. |
 | [`2612.18118v1`](https://arxiv.org/abs/2612.18118v1) | `counterpoint` | [transport](../research/transport.md) | Post-quantum 0-RTT DoQ cuts latency but adds CPU overhead; profile `iroh` relays on battery hosts. |
 | [`2612.38800v1`](https://arxiv.org/abs/2612.38800v1) | `counterpoint` | [voice](../research/voice.md) | ASR verifiers miss word-initial vowels; do not trust round-trip checks alone inside `srx-voice`. |
+| [`10.1145/3721473.3722145`](https://doi.org/10.1145/3721473.3722145) | `adopt` | [crdt](../research/crdt.md) | ReDunT derives redundancy relations automatically; inform `CrdtStore` log compaction inside `srx-collab`. |

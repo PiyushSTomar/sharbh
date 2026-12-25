@@ -670,6 +670,22 @@ swept:
     admitted: 12
     rejected: 0
     notes: Batch 29 targeted counterpoint sweep admitting 12 recent (2025+) counterpoint papers (1 per domain) across all 12 domains.
+  - from: 2000-01-01
+    to: 2026-12-26
+    run: 2026-12-25
+    battery: targeted
+    domains:
+      - agents
+      - crdt
+      - decoding
+      - fuzzing
+      - memory
+      - orchestration
+      - terminal
+    hits_evaluated: 140
+    admitted: 7
+    rejected: 0
+    notes: "Batch 31 peer-reviewed T1 DOI sweep admitting 7 papers across agents, crdt, decoding, fuzzing, memory, orchestration, and terminal to raise strict floors to >=24 papers, >=11 peer-reviewed, and >=8 adopt per domain."
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -14896,8 +14912,8 @@ papers:
         sharbh_implication: Link each spec scenario to executable tests and flag drift inside the same commit gate.
         target_artifact: specs/agent.md
       - id: C2
-        claim: "Scenario-code contradictions appear in 7.7% of checked OpenSpec scenarios across Python and TypeScript repositories."
-        evidence: "Original pair tests ran against later commits on 981 scenarios; manual audit confirmed 53% precision."
+        claim: Scenario-code contradictions appear in 7.7% of checked OpenSpec scenarios across Python and TypeScript repositories.
+        evidence: Original pair tests ran against later commits on 981 scenarios; manual audit confirmed 53% precision.
         sharbh_implication: Re-run spec-linked regression tests on later commits in `srx-agent` to catch silent contract drift.
         target_artifact: specs/agent.md
     limitations: "LLM jury labels show moderate precision, and Java repositories report zero scenario-test contradictions."
@@ -14942,8 +14958,8 @@ papers:
         sharbh_implication: Surface concurrent semantic conflicts in `srx-collab` UI instead of silent last-writer-wins overwrites.
         target_artifact: specs/collab.md
       - id: C2
-        claim: "Journal-based three-way merge rebases conflict updates onto a reconcile step without a central server."
-        evidence: "Constructed explicit Last-Writer-Wins and multi-register entities that support semi-automatic local merge."
+        claim: Journal-based three-way merge rebases conflict updates onto a reconcile step without a central server.
+        evidence: Constructed explicit Last-Writer-Wins and multi-register entities that support semi-automatic local merge.
         sharbh_implication: Expose explicit conflict journals inside `srx-collab` so operators review semantic divergence before final merge.
         target_artifact: specs/collab.md
     limitations: Demonstrated on register entities; full evaluation on large collaborative code trees remains open.
@@ -14990,7 +15006,7 @@ papers:
         sharbh_implication: Do not equate valid `llguidance` grammar output with task correctness; add semantic validation after decode.
         target_artifact: specs/agent.md
       - id: C2
-        claim: "Minimum-KL projection onto legal token spaces keeps action proportions without extra forward passes or backtracking."
+        claim: Minimum-KL projection onto legal token spaces keeps action proportions without extra forward passes or backtracking.
         evidence: "Measured across Text-to-SQL, privacy, and visualization tasks on seven models from three families."
         sharbh_implication: Keep `llguidance` decode single-pass in `srx-llm` and evaluate optional local logit adjustment for hard schemas.
         target_artifact: specs/agent.md
@@ -15081,8 +15097,8 @@ papers:
         sharbh_implication: Default `srx-verify` fuzz campaigns to uniform budgets rather than uncalibrated online feedback schedulers.
         target_artifact: specs/verify.md
       - id: C2
-        claim: "Offline probability-curve allocators beat uniform triage by 1.99% to 6.54% detection-budget AUC on fresh seeds."
-        evidence: "Frozen evaluation across four fresh seeds on two source corpora and three public benchmark subsets."
+        claim: Offline probability-curve allocators beat uniform triage by 1.99% to 6.54% detection-budget AUC on fresh seeds.
+        evidence: Frozen evaluation across four fresh seeds on two source corpora and three public benchmark subsets.
         sharbh_implication: Use calibrated offline priors when operators tune `srx-verify` fuzz schedules instead of noisy per-run heuristics.
         target_artifact: specs/verify.md
     limitations: Experiments cover smart-contract corpora; transfer to general native Rust fuzz targets needs validation.
@@ -15128,7 +15144,7 @@ papers:
         sharbh_implication: Store explicit preconditions and clause-bound invalidation triggers inside `srx-dream` memory entries.
         target_artifact: specs/agent.md
       - id: C2
-        claim: "Single-episode automated memory edits collapse into delta patches that drop stable neighbor clauses."
+        claim: Single-episode automated memory edits collapse into delta patches that drop stable neighbor clauses.
         evidence: "Probed automated revision loops across five local-drift panels covering policy manuals, SQL, and stateful APIs."
         sharbh_implication: Require scoped full-card updates with coverage checks inside `srx-dream` instead of incremental single-run patches.
         target_artifact: specs/agent.md
@@ -15222,8 +15238,8 @@ papers:
         sharbh_implication: Do not rely on classifier guards alone; keep deterministic `srx-sandbox` and `Cedar` capability walls authoritative.
         target_artifact: specs/sandbox.md
       - id: C2
-        claim: "Unlabelled traffic calibration keeps false positives bounded only while samples stay current and audited."
-        evidence: "One guard false-positive rate rose from 5% to 54% over three quarters; top-100 review bounds 20% poisoning."
+        claim: Unlabelled traffic calibration keeps false positives bounded only while samples stay current and audited.
+        evidence: One guard false-positive rate rose from 5% to 54% over three quarters; top-100 review bounds 20% poisoning.
         sharbh_implication: Treat `AgentPolicyGate` classifiers as decay-prone signals and never relax deterministic `Cedar` capability blocks.
         target_artifact: specs/sandbox.md
     limitations: Top-100 human review restores evasion bounds only when attacker share stays below 20%.
@@ -15267,8 +15283,8 @@ papers:
         sharbh_implication: Audit `srx-oracle` terminal passes for unqueried state assumptions before trusting success trajectories.
         target_artifact: specs/pty.md
       - id: C2
-        claim: "Counterfactual tool swaps expose absent key queries across five refusals and one valid solution."
-        evidence: "Recomputed verdicts across 15 successful Qwen3.5-9B terminal trajectories by edits to one unqueried tool response."
+        claim: Counterfactual tool swaps expose absent key queries across five refusals and one valid solution.
+        evidence: Recomputed verdicts across 15 successful Qwen3.5-9B terminal trajectories by edits to one unqueried tool response.
         sharbh_implication: Require explicit state-check commands before `srx-oracle` accepts agent impossibility declarations.
         target_artifact: specs/pty.md
     limitations: Evaluation uses 24 small synthetic worlds rather than noisy production shell repositories.
@@ -15319,7 +15335,7 @@ papers:
         sharbh_implication: Track CPU budgets for post-quantum `iroh` QUIC relays on battery-constrained mobile and desktop devices.
         target_artifact: specs/collab.md
       - id: C2
-        claim: "UDP-DoQ with hybrid post-quantum signatures stays within 4 to 5 ms of classical resolution latency."
+        claim: UDP-DoQ with hybrid post-quantum signatures stays within 4 to 5 ms of classical resolution latency.
         evidence: "Multi-region AWS DNS testbed compared classical, hybrid post-quantum, and vanilla DNSSEC workloads."
         sharbh_implication: Adopt hybrid post-quantum `iroh` QUIC handshakes in `srx-relay` while operators track per-connection CPU caps.
         target_artifact: specs/collab.md
@@ -15364,8 +15380,8 @@ papers:
         sharbh_implication: Reserve formal proof lanes in `srx-verify` for high-value invariants and keep mutation and runtime tests active.
         target_artifact: specs/verify.md
       - id: C2
-        claim: "Post-hoc Lean proof companions expose hidden continuity and limit assumptions that C++ code cannot check."
-        evidence: "Formalized eight QuantLib items; maintainers merged five pull requests and kept 29 of 47 declarations."
+        claim: Post-hoc Lean proof companions expose hidden continuity and limit assumptions that C++ code cannot check.
+        evidence: Formalized eight QuantLib items; maintainers merged five pull requests and kept 29 of 47 declarations.
         sharbh_implication: Publish explicit unproved assumptions beside every `srx-verify` proof artifact for human review.
         target_artifact: specs/verify.md
     limitations: Single C++ quantitative-finance repository study; cost ratios may shift for native Rust `Verus` crates.
@@ -15413,12 +15429,323 @@ papers:
         sharbh_implication: Do not treat ASR round-trip checks in `srx-voice` as sufficient verification for pronunciation accuracy.
         target_artifact: specs/collab.md
       - id: C2
-        claim: "Text-only ASR-filtered self-training cuts word error rate without dialect loss on five of eight runs."
-        evidence: "Tested masked discrete-token and flow-matching TTS across five Arabic dialects with two held-out recognizers."
+        claim: Text-only ASR-filtered self-training cuts word error rate without dialect loss on five of eight runs.
+        evidence: Tested masked discrete-token and flow-matching TTS across five Arabic dialects with two held-out recognizers.
         sharbh_implication: Combine local synthetic checks with native human speech corpora when operators calibrate `srx-speech` voice packs.
         target_artifact: specs/collab.md
     limitations: Experiments focus on Arabic dialects; error rates for technical code dictation need separate evaluation.
     cache_pdf_sha256: d7c32df435ab447f5cc18c52a9d32e53a62ce2f21f002c925513d96b735d7ea3
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1109/tse.2020.2987862
+    pinned_id: 10.1109/tse.2020.2987862
+    channel: doi
+    title: "Restore: Retrospective Fault Localization Enhancing Automated Program Repair"
+    authors:
+      - Tongtong Xu
+      - Liushan Chen
+      - Yu Pei
+      - Tian Zhang
+      - Minxue Pan
+      - Carlo A. Furia
+    published: 2022-01-01
+    venue: IEEE Transactions on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/tse.2020.2987862
+    pdf_url: null
+    doi: 10.1109/tse.2020.2987862
+    code_url: null
+    domain: agents
+    subdomain: fault-localization
+    sharbh_components:
+      - srx-agent
+      - srx-oracle
+    target_artifacts:
+      - specs/agent.md
+      - adr/0006-transport.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Restore reuses failed patch validation outcomes to perform retrospective dynamic fault localization inside automated program repair loops.
+    claims:
+      - id: C1
+        claim: Retrospective fault localization cuts repair cost and raises patch accuracy by reuse of failed candidate test runs.
+        evidence: IEEE TSE evaluates Restore on Defects4J against decoupled upfront localization baselines with notable speedups.
+        sharbh_implication: Feed failed `srx-oracle` candidate check signals back into `srx-agent` retry loops instead of cold reruns.
+        target_artifact: specs/agent.md
+    limitations: Evaluation covers Java Defects4J bugs; multi-language repository repair requires separate validation.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3721473.3722145
+    pinned_id: 10.1145/3721473.3722145
+    channel: doi
+    title: "ReDunT: Automatically Deriving Redundancy Relations for Pure Op-Based CRDTs"
+    authors:
+      - Dina Borrego
+      - Afonso Vilalonga
+      - Henrique Domingos
+      - Nuno Preguica
+      - Elisa Gonzalez Boix
+      - Carla Ferreira
+    published: 2025-03-30
+    venue: Proceedings of the 12th Workshop on Principles and Practice of Consistency for Distributed Data
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3721473.3722145
+    pdf_url: null
+    doi: 10.1145/3721473.3722145
+    code_url: null
+    domain: crdt
+    subdomain: op-log-compaction
+    sharbh_components:
+      - srx-collab
+      - loro
+    target_artifacts:
+      - specs/collab.md
+      - adr/0002-crdt.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: ReDunT derives redundancy relations automatically for pure operation-based CRDTs to prune redundant entries from partially ordered logs.
+    claims:
+      - id: C1
+        claim: Automated redundancy relations compact pure operation-based CRDT logs without manual proof rules per data type.
+        evidence: ACM PaPoC 2025 formulates automatic redundancy derivation over partially ordered operation logs with causal stability.
+        sharbh_implication: Guide `CrdtStore` log-compaction invariants inside `srx-collab` to keep idle RSS below 40 MB.
+        target_artifact: specs/collab.md
+    limitations: Targets pure op-based CRDT models rather than full rich-text Eg-walker move logs.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3689031.3696086
+    pinned_id: 10.1145/3689031.3696086
+    channel: doi
+    title: Stateful Large Language Model Serving with Pensieve
+    authors:
+      - Lingfan Yu
+      - Jinkun Lin
+      - Jinyang Li
+    published: 2025-03-30
+    venue: Proceedings of the Twentieth European Conference on Computer Systems
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3689031.3696086
+    pdf_url: null
+    doi: 10.1145/3689031.3696086
+    code_url: null
+    domain: decoding
+    subdomain: kv-cache-serving
+    sharbh_components:
+      - srx-llm
+    target_artifacts:
+      - specs/agent.md
+      - adr/0006-transport.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Pensieve caches multi-turn conversation KV state across GPU and CPU memory to avoid duplicate prefill computation.
+    claims:
+      - id: C1
+        claim: Multi-tier GPU and CPU KV caching delivers 1.14x to 3.0x throughput over vLLM and TensorRT-LLM.
+        evidence: ACM EuroSys 2025 generalizes PagedAttention across non-contiguous cached multi-turn conversation blocks.
+        sharbh_implication: Adopt tiered RAM and VRAM prefix KV retention inside `srx-llm` to speed multi-turn coding sessions.
+        target_artifact: specs/agent.md
+    limitations: Shared host cache requires strict per-session isolation to prevent cross-workspace leakage.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1109/tse.2019.2941681
+    pinned_id: 10.1109/tse.2019.2941681
+    channel: doi
+    title: Smart Greybox Fuzzing
+    authors:
+      - Van-Thuan Pham
+      - Marcel Boehme
+      - Andrew Edward Santosa
+      - Alexandru Razvan Caciulescu
+      - Abhik Roychoudhury
+    published: 2020-01-01
+    venue: IEEE Transactions on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/tse.2019.2941681
+    pdf_url: null
+    doi: 10.1109/tse.2019.2941681
+    code_url: null
+    domain: fuzzing
+    subdomain: structure-aware-fuzzing
+    sharbh_components:
+      - srx-verify
+      - cargo-fuzz
+    target_artifacts:
+      - specs/verify.md
+      - adr/0007-sandbox.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Smart Greybox Fuzzing (AFLSmart) mutates high-level file structures with validity-based power schedules to reach deep parser logic.
+    claims:
+      - id: C1
+        claim: Structure-aware mutations raise branch coverage up to 87% over bit-level AFL on chunk-based parsers.
+        evidence: IEEE TSE reports 42 zero-day vulnerabilities and 17 assigned CVEs across widely used parser libraries.
+        sharbh_implication: "Use structure-aware mutators inside `srx-verify` `LibAFL` targets for `postcard`, `BEP 52`, and `OSC` parsers."
+        target_artifact: specs/verify.md
+    limitations: Requires explicit input-format specifications for each target parser grammar.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.18653/v1/2022.emnlp-main.187
+    pinned_id: 10.18653/v1/2022.emnlp-main.187
+    channel: doi
+    title: "CodeRetriever: A Large Scale Contrastive Pre-Training Method for Code Search"
+    authors:
+      - Xiaonan Li
+      - Yeyun Gong
+      - Yelong Shen
+      - Xipeng Qiu
+      - Hang Zhang
+      - Bolun Yao
+      - Weizhen Qi
+      - Daxin Jiang
+      - Weizhu Chen
+      - Nan Duan
+    published: 2022-01-01
+    venue: Proceedings of the 2022 Conference on Empirical Methods in Natural Language Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2022.emnlp-main.187
+    pdf_url: null
+    doi: 10.18653/v1/2022.emnlp-main.187
+    code_url: null
+    domain: memory
+    subdomain: code-retrieval
+    sharbh_components:
+      - srx-index
+      - srx-dream
+    target_artifacts:
+      - specs/agent.md
+      - adr/0003-search.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: CodeRetriever combines unimodal code-to-code and bimodal code-to-text contrastive objectives to learn function-level code search embeddings.
+    claims:
+      - id: C1
+        claim: Combined unimodal and bimodal contrastive pre-training improves function-level retrieval across multiple programming languages.
+        evidence: EMNLP 2022 evaluates CodeRetriever on domain-specific and multi-language code search benchmarks.
+        sharbh_implication: Index function-level `doc_chunks` with names and docs inside `srx-index` beside `FTS5` lexical search.
+        target_artifact: specs/agent.md
+    limitations: Function-level embeddings miss cross-file macro and build-time dependency edges without `SCIP` graphs.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1109/icsme64153.2025.00057
+    pinned_id: 10.1109/icsme64153.2025.00057
+    channel: doi
+    title: Improving Merge Pipeline Throughput in Continuous Integration via Pull Request Prioritization
+    authors:
+      - Maximilian Jungwirth
+      - Martin Gruber
+      - Gordon Fraser
+    published: 2025-09-07
+    venue: 2025 IEEE International Conference on Software Maintenance and Evolution (ICSME)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/icsme64153.2025.00057
+    pdf_url: null
+    doi: 10.1109/icsme64153.2025.00057
+    code_url: null
+    domain: orchestration
+    subdomain: merge-queue-scheduling
+    sharbh_components:
+      - srx-kernel
+      - Refinery
+    target_artifacts:
+      - specs/kernel.md
+      - adr/0006-transport.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This paper prioritizes likely-pass pull requests in CI merge queues via historical build data and PR metadata instead of FIFO order.
+    claims:
+      - id: C1
+        claim: Predictive merge-queue ordering improves peak throughput over FIFO and non-learning queues without build-system lock-in.
+        evidence: IEEE ICSME 2025 evaluates dynamic build-success prioritization on a large-scale industrial repository.
+        sharbh_implication: Order ready `Refinery` merge batches by deterministic check-pass signals while keeping fairness bounds active.
+        target_artifact: specs/kernel.md
+    limitations: Prioritization without aging bounds can starve complex or frequently reworked patches.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1007/s10009-022-00671-1
+    pinned_id: 10.1007/s10009-022-00671-1
+    channel: doi
+    title: The CoLiS platform for the analysis of maintainer scripts in Debian software packages
+    authors:
+      - Benedikt Becker
+      - Nicolas Jeannerod
+      - Claude Marché
+      - Yann Régis-Gianas
+      - Mihaela Sighireanu
+      - Ralf Treinen
+    published: 2022-10-01
+    venue: International Journal on Software Tools for Technology Transfer
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1007/s10009-022-00671-1
+    pdf_url: null
+    doi: 10.1007/s10009-022-00671-1
+    code_url: null
+    domain: terminal
+    subdomain: shell-verification
+    sharbh_components:
+      - srx-pty
+      - srx-oracle
+    target_artifacts:
+      - specs/pty.md
+      - adr/0005-vt.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: CoLiS translates POSIX maintainer scripts into a formal core language with feature-tree filesystem constraints for symbolic execution.
+    claims:
+      - id: C1
+        claim: Symbolic execution over a formal POSIX core language detects over 150 real Debian package script defects.
+        evidence: Springer STTT 2022 runs CoLiS across thousands of Debian maintainer scripts and files confirmed upstream bug reports.
+        sharbh_implication: Model filesystem preconditions explicitly when `srx-pty` audits automated shell install and hook commands.
+        target_artifact: specs/pty.md
+    limitations: Scripts outside the formal CoLiS shell subset require sandboxed runtime execution.
+    cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-26
 rejected:

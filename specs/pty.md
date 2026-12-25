@@ -851,3 +851,4 @@ These rules align `srx-pty` with Section 3.3.1, `PTY-18`, and [features/freeze.m
 | [`2612.37049v1`](https://arxiv.org/abs/2612.37049v1) | `validate` | [terminal](../research/terminal.md) | MobiCLI validates hybrid GUI-CLI handoffs inside `srx-oracle` multi-surface agent benchmarks. |
 | [`10.1145/3276604.3276615`](https://doi.org/10.1145/3276604.3276615) | `validate` | [terminal](../research/terminal.md) | Morbig validates why `srx-pty` policy checks require typed argv and AST parsing over regex. |
 | [`2612.40487v1`](https://arxiv.org/abs/2612.40487v1) | `counterpoint` | [terminal](../research/terminal.md) | Identical traces hide opposite verdicts; audit `srx-oracle` passes for unqueried distinguishing tool states. |
+| [`10.1007/s10009-022-00671-1`](https://doi.org/10.1007/s10009-022-00671-1) | `adopt` | [terminal](../research/terminal.md) | CoLiS verifies POSIX maintainer scripts via feature-tree models; check filesystem preconditions in `srx-pty`. |

@@ -838,6 +838,31 @@
   relation: counterpoint
   sharbh_components: "srx-agent, srx-llm"
   summary: Translates Python coding benchmarks across 18 programming languages and measures steep pass-rate variation between high-resource and low-resource languages.
+- id: 10.1109/tse.2020.2987862
+  canonical_id: doi:10.1109/tse.2020.2987862
+  channel: doi
+  title: "Restore: Retrospective Fault Localization Enhancing Automated Program Repair"
+  authors:
+    - Tongtong Xu
+    - Liushan Chen
+    - Yu Pei
+    - Tian Zhang
+    - Minxue Pan
+    - Carlo A. Furia
+  published: 2022-01-01
+  venue: IEEE Transactions on Software Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/tse.2020.2987862
+  pdf_url: null
+  doi: 10.1109/tse.2020.2987862
+  domain: agents
+  subdomain: fault-localization
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-agent, srx-oracle"
+  summary: Restore reuses failed patch validation outcomes to perform retrospective dynamic fault localization inside automated program repair loops.
 - id: 10.1518/001872097778543886
   canonical_id: doi:10.1518/001872097778543886
   channel: doi
@@ -1219,6 +1244,28 @@
   relation: validate
   sharbh_components: "srx-kernel, Refinery"
   summary: WorkflowArena evaluates LLM-authored executable workflows that instantiate and coordinate worker agents at runtime.
+- id: 10.1109/icsme64153.2025.00057
+  canonical_id: doi:10.1109/icsme64153.2025.00057
+  channel: doi
+  title: Improving Merge Pipeline Throughput in Continuous Integration via Pull Request Prioritization
+  authors:
+    - Maximilian Jungwirth
+    - Martin Gruber
+    - Gordon Fraser
+  published: 2025-09-07
+  venue: 2025 IEEE International Conference on Software Maintenance and Evolution (ICSME)
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/icsme64153.2025.00057
+  pdf_url: null
+  doi: 10.1109/icsme64153.2025.00057
+  domain: orchestration
+  subdomain: merge-queue-scheduling
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-kernel, Refinery"
+  summary: This paper prioritizes likely-pass pull requests in CI merge queues via historical build data and PR metadata instead of FIFO order.
 - id: 10.1145/3712003
   canonical_id: doi:10.1145/3712003
   channel: doi
@@ -3343,6 +3390,35 @@
   relation: baseline
   sharbh_components: "srx-dream, srx-index"
   summary: "SSP-MMC formulates spaced-repetition scheduling as a stochastic shortest path problem, underpinning modern memory-stability decay models."
+- id: 10.18653/v1/2022.emnlp-main.187
+  canonical_id: doi:10.18653/v1/2022.emnlp-main.187
+  channel: doi
+  title: "CodeRetriever: A Large Scale Contrastive Pre-Training Method for Code Search"
+  authors:
+    - Xiaonan Li
+    - Yeyun Gong
+    - Yelong Shen
+    - Xipeng Qiu
+    - Hang Zhang
+    - Bolun Yao
+    - Weizhen Qi
+    - Daxin Jiang
+    - Weizhu Chen
+    - Nan Duan
+  published: 2022-01-01
+  venue: Proceedings of the 2022 Conference on Empirical Methods in Natural Language Processing
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/v1/2022.emnlp-main.187
+  pdf_url: null
+  doi: 10.18653/v1/2022.emnlp-main.187
+  domain: memory
+  subdomain: code-retrieval
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-index, srx-dream"
+  summary: CodeRetriever combines unimodal code-to-code and bimodal code-to-text contrastive objectives to learn function-level code search embeddings.
 - id: 10.1145/3397271.3401075
   canonical_id: doi:10.1145/3397271.3401075
   channel: doi
@@ -3738,6 +3814,28 @@
   relation: adopt
   sharbh_components: "srx-llm, srx-daemon"
   summary: Proposes stream-based dynamic scheduling for phase-disaggregated LLM servers to remove imbalance from static prefill and decode splits.
+- id: 10.1145/3689031.3696086
+  canonical_id: doi:10.1145/3689031.3696086
+  channel: doi
+  title: Stateful Large Language Model Serving with Pensieve
+  authors:
+    - Lingfan Yu
+    - Jinkun Lin
+    - Jinyang Li
+  published: 2025-03-30
+  venue: Proceedings of the Twentieth European Conference on Computer Systems
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3689031.3696086
+  pdf_url: null
+  doi: 10.1145/3689031.3696086
+  domain: decoding
+  subdomain: kv-cache-serving
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: srx-llm
+  summary: Pensieve caches multi-turn conversation KV state across GPU and CPU memory to avoid duplicate prefill computation.
 - id: 2502.05111v2
   canonical_id: arxiv:2502.05111
   channel: arxiv
@@ -4400,6 +4498,31 @@
   relation: counterpoint
   sharbh_components: "srx-collab, loro"
   summary: This paper argues that built-in CRDT merge rules resolve concurrent edits implicitly and hide semantic conflicts from users.
+- id: 10.1145/3721473.3722145
+  canonical_id: doi:10.1145/3721473.3722145
+  channel: doi
+  title: "ReDunT: Automatically Deriving Redundancy Relations for Pure Op-Based CRDTs"
+  authors:
+    - Dina Borrego
+    - Afonso Vilalonga
+    - Henrique Domingos
+    - Nuno Preguica
+    - Elisa Gonzalez Boix
+    - Carla Ferreira
+  published: 2025-03-30
+  venue: Proceedings of the 12th Workshop on Principles and Practice of Consistency for Distributed Data
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3721473.3722145
+  pdf_url: null
+  doi: 10.1145/3721473.3722145
+  domain: crdt
+  subdomain: op-log-compaction
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-collab, loro"
+  summary: ReDunT derives redundancy relations automatically for pure operation-based CRDTs to prune redundant entries from partially ordered logs.
 - id: 2409.14252v1
   canonical_id: arxiv:2409.14252
   channel: arxiv
@@ -5228,6 +5351,30 @@
   relation: adopt
   sharbh_components: "srx-verify, cargo-fuzz"
   summary: "Introduces LibAFL, a modular pure-Rust framework for composing portable, extensible, and fast coverage-guided fuzzers."
+- id: 10.1109/tse.2019.2941681
+  canonical_id: doi:10.1109/tse.2019.2941681
+  channel: doi
+  title: Smart Greybox Fuzzing
+  authors:
+    - Van-Thuan Pham
+    - Marcel Boehme
+    - Andrew Edward Santosa
+    - Alexandru Razvan Caciulescu
+    - Abhik Roychoudhury
+  published: 2020-01-01
+  venue: IEEE Transactions on Software Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/tse.2019.2941681
+  pdf_url: null
+  doi: 10.1109/tse.2019.2941681
+  domain: fuzzing
+  subdomain: structure-aware-fuzzing
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-verify, cargo-fuzz"
+  summary: Smart Greybox Fuzzing (AFLSmart) mutates high-level file structures with validity-based power schedules to reach deep parser logic.
 - id: 10.1145/3360607
   canonical_id: doi:10.1145/3360607
   channel: doi
@@ -6486,6 +6633,31 @@
   relation: baseline
   sharbh_components: "srx-pty, srx-oracle"
   summary: "InterCode standardizes interactive Bash, SQL, and Python coding evaluations inside isolated execution loops with real feedback."
+- id: 10.1007/s10009-022-00671-1
+  canonical_id: doi:10.1007/s10009-022-00671-1
+  channel: doi
+  title: The CoLiS platform for the analysis of maintainer scripts in Debian software packages
+  authors:
+    - Benedikt Becker
+    - Nicolas Jeannerod
+    - Claude Marché
+    - Yann Régis-Gianas
+    - Mihaela Sighireanu
+    - Ralf Treinen
+  published: 2022-10-01
+  venue: International Journal on Software Tools for Technology Transfer
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1007/s10009-022-00671-1
+  pdf_url: null
+  doi: 10.1007/s10009-022-00671-1
+  domain: terminal
+  subdomain: shell-verification
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-pty, srx-oracle"
+  summary: CoLiS translates POSIX maintainer scripts into a formal core language with feature-tree filesystem constraints for symbolic execution.
 - id: 10.1007/s10664-021-10036-y
   canonical_id: doi:10.1007/s10664-021-10036-y
   channel: doi

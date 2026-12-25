@@ -984,3 +984,4 @@ Every `Tier 1` change in `sharbh`, `prangri`, and `shulni` covers the relevant r
 | [`2612.15219v1`](https://arxiv.org/abs/2612.15219v1) | `threat` | [verification](../research/verification.md) | Diffo shows separate Lean models drift from code; pair `srx-verify` models with differential Rust tests. |
 | [`2611.22430v1`](https://arxiv.org/abs/2611.22430v1) | `counterpoint` | [fuzzing](../research/fuzzing.md) | Online adaptive fuzz policies trail uniform triage; default `srx-verify` fuzz campaigns to uniform budgets. |
 | [`2612.16166v1`](https://arxiv.org/abs/2612.16166v1) | `counterpoint` | [verification](../research/verification.md) | Proof companions cost up to 4.5M tokens and miss runtime bugs; pair formal lanes with mutation tests. |
+| [`10.1109/tse.2019.2941681`](https://doi.org/10.1109/tse.2019.2941681) | `adopt` | [fuzzing](../research/fuzzing.md) | AFLSmart structure-aware mutations raise branch coverage; apply grammar mutators to `srx-verify` parsers. |
