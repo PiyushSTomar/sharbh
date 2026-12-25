@@ -954,7 +954,16 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         crate::app::TuiOverlay::None => return,
     };
     let widget = Paragraph::new(body)
-        .block(Block::default().title(title).borders(Borders::ALL))
+        .block(
+            Block::default()
+                .title(title)
+                .borders(Borders::ALL)
+                .border_type(tui_border_type_for_morph(
+                    app.morph_slider.active_profile,
+                    true,
+                    app.output_cap == OutputCapability::NoColor,
+                )),
+        )
         .wrap(Wrap { trim: true });
     frame.render_widget(widget, popup);
 }
@@ -1074,7 +1083,12 @@ fn render_report_modal(
         .block(
             Block::default()
                 .title("/report Composer")
-                .borders(Borders::ALL),
+                .borders(Borders::ALL)
+                .border_type(tui_border_type_for_morph(
+                    app.morph_slider.active_profile,
+                    true,
+                    app.output_cap == OutputCapability::NoColor,
+                )),
         )
         .wrap(Wrap { trim: true });
     frame.render_widget(widget, popup);
@@ -1104,7 +1118,16 @@ fn render_leader_hud(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     };
     let lines: Vec<Line<'_>> = entries.iter().map(|e| Line::from(*e)).collect();
     let widget = Paragraph::new(lines)
-        .block(Block::default().title(title).borders(Borders::ALL))
+        .block(
+            Block::default()
+                .title(title)
+                .borders(Borders::ALL)
+                .border_type(tui_border_type_for_morph(
+                    app.morph_slider.active_profile,
+                    true,
+                    app.output_cap == OutputCapability::NoColor,
+                )),
+        )
         .wrap(Wrap { trim: true });
     frame.render_widget(widget, popup);
 }
@@ -1128,7 +1151,12 @@ fn render_context_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let widget = Paragraph::new(lines).block(
         Block::default()
             .title("/context Audit")
-            .borders(Borders::ALL),
+            .borders(Borders::ALL)
+            .border_type(tui_border_type_for_morph(
+                app.morph_slider.active_profile,
+                true,
+                app.output_cap == OutputCapability::NoColor,
+            )),
     );
     frame.render_widget(widget, popup);
 }
@@ -1446,5 +1474,35 @@ mod plugin_render_tests {
         let f4 = render_text(FidelityProfile::Full);
         assert!(f4.contains('╔'));
         assert!(f4.contains('╭'));
+
+        let render_overlay_text = |profile: FidelityProfile, cap: OutputCapability| -> String {
+            let mut app = TuiApp::new();
+            app.output_cap = cap;
+            app.morph_slider.active_profile = profile;
+            app.leader_hud.active = true;
+            let backend = TestBackend::new(140, 32);
+            let mut terminal = match Terminal::new(backend) {
+                Ok(t) => t,
+                Err(_) => return String::new(),
+            };
+            let _ = terminal.draw(|f| render_app(f, &app));
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        let overlay_f4 = render_overlay_text(FidelityProfile::Full, OutputCapability::TrueColor);
+        assert!(overlay_f4.contains("Leader"));
+        assert!(overlay_f4.contains('╔'));
+
+        let overlay_nocolor = render_overlay_text(FidelityProfile::Full, OutputCapability::NoColor);
+        assert!(overlay_nocolor.contains("Leader"));
+        assert!(!overlay_nocolor.contains('╔'));
+        assert!(!overlay_nocolor.contains('╭'));
     }
 }
