@@ -1464,8 +1464,12 @@ impl SharbhDesktopView {
         }
     }
 
-    /// Attaches live GPUI 0.3 display-refresh, thermal, and low-power observers.
-    pub fn attach_native_platform_probes(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+    /// Attaches live GPUI 0.3 display-refresh, thermal, low-power, activation, and visibility observers.
+    pub fn attach_native_platform_probes(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let now_ms = self.morph_now_ms();
         if let Some(interval) = window.refresh_interval(cx) {
             self.shell.update_display_refresh_mhz(
@@ -1501,8 +1505,21 @@ impl SharbhDesktopView {
                 cx.notify();
             });
         });
+        let activation_sub = cx.observe_window_activation(window, |view, window, cx| {
+            view.set_window_dormant(!window.is_window_active());
+            cx.notify();
+        });
+        let visibility_sub =
+            cx.observe_window_visibility(window, |view, visibility, window, cx| {
+                let dormant = matches!(visibility, gpui::WindowVisibility::Hidden)
+                    || !window.is_window_active();
+                view.set_window_dormant(dormant);
+                cx.notify();
+            });
         self.platform_subscriptions.push(display_sub);
         self.platform_subscriptions.push(thermal_sub);
+        self.platform_subscriptions.push(activation_sub);
+        self.platform_subscriptions.push(visibility_sub);
     }
 
     /// Cycles to the next compiled `srx-icons` schema v2 theme while preserving CVD-safe mode.
@@ -9445,6 +9462,48 @@ impl SharbhDesktopView {
         false
     }
 
+    /// Builds a confined external editor launch vector (`--` before path) via `srx_sys::desktop::ExternalLauncher`.
+    pub fn build_external_editor_command(
+        &self,
+        editor_bin: &str,
+        rel_path: &str,
+    ) -> Result<(String, Vec<String>), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let root = self
+            .workspace
+            .root
+            .as_deref()
+            .ok_or_else(|| SurfaceError::Platform("no workspace root bound".to_owned()))?;
+        srx_sys::desktop::ExternalLauncher::editor_command(editor_bin, root, rel_path)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))
+    }
+
+    /// Builds a confined `"Open in..."` launch vector checked against a user-global allowlist (`INV-SURF-02`).
+    pub fn build_external_open_command(
+        &self,
+        launcher_bin: &str,
+        user_global_allowlist: &[String],
+        rel_path: &str,
+    ) -> Result<(String, Vec<String>), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let root = self
+            .workspace
+            .root
+            .as_deref()
+            .ok_or_else(|| SurfaceError::Platform("no workspace root bound".to_owned()))?;
+        srx_sys::desktop::ExternalLauncher::launcher_command(
+            launcher_bin,
+            user_global_allowlist,
+            root,
+            rel_path,
+        )
+        .map_err(|e| SurfaceError::Platform(e.to_string()))
+    }
+
     /// Opens a confined workspace file and switches to `Editor` or `Preview`.
     pub fn open_workspace_file(&mut self, rel_path: &str) -> Result<(), SurfaceError> {
         let kind = self.workspace.open_file(rel_path)?;
@@ -9484,7 +9543,22 @@ impl SharbhDesktopView {
             }
             FilePreviewKind::Code | FilePreviewKind::Markdown => DesktopTab::Editor,
         };
-        self.status_message = format!("Opened {rel_path} ({}).", kind.label());
+        let lower_rel = rel_path.to_ascii_lowercase();
+        let needs_external_handoff = kind == FilePreviewKind::Pdf
+            || lower_rel.ends_with(".svg")
+            || lower_rel.ends_with(".svgz")
+            || lower_rel.ends_with(".mp3")
+            || lower_rel.ends_with(".wav")
+            || lower_rel.ends_with(".mp4")
+            || lower_rel.ends_with(".webm");
+        self.status_message = if needs_external_handoff {
+            format!(
+                "Opened {rel_path} ({}; external handoff via Open in...).",
+                kind.label()
+            )
+        } else {
+            format!("Opened {rel_path} ({}).", kind.label())
+        };
         self.mark_region_dirty(PartRegion::MainStage);
         self.mark_region_dirty(PartRegion::TopBar);
         self.refresh_active_code_lenses();

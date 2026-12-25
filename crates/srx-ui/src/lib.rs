@@ -63,8 +63,9 @@ pub use media::{
     sanitize_svg_strict,
 };
 pub use opencode_desk::{
-    CANONICAL_PROVIDERS, DiffViewMode, OPEN_CODE_SLASH_COMMANDS, OpenCodeDeskState,
-    OpenCodeSettingsPage, OpenCodeSettingsState, PermissionRuleSummary, ReasoningEffort,
+    CANONICAL_PROVIDERS, CachedReviewSummary, CachedSessionSnapshot, DiffViewMode,
+    OPEN_CODE_SLASH_COMMANDS, OpenCodeDeskState, OpenCodeSettingsPage, OpenCodeSettingsState,
+    PermissionRuleSummary, ReasoningEffort, SESSION_DETAIL_LRU_CAPACITY,
 };
 pub use security::{
     DEEP_LINK_MIN_DWELL_MS, DeepLinkAction, DeepLinkGuard, DropPasteGuard, DropPastePayload,
@@ -86,14 +87,17 @@ pub use srx_kit::{
 pub use state::{
     DEFAULT_INSPECTOR_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_SPLIT_RATIO,
     DEFAULT_TERMINAL_HEIGHT_PX, MAX_INSPECTOR_WIDTH_PX, MAX_QUOTA_PANEL_BYTES, MAX_RAIL_WIDTH_PX,
-    MAX_SPLIT_RATIO, MAX_TERMINAL_HEIGHT_PX, MAX_WORKBENCH_LAYOUT_BYTES,
-    MAX_WORKBENCH_LAYOUT_V2_BYTES, MIN_INSPECTOR_WIDTH_PX, MIN_RAIL_WIDTH_PX, MIN_SPLIT_RATIO,
-    MIN_TERMINAL_HEIGHT_PX, QUOTA_PANEL_FILENAME, QUOTA_PANEL_SCHEMA_VER, QuotaPanelStateV1,
-    SrxCapWriteReport, UiStateLoadOutcome, WORKBENCH_LAYOUT_FILENAME, WORKBENCH_LAYOUT_SCHEMA_VER,
+    MAX_SESSION_HEADERS_BYTES, MAX_SESSION_HEADERS_COUNT, MAX_SPLIT_RATIO, MAX_TERMINAL_HEIGHT_PX,
+    MAX_WORKBENCH_LAYOUT_BYTES, MAX_WORKBENCH_LAYOUT_V2_BYTES, MIN_INSPECTOR_WIDTH_PX,
+    MIN_RAIL_WIDTH_PX, MIN_SPLIT_RATIO, MIN_TERMINAL_HEIGHT_PX, QUOTA_PANEL_FILENAME,
+    QUOTA_PANEL_SCHEMA_VER, QuotaPanelStateV1, SESSION_HEADERS_FILENAME,
+    SESSION_HEADERS_SCHEMA_VER, SessionHeaderEntryV1, SessionHeadersV1, SrxCapWriteReport,
+    UiStateLoadOutcome, WORKBENCH_LAYOUT_FILENAME, WORKBENCH_LAYOUT_SCHEMA_VER,
     WORKBENCH_LAYOUT_V2_FILENAME, WORKBENCH_LAYOUT_V2_SCHEMA_VER, WorkbenchLayoutLoadOutcome,
     WorkbenchLayoutV1, WorkbenchLayoutV2, WorkbenchLayoutV2LoadOutcome, flush_srxcap_to_dir,
-    load_or_default_quota_panel_file, load_or_migrate_workbench_layout_v2,
-    load_or_rotate_ui_state_file, load_or_rotate_workbench_layout_file, save_quota_panel_file,
+    load_or_default_quota_panel_file, load_or_default_session_headers_file,
+    load_or_migrate_workbench_layout_v2, load_or_rotate_ui_state_file,
+    load_or_rotate_workbench_layout_file, save_quota_panel_file, save_session_headers_file,
     save_ui_state_file, save_workbench_layout_file, save_workbench_layout_v2,
 };
 pub use subsystems::{

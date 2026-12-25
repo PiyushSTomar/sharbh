@@ -517,3 +517,76 @@ mod unix_ui_opencode_tests {
         let _ = fs::remove_dir_all(&work_dir);
     }
 }
+
+#[test]
+fn phase3_session_headers_lru_and_external_launcher_contracts() {
+    use srx_sys::desktop::ExternalLauncher;
+    use srx_ui::{
+        CachedReviewSummary, OpenCodeDeskState, SESSION_DETAIL_LRU_CAPACITY,
+        SESSION_HEADERS_FILENAME, SessionHeaderEntryV1, SessionHeadersV1,
+        load_or_default_session_headers_file, save_session_headers_file,
+    };
+    use std::fs;
+    use std::path::Path;
+
+    // 1. Frame-0 session headers cache (0o600, scrubbed, deduplicated).
+    let dir = std::env::temp_dir().join(format!("srx-ui-oc-p3-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    let headers_path = dir.join(SESSION_HEADERS_FILENAME);
+    let headers = SessionHeadersV1 {
+        schema_ver: 1,
+        headers: vec![SessionHeaderEntryV1 {
+            session_id: "sess-a".to_owned(),
+            title: "Rotate ghp_1234567890abcdefghijklmnopqrstuvwxyz".to_owned(),
+            repo_id: Some("sharbh".to_owned()),
+            agent_mode: "Build".to_owned(),
+            archived: false,
+            updated_ns: 42,
+            worktree_id: Some("main".to_owned()),
+        }],
+    };
+    save_session_headers_file(&headers_path, &headers).unwrap_or_else(|e| panic!("save: {e}"));
+    let loaded =
+        load_or_default_session_headers_file(&headers_path).unwrap_or_else(|e| panic!("load: {e}"));
+    assert_eq!(loaded.headers.len(), 1);
+    assert!(!loaded.headers[0].title.contains("ghp_1234567890"));
+
+    // 2. 4-entry session LRU + mutation lock.
+    let mut desk = OpenCodeDeskState::default();
+    for idx in 1..=5 {
+        let sid = format!("s{idx}");
+        let _ = desk.begin_session_switch(&sid);
+        assert!(!desk.can_mutate_active_session(None));
+        assert!(desk.complete_session_refresh(
+            &sid,
+            format!("chg-{idx}"),
+            Vec::new(),
+            Some(CachedReviewSummary {
+                worktree_id: format!("wt-{idx}"),
+                file_count: 1,
+                added_lines: 2,
+                removed_lines: 1,
+                hunk_count: 1,
+            }),
+        ));
+    }
+    assert_eq!(desk.cached_session_count(), SESSION_DETAIL_LRU_CAPACITY);
+    assert!(desk.cached_review_summary("s1").is_none());
+    assert!(desk.cached_review_summary("s5").is_some());
+
+    // 3. ExternalLauncher `--` separation and sensitive-path denial.
+    let root = Path::new("/tmp/ws");
+    assert!(ExternalLauncher::editor_command("zed", root, ".env").is_err());
+    let (prog, args) = ExternalLauncher::launcher_command(
+        "open-viewer",
+        &["open-viewer".to_owned()],
+        root,
+        "a.pdf",
+    )
+    .unwrap_or_else(|e| panic!("launcher: {e}"));
+    assert_eq!(prog, "open-viewer");
+    assert_eq!(args[0], "--");
+
+    let _ = fs::remove_dir_all(&dir);
+}

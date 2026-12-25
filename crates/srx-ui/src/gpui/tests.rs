@@ -3201,3 +3201,56 @@ fn active_pacing_tier_drops_to_dormant_0hz_when_terminal_drawer_closed() {
     );
     assert!(view.stream_interval_ms().is_some());
 }
+
+#[test]
+fn external_launcher_rejects_sensitive_paths_and_kiosk_and_marks_pdf_svg_handoff() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-launcher-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("assets")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    std::fs::write(dir.join("assets/spec.pdf"), b"%PDF-1.7\n")
+        .unwrap_or_else(|e| panic!("write pdf: {e}"));
+    std::fs::write(dir.join("assets/arch.svg"), b"<svg></svg>")
+        .unwrap_or_else(|e| panic!("write svg: {e}"));
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    for bad in [".env", ".ssh/id_ed25519", ".git/config", "certs/dev.pem"] {
+        assert!(view.build_external_editor_command("zed", bad).is_err());
+        assert!(
+            view.build_external_open_command("viewer", &["viewer".to_owned()], bad)
+                .is_err()
+        );
+    }
+    assert!(
+        view.build_external_open_command("rm", &["viewer".to_owned()], "assets/spec.pdf")
+            .is_err()
+    );
+    let (prog, args) = view
+        .build_external_open_command("viewer", &["viewer".to_owned()], "assets/spec.pdf")
+        .unwrap_or_else(|e| panic!("open cmd: {e}"));
+    assert_eq!(prog, "viewer");
+    assert_eq!(args.first().map(String::as_str), Some("--"));
+
+    assert!(view.open_workspace_file("assets/spec.pdf").is_ok());
+    assert!(view.status_message.contains("Open in..."));
+    assert!(view.open_workspace_file("assets/arch.svg").is_ok());
+    assert!(view.status_message.contains("Open in..."));
+
+    let kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert_eq!(
+        kiosk.build_external_editor_command("zed", "assets/spec.pdf"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

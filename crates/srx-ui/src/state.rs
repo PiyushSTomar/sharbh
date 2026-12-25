@@ -1,6 +1,8 @@
 //! Atomic on-disk `ui-state.v1.json` persistence with `.bak` rotation (`VER-SURF-29`).
 
 use srx_kit::{MAX_UI_STATE_BYTES, SrxCapRing, SurfaceError, UiStateStore};
+use srx_policy::{LinearSecretMatcher, SecretMatcher};
+use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -1558,6 +1560,340 @@ mod quota_panel_tests {
             assert!(load_or_default_quota_panel_file(&link).is_err());
             assert!(save_quota_panel_file(&link, &want).is_err());
         }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+/// Sidecar schema version for Frame-0 `session-headers.v1.json`.
+pub const SESSION_HEADERS_SCHEMA_VER: u32 = 1;
+/// Sidecar filename storing scrubbed Frame-0 session headers beside `ui-state.v1.json`.
+pub const SESSION_HEADERS_FILENAME: &str = "session-headers.v1.json";
+/// Hard byte cap for serialized `session-headers.v1.json` (`64 KiB`).
+pub const MAX_SESSION_HEADERS_BYTES: usize = 64 * 1024;
+/// Maximum number of session headers retained for Frame-0 boot.
+pub const MAX_SESSION_HEADERS_COUNT: usize = 64;
+const MAX_SESSION_HEADER_TITLE_BYTES: usize = 120;
+
+/// One scrubbed session header persisted for Frame-0 cold start.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionHeaderEntryV1 {
+    pub session_id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo_id: Option<String>,
+    pub agent_mode: String,
+    #[serde(default)]
+    pub archived: bool,
+    pub updated_ns: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_id: Option<String>,
+}
+
+/// Frame-0 session headers cache (`session-headers.v1.json`, `0o600`, `<= 64 KiB`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionHeadersV1 {
+    pub schema_ver: u32,
+    #[serde(default)]
+    pub headers: Vec<SessionHeaderEntryV1>,
+}
+
+impl Default for SessionHeadersV1 {
+    fn default() -> Self {
+        Self {
+            schema_ver: SESSION_HEADERS_SCHEMA_VER,
+            headers: Vec::new(),
+        }
+    }
+}
+
+fn is_bidi_or_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{3164}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
+}
+
+fn scrub_header_text(raw: &str, max_bytes: usize) -> String {
+    let stripped: String = raw
+        .chars()
+        .filter(|c| !c.is_control() && !is_bidi_or_invisible(*c))
+        .collect();
+    let (redacted, _) = LinearSecretMatcher::new().redact(&stripped);
+    let trimmed = redacted.trim();
+    if trimmed.len() <= max_bytes {
+        return trimmed.to_owned();
+    }
+    let mut end = max_bytes;
+    while !trimmed.is_char_boundary(end) {
+        end -= 1;
+    }
+    trimmed[..end].to_owned()
+}
+
+impl SessionHeadersV1 {
+    /// Scrubs secrets, BiDi/control characters, bounds count/title, and deduplicates by `session_id`.
+    pub fn sanitized(mut self) -> Self {
+        self.schema_ver = SESSION_HEADERS_SCHEMA_VER;
+        let mut seen = HashSet::new();
+        let mut clean = Vec::with_capacity(self.headers.len().min(MAX_SESSION_HEADERS_COUNT));
+        for entry in self.headers {
+            if clean.len() >= MAX_SESSION_HEADERS_COUNT {
+                break;
+            }
+            let session_id = scrub_header_text(&entry.session_id, 64);
+            if session_id.is_empty() || !seen.insert(session_id.clone()) {
+                continue;
+            }
+            let title = scrub_header_text(&entry.title, MAX_SESSION_HEADER_TITLE_BYTES);
+            let repo_id = entry
+                .repo_id
+                .as_deref()
+                .map(|v| scrub_header_text(v, 128))
+                .filter(|v| !v.is_empty());
+            let worktree_id = entry
+                .worktree_id
+                .as_deref()
+                .map(|v| scrub_header_text(v, 128))
+                .filter(|v| !v.is_empty());
+            let agent_mode = match entry.agent_mode.trim() {
+                "Build" | "Plan" | "General" | "Explore" => entry.agent_mode.trim().to_owned(),
+                _ => "Build".to_owned(),
+            };
+            clean.push(SessionHeaderEntryV1 {
+                session_id,
+                title,
+                repo_id,
+                agent_mode,
+                archived: entry.archived,
+                updated_ns: entry.updated_ns,
+                worktree_id,
+            });
+        }
+        self.headers = clean;
+        self
+    }
+}
+
+/// Loads `session-headers.v1.json`, rejecting symlinks and defaulting on missing/corrupt/unknown-field files.
+pub fn load_or_default_session_headers_file(path: &Path) -> Result<SessionHeadersV1, SurfaceError> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(SessionHeadersV1::default()),
+        Err(err) => {
+            return Err(SurfaceError::Platform(format!(
+                "failed stating session-headers '{}': {err}",
+                path.display()
+            )));
+        }
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(SurfaceError::Platform(format!(
+            "refusing symlink or non-file session-headers '{}'",
+            path.display()
+        )));
+    }
+    if meta.len() > MAX_SESSION_HEADERS_BYTES as u64 {
+        return Ok(SessionHeadersV1::default());
+    }
+    let file = {
+        let mut opts = OpenOptions::new();
+        opts.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(UNIX_O_NOFOLLOW);
+        }
+        opts.open(path).map_err(|e| {
+            SurfaceError::Platform(format!(
+                "failed opening session-headers '{}': {e}",
+                path.display()
+            ))
+        })?
+    };
+    let mut buf = Vec::new();
+    file.take((MAX_SESSION_HEADERS_BYTES + 1) as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| {
+            SurfaceError::Platform(format!(
+                "failed reading session-headers '{}': {e}",
+                path.display()
+            ))
+        })?;
+    if buf.len() > MAX_SESSION_HEADERS_BYTES {
+        return Ok(SessionHeadersV1::default());
+    }
+    let Ok(parsed) = serde_json::from_slice::<SessionHeadersV1>(&buf) else {
+        return Ok(SessionHeadersV1::default());
+    };
+    if parsed.schema_ver != SESSION_HEADERS_SCHEMA_VER {
+        return Ok(SessionHeadersV1::default());
+    }
+    Ok(parsed.sanitized())
+}
+
+/// Atomically writes scrubbed `session-headers.v1.json` with owner-only `0o600` permissions on Unix.
+pub fn save_session_headers_file(
+    path: &Path,
+    state: &SessionHeadersV1,
+) -> Result<(), SurfaceError> {
+    let clean = state.clone().sanitized();
+    let bytes = serde_json::to_vec_pretty(&clean)
+        .map_err(|e| SurfaceError::Platform(format!("failed serializing session-headers: {e}")))?;
+    if bytes.len() > MAX_SESSION_HEADERS_BYTES {
+        return Err(SurfaceError::Platform(
+            "serialized session-headers exceeds 64 KiB cap".to_owned(),
+        ));
+    }
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(SurfaceError::Platform(
+                "refusing symlink session-headers target".to_owned(),
+            ));
+        }
+        Ok(_) => {}
+        Err(err) if err.kind() == ErrorKind::NotFound => {}
+        Err(err) => {
+            return Err(SurfaceError::Platform(format!(
+                "failed stating session-headers target '{}': {err}",
+                path.display()
+            )));
+        }
+    }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| {
+            SurfaceError::Platform(format!(
+                "failed creating session-headers dir '{}': {e}",
+                parent.display()
+            ))
+        })?;
+    }
+    let tmp_path = temp_path_for(path);
+    let mut file = {
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600).custom_flags(UNIX_O_NOFOLLOW);
+        }
+        opts.open(&tmp_path).map_err(|e| {
+            SurfaceError::Platform(format!(
+                "failed opening temp session-headers '{}': {e}",
+                tmp_path.display()
+            ))
+        })?
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|e| {
+                let _ = fs::remove_file(&tmp_path);
+                SurfaceError::Platform(format!(
+                    "failed setting mode 0600 on '{}': {e}",
+                    tmp_path.display()
+                ))
+            })?;
+    }
+    if let Err(err) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = fs::remove_file(&tmp_path);
+        return Err(SurfaceError::Platform(format!(
+            "failed writing temp session-headers '{}': {err}",
+            tmp_path.display()
+        )));
+    }
+    drop(file);
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(SurfaceError::Platform(format!(
+            "failed committing session-headers '{}': {err}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod session_headers_tests {
+    use super::*;
+
+    #[test]
+    fn session_headers_roundtrip_scrubs_secrets_sets_0600_and_enforces_cap() {
+        let dir = std::env::temp_dir().join(format!("srx-sess-headers-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let path = dir.join(SESSION_HEADERS_FILENAME);
+
+        let raw = SessionHeadersV1 {
+            schema_ver: 1,
+            headers: vec![
+                SessionHeaderEntryV1 {
+                    session_id: "s-1".to_owned(),
+                    title: "Fix ghp_1234567890abcdefghijklmnopqrstuvwxyz\u{202E}".to_owned(),
+                    repo_id: Some("repo-1".to_owned()),
+                    agent_mode: "Build".to_owned(),
+                    archived: false,
+                    updated_ns: 100,
+                    worktree_id: Some("wt-1".to_owned()),
+                },
+                SessionHeaderEntryV1 {
+                    session_id: "s-1".to_owned(),
+                    title: "duplicate".to_owned(),
+                    repo_id: None,
+                    agent_mode: "Plan".to_owned(),
+                    archived: false,
+                    updated_ns: 101,
+                    worktree_id: None,
+                },
+            ],
+        };
+        save_session_headers_file(&path, &raw).unwrap_or_else(|e| panic!("save: {e}"));
+        let got =
+            load_or_default_session_headers_file(&path).unwrap_or_else(|e| panic!("load: {e}"));
+        assert_eq!(got.headers.len(), 1);
+        assert!(!got.headers[0].title.contains("ghp_1234567890"));
+        assert!(!got.headers[0].title.contains('\u{202E}'));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::symlink_metadata(&path)
+                .unwrap_or_else(|e| panic!("stat: {e}"))
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+
+            let link = dir.join("link-headers.json");
+            std::os::unix::fs::symlink(&path, &link).unwrap_or_else(|e| panic!("symlink: {e}"));
+            assert!(load_or_default_session_headers_file(&link).is_err());
+            assert!(save_session_headers_file(&link, &raw).is_err());
+        }
+
+        // Oversized (> 64 KiB) file defaults safely on load.
+        fs::write(&path, vec![b'x'; MAX_SESSION_HEADERS_BYTES + 1])
+            .unwrap_or_else(|e| panic!("write big: {e}"));
+        let fallback =
+            load_or_default_session_headers_file(&path).unwrap_or_else(|e| panic!("load big: {e}"));
+        assert!(fallback.headers.is_empty());
 
         let _ = fs::remove_dir_all(&dir);
     }

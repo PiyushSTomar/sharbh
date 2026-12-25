@@ -9,7 +9,29 @@ use srx_proto::{
     ChatInboxItemDto, ChatNodeRecord, ChatSessionRecord, DiffCommentRecord, InboxDeliveryMode,
     MachineRecord,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
+
+/// Maximum warm session snapshots retained in the desktop LRU cache (`design/opencode.md`).
+pub const SESSION_DETAIL_LRU_CAPACITY: usize = 4;
+
+/// Compact diff review summary cached alongside a session snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedReviewSummary {
+    pub worktree_id: String,
+    pub file_count: usize,
+    pub added_lines: u32,
+    pub removed_lines: u32,
+    pub hunk_count: u32,
+}
+
+/// One warm in-memory session snapshot held inside [`OpenCodeDeskState`]'s 4-entry LRU.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedSessionSnapshot {
+    pub session_id: String,
+    pub change_id: String,
+    pub nodes: Vec<ChatNodeRecord>,
+    pub review_summary: Option<CachedReviewSummary>,
+}
 
 /// All 14 OpenCode Desktop settings categories.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -338,6 +360,9 @@ pub struct OpenCodeDeskState {
     pub breakpoint: BreakpointClass,
     pub context_snapshot: Option<ContextAuditSnapshot>,
     pub last_pair_qr_uri: Option<String>,
+    pub lru_sessions: VecDeque<CachedSessionSnapshot>,
+    pub active_change_id: Option<String>,
+    pub mutations_locked_until_refresh: bool,
 }
 
 impl Default for OpenCodeDeskState {
@@ -377,6 +402,9 @@ impl Default for OpenCodeDeskState {
             breakpoint: BreakpointClass::Expanded,
             context_snapshot: None,
             last_pair_qr_uri: None,
+            lru_sessions: VecDeque::new(),
+            active_change_id: None,
+            mutations_locked_until_refresh: false,
         }
     }
 }
@@ -694,6 +722,82 @@ impl OpenCodeDeskState {
             .collect()
     }
 
+    /// Switches active session, hydrates from the 4-entry LRU when warm, and locks mutations until refresh.
+    pub fn begin_session_switch(&mut self, session_id: &str) -> bool {
+        self.active_session_id = Some(session_id.to_owned());
+        self.active_change_id = None;
+        self.mutations_locked_until_refresh = true;
+        if let Some(pos) = self
+            .lru_sessions
+            .iter()
+            .position(|entry| entry.session_id == session_id)
+            && let Some(entry) = self.lru_sessions.remove(pos)
+        {
+            self.nodes = entry.nodes.clone();
+            self.lru_sessions.push_back(entry);
+            return true;
+        }
+        self.nodes.clear();
+        false
+    }
+
+    /// Completes an async session refresh if `session_id` is still active, updating the 4-entry LRU and unlocking mutations.
+    pub fn complete_session_refresh(
+        &mut self,
+        session_id: &str,
+        fresh_change_id: String,
+        nodes: Vec<ChatNodeRecord>,
+        review_summary: Option<CachedReviewSummary>,
+    ) -> bool {
+        if self.active_session_id.as_deref() != Some(session_id) {
+            return false;
+        }
+        self.nodes = nodes.clone();
+        self.active_change_id = Some(fresh_change_id.clone());
+        self.mutations_locked_until_refresh = false;
+        if let Some(pos) = self
+            .lru_sessions
+            .iter()
+            .position(|entry| entry.session_id == session_id)
+        {
+            self.lru_sessions.remove(pos);
+        }
+        self.lru_sessions.push_back(CachedSessionSnapshot {
+            session_id: session_id.to_owned(),
+            change_id: fresh_change_id,
+            nodes,
+            review_summary,
+        });
+        while self.lru_sessions.len() > SESSION_DETAIL_LRU_CAPACITY {
+            self.lru_sessions.pop_front();
+        }
+        true
+    }
+
+    /// Returns `true` only after refresh completes and any expected `ChangeId` matches the active session.
+    pub fn can_mutate_active_session(&self, expected_change_id: Option<&str>) -> bool {
+        if self.mutations_locked_until_refresh {
+            return false;
+        }
+        match expected_change_id {
+            Some(expected) => self.active_change_id.as_deref() == Some(expected),
+            None => true,
+        }
+    }
+
+    /// Returns the number of snapshots currently resident in the 4-entry LRU.
+    pub fn cached_session_count(&self) -> usize {
+        self.lru_sessions.len()
+    }
+
+    /// Returns the cached review summary for `session_id`, if resident in the 4-entry LRU.
+    pub fn cached_review_summary(&self, session_id: &str) -> Option<&CachedReviewSummary> {
+        self.lru_sessions
+            .iter()
+            .find(|entry| entry.session_id == session_id)
+            .and_then(|entry| entry.review_summary.as_ref())
+    }
+
     /// Builds a deterministic 8x16 visual pairing QR preview matrix for the GPUI Pairing tab.
     pub fn pairing_qr_rows(uri: &str) -> Vec<String> {
         let digest = Sha256::digest(uri.as_bytes());
@@ -769,5 +873,66 @@ mod tests {
         assert_eq!(desk.toggle_send_shortcut(), "Enter");
         assert_eq!(desk.toggle_send_shortcut(), "Mod+Enter");
         assert!(OpenCodeDeskState::palette_actions().len() >= 20);
+    }
+
+    #[test]
+    fn opencode_desk_lru_evicts_at_four_and_gates_mutations_on_change_id() {
+        let mut desk = OpenCodeDeskState::default();
+        let make_node = |id: &str| ChatNodeRecord {
+            node_id: id.to_owned(),
+            session_id: "s".to_owned(),
+            turn_index: 0,
+            role: "user".to_owned(),
+            content: id.to_owned(),
+            model_id: None,
+            reasoning: None,
+            trust_rank: 1,
+            tainted: false,
+            payload_cas_hex: String::new(),
+            created_ns: 0,
+        };
+
+        for idx in 1..=5 {
+            let sid = format!("s{idx}");
+            assert!(!desk.begin_session_switch(&sid));
+            assert!(!desk.can_mutate_active_session(None));
+            assert!(desk.complete_session_refresh(
+                &sid,
+                format!("chg-{idx}"),
+                vec![make_node(&format!("n{idx}"))],
+                Some(CachedReviewSummary {
+                    worktree_id: format!("wt-{idx}"),
+                    file_count: idx,
+                    added_lines: idx as u32,
+                    removed_lines: 0,
+                    hunk_count: 1,
+                }),
+            ));
+            assert!(desk.can_mutate_active_session(Some(&format!("chg-{idx}"))));
+            assert!(!desk.can_mutate_active_session(Some("chg-stale")));
+        }
+
+        // Oldest session (s1) evicted; 4 remain (s2..=s5).
+        assert_eq!(desk.cached_session_count(), SESSION_DETAIL_LRU_CAPACITY);
+        assert!(desk.cached_review_summary("s1").is_none());
+        assert!(desk.cached_review_summary("s2").is_some());
+
+        // Switching to warm s2 hydrates immediately yet locks mutations until fresh refresh.
+        assert!(desk.begin_session_switch("s2"));
+        assert_eq!(desk.nodes.len(), 1);
+        assert_eq!(desk.nodes[0].node_id, "n2");
+        assert!(!desk.can_mutate_active_session(Some("chg-2")));
+
+        // Stale refresh for another session is rejected.
+        assert!(!desk.complete_session_refresh("s3", "chg-3-new".to_owned(), Vec::new(), None,));
+        assert!(!desk.can_mutate_active_session(None));
+
+        assert!(desk.complete_session_refresh(
+            "s2",
+            "chg-2-fresh".to_owned(),
+            vec![make_node("n2-fresh")],
+            None,
+        ));
+        assert!(desk.can_mutate_active_session(Some("chg-2-fresh")));
     }
 }
