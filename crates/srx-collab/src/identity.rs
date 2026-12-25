@@ -9,10 +9,11 @@ use sha2::{Digest, Sha256};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{
     ApprovalDecision, ApprovalReceipt, BindIntent, ByokSecretEntry, ByokSecretKind,
-    DeviceAttestationTier, DeviceCert, HardwareSig, HistoryMemoryChunk, IDENTITY_ENVELOPE_VER_V1,
-    IdLogEntry, IdLogKind, IdentityFailureCode, MAX_SECRETS_JIT_LEASE_SECS,
-    MemoryFactQuarantineState, PolicyVaultApplyReq, SecretsVaultUnwrapPolicy, SignerRole,
-    SurfaceKind, VaultEpochHeader, VaultPurgeChunk, crc32c_pure,
+    DeviceAttestationTier, DeviceCert, FederatedAttestationRecord, FederationKind, HardwareSig,
+    HistoryMemoryChunk, IDENTITY_ENVELOPE_VER_V1, IdLogEntry,
+    IdLogKind, IdentityFailureCode, MAX_SECRETS_JIT_LEASE_SECS, MemoryFactQuarantineState,
+    OidcDeviceAuthStart, PolicyVaultApplyReq, SecretsVaultUnwrapPolicy, SignerRole, SurfaceKind,
+    VaultEpochHeader, VaultPurgeChunk, crc32c_pure,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use subtle::ConstantTimeEq;
@@ -1711,6 +1712,728 @@ mod envelope {
 pub use envelope::{
     VaultCipherEnvelope, open_vault_snapshot, seal_vault_snapshot, unwrap_dek_for_recipient,
     wrap_dek_for_recipients,
+};
+
+// ---------------------------------------------------------------------------
+// ADR-0028 (v0.4.0): Envelope anti-downgrade, stateless OIDC/JWKS, did:web,
+// RFC 8628 validation, and opt-in X-Wing (envelope_ver = 2)
+// ---------------------------------------------------------------------------
+
+/// Domain prefix for deterministic `federated_bindings` attestation IDs.
+pub const FEDERATION_ID_DOMAIN: &[u8] = b"srx:id:federation:v1\0";
+const MAX_OIDC_JWT_BYTES: usize = 16 * 1024;
+const MAX_OIDC_JWKS_BYTES: usize = 64 * 1024;
+const MAX_OIDC_CLOCK_SKEW_SECS: i64 = 60;
+
+/// Rejects envelopes whose `envelope_ver` falls below `min_envelope_ver` (`ADR-0028`).
+pub fn enforce_min_envelope_ver(
+    header: &VaultEpochHeader,
+    min_envelope_ver: u16,
+) -> Result<(), IdentityError> {
+    if header.envelope_ver < min_envelope_ver {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::EnvelopeDowngradeRejected,
+            format!(
+                "envelope_ver {} is below required minimum {min_envelope_ver}",
+                header.envelope_ver
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn is_disallowed_federation_host(host: &str) -> bool {
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    if lower.is_empty()
+        || lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal")
+        || lower.starts_with('[')
+        || lower.contains(':')
+    {
+        return true;
+    }
+    // Reject IPv4 literals (all ASCII digits and dots).
+    if lower.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return true;
+    }
+    // Require at least one dot for a public/org FQDN.
+    !lower.contains('.')
+}
+
+/// Validates a W3C `did:web:<domain>[:path...]` identifier and returns its HTTPS DID URL.
+pub fn parse_and_validate_did_web(did: &str) -> Result<String, IdentityError> {
+    let invalid = |msg: &str| {
+        IdentityError::Failure(IdentityFailureCode::FederationTokenInvalid, msg.to_owned())
+    };
+    if did.is_empty() || did.len() > 256 || did.chars().any(is_unsafe_identity_char) {
+        return Err(invalid("did:web is empty, oversized, or contains unsafe chars"));
+    }
+    let lower = did.to_ascii_lowercase();
+    if lower.contains("..")
+        || lower.contains("%2e")
+        || lower.contains("%2f")
+        || did.contains('?')
+        || did.contains('#')
+        || did.contains('/')
+        || did.contains('\\')
+        || did.contains('@')
+    {
+        return Err(invalid("did:web contains forbidden path or URI characters"));
+    }
+    let Some(rest) = did.strip_prefix("did:web:") else {
+        return Err(invalid("DID must start with did:web:"));
+    };
+    let mut parts = rest.split(':');
+    let Some(host_raw) = parts.next() else {
+        return Err(invalid("did:web host segment missing"));
+    };
+    let host = host_raw.to_ascii_lowercase();
+    if host.contains('%') || is_disallowed_federation_host(&host) {
+        return Err(invalid("did:web host must be a valid non-local domain name"));
+    }
+    if !host
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+    {
+        return Err(invalid("did:web host contains invalid characters"));
+    }
+    let mut path_segments = Vec::new();
+    for seg in parts {
+        if seg.is_empty()
+            || seg == "."
+            || seg == ".."
+            || !seg
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+        {
+            return Err(invalid("did:web contains invalid path segment"));
+        }
+        path_segments.push(seg);
+    }
+    if path_segments.is_empty() {
+        Ok(format!("https://{host}/.well-known/did.json"))
+    } else {
+        Ok(format!("https://{host}/{}/did.json", path_segments.join("/")))
+    }
+}
+
+fn validate_https_issuer_host(url: &str, label: &str) -> Result<String, IdentityError> {
+    let invalid = |msg: &str| {
+        IdentityError::Failure(IdentityFailureCode::FederationTokenInvalid, msg.to_owned())
+    };
+    if url.is_empty() || url.len() > 256 || url.chars().any(is_unsafe_identity_char) {
+        return Err(invalid(&format!("{label} is empty, oversized, or unsafe")));
+    }
+    let Some(rest) = url.strip_prefix("https://") else {
+        return Err(invalid(&format!("{label} must use https://")));
+    };
+    if rest.contains('@') || rest.contains('?') || rest.contains('#') || rest.contains('\\') {
+        return Err(invalid(&format!("{label} contains forbidden URI components")));
+    }
+    let host = rest.split('/').next().unwrap_or("");
+    if is_disallowed_federation_host(host) {
+        return Err(invalid(&format!(
+            "{label} host must be a non-local, non-IP domain"
+        )));
+    }
+    Ok(host.to_ascii_lowercase())
+}
+
+/// Validates an `RFC 8628` OAuth 2.0 Device Authorization start payload.
+pub fn validate_rfc8628_device_auth(start: &OidcDeviceAuthStart) -> Result<(), IdentityError> {
+    let invalid = |msg: &str| {
+        IdentityError::Failure(IdentityFailureCode::FederationTokenInvalid, msg.to_owned())
+    };
+    let _ = validate_https_issuer_host(&start.verification_uri, "verification_uri")?;
+    if start.device_code.trim().is_empty()
+        || start.device_code.len() > 512
+        || start.device_code.chars().any(is_unsafe_identity_char)
+    {
+        return Err(invalid("RFC 8628 device_code is invalid"));
+    }
+    if start.user_code.trim().is_empty()
+        || start.user_code.len() > 64
+        || start.user_code.chars().any(is_unsafe_identity_char)
+    {
+        return Err(invalid("RFC 8628 user_code is invalid"));
+    }
+    if !(60..=1_800).contains(&start.expires_in_secs) {
+        return Err(invalid("RFC 8628 expires_in_secs must be in 60..=1800"));
+    }
+    if start.interval_secs < 5 {
+        return Err(invalid("RFC 8628 interval_secs must be >= 5"));
+    }
+    Ok(())
+}
+
+fn decode_base64url_nopad(input: &str) -> Result<Vec<u8>, IdentityError> {
+    let invalid = |msg: &str| {
+        IdentityError::Failure(IdentityFailureCode::FederationTokenInvalid, msg.to_owned())
+    };
+    if input.contains('=') {
+        return Err(invalid("base64url segment must not contain padding"));
+    }
+    let bytes = input.as_bytes();
+    if bytes.len() % 4 == 1 {
+        return Err(invalid("invalid base64url length"));
+    }
+    let mut out = Vec::with_capacity((bytes.len() * 3) / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u32 = 0;
+    for &ch in bytes {
+        let val = match ch {
+            b'A'..=b'Z' => ch - b'A',
+            b'a'..=b'z' => (ch - b'a') + 26,
+            b'0'..=b'9' => (ch - b'0') + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return Err(invalid("invalid base64url character")),
+        };
+        buf = (buf << 6) | u32::from(val);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    if bits > 0 && (buf & ((1u32 << bits) - 1)) != 0 {
+        return Err(invalid("non-canonical base64url trailing bits"));
+    }
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+struct JwtHeaderView {
+    alg: String,
+    #[serde(default)]
+    kid: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct JwksDoc {
+    keys: Vec<JwkOkpEntry>,
+}
+
+#[derive(Deserialize)]
+struct JwkOkpEntry {
+    kty: String,
+    #[serde(default)]
+    crv: Option<String>,
+    #[serde(default)]
+    kid: Option<String>,
+    #[serde(default, rename = "use")]
+    key_use: Option<String>,
+    #[serde(default)]
+    x: Option<String>,
+}
+
+/// Verifies a stateless `EdDSA` (`Ed25519`) OIDC JWT against a supplied JWKS JSON document.
+pub fn verify_oidc_jwt_with_jwks(
+    jwt: &str,
+    jwks_json: &str,
+    expected_issuer: &str,
+    expected_audience: &str,
+    expected_did_web: Option<&str>,
+    now_secs: i64,
+) -> Result<FederatedAttestationRecord, IdentityError> {
+    let invalid = |msg: &str| {
+        IdentityError::Failure(IdentityFailureCode::FederationTokenInvalid, msg.to_owned())
+    };
+    if jwt.is_empty() || jwt.len() > MAX_OIDC_JWT_BYTES {
+        return Err(invalid("JWT is empty or exceeds 16 KiB limit"));
+    }
+    if jwks_json.is_empty() || jwks_json.len() > MAX_OIDC_JWKS_BYTES {
+        return Err(invalid("JWKS is empty or exceeds 64 KiB limit"));
+    }
+    let issuer_host = validate_https_issuer_host(expected_issuer, "expected_issuer")?;
+    if expected_audience.trim().is_empty()
+        || expected_audience.chars().any(is_unsafe_identity_char)
+    {
+        return Err(invalid("expected_audience is invalid"));
+    }
+    let validated_did = match expected_did_web {
+        Some(did) => {
+            let url = parse_and_validate_did_web(did)?;
+            let did_host = validate_https_issuer_host(&url, "did:web url")?;
+            if did_host != issuer_host {
+                return Err(invalid("did:web host does not match expected_issuer host"));
+            }
+            Some(did.to_owned())
+        }
+        None => None,
+    };
+
+    let parts: Vec<&str> = jwt.split('.').collect();
+    if parts.len() != 3 {
+        return Err(invalid("JWT must contain exactly three dot-separated segments"));
+    }
+    let header_bytes = decode_base64url_nopad(parts[0])?;
+    let payload_bytes = decode_base64url_nopad(parts[1])?;
+    let sig_bytes = decode_base64url_nopad(parts[2])?;
+    let sig_arr: [u8; 64] = sig_bytes
+        .as_slice()
+        .try_into()
+        .map_err(|_| invalid("EdDSA signature must be 64 bytes"))?;
+
+    let header: JwtHeaderView =
+        serde_json::from_slice(&header_bytes).map_err(|_| invalid("malformed JWT header JSON"))?;
+    if header.alg != "EdDSA" {
+        return Err(invalid("JWT alg must be EdDSA; alg:none and others rejected"));
+    }
+    let Some(kid) = header.kid.filter(|k| !k.trim().is_empty()) else {
+        return Err(invalid("JWT header must specify a non-empty kid"));
+    };
+
+    let jwks: JwksDoc =
+        serde_json::from_str(jwks_json).map_err(|_| invalid("malformed JWKS JSON"))?;
+    let jwk = jwks
+        .keys
+        .iter()
+        .find(|k| {
+            k.kid.as_deref() == Some(kid.as_str())
+                && k.kty == "OKP"
+                && k.crv.as_deref() == Some("Ed25519")
+                && k.key_use
+                    .as_deref()
+                    .is_none_or(|u| u == "sig")
+        })
+        .ok_or_else(|| invalid("no matching OKP/Ed25519 signing key found in JWKS"))?;
+    let x_b64 = jwk
+        .x
+        .as_deref()
+        .ok_or_else(|| invalid("matching JWK missing x public key coordinate"))?;
+    let pk_bytes = decode_base64url_nopad(x_b64)?;
+    let pk_arr: [u8; 32] = pk_bytes
+        .as_slice()
+        .try_into()
+        .map_err(|_| invalid("Ed25519 JWK x must decode to 32 bytes"))?;
+    let vk = VerifyingKey::from_bytes(&pk_arr)
+        .map_err(|_| invalid("invalid Ed25519 verifying key in JWKS"))?;
+    if vk.is_weak() {
+        return Err(invalid("weak Ed25519 verifying key rejected"));
+    }
+
+    let signing_input = format!("{}.{}", parts[0], parts[1]);
+    vk.verify_strict(signing_input.as_bytes(), &Signature::from_bytes(&sig_arr))
+        .map_err(|_| invalid("JWT EdDSA signature verification failed"))?;
+
+    let claims: serde_json::Value =
+        serde_json::from_slice(&payload_bytes).map_err(|_| invalid("malformed JWT payload JSON"))?;
+    let iss = claims
+        .get("iss")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| invalid("JWT missing iss claim"))?;
+    if iss != expected_issuer {
+        return Err(invalid("JWT iss claim does not match expected_issuer"));
+    }
+    let sub = claims
+        .get("sub")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.trim().is_empty() && !s.chars().any(is_unsafe_identity_char))
+        .ok_or_else(|| invalid("JWT missing or invalid sub claim"))?;
+    let aud_ok = match claims.get("aud") {
+        Some(serde_json::Value::String(s)) => s == expected_audience,
+        Some(serde_json::Value::Array(arr)) => arr
+            .iter()
+            .any(|v| v.as_str() == Some(expected_audience)),
+        _ => false,
+    };
+    if !aud_ok {
+        return Err(invalid("JWT aud claim does not match expected_audience"));
+    }
+    let exp = claims
+        .get("exp")
+        .and_then(serde_json::Value::as_i64)
+        .ok_or_else(|| invalid("JWT missing integer exp claim"))?;
+    if exp <= now_secs {
+        return Err(invalid("JWT has expired"));
+    }
+    let iat = claims
+        .get("iat")
+        .and_then(serde_json::Value::as_i64)
+        .ok_or_else(|| invalid("JWT missing integer iat claim"))?;
+    if iat > now_secs.saturating_add(MAX_OIDC_CLOCK_SKEW_SECS) {
+        return Err(invalid("JWT iat is in the future"));
+    }
+    if let Some(nbf) = claims.get("nbf").and_then(serde_json::Value::as_i64)
+        && nbf > now_secs.saturating_add(MAX_OIDC_CLOCK_SKEW_SECS)
+    {
+        return Err(invalid("JWT nbf is not yet valid"));
+    }
+
+    let mut id_hasher = blake3::Hasher::new();
+    id_hasher.update(FEDERATION_ID_DOMAIN);
+    id_hasher.update(iss.as_bytes());
+    id_hasher.update(&[0u8]);
+    id_hasher.update(sub.as_bytes());
+    id_hasher.update(&[0u8]);
+    id_hasher.update(expected_audience.as_bytes());
+    id_hasher.update(&[0u8]);
+    id_hasher.update(kid.as_bytes());
+    id_hasher.update(&iat.to_le_bytes());
+    let attestation_id = *id_hasher.finalize().as_bytes();
+    let kind = if validated_did.is_some() {
+        FederationKind::DidWeb
+    } else {
+        FederationKind::OidcJwks
+    };
+    Ok(FederatedAttestationRecord {
+        attestation_id_hex: encode_hex_32(&attestation_id),
+        kind,
+        issuer: iss.to_owned(),
+        subject: sub.to_owned(),
+        audience: expected_audience.to_owned(),
+        jwks_kid: kid,
+        did_web: validated_did,
+        issued_ns: iat.saturating_mul(1_000_000_000),
+        expires_ns: exp.saturating_mul(1_000_000_000),
+        revoked: false,
+    })
+}
+
+#[cfg(feature = "identity-pqc")]
+mod pqc_v2 {
+    use super::*;
+    use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
+    use ring::hkdf::{HKDF_SHA256, KeyType, Salt};
+    use ring::rand::{SecureRandom, SystemRandom};
+    use srx_proto::{
+        IDENTITY_ENVELOPE_VER_V2_XWING, RecipientStanza, VaultId, XWING_CIPHERTEXT_BYTES,
+        XWING_PUBLIC_KEY_BYTES,
+    };
+    use srx_sandbox_sys::pqc::{
+        PQC_MLKEM768_CT_BYTES, PQC_MLKEM768_EK_BYTES, mlkem768_decapsulate, mlkem768_encapsulate,
+        mlkem768_keypair, xwing_combine,
+    };
+
+    const STANZA_XWING_HKDF_INFO: &[u8] = b"srx:id:stanza-xwing-v2\0";
+
+    struct KeyLen32;
+    impl KeyType for KeyLen32 {
+        fn len(&self) -> usize {
+            32
+        }
+    }
+
+    /// Hybrid `X-Wing` (`ML-KEM-768` + `X25519`) recovery keypair (`ADR-0028`).
+    pub struct XWingKeypair {
+        pub mlkem_ek: Vec<u8>,
+        pub mlkem_dk: Zeroizing<Vec<u8>>,
+        pub x25519: X25519Key,
+    }
+
+    impl XWingKeypair {
+        /// Returns the `1216 B` combined public key (`mlkem_ek(1184) || x25519_pk(32)`).
+        pub fn public_key_bytes(&self) -> Vec<u8> {
+            let mut out = Vec::with_capacity(XWING_PUBLIC_KEY_BYTES);
+            out.extend_from_slice(&self.mlkem_ek);
+            out.extend_from_slice(&self.x25519.public_key());
+            out
+        }
+    }
+
+    /// Deterministically derives an `X-Wing` recovery keypair from an existing `SRX-RK1-` seed.
+    pub fn derive_recovery_xwing_keypair(
+        master_seed: &[u8; 32],
+    ) -> Result<XWingKeypair, IdentityError> {
+        let xwing_seed = derive_recovery_xwing_seed(master_seed);
+        let mlkem_lo = Zeroizing::new(blake3::derive_key(
+            "srx-id-v2 xwing-mlkem-seed-lo",
+            xwing_seed.as_ref(),
+        ));
+        let mlkem_hi = Zeroizing::new(blake3::derive_key(
+            "srx-id-v2 xwing-mlkem-seed-hi",
+            xwing_seed.as_ref(),
+        ));
+        let mut seed64 = Zeroizing::new([0u8; 64]);
+        seed64[..32].copy_from_slice(mlkem_lo.as_ref());
+        seed64[32..].copy_from_slice(mlkem_hi.as_ref());
+        let x_sk = Zeroizing::new(blake3::derive_key(
+            "srx-id-v2 xwing-x25519-sk",
+            xwing_seed.as_ref(),
+        ));
+        let (ek, dk) = mlkem768_keypair(&seed64)
+            .map_err(|e| IdentityError::InvalidInput(format!("X-Wing keygen failed: {e}")))?;
+        Ok(XWingKeypair {
+            mlkem_ek: ek,
+            mlkem_dk: Zeroizing::new(dk),
+            x25519: X25519Key::from_secret_bytes(*x_sk),
+        })
+    }
+
+    fn derive_xwing_wrap_key(
+        combined_ss: &[u8; 32],
+        srx_id: &[u8; 32],
+        vault_id: VaultId,
+        vault_epoch: u64,
+        encap_ct: &[u8],
+        recipient_pk: &[u8],
+    ) -> Result<Zeroizing<[u8; 32]>, IdentityError> {
+        let mut salt_in = Vec::with_capacity(32 + 1 + 8 + 32 + 32);
+        salt_in.extend_from_slice(srx_id);
+        salt_in.push(vault_id as u8);
+        salt_in.extend_from_slice(&vault_epoch.to_le_bytes());
+        salt_in.extend_from_slice(blake3::hash(encap_ct).as_bytes());
+        salt_in.extend_from_slice(blake3::hash(recipient_pk).as_bytes());
+        let salt = Salt::new(HKDF_SHA256, &salt_in);
+        let prk = salt.extract(combined_ss);
+        let mut key = Zeroizing::new([0u8; 32]);
+        let okm = prk
+            .expand(&[STANZA_XWING_HKDF_INFO], KeyLen32)
+            .map_err(|_| IdentityError::InvalidInput("HKDF expand failed".to_owned()))?;
+        okm.fill(key.as_mut())
+            .map_err(|_| IdentityError::InvalidInput("HKDF fill failed".to_owned()))?;
+        Ok(key)
+    }
+
+    fn vault_payload_aad_v2(header: &VaultEpochHeader) -> Vec<u8> {
+        let mut aad = Vec::with_capacity(32 + 32 + 1 + 8 + 2);
+        aad.extend_from_slice(&header.srx_id);
+        aad.extend_from_slice(&header.writer_node_id);
+        aad.push(header.vault_id as u8);
+        aad.extend_from_slice(&header.vault_epoch.to_le_bytes());
+        aad.extend_from_slice(&header.envelope_ver.to_le_bytes());
+        aad
+    }
+
+    /// Seals a vault snapshot with `X-Wing` hybrid encapsulation (`envelope_ver = 2`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn seal_vault_snapshot_v2_xwing(
+        srx_id: [u8; 32],
+        vault_id: VaultId,
+        vault_epoch: u64,
+        writer_cert: &DeviceCert,
+        writer_key: &SigningKey,
+        recipients: &[([u8; 32], Vec<u8>)],
+        plaintext_snapshot: &[u8],
+    ) -> Result<VaultCipherEnvelope, IdentityError> {
+        if writer_cert.surface_kind == SurfaceKind::TvKiosk {
+            return Err(IdentityError::Failure(
+                IdentityFailureCode::TvWriteRejected,
+                "TvKiosk peers cannot seal vault snapshots".to_owned(),
+            ));
+        }
+        if plaintext_snapshot.len() > MAX_VAULT_SNAPSHOT_BYTES {
+            return Err(IdentityError::InvalidInput(
+                "vault snapshot exceeds maximum size".to_owned(),
+            ));
+        }
+        if recipients.is_empty() || recipients.len() > MAX_RECIPIENT_STANZAS {
+            return Err(IdentityError::InvalidInput(
+                "recipient count out of range".to_owned(),
+            ));
+        }
+        let rng = SystemRandom::new();
+        let mut dek = Zeroizing::new([0u8; 32]);
+        rng.fill(dek.as_mut())
+            .map_err(|_| IdentityError::InvalidInput("CSPRNG DEK failure".to_owned()))?;
+        let mut seen = BTreeSet::new();
+        let mut stanzas = Vec::with_capacity(recipients.len());
+        for (recipient_id, recipient_pk) in recipients {
+            if *recipient_id == [0u8; 32] || !seen.insert(*recipient_id) {
+                return Err(IdentityError::InvalidInput(
+                    "invalid or duplicate recipient_id".to_owned(),
+                ));
+            }
+            if recipient_pk.len() != XWING_PUBLIC_KEY_BYTES {
+                return Err(IdentityError::InvalidInput(format!(
+                    "X-Wing recipient_pk must be {XWING_PUBLIC_KEY_BYTES} bytes"
+                )));
+            }
+            let ek_slice = &recipient_pk[..PQC_MLKEM768_EK_BYTES];
+            let pk_x: [u8; 32] = recipient_pk[PQC_MLKEM768_EK_BYTES..]
+                .try_into()
+                .map_err(|_| IdentityError::InvalidInput("invalid x25519 pk slice".to_owned()))?;
+            let mut mlkem_rand = Zeroizing::new([0u8; 32]);
+            rng.fill(mlkem_rand.as_mut())
+                .map_err(|_| IdentityError::InvalidInput("CSPRNG mlkem seed failure".to_owned()))?;
+            let (ct_m, ss_m) = mlkem768_encapsulate(ek_slice, &mlkem_rand)
+                .map_err(|e| IdentityError::InvalidInput(format!("ML-KEM encap failed: {e}")))?;
+            let mut ephem_sk = Zeroizing::new([0u8; 32]);
+            rng.fill(ephem_sk.as_mut())
+                .map_err(|_| IdentityError::InvalidInput("CSPRNG x25519 failure".to_owned()))?;
+            let ephem = X25519Key::from_secret_bytes(*ephem_sk);
+            let ct_x = ephem.public_key();
+            let ss_x = ephem
+                .agree_x25519(&pk_x)
+                .map_err(|e| IdentityError::InvalidInput(e.to_string()))?;
+            let combined_ss = Zeroizing::new(
+                xwing_combine(&ss_m, &ss_x, &ct_x, &pk_x).map_err(|e| {
+                    IdentityError::InvalidInput(format!("X-Wing combine failed: {e}"))
+                })?,
+            );
+            let mut encap_ct = Vec::with_capacity(XWING_CIPHERTEXT_BYTES);
+            encap_ct.extend_from_slice(&ct_m);
+            encap_ct.extend_from_slice(&ct_x);
+            let wrap_key = derive_xwing_wrap_key(
+                &combined_ss,
+                &srx_id,
+                vault_id,
+                vault_epoch,
+                &encap_ct,
+                recipient_pk,
+            )?;
+            let mut nonce = [0u8; 12];
+            rng.fill(&mut nonce)
+                .map_err(|_| IdentityError::InvalidInput("CSPRNG nonce failure".to_owned()))?;
+            let unbound = UnboundKey::new(&CHACHA20_POLY1305, wrap_key.as_ref())
+                .map_err(|_| IdentityError::InvalidInput("AEAD key init failed".to_owned()))?;
+            let key = LessSafeKey::new(unbound);
+            let mut buf = Zeroizing::new(dek.to_vec());
+            key.seal_in_place_append_tag(
+                Nonce::assume_unique_for_key(nonce),
+                Aad::from(recipient_id.as_slice()),
+                &mut *buf,
+            )
+            .map_err(|_| IdentityError::InvalidInput("AEAD stanza seal failed".to_owned()))?;
+            let mut wrapped_dek = Vec::with_capacity(12 + buf.len());
+            wrapped_dek.extend_from_slice(&nonce);
+            wrapped_dek.extend_from_slice(&buf);
+            stanzas.push(RecipientStanza {
+                recipient_id: *recipient_id,
+                encap_pk: encap_ct,
+                wrapped_dek,
+            });
+        }
+        let mut header = VaultEpochHeader {
+            srx_id,
+            vault_id,
+            vault_epoch,
+            envelope_ver: IDENTITY_ENVELOPE_VER_V2_XWING,
+            writer_node_id: [0u8; 32],
+            writer_sig: [0u8; 64],
+            stanzas,
+        };
+        sign_vault_header(&mut header, writer_key);
+        verify_vault_writer_sig(&header, writer_cert)?;
+        let mut nonce = [0u8; 12];
+        rng.fill(&mut nonce)
+            .map_err(|_| IdentityError::InvalidInput("CSPRNG nonce failure".to_owned()))?;
+        let unbound = UnboundKey::new(&CHACHA20_POLY1305, dek.as_ref())
+            .map_err(|_| IdentityError::InvalidInput("AEAD key init failed".to_owned()))?;
+        let key = LessSafeKey::new(unbound);
+        let aad = vault_payload_aad_v2(&header);
+        let mut ciphertext = plaintext_snapshot.to_vec();
+        key.seal_in_place_append_tag(
+            Nonce::assume_unique_for_key(nonce),
+            Aad::from(&aad),
+            &mut ciphertext,
+        )
+        .map_err(|_| IdentityError::InvalidInput("vault snapshot AEAD seal failed".to_owned()))?;
+        Ok(VaultCipherEnvelope {
+            header,
+            nonce,
+            ciphertext,
+        })
+    }
+
+    /// Opens an `X-Wing` (`envelope_ver = 2`) vault snapshot while enforcing `min_envelope_ver`.
+    pub fn open_vault_snapshot_v2_xwing(
+        env: &VaultCipherEnvelope,
+        writer_cert: &DeviceCert,
+        recipient_id: [u8; 32],
+        recipient_key: &XWingKeypair,
+        min_expected_epoch: u64,
+        min_envelope_ver: u16,
+    ) -> Result<Vec<u8>, IdentityError> {
+        enforce_min_envelope_ver(&env.header, min_envelope_ver)?;
+        enforce_min_envelope_ver(&env.header, IDENTITY_ENVELOPE_VER_V2_XWING)?;
+        if env.header.vault_epoch < min_expected_epoch {
+            return Err(IdentityError::Failure(
+                IdentityFailureCode::EpochRollbackRejected,
+                format!(
+                    "vault_epoch {} below minimum {min_expected_epoch}",
+                    env.header.vault_epoch
+                ),
+            ));
+        }
+        verify_vault_writer_sig(&env.header, writer_cert)?;
+        let Some(stanza) = env
+            .header
+            .stanzas
+            .iter()
+            .find(|s| s.recipient_id == recipient_id)
+        else {
+            return Err(IdentityError::Failure(
+                IdentityFailureCode::AeadTagMismatch,
+                "no DEK stanza for recipient".to_owned(),
+            ));
+        };
+        if stanza.encap_pk.len() != XWING_CIPHERTEXT_BYTES || stanza.wrapped_dek.len() != 12 + 32 + 16
+        {
+            return Err(IdentityError::Failure(
+                IdentityFailureCode::AeadTagMismatch,
+                "invalid X-Wing stanza lengths".to_owned(),
+            ));
+        }
+        let ct_m = &stanza.encap_pk[..PQC_MLKEM768_CT_BYTES];
+        let ct_x: [u8; 32] = stanza.encap_pk[PQC_MLKEM768_CT_BYTES..]
+            .try_into()
+            .map_err(|_| IdentityError::Failure(IdentityFailureCode::AeadTagMismatch, "invalid ct_x".to_owned()))?;
+        let pk_x = recipient_key.x25519.public_key();
+        let ss_m = mlkem768_decapsulate(&recipient_key.mlkem_dk, ct_m)
+            .map_err(|e| IdentityError::InvalidInput(format!("ML-KEM decap failed: {e}")))?;
+        let ss_x = recipient_key
+            .x25519
+            .agree_x25519(&ct_x)
+            .map_err(|e| IdentityError::InvalidInput(e.to_string()))?;
+        let combined_ss = Zeroizing::new(
+            xwing_combine(&ss_m, &ss_x, &ct_x, &pk_x)
+                .map_err(|e| IdentityError::InvalidInput(format!("X-Wing combine failed: {e}")))?,
+        );
+        let wrap_key = derive_xwing_wrap_key(
+            &combined_ss,
+            &env.header.srx_id,
+            env.header.vault_id,
+            env.header.vault_epoch,
+            &stanza.encap_pk,
+            &recipient_key.public_key_bytes(),
+        )?;
+        let mut nonce = [0u8; 12];
+        nonce.copy_from_slice(&stanza.wrapped_dek[..12]);
+        let unbound = UnboundKey::new(&CHACHA20_POLY1305, wrap_key.as_ref())
+            .map_err(|_| IdentityError::InvalidInput("AEAD key init failed".to_owned()))?;
+        let key = LessSafeKey::new(unbound);
+        let mut dek_in_out = Zeroizing::new(stanza.wrapped_dek[12..].to_vec());
+        let plain_dek = key
+            .open_in_place(
+                Nonce::assume_unique_for_key(nonce),
+                Aad::from(recipient_id.as_slice()),
+                &mut dek_in_out,
+            )
+            .map_err(|_| {
+                IdentityError::Failure(
+                    IdentityFailureCode::AeadTagMismatch,
+                    "X-Wing DEK stanza AEAD authentication failed".to_owned(),
+                )
+            })?;
+        let unbound_p = UnboundKey::new(&CHACHA20_POLY1305, plain_dek)
+            .map_err(|_| IdentityError::InvalidInput("AEAD key init failed".to_owned()))?;
+        let key_p = LessSafeKey::new(unbound_p);
+        let aad = vault_payload_aad_v2(&env.header);
+        let mut in_out = Zeroizing::new(env.ciphertext.clone());
+        let plain = key_p
+            .open_in_place(
+                Nonce::assume_unique_for_key(env.nonce),
+                Aad::from(&aad),
+                &mut in_out,
+            )
+            .map_err(|_| {
+                IdentityError::Failure(
+                    IdentityFailureCode::AeadTagMismatch,
+                    "X-Wing vault snapshot AEAD tag mismatch".to_owned(),
+                )
+            })?;
+        Ok(plain.to_vec())
+    }
+}
+
+#[cfg(feature = "identity-pqc")]
+pub use pqc_v2::{
+    XWingKeypair, derive_recovery_xwing_keypair, open_vault_snapshot_v2_xwing,
+    seal_vault_snapshot_v2_xwing,
 };
 
 fn base32_encode_no_pad(input: &[u8]) -> String {
