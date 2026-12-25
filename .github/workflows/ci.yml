@@ -355,6 +355,8 @@ jobs:
           cargo xtask gui linked-libs target/debug/srx-ui
           cargo clippy -p srx-ui --features gpui-headless --all-targets -- -D warnings
           cargo test -p srx-ui --features gpui-headless --test gpui_headless_e2e
+          cargo test -p srx-ui --features gpui-headless --test journeys_desktop
+          cargo xtask journeys verify --surface desktop --surface tv
 
       - name: Check core principles prose errors with srx-lint
         if: matrix.os == 'ubuntu-latest'
@@ -377,6 +379,12 @@ jobs:
       - name: Run Adaptive Fidelity verification gates (VER-SURF-72..=VER-SURF-77)
         if: matrix.os == 'ubuntu-latest'
         run: cargo xtask morph check
+
+      - name: Check and verify developer journeys across non-desktop surfaces
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo xtask journeys check
+          cargo xtask journeys verify --skip-desktop-headless
 
       - name: Verify opt-in ghostty-vt PTY backend seam (FF-066)
         if: matrix.os == 'ubuntu-latest'
@@ -409,6 +417,14 @@ jobs:
         with:
           command: check
           arguments: --config deny.toml --features gpui-native
+          command-arguments: ""
+          manifest-path: crates/srx-ui/Cargo.toml
+
+      - name: Check srx-ui gpui-headless against root deny.toml
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          command: check
+          arguments: --config deny.toml --features gpui-headless
           command-arguments: ""
           manifest-path: crates/srx-ui/Cargo.toml
 

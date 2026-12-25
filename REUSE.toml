@@ -73,6 +73,7 @@ path = [
   "design/**",
   "dossiers/**",
   "features/**",
+  "journeys/**",
   "learn/**",
   "pitch/**",
   "principles/**",

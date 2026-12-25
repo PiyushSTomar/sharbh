@@ -19,6 +19,7 @@ This directory is the single normative constitution of Sharbh. Each principle go
 | `adr/` | Technical choices | Library selections, trade-offs, fork paths, and exit triggers (`ADR-0001` onward). |
 | `specs/` | Crate contracts | Rust traits, wire frames, SQLite DDL, invariants, and test gates. |
 | `features/` | UX behavior | Subsystem flows, sensible defaults table, freeze ledger, and wishlist. |
+| `journeys/` | Executable UX contracts | 14 journey state machines, 6-surface topological wireframes, generated SVGs/Mermaid, and real-surface test bindings (subordinate to `principles/`, `adr/`, and `specs/`). |
 | `AGENTS.md` | Workflow rules | Clean-room rules, Git identity, worktrees, and doc sync commands. |
 
 ---

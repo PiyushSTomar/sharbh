@@ -61,4 +61,4 @@ flowchart TD
 
 ## Next Stage
 
-All ten normative specifications (nine Track A pure-Rust crate specs and one excluded Track B compiler spec) live in [specs/README.md](../specs/README.md). Release milestones and crate partitions live in [design/roadmap.md](../design/roadmap.md).
+All ten normative specifications (nine Track A pure-Rust crate specs and one excluded Track B compiler spec) live in [specs/README.md](../specs/README.md). Executable 14-journey state machines and 6-surface wireframe contracts live in [journeys/README.md](../journeys/README.md). Release milestones and crate partitions live in [design/roadmap.md](../design/roadmap.md).

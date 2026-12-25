@@ -328,6 +328,9 @@ fn pre_commit(repo_root: &Path) -> Result<(), String> {
     if repo_root.join("plan").is_dir() {
         crate::backlog::check_repo(repo_root)?;
     }
+    if repo_root.join("journeys").is_dir() {
+        crate::journeys::check_static(repo_root, None)?;
+    }
     Ok(())
 }
 

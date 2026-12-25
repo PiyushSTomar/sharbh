@@ -70,3 +70,4 @@ This directory contains Sharbh architecture and technical design documents. Exte
 * [dossiers/sources.md](../dossiers/sources.md) — Primary source coverage ledger, alias map, and hygiene exclusions.
 * [brand/DESIGN.md](../brand/DESIGN.md) — Visual design tokens, OKLCH themes, typography, and Safety Capsule rules.
 * [research/README.md](../research/README.md) — Verified academic literature catalog and 12 domain briefs.
+* [journeys/README.md](../journeys/README.md) — Executable 14-journey state machines, 6-surface wireframe SVGs, and CI verification contracts.

@@ -104,6 +104,14 @@ jobs:
       - name: Check feature backlog
         run: SRX_NO_PREBUILT=1 cargo xtask backlog check
 
+      - name: Check journeys specs, SVGs, and maturity ratchet
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            SRX_NO_PREBUILT=1 cargo xtask journeys check --base-ref "origin/${{ github.base_ref }}"
+          else
+            SRX_NO_PREBUILT=1 cargo xtask journeys check --base-ref HEAD~1
+          fi
+
       - name: Dry-run packaging orchestrator
         run: cargo xtask package --target all --dry-run
 

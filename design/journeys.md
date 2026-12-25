@@ -5,7 +5,7 @@
 * **Version:** `0.0.1`
 * **Status:** Active Synthesis Reference
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **Cross-References:** [Design Directory Index](../dossiers/README.md) | [Cross-ADE Settings Matrix](./settings.md) | [Parallel Workflows](./workflows.md) | [Sharbh Concept Brief](./sharbh.md) | [Roadmap](./roadmap.md)
+* **Cross-References:** [Design Directory Index](../dossiers/README.md) | [Executable Journeys & Wireframes](../journeys/README.md) | [Cross-ADE Settings Matrix](./settings.md) | [Parallel Workflows](./workflows.md) | [Sharbh Concept Brief](./sharbh.md) | [Roadmap](./roadmap.md)
 
 This document breaks down fourteen daily developer workflows observed across Tier-1 ADEs, terminals, editors, orchestrators, foundation protocols, and the expanded multi-wave dossier catalog (`dossiers/README.md`). Each journey records step flow, latency target, rival strengths, release-note pain points, and Sharbh's build gap.
 
@@ -26,6 +26,8 @@ flowchart LR
     J4 --> J10["10. Voice, QA & UI"]
     J8 --> J11["11. Crash Recovery"]
     J1 --> J12["12. Team Policy & Air-Gap"]
+    J4 --> J13["13. Structured Eval Gates"]
+    J12 --> J14["14. Provider Failover"]
 ```
 
 ---

@@ -10,6 +10,7 @@ pub fn run(repo_root: &Path) -> Result<(), String> {
     check_cleanroom_assets(repo_root, &mut errors);
     check_wxs_manifest(repo_root, &mut errors);
     check_brand_svgs(repo_root, &mut errors);
+    check_journey_svgs(repo_root, &mut errors);
     check_shop_catalog(repo_root, &mut errors);
     check_git_hooks(repo_root, &mut errors);
     check_allowed_signers(repo_root, &mut errors);
@@ -856,6 +857,41 @@ fn check_brand_svgs(repo_root: &Path, errors: &mut Vec<String>) {
     check_svg_dir(repo_root, "brand/assets", true, errors);
     check_svg_dir(repo_root, "brand/print", false, errors);
     check_svg_dir(repo_root, "pitch/assets", false, errors);
+}
+
+fn check_journey_svgs(repo_root: &Path, errors: &mut Vec<String>) {
+    let rel_dir = "journeys/generated/svg";
+    let dir = repo_root.join(rel_dir);
+    if !dir.is_dir() {
+        return;
+    }
+    check_svg_dir(repo_root, rel_dir, true, errors);
+    let Ok(entries) = fs::read_dir(&dir) else {
+        errors.push(format!("Cannot read {rel_dir} directory."));
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("svg") {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("unknown.svg")
+            .to_owned();
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let sanitized = content
+            .replace("http://www.w3.org/2000/svg", "")
+            .to_ascii_lowercase();
+        if sanitized.contains("http://") || sanitized.contains("https://") {
+            errors.push(format!(
+                "External URL is forbidden in generated SVG {rel_dir}/{name}."
+            ));
+        }
+    }
 }
 
 fn check_svg_dir(repo_root: &Path, rel_dir: &str, require_dir: bool, errors: &mut Vec<String>) {
