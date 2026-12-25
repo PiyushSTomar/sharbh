@@ -68,7 +68,7 @@ Five gaps block a clear, accurate investor entry point today:
 * **Keep `srx-docgen` zero-dependency:** Add `"pitch"` to `HEADER_DIRS` (`pitch/README.md`) and `"pitch/README.md"` to `PUBLIC_DOCS` and `STYLE_STRICT_DOCS`. Extend `check_public_jargon_text` with case-sensitive `\bSAFE\b` and targeted Reg D phrases.
 * **Ship zero-JS `sharbh.dev/investors/`:** Reuse `srx-track::yaml` or `srx-research::yaml` in `srx-site`. Render a HTML/CSS deck under `150 KiB` gzip (`0 B` JS, `0 B` WASM) with `scroll-snap-type: y proximity`, a sibling-combinator Memo/Print toggle, `16:9` PDF printing, inline Provenance Rails, and `<!--email_off-->`.
 * **Guard repository and email output:** Add `pptx`, `mp4`, `webm`, `opus`, `mp3`, and `wav` to `BANNED_EXTS` in `validate.rs`. Enforce `<!--email_off-->` in `srx-site/src/verify.rs`. Run a bounded `GET` smoke check on `/investors/` in `website.yml`.
-* **Link spokes and embed canonical walkthrough without duplicate decks:** `shulni.dev/` and `prangri.dev/` embed the canonical Sharbh Trika walkthrough `<video>`/`<audio>` and signed download links cross-origin from `https://sharbh.dev/assets/pitch/media/*` (`Access-Control-Allow-Origin: *`) with scoped CSP (`media-src https://sharbh.dev; img-src 'self' https://sharbh.dev;`). By explicit maintainer override, `shulni.dev/investors/` and `prangri.dev/investors/` also ship dedicated zero-JS informational briefs (omitted on `gh-pages`) that reuse the same signed `pitch-v0.0.1-r5` media without duplicate slide decks or `pitch/` directories.
+* **Link spokes and embed canonical walkthrough without duplicate decks:** `prangri.dev/investors/` embeds the canonical walkthrough `<video>`/`<audio>` and signed download links cross-origin from `https://sharbh.dev/assets/pitch/media/*` (`Access-Control-Allow-Origin: *`) with scoped CSP (`media-src https://sharbh.dev; img-src 'self' https://sharbh.dev;`). Under Track 0A isolation, `shulni.dev/investors/` keeps `media-src 'none'` with zero `<video>`/`<audio>` tags and links directly to `https://sharbh.dev/investors/#labs` and signed release `pitch-v0.0.1-r5`. Neither spoke carries a duplicate slide deck or `pitch/` directory.
 
 ### Wave 2 Goals (Active — Maintainer Override of `Checkpoint 0C` Trigger)
 
@@ -83,8 +83,8 @@ Five gaps block a clear, accurate investor entry point today:
 * Do not commit `.pdf`, `.pptx`, audio, video, or font binaries to Git `main` or `gh-pages`.
 * Do not publish active offering terms, raise amounts, valuation caps, or SAFE instruments on public pages.
 * Do not add `POST` forms, third-party widgets, Calendly, DocSend, YouTube, or Google Slides `<iframe>` embeds.
-* Do not build separate pitch decks or `pitch/` directories inside `shulni` or `prangri`. Spoke `/investors/` pages (`shulni.dev/investors/`, `prangri.dev/investors/`) present Act-2 R&D governance briefs only and embed the canonical `sharbh.dev` walkthrough cross-origin.
-* Do not build `crates/srx-pitch`, a custom Scene IR, OpenType shaping, or Cloudflare Pages media hosting during Wave 1.
+* Do not build separate pitch decks or `pitch/` directories inside `shulni` or `prangri`. Spoke `/investors/` pages (`shulni.dev/investors/`, `prangri.dev/investors/`) present Act-2 R&D governance briefs only (omitted on `gh-pages`). `prangri.dev/investors/` embeds the `sharbh.dev` walkthrough cross-origin; `shulni.dev/investors/` keeps `media-src 'none'` and links to `https://sharbh.dev/investors/#labs`.
+* Do not build a custom Scene IR or OpenType shaping engine in Wave 1. Wave 2 (`crates/srx-pitch` and signed GitHub Release media) runs under maintainer override of the `Checkpoint 0C` trigger.
 * Do not link `MPL-2.0` (`resvg`, `usvg`, `svg2pdf`) or `GPL`/`LGPL` (`ffmpeg`, `espeak-ng`) libraries into any Rust crate.
 * Do not use undisclosed or proprietary-license synthetic TTS. Local open-weight `Kokoro-82M` INT8 (`Apache-2.0`) narration is permitted with explicit `narration_source` disclosure.
 * Do not use `Register B` mythic or AI-generated raster art on investor slides (non-copyrightable per [Sovereignty Defense](./sovereignty.md)).
@@ -103,13 +103,14 @@ Five gaps block a clear, accurate investor entry point today:
   * Zero `display: none` carousels hide text from `Cmd+F` or printing.
   * `investors@sharbh.dev` stays wrapped in `<!--email_off-->` with `0 B` JS loaded.
 
-### CUJ 2: Visitor on `shulni.dev` or `prangri.dev` Follows Footer Link (Wave 1)
+### CUJ 2: Visitor on `shulni.dev` or `prangri.dev` Opens Investors
 
 * **Given:** A visitor reads `https://shulni.dev/` or `https://prangri.dev/`.
-* **When:** The visitor clicks `Investors` in the footer.
+* **When:** The visitor clicks `Investors` in the nav or footer.
 * **Then:**
-  * The browser opens `https://sharbh.dev/investors/#labs`, which explains the `10%` gated R&D role of `Prangri` and `Shulni`, stop-loss rules, and zero Track A Cargo edges.
-  * Submodule headers stay unchanged with zero duplicate routes or `ci.yml` churn.
+  * On `website` targets, the spoke `/investors/` brief explains its `10%` Act-2 R&D role, stop-loss gates, and zero Track A Cargo edges.
+  * `prangri.dev/investors/` embeds the canonical `sharbh.dev` walkthrough cross-origin; `shulni.dev/investors/` enforces `media-src 'none'` and links to `https://sharbh.dev/investors/#labs`.
+  * On `gh-pages` targets, the `Investors` link opens `https://sharbh.dev/investors/#labs`.
 
 ### CUJ 3: GitHub Reader Discovers the Pitch Source Without Clone Bloat (Wave 1)
 
@@ -216,6 +217,8 @@ slides:
 ### 5. Zero-JS Web Deck (`sharbh.dev/investors/`)
 
 * Emit `/investors/index.html` from `build_website()` (not `build_gh_pages()`), styled exclusively with `crates/srx-site/assets/pitch.css` linked conditionally inside `page_shell()` when `route == "/investors/"` (zero inline `style=`).
+* Render shipped zero-JS interactive sections across Phases 7–10: hero proof console (`srx scan`, `srx wrap`, `srx demo`), collapsible `<details class="pitch-transcript">` synced from `pitch/script.yaml`, `#wedge-live` 3-tab explorer, `#contain-proof` 4-scenario Cedar trace explorer (from `scenarios/showcase.yaml`), `#surfaces` 6-surface strip, adaptive light/dark `<picture>` slide SVGs, `#deploy-tiers` 4-tier explorer, and `#finops-roi` 3-bucket receipt explorer (`SEAM-04` `srx_finops_v1` and `V-INV-21`).
+* Sync the visible 10-slide adaptive light/dark SVG gallery and `pitch-v0.0.1-r5` digest (`a2999564e6a4`) in `pitch/README.md` via `srx-docgen` block `pitch_readme_media`.
 * Use semantic `<section id="slide-NN">` cards inside CSS `scroll-snap-type: y proximity` (disabled on `<= 640px` mobile and when `details[open]` matches).
 * Add a pure-CSS checkbox toggle using sibling combinators (`#memo-toggle:checked ~ .deck`, zero `:has()`) to expand cards for linear reading and `16:9` PDF printing (`@page { size: 16in 9in; margin: 0; }` plus `break-after: page`).
 * Place the disclaimer and Legal Scope Note above Slide 1.
@@ -227,15 +230,15 @@ slides:
 
 ## Alternatives Considered
 
-### Alternative A: Three Separate Pitch Decks or Two Submodule `/investors/` Routes
-* **Pros:** Gives `shulni` and `prangri` custom investor landing pages on their own domains.
-* **Cons:** Duplicates prose across three repos, adds two `ci.yml` route edits plus two pointer bumps, and signals three startups instead of one `90/10` project.
-* **Decision:** Rejected. Use one `sharbh.dev/investors/` deck plus one footer link (`https://sharbh.dev/investors/#labs`) and one `README.md` line in each submodule.
+### Alternative A: Three Separate Slide Decks
+* **Pros:** Gives `shulni` and `prangri` independent slide decks on their own domains.
+* **Cons:** Duplicates slides and prose across three repos and signals three startups instead of one `90/10` project.
+* **Decision:** Rejected. Keep one canonical slide deck at `sharbh.dev/investors/`. Spoke `/investors/` briefs cover Act-2 governance only without duplicate `pitch/` directories.
 
-### Alternative B: Ship Wave 2 (`crates/srx-pitch`, Scene IR, `rustybuzz`, `ffmpeg`, Signed Media Lane) in Wave 1
-* **Pros:** Delivers `.pptx`, standalone `.pdf`, audio, and video immediately.
-* **Cons:** Turns a 10-slide pre-`0C` thesis into a custom graphics engine (`tiny-skia` has no SVG parser, `ab_glyph` lacks shaping, `.ttf` files are banned from Git, `MAX_BATCH_BYTES = 12 MiB` constrains `.mp4` uploads). Delays `M1` (`Checkpoint 0C`).
-* **Decision:** Rejected. Ship Wave 1 now (browser `@media print` already emits crisp `16:9` vector PDFs with native shaping); defer Wave 2 behind the `Checkpoint 0C` trigger.
+### Alternative B: Ship Wave 2 (`crates/srx-pitch`, Signed Media Lane) Alongside Wave 1
+* **Pros:** Delivers `.pptx`, standalone `.pdf`, audio, and video immediately alongside the zero-JS web deck.
+* **Cons:** Adds custom media-packaging work before `M1` (`Checkpoint 0C`) and requires a strict zero-`GPL`/`MPL` license wall and `8 MiB` Pages ceiling.
+* **Decision:** Active by explicit maintainer override of the `Checkpoint 0C` trigger. Wave 2 runs in standalone `crates/srx-pitch` (`Apache-2.0`, `unsafe_code = "forbid"`) with signed GitHub Release `pitch-v0.0.1-r5`.
 
 ### Alternative C: Commit Binaries to Git `main` or Embed External Iframes
 * **Pros:** Avoids release-asset download steps or Cloudflare Pages media caps.
@@ -252,10 +255,10 @@ slides:
 * **Cons:** Breaks `srx-docgen`'s zero-dep `*.md`-only design and adds a third YAML parser alongside `srx-track::yaml` and `srx-research::yaml`.
 * **Decision:** Rejected. Parse `pitch/deck.yaml` inside `srx-site` (reusing existing YAML code) and write plain English directly on slides.
 
-### Alternative F: Synthetic `Kokoro-82M` TTS Draft Previews
-* **Pros:** Produces audio immediately without founder recording time.
-* **Cons:** Synthetic voice weakens investor trust and pulls `GPL-3.0` `espeak-ng` risk if misconfigured. Designing a `draft: true` guard builds tooling for a Non-Goal.
-* **Decision:** Rejected. Accept founder-recorded audio only if Wave 2 triggers.
+### Alternative F: Synthetic `Kokoro-82M` TTS Narration
+* **Pros:** Produces repeatable narration without manual studio recording time.
+* **Cons:** Requires clear provenance disclosure and must avoid `GPL-3.0` `espeak-ng` linkage.
+* **Decision:** Permitted by explicit maintainer override under the zero-`GPL` rule. Local open-weight `Kokoro-82M` INT8 (`Apache-2.0`) narration ships only with explicit `narration_source` disclosure; `espeak-ng` remains forbidden.
 
 ---
 
@@ -302,7 +305,7 @@ Only **Wave 1** is active below (`0` new crates, `0` Pages media, `0` new submod
 * **Proposed Changes:**
   * Update scope-split tables in `business.md`, `venture.md`, and `narrative.md` to the **Seven-Document Strategic Scope Split** (including `./pitch.md` and `./narrative.md`).
   * Narrow the `M0` pitch-deck ban in `venture.md` (`L67`) and `narrative.md` (`L68`) to allow this minimal zero-JS informational thesis page. Update `diligence.md` phrasing (`without a slide deck`) to note the optional `sharbh.dev/investors/` page.
-  * Fix `srx-font` classification consistently: `venture.md` (`L27`) changes `7 -> 8` standalone tool crates **and** `4 -> 3` non-tool packages (removing `srx-font` from non-tool list, matching `dispatch.rs` and root `Cargo.toml` `11` excluded crates). Sync `business.md` (`L176`) and `portal.md` (`L25`).
+  * Fix `srx-font` classification consistently: `venture.md` classifies `12` excluded crates (`9` standalone tool crates including `srx-pitch` + `3` non-tool packages). Sync `business.md` and `portal.md` to match root `Cargo.toml`.
   * Sync `portal.md` (`38 + 3 + 0 + 3 = 44` partition, `11` theme families, `Apache-2.0` license) and update stale `MIT` core mentions in `narrative.md` and `sharbh.md` to `Apache-2.0`. Add `pitch/README.md` link to root `README.md`.
 
 #### 2. `pitch/README.md`, `pitch/deck.yaml`, and `pitch/assets/slide-01.svg`..`slide-10.svg` (Create)
