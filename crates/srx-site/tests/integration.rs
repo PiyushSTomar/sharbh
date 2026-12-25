@@ -4551,6 +4551,10 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
         "3-Way Merge",
         "BEP 52",
         "ADR-0010",
+        "home-brand-showcase",
+        "foundry-hero.jpg",
+        "trinity-lockup-dark.svg",
+        "trinity-lockup-light.svg",
     ] {
         assert!(home.contains(expected), "home missing '{expected}'");
     }

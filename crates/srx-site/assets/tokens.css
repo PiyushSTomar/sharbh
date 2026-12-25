@@ -2371,3 +2371,9 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 .press-item { display: flex; flex-direction: column; gap: 0.2rem; }
 .press-lbl { font-family: var(--srx-font-mono); font-size: 0.69rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--srx-muted); }
 .press-val { font-weight: 700; color: var(--srx-ink); font-size: 0.93rem; }
+
+.home-brand-showcase { display: grid; gap: 1rem; margin: 0 0 1.25rem; }
+@media (min-width: 780px) { .home-brand-showcase { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.home-brand-showcase .media-frame { margin: 0; display: flex; flex-direction: column; }
+.home-brand-showcase .media-frame--lockup > a { display: flex; flex: 1; align-items: center; justify-content: center; padding: 1.4rem 1.2rem; background: var(--srx-band); border-radius: 12px; }
+.home-brand-showcase .media-caption a { color: var(--srx-accent-hi); font-weight: 700; text-decoration: none; }

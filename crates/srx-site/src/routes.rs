@@ -2269,7 +2269,8 @@ fn build_gh_pages(
 </div>\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA ARTWORK</div><h2>Shulni, Sharbh, and Prangri</h2></div><a class=\"btn\" href=\"{}\">Iconography {}</a></div>\n\
 <div class=\"cinema-frame\"><img class=\"cinema-img\" src=\"{}\" alt=\"Sharbh Trika banner showing Shulni, Sharbh, and Prangri\" width=\"1280\" height=\"720\" loading=\"lazy\"></div>\n\
-<div class=\"grid grid-3\">\
+<div class=\"grid grid-4\">\
+<div class=\"gallery-card\"><img class=\"gallery-img--wide\" src=\"{}\" alt=\"Sharbh Register A precision foundry 3D render\" width=\"1344\" height=\"756\" loading=\"lazy\"><div class=\"gallery-label\"><span>Foundry 3D (Register A)</span><a href=\"{}\">foundry-hero.jpg</a></div></div>\
 <div class=\"gallery-card\"><img class=\"gallery-img--wide\" src=\"{}\" alt=\"Sharbh flagship hero artwork\" width=\"1344\" height=\"756\" loading=\"lazy\"><div class=\"gallery-label\"><span>Sharbh (sr / srx)</span><a href=\"{}\">hero.jpg</a></div></div>\
 <div class=\"gallery-card\"><img class=\"gallery-img--portrait\" src=\"{}\" alt=\"Sharbh dark-oil face card portrait\" width=\"864\" height=\"1152\" loading=\"lazy\"><div class=\"gallery-label\"><span>Face Card</span><a href=\"{}\">face.jpg</a></div></div>\
 <div class=\"gallery-card\"><img class=\"gallery-img--square\" src=\"{}\" alt=\"Sharbh emblem crest\" width=\"1024\" height=\"1024\" loading=\"lazy\"><div class=\"gallery-label\"><span>Crest Emblem</span><a href=\"{}\">emblem.jpg</a></div></div>\
@@ -2334,6 +2335,8 @@ fn build_gh_pages(
         resolver.href("/guides/iconography/"),
         icon("arrow-right"),
         resolver.asset("brand/trinity-banner.jpg"),
+        resolver.asset("brand/foundry-hero.jpg"),
+        resolver.asset("brand/foundry-hero.jpg"),
         resolver.asset("brand/hero.jpg"),
         resolver.asset("brand/hero.jpg"),
         resolver.asset("brand/face.jpg"),
@@ -3025,6 +3028,10 @@ fn build_website(
 </section>\n\
 <section class=\"reveal-card\">\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA &middot; 10% SECONDARY SECTION</div><h2>{}</h2><p class=\"muted\">{}</p></div><a class=\"btn\" href=\"{}\">Brand &amp; Tokens {}</a></div>\n\
+<div class=\"home-brand-showcase reveal-item\">\
+<figure class=\"media-frame\"><a href=\"{brand_href}\"><img src=\"{foundry_url}\" alt=\"Sharbh Register A precision foundry 3D render\" width=\"1344\" height=\"756\" loading=\"lazy\"></a><figcaption class=\"media-caption\"><span>Register A &middot; Precision Foundry 3D</span><a href=\"{brand_href}\">Brand Studio &rarr;</a></figcaption></figure>\
+<figure class=\"media-frame media-frame--lockup\"><a href=\"{lockups_href}\">{trinity_lockup_pair}</a><figcaption class=\"media-caption\"><span>Trinity Convergence Lockup &middot; Light / Dark</span><a href=\"{lockups_href}\">Download SVG &rarr;</a></figcaption></figure>\
+</div>\n\
 <div class=\"trinity-90-10 reveal-item\">\n{trinity_cards_html}</div>\n\
 </section>\n\
 <section id=\"verify-locally\" class=\"reveal-card\">\n
@@ -3107,6 +3114,16 @@ fn build_website(
         icon("arrow-right"),
         html_escape(&nar.maturity.verify_command),
         nx_sections = render_sharbh_nx_sections(SiteTarget::Website, resolver),
+        brand_href = html_escape(&resolver.href("/brand/")),
+        lockups_href = html_escape(&format!("{}#lockups", resolver.href("/brand/"))),
+        foundry_url = html_escape(&resolver.asset("brand/foundry-hero.jpg")),
+        trinity_lockup_pair = themed_svg_pair(
+            resolver,
+            "trinity-lockup",
+            "Sharbh Trinity horizontal convergence lockup uniting Shulni, Sharbh, and Prangri",
+            960,
+            220
+        ),
     );
     insert("/", "Sharbh", &nar.positioning.tagline, &home);
 
