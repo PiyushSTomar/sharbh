@@ -6,14 +6,15 @@
 
 use crate::app::TuiError;
 use srx_editor::{
-    ByteOffset, CompoundGotoQuery, CursorSelection, DeclarativeMacro, EditorSession, FindError,
-    MAX_MULTI_CURSOR_LIMIT, MAX_REPLACE_EXPANDED_COMPACT_BYTES, MAX_UNDO_BYTES, MultiCursorState,
-    RopeBuffer, TextBuffer, TextEdit, build_regex_replace_edits, find_regex_in_buffer,
+    ByteOffset, CompoundGotoQuery, CursorSelection, DeclarativeMacro, EditorMacroOp, EditorSession,
+    FindError, MAX_MULTI_CURSOR_LIMIT, MAX_REPLACE_EXPANDED_COMPACT_BYTES, MAX_UNDO_BYTES,
+    MultiCursorState, RopeBuffer, TextBuffer, TextEdit, build_regex_replace_edits,
+    find_regex_in_buffer,
 };
 use srx_kit::{
     HOT_EXIT_MAX_BUFFER_COMPACT_BYTES, HOT_EXIT_SCHEMA_VERSION, HotExitDeltaEntry, HotExitManifest,
-    ImportReport, import_sublime_keymap_jsonc, profile_hash_8hex, read_manifest_or_quarantine,
-    write_manifest_atomic,
+    ImportReport, KeymapPreset, import_sublime_keymap_jsonc, profile_hash_8hex,
+    read_manifest_or_quarantine, write_manifest_atomic,
 };
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::CharOffset;
@@ -37,6 +38,8 @@ pub struct TuiEditorState {
     pub secondary_path: Option<String>,
     pub macro_recording: bool,
     pub recorded_macro: Option<DeclarativeMacro>,
+    pub distraction_free: bool,
+    pub keymap_preset: KeymapPreset,
     pub status_message: String,
     pub dirty: bool,
     edit_ts_seq: u64,
@@ -77,6 +80,8 @@ impl TuiEditorState {
             secondary_path: None,
             macro_recording: false,
             recorded_macro: None,
+            distraction_free: false,
+            keymap_preset: KeymapPreset::Cua,
             status_message,
             dirty: false,
             edit_ts_seq: 1,
@@ -138,6 +143,15 @@ impl TuiEditorState {
                 detail: e.to_string(),
             })?;
         self.dirty = true;
+        if self.macro_recording {
+            let mac = self.recorded_macro.get_or_insert_with(|| DeclarativeMacro {
+                name: "tui-recorded".to_owned(),
+                steps: Vec::new(),
+            });
+            mac.steps.push(EditorMacroOp::InsertText {
+                text: text.to_owned(),
+            });
+        }
         Ok(())
     }
 
@@ -207,6 +221,143 @@ impl TuiEditorState {
     /// Steps forward one cursor selection snapshot without changing text.
     pub fn soft_redo(&mut self) -> bool {
         self.session.soft_redo()
+    }
+
+    /// Returns the 0-based line index of the primary cursor.
+    pub fn current_line(&self) -> u32 {
+        let byte = self.primary_byte_offset();
+        self.session
+            .buffer
+            .byte_to_line(byte)
+            .ok()
+            .and_then(|ln| u32::try_from(ln).ok())
+            .unwrap_or(0)
+    }
+
+    /// Returns all bookmarked 0-based line indices in ascending order.
+    pub fn bookmarked_lines(&self) -> Vec<u32> {
+        let mut lines: Vec<u32> = self
+            .session
+            .bookmarks
+            .list()
+            .into_iter()
+            .filter_map(|anchor| {
+                self.session
+                    .buffer
+                    .byte_to_line(anchor.offset)
+                    .ok()
+                    .and_then(|ln| u32::try_from(ln).ok())
+            })
+            .collect();
+        lines.sort_unstable();
+        lines.dedup();
+        lines
+    }
+
+    /// Removes all bookmarks from the active buffer.
+    pub fn clear_bookmarks(&mut self) {
+        self.session.bookmarks.clear();
+        self.status_message = "Bookmarks cleared".to_owned();
+    }
+
+    /// Selects the next occurrence of the primary selection/word (`Ctrl+D`).
+    pub fn add_next_occurrence(&mut self) -> Result<usize, TuiError> {
+        let _added = self
+            .session
+            .cursors
+            .add_next_match(&self.session.buffer, MAX_MULTI_CURSOR_LIMIT)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        let count = self.session.cursors.selections.len();
+        self.status_message = format!("Cursors: {count}");
+        Ok(count)
+    }
+
+    /// Toggles declarative macro recording and returns the new recording state.
+    pub fn toggle_macro_recording(&mut self) -> bool {
+        self.macro_recording = !self.macro_recording;
+        if self.macro_recording {
+            self.recorded_macro = Some(DeclarativeMacro {
+                name: "tui-recorded".to_owned(),
+                steps: Vec::new(),
+            });
+            self.status_message = "Recording macro...".to_owned();
+        } else {
+            let steps = self.recorded_macro.as_ref().map_or(0, |m| m.steps.len());
+            self.status_message = format!("Macro recorded ({steps} steps)");
+        }
+        self.macro_recording
+    }
+
+    /// Plays back the recorded declarative macro steps and returns executed step count.
+    pub fn play_recorded_macro(&mut self) -> Result<usize, TuiError> {
+        let Some(steps) = self.recorded_macro.as_ref().map(|m| m.steps.clone()) else {
+            self.status_message = "No macro recorded".to_owned();
+            return Ok(0);
+        };
+        let was_recording = self.macro_recording;
+        self.macro_recording = false;
+        let mut played = 0usize;
+        for step in steps {
+            match step {
+                EditorMacroOp::InsertText { text } => {
+                    self.insert_str(&text)?;
+                    played += 1;
+                }
+                EditorMacroOp::ToggleBookmark => {
+                    let line = self.current_line();
+                    let _ = self.toggle_bookmark(line);
+                    played += 1;
+                }
+                EditorMacroOp::AddNextMatch => {
+                    let _ = self.add_next_occurrence()?;
+                    played += 1;
+                }
+                _ => {}
+            }
+        }
+        self.macro_recording = was_recording;
+        self.status_message = format!("Played macro ({played} steps)");
+        Ok(played)
+    }
+
+    /// Evaluates a compound Goto Anything query and jumps to `:line` when present.
+    pub fn goto_compound(&mut self, query: &str) -> Result<String, TuiError> {
+        let trimmed = query.trim();
+        let parsed = self.parse_goto_anything(trimmed, |_| false);
+        if let Some(line_1based) = parsed.line {
+            let target_line = line_1based.saturating_sub(1);
+            let byte = self
+                .session
+                .buffer
+                .line_byte_range(u64::from(target_line))
+                .map(|r| r.start)
+                .unwrap_or(ByteOffset(0));
+            let col_chars = parsed.col.unwrap_or(1).saturating_sub(1);
+            let base_char = self
+                .session
+                .buffer
+                .byte_to_char(byte)
+                .unwrap_or(CharOffset(0));
+            self.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(
+                base_char.0.saturating_add(u64::from(col_chars)),
+            )));
+            let msg = format!("Goto line {line_1based}");
+            self.status_message = msg.clone();
+            return Ok(msg);
+        }
+        let msg = if let Some(sym) = parsed.symbol {
+            format!("Goto symbol @{sym}")
+        } else if let Some(word) = parsed.word {
+            format!("Goto word #{word}")
+        } else if !parsed.file_query.is_empty() {
+            format!("Goto file {}", parsed.file_query)
+        } else {
+            "Goto: empty query".to_owned()
+        };
+        self.status_message = msg.clone();
+        Ok(msg)
     }
 
     /// Toggles a bookmark on `line` and returns `true` when added.
@@ -476,5 +627,37 @@ mod tests {
         assert_eq!(rep.blocked_safety_chords.len(), 1);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tui_editor_sublime_errata_workflows() {
+        let mut ed =
+            TuiEditorState::open_text("lib.rs", "alpha beta alpha\nline two\nline three\n");
+        assert_eq!(ed.current_line(), 0);
+        assert!(ed.toggle_bookmark(1));
+        assert_eq!(ed.bookmarked_lines(), vec![1]);
+        ed.clear_bookmarks();
+        assert!(ed.bookmarked_lines().is_empty());
+
+        let goto_msg = ed
+            .goto_compound(":2:1")
+            .unwrap_or_else(|e| panic!("goto_compound failed: {e}"));
+        assert_eq!(goto_msg, "Goto line 2");
+        assert_eq!(ed.current_line(), 1);
+
+        assert!(ed.toggle_macro_recording());
+        ed.insert_char('X')
+            .unwrap_or_else(|e| panic!("insert_char failed: {e}"));
+        assert!(!ed.toggle_macro_recording());
+        let played = ed
+            .play_recorded_macro()
+            .unwrap_or_else(|e| panic!("play_recorded_macro failed: {e}"));
+        assert_eq!(played, 1);
+        assert!(ed.text().contains("XX"));
+
+        ed.keymap_preset = KeymapPreset::Sublime;
+        assert_eq!(ed.keymap_preset, KeymapPreset::Sublime);
+        ed.distraction_free = true;
+        assert!(ed.distraction_free);
     }
 }

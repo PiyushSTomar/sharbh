@@ -302,6 +302,7 @@ pub enum SlashCommandResult {
     ConnectCmd(String),
     ZedCmd(String),
     DeltaCmd(String),
+    EditorCmd(String),
 }
 
 /// Six canonical `srx-tui` panes.
@@ -1820,6 +1821,110 @@ impl TuiApp {
                 };
                 self.push_chat_line(&msg);
                 SlashCommandResult::DeltaCmd(rest.to_owned())
+            }
+            "/distraction-free" => {
+                self.editor.distraction_free = !self.editor.distraction_free;
+                self.zen_mode = self.editor.distraction_free;
+                let msg = format!(
+                    "[editor] distraction-free={}",
+                    if self.editor.distraction_free {
+                        "on"
+                    } else {
+                        "off"
+                    }
+                );
+                self.push_chat_line(&msg);
+                SlashCommandResult::EditorCmd(msg)
+            }
+            "/goto" => {
+                let msg = match self.editor.goto_compound(rest) {
+                    Ok(line) => format!("[editor] {line}"),
+                    Err(err) => format!("[editor] goto error: {err}"),
+                };
+                self.push_chat_line(&msg);
+                SlashCommandResult::EditorCmd(msg)
+            }
+            "/find" => {
+                let msg = match self.editor.find_regex(rest, false) {
+                    Ok(n) => format!("[editor] find matches={n}"),
+                    Err(err) => format!("[editor] find error: {err}"),
+                };
+                self.push_chat_line(&msg);
+                SlashCommandResult::EditorCmd(msg)
+            }
+            "/replace" => {
+                let mut parts = rest.splitn(2, ' ');
+                let pat = parts.next().unwrap_or("");
+                let rep = parts.next().unwrap_or("");
+                let msg = if pat.is_empty() {
+                    "[editor] usage: /replace <pattern> <replacement>".to_owned()
+                } else {
+                    match self.editor.replace_regex_all(pat, rep, false) {
+                        Ok(n) => format!("[editor] replaced={n}"),
+                        Err(err) => format!("[editor] replace error: {err}"),
+                    }
+                };
+                self.push_chat_line(&msg);
+                SlashCommandResult::EditorCmd(msg)
+            }
+            "/bookmark" => {
+                let line = self.editor.current_line();
+                let msg = match rest.trim() {
+                    "" | "toggle" => {
+                        let added = self.editor.toggle_bookmark(line);
+                        format!(
+                            "[editor] bookmark line={} {}",
+                            line + 1,
+                            if added { "added" } else { "removed" }
+                        )
+                    }
+                    "next" => match self.editor.next_bookmark(line) {
+                        Some(n) => format!("[editor] next bookmark line={}", n + 1),
+                        None => "[editor] no bookmarks".to_owned(),
+                    },
+                    "prev" => match self.editor.prev_bookmark(line) {
+                        Some(n) => format!("[editor] prev bookmark line={}", n + 1),
+                        None => "[editor] no bookmarks".to_owned(),
+                    },
+                    "clear" => {
+                        self.editor.clear_bookmarks();
+                        "[editor] bookmarks cleared".to_owned()
+                    }
+                    _ => "[editor] usage: /bookmark [toggle|next|prev|clear]".to_owned(),
+                };
+                self.push_chat_line(&msg);
+                SlashCommandResult::EditorCmd(msg)
+            }
+            "/macro" => {
+                let msg = match rest.trim() {
+                    "record" => {
+                        let on = self.editor.toggle_macro_recording();
+                        format!("[editor] macro recording={}", if on { "on" } else { "off" })
+                    }
+                    "play" => match self.editor.play_recorded_macro() {
+                        Ok(n) => format!("[editor] macro played steps={n}"),
+                        Err(err) => format!("[editor] macro error: {err}"),
+                    },
+                    _ => "[editor] usage: /macro [record|play]".to_owned(),
+                };
+                self.push_chat_line(&msg);
+                SlashCommandResult::EditorCmd(msg)
+            }
+            "/keymap" => {
+                let msg = match rest.trim().to_ascii_lowercase().as_str() {
+                    "cua" => {
+                        self.editor.keymap_preset = srx_kit::KeymapPreset::Cua;
+                        "[editor] keymap=cua".to_owned()
+                    }
+                    "sublime" => {
+                        self.editor.keymap_preset = srx_kit::KeymapPreset::Sublime;
+                        "[editor] keymap=sublime".to_owned()
+                    }
+                    "" => format!("[editor] keymap={:?}", self.editor.keymap_preset),
+                    _ => "[editor] usage: /keymap [cua|sublime]".to_owned(),
+                };
+                self.push_chat_line(&msg);
+                SlashCommandResult::EditorCmd(msg)
             }
             "/clear" | "/new" => {
                 self.chat_lines.clear();

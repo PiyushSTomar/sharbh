@@ -788,9 +788,19 @@ struct EditArgs {
 
 #[derive(Debug, Subcommand)]
 enum ImportAction {
-    /// Passively import a `.sublime-keymap`, `.sublime-project`, or `.sublime-macro` file.
+    /// Passively import `.sublime-keymap`, `.sublime-project`, or `.sublime-macro` files.
     Sublime {
-        path: PathBuf,
+        /// Optional single Sublime file (auto-detected by extension).
+        path: Option<PathBuf>,
+        /// Explicit `.sublime-keymap` JSON/JSONC file path.
+        #[arg(long)]
+        keymap: Option<PathBuf>,
+        /// Explicit `.sublime-project` JSON/JSONC file path.
+        #[arg(long)]
+        project: Option<PathBuf>,
+        /// Explicit `.sublime-macro` JSON/JSONC file path.
+        #[arg(long = "macro")]
+        macro_file: Option<PathBuf>,
         /// Write rendered `sublime.toml` into `config_dir`.
         #[arg(long)]
         write: bool,
@@ -2417,13 +2427,25 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             HostCommands::Import { action } => match *action {
                 ImportAction::Sublime {
                     path,
+                    keymap,
+                    project,
+                    macro_file,
                     write,
                     config_dir,
                     allow_external_roots,
                     json,
                 } => {
                     let use_json = json || cli.output_format.eq_ignore_ascii_case("json");
-                    cmd_import_sublime(&path, write, config_dir, allow_external_roots, use_json)?;
+                    cmd_import_sublime(
+                        path.as_deref(),
+                        keymap.as_deref(),
+                        project.as_deref(),
+                        macro_file.as_deref(),
+                        write,
+                        config_dir,
+                        allow_external_roots,
+                        use_json,
+                    )?;
                     Ok(ExitCode::SUCCESS)
                 }
             },
@@ -2432,27 +2454,31 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
     }
 }
 
-fn cmd_import_sublime(
-    path: &Path,
-    write: bool,
-    config_dir: Option<PathBuf>,
-    allow_external_roots: bool,
-    use_json: bool,
-) -> Result<(), String> {
+#[derive(Clone, Copy)]
+enum SublimeImportKind {
+    Auto,
+    Keymap,
+    Project,
+    Macro,
+}
+
+fn read_sublime_source(path: &Path) -> Result<(PathBuf, String, String), String> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
     let file_name = path
         .file_name()
         .and_then(|s| s.to_str())
-        .ok_or_else(|| format!("invalid Sublime import file path: `{}`", path.display()))?;
-    let confined = ConfinedDir::open(parent)
+        .ok_or_else(|| format!("invalid Sublime import file path: `{}`", path.display()))?
+        .to_owned();
+    let confined = ConfinedDir::open(&parent)
         .map_err(|e| format!("cannot open import directory `{}`: {e}", parent.display()))?;
     let raw_bytes = NativeFs
         .read_capped_under(
             &confined,
-            file_name,
+            &file_name,
             (srx_kit::MAX_SUBLIME_IMPORT_BYTES as u64).saturating_add(1),
         )
         .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
@@ -2464,37 +2490,101 @@ fn cmd_import_sublime(
     }
     let raw = String::from_utf8(raw_bytes)
         .map_err(|_| "Sublime import file must be valid UTF-8".to_owned())?;
+    Ok((parent, file_name, raw))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cmd_import_sublime(
+    path: Option<&Path>,
+    keymap: Option<&Path>,
+    project: Option<&Path>,
+    macro_file: Option<&Path>,
+    write: bool,
+    config_dir: Option<PathBuf>,
+    allow_external_roots: bool,
+    use_json: bool,
+) -> Result<(), String> {
+    let mut inputs: Vec<(SublimeImportKind, &Path)> = Vec::new();
+    if let Some(p) = path {
+        inputs.push((SublimeImportKind::Auto, p));
+    }
+    if let Some(p) = keymap {
+        inputs.push((SublimeImportKind::Keymap, p));
+    }
+    if let Some(p) = project {
+        inputs.push((SublimeImportKind::Project, p));
+    }
+    if let Some(p) = macro_file {
+        inputs.push((SublimeImportKind::Macro, p));
+    }
+    if inputs.is_empty() {
+        return Err(
+            "provide a Sublime file path or at least one of --keymap, --project, or --macro"
+                .to_owned(),
+        );
+    }
 
     let mut rules = Vec::new();
     let mut settings = std::collections::BTreeMap::new();
     let mut macro_steps = 0usize;
-    let report = if file_name.ends_with(".sublime-keymap") {
-        let (r, rep) = srx_kit::import_sublime_keymap_jsonc(&raw)
-            .map_err(|e| format!("keymap import failed: {e}"))?;
-        rules = r;
-        rep
-    } else if file_name.ends_with(".sublime-project") {
-        let root_str = parent.to_string_lossy();
-        let (_folders, s, rep) =
-            srx_kit::import_sublime_project_jsonc(&raw, &root_str, allow_external_roots)
-                .map_err(|e| format!("project import failed: {e}"))?;
-        settings = s;
-        rep
-    } else if file_name.ends_with(".sublime-macro") {
-        let stem = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("imported");
-        let (m, rep) = srx_kit::import_sublime_macro_jsonc(&raw, stem)
-            .map_err(|e| format!("macro import failed: {e}"))?;
-        macro_steps = m.steps.len();
-        rep
-    } else {
-        return Err(
-            "unsupported Sublime file extension; use .sublime-keymap, .sublime-project, or .sublime-macro"
-                .to_owned(),
-        );
-    };
+    let mut sources = Vec::with_capacity(inputs.len());
+    let mut merged = srx_kit::ImportReport::default();
+
+    for (kind, src_path) in inputs {
+        let (parent, file_name, raw) = read_sublime_source(src_path)?;
+        sources.push(src_path.display().to_string());
+        let effective = match kind {
+            SublimeImportKind::Auto if file_name.ends_with(".sublime-keymap") => {
+                SublimeImportKind::Keymap
+            }
+            SublimeImportKind::Auto if file_name.ends_with(".sublime-project") => {
+                SublimeImportKind::Project
+            }
+            SublimeImportKind::Auto if file_name.ends_with(".sublime-macro") => {
+                SublimeImportKind::Macro
+            }
+            SublimeImportKind::Auto => {
+                return Err(
+                    "unsupported Sublime file extension; use .sublime-keymap, .sublime-project, or .sublime-macro"
+                        .to_owned(),
+                );
+            }
+            explicit => explicit,
+        };
+        let rep = match effective {
+            SublimeImportKind::Keymap => {
+                let (r, rep) = srx_kit::import_sublime_keymap_jsonc(&raw)
+                    .map_err(|e| format!("keymap import failed: {e}"))?;
+                rules.extend(r);
+                rep
+            }
+            SublimeImportKind::Project => {
+                let root_str = parent.to_string_lossy();
+                let (_folders, s, rep) =
+                    srx_kit::import_sublime_project_jsonc(&raw, &root_str, allow_external_roots)
+                        .map_err(|e| format!("project import failed: {e}"))?;
+                settings.extend(s);
+                rep
+            }
+            SublimeImportKind::Macro => {
+                let stem = src_path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("imported");
+                let (m, rep) = srx_kit::import_sublime_macro_jsonc(&raw, stem)
+                    .map_err(|e| format!("macro import failed: {e}"))?;
+                macro_steps = macro_steps.saturating_add(m.steps.len());
+                rep
+            }
+            SublimeImportKind::Auto => unreachable!(),
+        };
+        merged.imported_count = merged.imported_count.saturating_add(rep.imported_count);
+        merged.skipped_commands.extend(rep.skipped_commands);
+        merged.rejected_paths.extend(rep.rejected_paths);
+        merged
+            .blocked_safety_chords
+            .extend(rep.blocked_safety_chords);
+    }
 
     let rendered_toml = srx_kit::render_imported_sublime_toml(&rules, &settings);
     let mut wrote_path = None;
@@ -2511,12 +2601,18 @@ fn cmd_import_sublime(
     }
 
     if use_json {
+        let source_val = if sources.len() == 1 {
+            serde_json::Value::String(sources[0].clone())
+        } else {
+            serde_json::json!(sources)
+        };
         let payload = serde_json::json!({
-            "source": path.display().to_string(),
-            "imported_count": report.imported_count,
-            "skipped_commands": report.skipped_commands,
-            "rejected_paths": report.rejected_paths,
-            "blocked_safety_chords": report.blocked_safety_chords,
+            "source": source_val,
+            "sources": sources,
+            "imported_count": merged.imported_count,
+            "skipped_commands": merged.skipped_commands,
+            "rejected_paths": merged.rejected_paths,
+            "blocked_safety_chords": merged.blocked_safety_chords,
             "macro_steps": macro_steps,
             "wrote_path": wrote_path,
         });
@@ -2528,10 +2624,10 @@ fn cmd_import_sublime(
     } else {
         println!(
             "sublime import: imported={} skipped={} rejected_paths={} blocked_chords={} macro_steps={}{}",
-            report.imported_count,
-            report.skipped_commands.len(),
-            report.rejected_paths.len(),
-            report.blocked_safety_chords.len(),
+            merged.imported_count,
+            merged.skipped_commands.len(),
+            merged.rejected_paths.len(),
+            merged.blocked_safety_chords.len(),
             macro_steps,
             wrote_path
                 .map(|p| format!(" wrote={p}"))

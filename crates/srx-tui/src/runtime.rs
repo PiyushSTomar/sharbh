@@ -479,7 +479,17 @@ pub fn handle_key_event(
                 return TuiLoopAction::Continue;
             }
             (KeyCode::F(2), _) => {
-                let _ = app.editor.toggle_bookmark(0);
+                let line = app.editor.current_line();
+                let _ = app.editor.toggle_bookmark(line);
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char('d'), mods) if mods.contains(KeyModifiers::CONTROL) => {
+                let _ = app.editor.add_next_occurrence();
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::F(11), mods) if mods.contains(KeyModifiers::SHIFT) => {
+                app.editor.distraction_free = !app.editor.distraction_free;
+                app.zen_mode = app.editor.distraction_free;
                 return TuiLoopAction::Continue;
             }
             (KeyCode::Char(c), mods)
@@ -3211,7 +3221,7 @@ pub fn dispatch_submitted_line(
                     app.pending_device_approvals
                 ));
             }
-            SlashCommandResult::ZedCmd(_) => {}
+            SlashCommandResult::ZedCmd(_) | SlashCommandResult::EditorCmd(_) => {}
             SlashCommandResult::DeltaCmd(arg) => {
                 #[cfg(not(unix))]
                 let _ = arg;

@@ -4,38 +4,40 @@ use crate::RelayError;
 use ring::digest::{SHA1_FOR_LEGACY_USE_ONLY, SHA256, digest};
 use ring::signature::{ECDSA_P256_SHA256_ASN1, UnparsedPublicKey};
 use srx_proto::{
-    ApprovalDecideReq, ApprovalDecideSignedReq, CMD_APPROVAL_DECIDE, CMD_APPROVAL_DECIDE_SIGNED,
-    CMD_APPROVAL_LIST, CMD_AUTH_PROVIDER, CMD_BG_TASKS_SUMMARY, CMD_BROWSER_ACT,
-    CMD_BROWSER_ADD_TO_CHAT, CMD_BROWSER_LOGS, CMD_BROWSER_NAVIGATE, CMD_BROWSER_OPEN,
-    CMD_BROWSER_SNAPSHOT, CMD_CHAT_COMPACT, CMD_CHAT_INBOX_CANCEL, CMD_CHAT_INTERRUPT,
-    CMD_CHAT_PROMPT, CMD_CHAT_REVERT, CMD_CHAT_SESSION_CREATE, CMD_CHAT_SESSION_DELETE,
-    CMD_CHAT_SESSION_EXPORT, CMD_CHAT_SESSION_GET, CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST,
-    CMD_CHAT_SESSION_MOVE, CMD_CHAT_SESSION_UPDATE, CMD_CUSTOMIZATION_LIST, CMD_DIFF_COMMENT_ADD,
-    CMD_DIFF_COMMENT_LIST, CMD_DIFF_COMMENT_RESOLVE, CMD_GATE_CREATE, CMD_GATE_LIST,
-    CMD_GATE_RESOLVE, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT,
-    CMD_ID_LINK_TV, CMD_ID_RECOVERY_EXPORT, CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_SYNC,
-    CMD_IDE_IMPORT_VSCODE, CMD_IDE_STATE, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
-    CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL,
-    CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS,
-    CMD_MEDIA_STAT_RANGE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST,
-    CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER,
-    CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
-    CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
-    CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ,
-    CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
-    CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
-    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
-    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
-    CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
-    CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
-    CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH, CMD_WEBVIEW_RESTART, CMD_WORKER_DONE,
-    CMD_WORKER_START, CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE,
-    CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH,
-    CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq,
-    DiffCommentListReq, GateListReq, McpGrantsListReq, PairedDeviceRecord, PinSyncReq,
-    PlanGetRequest, PluginActionReq, PluginApproveReq, SessionReadReq, SessionReadResp,
-    SessionResizeReq, SessionWriteReq, SurfaceKind, SwarmPushEvent, TaskListReq,
-    ThreadCheckpointListReq, ThreadQueueListReq, rpc_kind,
+    ApprovalDecideReq, ApprovalDecideSignedReq, BgTasksSummaryReq, CMD_APPROVAL_DECIDE,
+    CMD_APPROVAL_DECIDE_SIGNED, CMD_APPROVAL_LIST, CMD_AUTH_PROVIDER, CMD_BG_TASKS_SUMMARY,
+    CMD_BROWSER_ACT, CMD_BROWSER_ADD_TO_CHAT, CMD_BROWSER_LOGS, CMD_BROWSER_NAVIGATE,
+    CMD_BROWSER_OPEN, CMD_BROWSER_SNAPSHOT, CMD_CHAT_COMPACT, CMD_CHAT_INBOX_CANCEL,
+    CMD_CHAT_INTERRUPT, CMD_CHAT_PROMPT, CMD_CHAT_REVERT, CMD_CHAT_SESSION_CREATE,
+    CMD_CHAT_SESSION_DELETE, CMD_CHAT_SESSION_EXPORT, CMD_CHAT_SESSION_GET,
+    CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE, CMD_CHAT_SESSION_UPDATE,
+    CMD_CUSTOMIZATION_LIST, CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST, CMD_DIFF_COMMENT_RESOLVE,
+    CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST,
+    CMD_ID_DEVICE_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV, CMD_ID_RECOVERY_EXPORT, CMD_ID_STATUS,
+    CMD_ID_UNLINK, CMD_ID_VAULT_SYNC, CMD_IDE_IMPORT_VSCODE, CMD_IDE_STATE, CMD_INDEX_STATUS,
+    CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK,
+    CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE,
+    CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE,
+    CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH,
+    CMD_PUSH_CLEAR, CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE,
+    CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
+    CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
+    CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
+    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
+    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE,
+    CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
+    CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
+    CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
+    CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH,
+    CMD_WEBVIEW_RESTART, CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST,
+    CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
+    CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT,
+    CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD,
+    ChatSessionListReq, DiffCommentListReq, GateListReq, McpGrantsListReq, MediaStatRangeReq,
+    PairedDeviceRecord, PinSyncReq, PlanGetRequest, PluginActionReq, PluginApproveReq,
+    SessionReadReq, SessionReadResp, SessionResizeReq, SessionWriteReq, SurfaceKind,
+    SwarmPushEvent, TaskListReq, ThreadCheckpointListReq, ThreadQueueListReq, WorkspaceFileListReq,
+    WorkspaceFileReadReq, WorktreeDiffFileReq, WorktreeDiffSummaryReq, rpc_kind,
 };
 #[cfg(unix)]
 use srx_proto::{LocalRpcClient, SocketPlane, SwarmEventSubscribeRequest};
@@ -1419,7 +1421,6 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/relay/probe") => Some((CMD_RELAY_PROBE, Vec::new())),
         ("GET", "/api/v1/ide/state") => Some((CMD_IDE_STATE, Vec::new())),
         ("POST", "/api/v1/ide/import-vscode") => Some((CMD_IDE_IMPORT_VSCODE, Vec::new())),
-        ("GET", "/api/v1/tasks/summary") => Some((CMD_BG_TASKS_SUMMARY, Vec::new())),
         ("GET", "/api/v1/workers/health") => Some((CMD_WEBVIEW_HEALTH, Vec::new())),
         ("POST", "/api/v1/workers/restart") => Some((CMD_WEBVIEW_RESTART, req.body.clone())),
         ("POST", "/api/v1/media/open") => Some((CMD_MEDIA_STAT_RANGE, req.body.clone())),
@@ -1427,6 +1428,97 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/plugins/slot-action") => {
             Some((rpc_kind::PLUGIN_UI_SLOT_ACTION, req.body.clone()))
         }
+        ("GET", "/api/v1/files/list") => {
+            let worktree_id = req.query.get("worktree_id").cloned().unwrap_or_default();
+            let rel_dir = req.query.get("rel_dir").cloned().unwrap_or_default();
+            let limit = req
+                .query
+                .get("limit")
+                .and_then(|s| s.parse::<u16>().ok())
+                .unwrap_or(100);
+            let cursor = req.query.get("cursor").cloned();
+            let bytes = serde_json::to_vec(&WorkspaceFileListReq {
+                worktree_id,
+                rel_dir,
+                limit,
+                cursor,
+            })
+            .ok()?;
+            Some((CMD_WORKSPACE_FILE_LIST, bytes))
+        }
+        ("GET", "/api/v1/files/read") => {
+            let rel_path = req.query.get("rel_path")?.clone();
+            let worktree_id = req.query.get("worktree_id").cloned().unwrap_or_default();
+            let offset = req
+                .query
+                .get("offset")
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
+            let max_bytes = req
+                .query
+                .get("max_bytes")
+                .and_then(|s| s.parse::<u32>().ok())
+                .unwrap_or(65_536);
+            let bytes = serde_json::to_vec(&WorkspaceFileReadReq {
+                worktree_id,
+                rel_path,
+                offset,
+                max_bytes,
+            })
+            .ok()?;
+            Some((CMD_WORKSPACE_FILE_READ, bytes))
+        }
+        ("GET", "/api/v1/diff/summary") => {
+            let worktree_id = req.query.get("worktree_id").cloned().unwrap_or_default();
+            let base_ref = req.query.get("base_ref").cloned();
+            let bytes = serde_json::to_vec(&WorktreeDiffSummaryReq {
+                worktree_id,
+                base_ref,
+            })
+            .ok()?;
+            Some((CMD_WORKTREE_DIFF_SUMMARY, bytes))
+        }
+        ("GET", "/api/v1/diff/file") => {
+            let rel_path = req.query.get("rel_path")?.clone();
+            let worktree_id = req.query.get("worktree_id").cloned().unwrap_or_default();
+            let base_ref = req.query.get("base_ref").cloned();
+            let bytes = serde_json::to_vec(&WorktreeDiffFileReq {
+                worktree_id,
+                rel_path,
+                base_ref,
+            })
+            .ok()?;
+            Some((CMD_WORKTREE_DIFF_FILE, bytes))
+        }
+        ("GET", "/api/v1/media/stat") => {
+            let rel_path = req.query.get("rel_path")?.clone();
+            let worktree_id = req.query.get("worktree_id").cloned().unwrap_or_default();
+            let bytes = serde_json::to_vec(&MediaStatRangeReq {
+                worktree_id,
+                rel_path,
+            })
+            .ok()?;
+            Some((CMD_MEDIA_STAT_RANGE, bytes))
+        }
+        ("GET", "/api/v1/tasks/summary") => {
+            let include_completed = req
+                .query
+                .get("include_completed")
+                .is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1");
+            let limit = req
+                .query
+                .get("limit")
+                .and_then(|s| s.parse::<u16>().ok())
+                .unwrap_or(64);
+            let bytes = serde_json::to_vec(&BgTasksSummaryReq {
+                include_completed,
+                limit,
+            })
+            .ok()?;
+            Some((CMD_BG_TASKS_SUMMARY, bytes))
+        }
+        ("GET", "/api/v1/webview/health") => Some((CMD_WEBVIEW_HEALTH, Vec::new())),
+        ("POST", "/api/v1/webview/restart") => Some((CMD_WEBVIEW_RESTART, req.body.clone())),
         _ => None,
     }
 }
@@ -2511,7 +2603,6 @@ mod opencode_tests {
             ),
             ("GET", "/api/v1/ide/state", CMD_IDE_STATE),
             ("POST", "/api/v1/ide/import-vscode", CMD_IDE_IMPORT_VSCODE),
-            ("GET", "/api/v1/tasks/summary", CMD_BG_TASKS_SUMMARY),
             ("GET", "/api/v1/workers/health", CMD_WEBVIEW_HEALTH),
             ("POST", "/api/v1/workers/restart", CMD_WEBVIEW_RESTART),
             ("POST", "/api/v1/media/open", CMD_MEDIA_STAT_RANGE),
@@ -2521,6 +2612,11 @@ mod opencode_tests {
                 "/api/v1/plugins/slot-action",
                 rpc_kind::PLUGIN_UI_SLOT_ACTION,
             ),
+            ("GET", "/api/v1/files/list", CMD_WORKSPACE_FILE_LIST),
+            ("GET", "/api/v1/diff/summary", CMD_WORKTREE_DIFF_SUMMARY),
+            ("GET", "/api/v1/tasks/summary", CMD_BG_TASKS_SUMMARY),
+            ("GET", "/api/v1/webview/health", CMD_WEBVIEW_HEALTH),
+            ("POST", "/api/v1/webview/restart", CMD_WEBVIEW_RESTART),
         ];
         for (method, path, expected_cmd) in cases {
             let mapped = route_rest(&make_req(method, path, Vec::new()));
@@ -2529,6 +2625,20 @@ mod opencode_tests {
                 Some(expected_cmd),
                 "{method} {path}"
             );
+        }
+
+        // Required `rel_path` query checks for Wave 3 routes.
+        for path in [
+            "/api/v1/files/read",
+            "/api/v1/diff/file",
+            "/api/v1/media/stat",
+        ] {
+            assert!(route_rest(&make_req("GET", path, Vec::new())).is_none());
+            let mut ok_req = make_req("GET", path, Vec::new());
+            ok_req
+                .query
+                .insert("rel_path".to_owned(), "src/lib.rs".to_owned());
+            assert!(route_rest(&ok_req).is_some(), "expected route for {path}");
         }
 
         let mut explain_req = make_req("GET", "/api/v1/plugins/explain", Vec::new());

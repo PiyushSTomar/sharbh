@@ -676,6 +676,117 @@ impl UiDaemonBridge {
         ))
     }
 
+    #[cfg(unix)]
+    fn call_json_rpc<Req: Serialize, Resp: serde::de::DeserializeOwned>(
+        &self,
+        opcode: u16,
+        req: &Req,
+        label: &str,
+    ) -> Result<Resp, SurfaceError> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
+            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
+        let body = serde_json::to_vec(req).map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let bytes = client
+            .call_raw(opcode, body)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        serde_json::from_slice(&bytes)
+            .map_err(|e| SurfaceError::Platform(format!("invalid {label} JSON: {e}")))
+    }
+
+    #[cfg(not(unix))]
+    fn call_json_rpc<Req: Serialize, Resp: serde::de::DeserializeOwned>(
+        &self,
+        _opcode: u16,
+        _req: &Req,
+        _label: &str,
+    ) -> Result<Resp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "daemon IPC unavailable on this platform".to_owned(),
+        ))
+    }
+
+    /// Lists confined entries in a worktree directory (`CMD_WORKSPACE_FILE_LIST`, `0x00C2`).
+    pub fn workspace_file_list(
+        &self,
+        req: &srx_proto::WorkspaceFileListReq,
+    ) -> Result<srx_proto::WorkspaceFileListResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_WORKSPACE_FILE_LIST,
+            req,
+            "CMD_WORKSPACE_FILE_LIST",
+        )
+    }
+
+    /// Reads a confined UTF-8 slice (`<= 64 KiB`) from a worktree file (`CMD_WORKSPACE_FILE_READ`, `0x00C3`).
+    pub fn workspace_file_read(
+        &self,
+        req: &srx_proto::WorkspaceFileReadReq,
+    ) -> Result<srx_proto::WorkspaceFileReadResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_WORKSPACE_FILE_READ,
+            req,
+            "CMD_WORKSPACE_FILE_READ",
+        )
+    }
+
+    /// Fetches per-file diff summary rows (`CMD_WORKTREE_DIFF_SUMMARY`, `0x00C4`).
+    pub fn worktree_diff_summary(
+        &self,
+        req: &srx_proto::WorktreeDiffSummaryReq,
+    ) -> Result<srx_proto::WorktreeDiffSummaryResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_WORKTREE_DIFF_SUMMARY,
+            req,
+            "CMD_WORKTREE_DIFF_SUMMARY",
+        )
+    }
+
+    /// Fetches per-file diff hunks with canonical BLAKE3 hashes (`CMD_WORKTREE_DIFF_FILE`, `0x00C5`).
+    pub fn worktree_diff_file(
+        &self,
+        req: &srx_proto::WorktreeDiffFileReq,
+    ) -> Result<srx_proto::WorktreeDiffFileResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_WORKTREE_DIFF_FILE,
+            req,
+            "CMD_WORKTREE_DIFF_FILE",
+        )
+    }
+
+    /// Probes media MIME classification and inline preview eligibility (`CMD_MEDIA_STAT_RANGE`, `0x00CA`).
+    pub fn media_stat_range(
+        &self,
+        req: &srx_proto::MediaStatRangeReq,
+    ) -> Result<srx_proto::MediaStatRangeResp, SurfaceError> {
+        self.call_json_rpc(srx_proto::CMD_MEDIA_STAT_RANGE, req, "CMD_MEDIA_STAT_RANGE")
+    }
+
+    /// Fetches unified background-task rollup (`CMD_BG_TASKS_SUMMARY`, `0x00CB`).
+    pub fn bg_tasks_summary(
+        &self,
+        req: &srx_proto::BgTasksSummaryReq,
+    ) -> Result<srx_proto::BgTasksSummaryResp, SurfaceError> {
+        self.call_json_rpc(srx_proto::CMD_BG_TASKS_SUMMARY, req, "CMD_BG_TASKS_SUMMARY")
+    }
+
+    /// Queries `ADR-0001` `v0.1.0` WebView health posture (`CMD_WEBVIEW_HEALTH`, `0x00CC`).
+    pub fn webview_health(&self) -> Result<srx_proto::WebviewHealthResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_WEBVIEW_HEALTH,
+            &serde_json::json!({}),
+            "CMD_WEBVIEW_HEALTH",
+        )
+    }
+
+    /// Sends a WebView restart request (`CMD_WEBVIEW_RESTART`, `0x00CD`).
+    pub fn webview_restart(
+        &self,
+        req: &srx_proto::WebviewRestartReq,
+    ) -> Result<srx_proto::WebviewRestartResp, SurfaceError> {
+        self.call_json_rpc(srx_proto::CMD_WEBVIEW_RESTART, req, "CMD_WEBVIEW_RESTART")
+    }
+
     /// Returns an offline snapshot on non-Unix platforms.
     #[cfg(not(unix))]
     pub fn poll(&self) -> DaemonSnapshot {
@@ -1644,7 +1755,10 @@ impl DaemonWorker {
 
     /// Pops one completed response without blocking the UI thread.
     pub fn try_recv(&self) -> Option<(u64, Result<DesktopLiveResult, SurfaceError>)> {
-        self.resp_rx.try_recv().ok().map(|e| (e.meta.req_id, e.result))
+        self.resp_rx
+            .try_recv()
+            .ok()
+            .map(|e| (e.meta.req_id, e.result))
     }
 
     /// Pops one completed [`WorkerResponseEnvelope`] without blocking the UI thread.
@@ -3029,18 +3143,12 @@ mod ipc_worker_tests {
     fn daemon_worker_priority_lanes_coalescing_and_nonblocking_drop() {
         let mut q = WorkerIngressQueue::new();
         assert!(
-            q.push(
-                WorkerRequestMeta::simple(1),
-                DesktopLiveAction::Refresh,
-            )
-            .is_ok()
+            q.push(WorkerRequestMeta::simple(1), DesktopLiveAction::Refresh,)
+                .is_ok()
         );
         assert!(
-            q.push(
-                WorkerRequestMeta::simple(2),
-                DesktopLiveAction::Refresh,
-            )
-            .is_ok()
+            q.push(WorkerRequestMeta::simple(2), DesktopLiveAction::Refresh,)
+                .is_ok()
         );
         assert!(
             q.push(

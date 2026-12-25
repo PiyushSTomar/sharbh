@@ -966,15 +966,21 @@ fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let ed = &app.editor;
     let dirty_mark = if ed.dirty { "*" } else { "" };
     let macro_badge = if ed.macro_recording { " [REC]" } else { "" };
+    let df_badge = if ed.distraction_free { " [DF]" } else { "" };
+    let keymap_badge = match ed.keymap_preset {
+        srx_kit::KeymapPreset::Cua => " [CUA]",
+        srx_kit::KeymapPreset::Sublime => " [Sublime]",
+    };
     let large_badge = if ed.is_large_file_mode() {
         " [LargeFileMode]"
     } else {
         ""
     };
     let cursors = ed.session.cursors.selections.len();
-    let bookmarks = ed.session.bookmarks.list().len();
+    let bookmarked = ed.bookmarked_lines();
+    let bookmarks = bookmarked.len();
     let header = format!(
-        "{}{dirty_mark}{macro_badge}{large_badge} | cursors={cursors} bookmarks={bookmarks} | {}",
+        "{}{dirty_mark}{macro_badge}{df_badge}{keymap_badge}{large_badge} | cursors={cursors} bookmarks={bookmarks} | {}",
         app.scrub_text(&ed.rel_path),
         app.scrub_text(&ed.status_message)
     );
@@ -986,8 +992,13 @@ fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             .take(area.height.saturating_sub(3) as usize)
             .enumerate()
         {
+            let mark = if bookmarked.binary_search(&(idx as u32)).is_ok() {
+                "◆"
+            } else {
+                " "
+            };
             lines.push(Line::from(format!(
-                "{:>4} | {}",
+                "{mark}{:>4} | {}",
                 idx + 1,
                 app.scrub_text(line)
             )));
