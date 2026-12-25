@@ -1267,3 +1267,187 @@ async fn srx_proxy_streams_sse_incrementally_scrubs_injected_secret_and_preserve
     .unwrap_or_else(|e| panic!("verify att: {e}"));
     assert_eq!(verified.payload, payload);
 }
+
+#[tokio::test]
+async fn proxy_blocks_non_utf8_non_sse_response_containing_injected_secret() {
+    use rcgen::{
+        BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, PKCS_ECDSA_P256_SHA256,
+    };
+    use rustls::pki_types::PrivateKeyDer;
+    use srx_sandbox::InMemoryBrokerResolver;
+    use srx_sandbox::proxy_server::{
+        AggregatorGuardPolicy, ProxyRunConfig, run_proxy_with_options,
+    };
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::sync::oneshot;
+
+    let mut ca_params =
+        CertificateParams::new(Vec::<String>::new()).unwrap_or_else(|e| panic!("ca params: {e}"));
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca_params
+        .distinguished_name
+        .push(DnType::CommonName, "srx-bin-secret-test-ca");
+    let ca_key =
+        KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap_or_else(|e| panic!("ca key: {e}"));
+    let ca_cert = ca_params
+        .self_signed(&ca_key)
+        .unwrap_or_else(|e| panic!("ca self_signed: {e}"));
+    let ca_issuer = Issuer::new(ca_params, ca_key);
+
+    let srv_params = CertificateParams::new(vec!["api.sharbh.dev".to_owned()])
+        .unwrap_or_else(|e| panic!("srv params: {e}"));
+    let srv_key =
+        KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap_or_else(|e| panic!("srv key: {e}"));
+    let srv_cert = srv_params
+        .signed_by(&srv_key, &ca_issuer)
+        .unwrap_or_else(|e| panic!("srv sign: {e}"));
+
+    #[allow(deprecated)]
+    let crypto_provider = Arc::new(rustls::crypto::ring::default_provider());
+    let server_tls_cfg = rustls::ServerConfig::builder_with_provider(Arc::clone(&crypto_provider))
+        .with_safe_default_protocol_versions()
+        .unwrap_or_else(|e| panic!("srv tls versions: {e}"))
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![srv_cert.der().clone()],
+            PrivateKeyDer::try_from(srv_key.serialize_der())
+                .unwrap_or_else(|e| panic!("srv key der: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("srv tls cfg: {e}"));
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server_tls_cfg));
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots
+        .add(ca_cert.der().clone())
+        .unwrap_or_else(|e| panic!("add root: {e}"));
+    let client_tls_cfg = rustls::ClientConfig::builder_with_provider(crypto_provider)
+        .with_safe_default_protocol_versions()
+        .unwrap_or_else(|e| panic!("cli tls versions: {e}"))
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+
+    let tls_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind tls: {e}"));
+    let tls_addr = tls_listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("tls addr: {e}"));
+    let (hit_tx, hit_rx) = oneshot::channel::<()>();
+    let tls_srv = tokio::spawn(async move {
+        let Ok((tcp, _)) = tls_listener.accept().await else {
+            return;
+        };
+        let Ok(mut tls) = acceptor.accept(tcp).await else {
+            return;
+        };
+        let _ = hit_tx.send(());
+        let mut buf = vec![0u8; 8192];
+        let _ = tls.read(&mut buf).await;
+        let bin_body = b"\xff\xfe leaked srx_gw_broker_secret_bin \x80\x81";
+        let head = format!(
+            "HTTP/1.1 200 OK\r\n\
+             Content-Type: application/octet-stream\r\n\
+             Content-Length: {}\r\n\
+             Connection: close\r\n\r\n",
+            bin_body.len()
+        );
+        let _ = tls.write_all(head.as_bytes()).await;
+        let _ = tls.write_all(bin_body).await;
+        let _ = tls.flush().await;
+        let _ = tls.shutdown().await;
+    });
+
+    let mut resolver = InMemoryBrokerResolver::new();
+    resolver
+        .insert("keychain://sharbh/gateway", "srx_gw_broker_secret_bin")
+        .unwrap_or_else(|e| panic!("insert gw: {e}"));
+
+    let sk = SigningKey::from_bytes(&[0x67u8; 32]);
+    let pubkey = sk.verifying_key().to_bytes();
+    let run_cfg = ProxyRunConfig {
+        proxy: ProxyConfig {
+            session_id: SessionId([16u8; 16]),
+            mode: ProxyMode::ScopedReverseProxy,
+            egress_tier: EgressTier::InternetRelay,
+            allowlist: vec![PinnedAllowRule {
+                scheme: "https".to_owned(),
+                host: "api.sharbh.dev".to_owned(),
+                path_prefix: "/v1/".to_owned(),
+                credential_slot: "keychain://sharbh/gateway".to_owned(),
+                account_handle_header: None,
+                require_cedar_permit: false,
+                max_redirects: 0,
+            }],
+            deny_private_ranges: true,
+            max_body_bytes: 1024 * 1024,
+        },
+        upstream_base_url: "https://allowlist".to_owned(),
+        aggregator_policy: AggregatorGuardPolicy::default(),
+        allow_lan_rfc1918: false,
+    };
+
+    let (addr_tx, addr_rx) = oneshot::channel();
+    let proxy_task = tokio::spawn(async move {
+        let _ = run_proxy_with_options(
+            run_cfg,
+            pubkey,
+            Some(Arc::new(resolver)),
+            Some(Arc::new(client_tls_cfg)),
+            Some(tls_addr),
+            move |addr| {
+                let _ = addr_tx.send(addr);
+            },
+        )
+        .await;
+    });
+    let proxy_addr = addr_rx
+        .await
+        .unwrap_or_else(|e| panic!("proxy bind addr: {e}"));
+
+    let now_ns = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    )
+    .unwrap_or(i64::MAX);
+    let body = br#"{"model":"deepseek-ai/DeepSeek-V3","stream":false}"#;
+    let rcpt = sign_receipt(
+        &sk,
+        [30u8; 16],
+        body,
+        "https://api.sharbh.dev/v1/blob",
+        now_ns + 60_000_000_000,
+    );
+
+    let mut sock = tokio::net::TcpStream::connect(proxy_addr)
+        .await
+        .unwrap_or_else(|e| panic!("connect proxy: {e}"));
+    let req = format!(
+        "POST /v1/blob HTTP/1.1\r\n\
+         Host: api.sharbh.dev\r\n\
+         Content-Type: application/json\r\n\
+         Content-Length: {}\r\n\
+         X-Srx-Declassification-Receipt: {rcpt}\r\n\
+         Connection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = sock.write_all(req.as_bytes()).await;
+    let _ = sock.write_all(body).await;
+    let mut resp_bytes = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(5), sock.read_to_end(&mut resp_bytes))
+        .await
+        .unwrap_or_else(|e| panic!("read resp: {e}"));
+    tls_srv.abort();
+    proxy_task.abort();
+
+    assert!(
+        hit_rx.await.is_ok(),
+        "upstream TLS server was never reached"
+    );
+    let resp = String::from_utf8_lossy(&resp_bytes);
+    assert!(resp.starts_with("HTTP/1.1 502 "), "resp: {resp}");
+    assert!(!resp.contains("srx_gw_broker_secret_bin"), "leaked: {resp}");
+}

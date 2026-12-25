@@ -46,8 +46,41 @@ pub const MAX_PROXY_SESSIONS: usize = 256;
 const MAX_CONCURRENT_PROXY_CONNS: usize = 256;
 const UPSTREAM_IO_TIMEOUT: Duration = Duration::from_secs(30);
 const UPSTREAM_SSE_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+const UPSTREAM_SSE_MAX_DURATION: Duration = Duration::from_secs(300);
 const MAX_SSE_LINE_BYTES: usize = 1024 * 1024;
 const SSE_CHANNEL_CAPACITY: usize = 32;
+
+fn strip_bearer_token(secret: &str) -> &str {
+    let stripped = if secret.len() >= 7 && secret[..7].eq_ignore_ascii_case("bearer ") {
+        &secret[7..]
+    } else {
+        secret
+    };
+    stripped.trim_ascii()
+}
+
+fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+fn is_blocked_upstream_response_header(lower: &str) -> bool {
+    matches!(
+        lower,
+        "content-length"
+            | "transfer-encoding"
+            | "connection"
+            | "keep-alive"
+            | "proxy-authenticate"
+            | "proxy-authorization"
+            | "te"
+            | "trailers"
+            | "upgrade"
+            | "x-srx-scrubbed-count"
+            | "srx.policy_applied"
+            | "x-srx-policy-applied"
+            | "srx.telemetry_role"
+    )
+}
 
 struct ChannelBody {
     rx: tokio::sync::mpsc::Receiver<Result<Frame<Bytes>, hyper::Error>>,
@@ -69,6 +102,8 @@ fn scrub_sse_line(raw_line: &[u8], injected_needle: Option<&str>) -> Bytes {
     if raw_line == b"\n" || raw_line == b"\r\n" {
         return Bytes::copy_from_slice(raw_line);
     }
+    let has_injected_raw =
+        injected_needle.is_some_and(|needle| contains_subslice(raw_line, needle.as_bytes()));
     let mut line_scrubber = StreamingSecretScrubber::new();
     let status = line_scrubber.push_chunk(raw_line);
     if let Ok(text) = std::str::from_utf8(raw_line) {
@@ -85,7 +120,7 @@ fn scrub_sse_line(raw_line: &[u8], injected_needle: Option<&str>) -> Bytes {
             return Bytes::from_static(b": [REDACTED_SECRET]\n");
         }
         Bytes::from(clean)
-    } else if matches!(status, ScrubStatus::SecretFound { .. }) {
+    } else if matches!(status, ScrubStatus::SecretFound { .. }) || has_injected_raw {
         Bytes::from_static(b": [REDACTED_SECRET]\n")
     } else {
         Bytes::copy_from_slice(raw_line)
@@ -1161,15 +1196,7 @@ async fn handle_proxy_request(
                         continue;
                     };
                     let lower = name.as_str().to_ascii_lowercase();
-                    if matches!(
-                        lower.as_str(),
-                        "content-length"
-                            | "transfer-encoding"
-                            | "x-srx-scrubbed-count"
-                            | "srx.policy_applied"
-                            | "x-srx-policy-applied"
-                            | "srx.telemetry_role"
-                    ) {
+                    if is_blocked_upstream_response_header(lower.as_str()) {
                         continue;
                     }
                     if lower == "cache-control" {
@@ -1188,11 +1215,20 @@ async fn handle_proxy_request(
                     let mut total_bytes: usize = 0;
                     let injected_needle = injected_secret
                         .as_deref()
-                        .map(|s| s.strip_prefix("Bearer ").unwrap_or(s));
+                        .map(|s| strip_bearer_token(s.as_str()));
+                    let stream_deadline = tokio::time::Instant::now() + UPSTREAM_SSE_MAX_DURATION;
                     let mut eof = false;
-                    loop {
-                        match tokio::time::timeout(UPSTREAM_SSE_IDLE_TIMEOUT, resp_body.frame())
-                            .await
+                    'sse_loop: while let Some(remaining) =
+                        stream_deadline.checked_duration_since(tokio::time::Instant::now())
+                    {
+                        if remaining.is_zero() {
+                            break;
+                        }
+                        match tokio::time::timeout(
+                            UPSTREAM_SSE_IDLE_TIMEOUT.min(remaining),
+                            resp_body.frame(),
+                        )
+                        .await
                         {
                             Ok(Some(Ok(frame))) => {
                                 if let Ok(data) = frame.into_data() {
@@ -1200,20 +1236,38 @@ async fn handle_proxy_request(
                                     if total_bytes > max_bytes {
                                         break;
                                     }
-                                    line_buf.extend_from_slice(&data);
-                                    if line_buf.len() > MAX_SSE_LINE_BYTES {
-                                        break;
-                                    }
-                                    while let Some(nl) = line_buf.iter().position(|&b| b == b'\n') {
-                                        let line: Vec<u8> = line_buf.drain(..=nl).collect();
-                                        let clean = scrub_sse_line(&line, injected_needle);
-                                        if tx.send(Ok(Frame::data(clean))).await.is_err() {
-                                            return;
+                                    let mut rest = data.as_ref();
+                                    while !rest.is_empty() {
+                                        if let Some(pos) = rest.iter().position(|&b| b == b'\n') {
+                                            let piece = &rest[..=pos];
+                                            if line_buf.len().saturating_add(piece.len())
+                                                > MAX_SSE_LINE_BYTES
+                                            {
+                                                line_buf.clear();
+                                                break 'sse_loop;
+                                            }
+                                            line_buf.extend_from_slice(piece);
+                                            let clean = scrub_sse_line(&line_buf, injected_needle);
+                                            line_buf.clear();
+                                            if tx.send(Ok(Frame::data(clean))).await.is_err() {
+                                                return;
+                                            }
+                                            rest = &rest[pos + 1..];
+                                        } else {
+                                            if line_buf.len().saturating_add(rest.len())
+                                                > MAX_SSE_LINE_BYTES
+                                            {
+                                                line_buf.clear();
+                                                break 'sse_loop;
+                                            }
+                                            line_buf.extend_from_slice(rest);
+                                            break;
                                         }
                                     }
                                 }
                             }
                             Ok(Some(Err(err))) => {
+                                line_buf.clear();
                                 let _ = tx.send(Err(err)).await;
                                 return;
                             }
@@ -1230,6 +1284,7 @@ async fn handle_proxy_request(
                         let clean = scrub_sse_line(&line_buf, injected_needle);
                         let _ = tx.send(Ok(Frame::data(clean))).await;
                     }
+                    line_buf.clear();
                 });
                 return Ok(resp_builder
                     .body(ChannelBody { rx }.boxed())
@@ -1259,23 +1314,37 @@ async fn handle_proxy_request(
             };
 
             let mut scrubber = StreamingSecretScrubber::new();
-            let _ = scrubber.push_chunk(&collected);
+            let status = scrubber.push_chunk(&collected);
+            let injected_needle = injected_secret
+                .as_deref()
+                .map(|s| strip_bearer_token(s.as_str()));
             let mut scrubbed_count = 0u32;
             let out_bytes = if let Ok(text) = std::str::from_utf8(&collected) {
                 let (mut clean, pattern_hits) = scrubber.redact(text);
                 scrubbed_count = scrubbed_count.saturating_add(pattern_hits);
-                if let Some(ref secret) = injected_secret {
-                    let needle = secret
-                        .as_str()
-                        .strip_prefix("Bearer ")
-                        .unwrap_or(secret.as_str());
-                    if !needle.is_empty() && clean.contains(needle) {
-                        let hits = u32::try_from(clean.matches(needle).count()).unwrap_or(u32::MAX);
-                        clean = clean.replace(needle, "[REDACTED_SECRET]");
-                        scrubbed_count = scrubbed_count.saturating_add(hits);
-                    }
+                if let Some(needle) = injected_needle
+                    && !needle.is_empty()
+                    && clean.contains(needle)
+                {
+                    let hits = u32::try_from(clean.matches(needle).count()).unwrap_or(u32::MAX);
+                    clean = clean.replace(needle, "[REDACTED_SECRET]");
+                    scrubbed_count = scrubbed_count.saturating_add(hits);
+                }
+                if matches!(status, ScrubStatus::SecretFound { .. }) && scrubbed_count == 0 {
+                    return Ok(full_status_response(
+                        StatusCode::BAD_GATEWAY,
+                        "upstream response contained unredactable secret material",
+                    ));
                 }
                 Bytes::from(clean)
+            } else if matches!(status, ScrubStatus::SecretFound { .. })
+                || injected_needle
+                    .is_some_and(|needle| contains_subslice(&collected, needle.as_bytes()))
+            {
+                return Ok(full_status_response(
+                    StatusCode::BAD_GATEWAY,
+                    "upstream non-UTF-8 response contained secret material",
+                ));
             } else {
                 collected
             };
@@ -1286,15 +1355,7 @@ async fn handle_proxy_request(
                     continue;
                 };
                 let lower = name.as_str().to_ascii_lowercase();
-                if matches!(
-                    lower.as_str(),
-                    "content-length"
-                        | "transfer-encoding"
-                        | "x-srx-scrubbed-count"
-                        | "srx.policy_applied"
-                        | "x-srx-policy-applied"
-                        | "srx.telemetry_role"
-                ) {
+                if is_blocked_upstream_response_header(lower.as_str()) {
                     continue;
                 }
                 resp_builder = resp_builder.header(name, val);
@@ -1800,5 +1861,46 @@ mod scrub_tests {
 
         proxy_task.abort();
         Ok(())
+    }
+
+    #[test]
+    fn strip_bearer_token_is_case_insensitive_and_trims() {
+        assert_eq!(super::strip_bearer_token("Bearer tok_123"), "tok_123");
+        assert_eq!(super::strip_bearer_token("bearer tok_123"), "tok_123");
+        assert_eq!(super::strip_bearer_token("BEARER  tok_123 "), "tok_123");
+        assert_eq!(super::strip_bearer_token("tok_123"), "tok_123");
+    }
+
+    #[test]
+    fn scrub_sse_line_redacts_non_utf8_injected_secret() {
+        let raw = b"\xff\xfe data: leak srx_broker_tok_99\n";
+        let scrubbed = super::scrub_sse_line(raw, Some("srx_broker_tok_99"));
+        assert_eq!(scrubbed.as_ref(), b": [REDACTED_SECRET]\n");
+    }
+
+    #[test]
+    fn blocked_upstream_response_headers_strip_hop_by_hop_and_preserve_attestation() {
+        for blocked in [
+            "connection",
+            "keep-alive",
+            "proxy-authenticate",
+            "proxy-authorization",
+            "te",
+            "trailers",
+            "upgrade",
+            "x-srx-policy-applied",
+            "x-srx-scrubbed-count",
+        ] {
+            assert!(
+                super::is_blocked_upstream_response_header(blocked),
+                "expected blocked header: {blocked}"
+            );
+        }
+        for allowed in ["x-srx-route-attestation", "x-srx-upstream-provider"] {
+            assert!(
+                !super::is_blocked_upstream_response_header(allowed),
+                "expected allowed header: {allowed}"
+            );
+        }
     }
 }
