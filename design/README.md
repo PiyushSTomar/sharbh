@@ -45,6 +45,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [fix.md](./fix.md) | Lean unified `/fix` workflow and pure-Rust `srx-flow` issue and read-only PR pipeline across `sharbh`, `prangri`, and `shulni` (native Issue Types, `symptom_kind`, static profiles, single-binary `flow` and `agents` dispatch). |
 | [testing.md](./testing.md) | Trika TDD, security hardening, and defect-prevention plan (amends [ADR-0026](../adr/0026-tdd.md) via proposed `adr/0028-testing.md`: external-only PRs + `refinery/verified` staging, `srx-sys`/`clippy.toml` ratchet, `srx-verify` CLI reuse, Linux `gpui-headless`, `cdp.rs`, `sn_diff.rs`, nightly `cargo-mutants`). |
 | [inference.md](./inference.md) | Local-first hybrid inference architecture design. |
+| [quota.md](./quota.md) | Subscription quota tracking (`31 d`), sticky multi-account rotation, `TrustRing` policy, and `v0.1` minimal 3-tool canvas ([ADR-0030](../adr/0030-quota.md)). |
 | [swarm.md](./swarm.md) | Multi-agent swarm execution and coordination design. |
 | [blobs.md](./blobs.md) | Content-verified blob and BitTorrent distribution design (`srx-blob`, `BlobSwarm`). |
 | [plugins.md](./plugins.md) | Unified plugin ecosystem design (`v0.1.0`–`v0.4.0`), five strategic frameworks, and `WASI 0.3` staging. |

@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Accepted Records:** 29 | **Version:** `0.0.1`
+* **Accepted Records:** 30 | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -42,6 +42,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0027](./0027-vaults.md) | Sensitive Identity Vaults and Recovery Rotation | **Accepted** | Vault `2` (`SecurityPolicy`), Vault `3` (`Secrets`), Vault `4` (`HistoryMemory`), `RecoveryKeySet` rotation, `VaultPurgeChunk` tombstones, `Cedar` `inv-16e`/`inv-16f`, `0x0D79..=0x0D7B` RPCs, and `FF-223`–`FF-225`. |
 | [ADR-0028](./0028-testing.md) | Trika TDD, Security Hardening, and Staging Verification | **Proposed** | External-only PRs and `refs/heads/refinery/verified` `(tree_oid, base_oid)` staging, `srx-sys` core fail-closed I/O, `SecretDigest` in `srx-proto`, two `clippy.toml` profiles, `srx-verify` lexical scanners and CLI reuse, trusted `merge_base` replay judge, Linux `gpui-headless`, `srx-tui` PTY tests, `srx-web` CSP header tests (with `cdp.rs` deferred), `shulni/adr/0008-testing.md`, `prangri/adr/0010-testing.md`, nightly `cargo-mutants` (`VerifyLane::Lane2`), and `[T1:*]` diagnostics. |
 | [ADR-0029](./0029-ptc.md) | Pure-Rust Programmatic Tool Calling (Code Mode) | **Accepted** | Pure-Rust read-only `srx-ptc` `Code Mode` inside `crates/srx-wasm/src/ptc/` (`v0.1.0` Checkpoint `0G`, `FF-039`), `srx-proto::ptc` (`0x0330..=0x0339`, `CapFlags::PTC_V1 = 1 << 27`, `WORKER_ID_WASM_PTC_BYTES`), `srxd`-owned `Origin` taint, `Cedar` `AgentPolicyGate`, hybrid `9`-tool `Zone 0` discovery, and `crates/srxd/Cargo.toml` `srx-mcp` reconciliation. |
+| [ADR-0030](./0030-quota.md) | Subscription Quota Tracking and Multi-Account Rotation | **Accepted** | `CapFlags::QUOTA_POOL_V1`, `0x032C..=0x032F` RPCs, `KERNEL_V9_DDL`, `TrustRing` routing, `Draining` hysteresis, `quota-panel.v1.json`, `srx-relay` `O_NOFOLLOW` range media, and tail-only `srx-mobile` `SyncBatch`. |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy
@@ -84,6 +85,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0026](./0026-tdd.md) | Trinity TDD and Real-Surface UI Testing | **Accepted** | `gpui-headless` isolation (`K-INV-15`), `VisualTestContext`, Unix PTY oracle, single `srx-xtask` CDP runner, stateless CI Red-First gate | `Apache-2.0` | [design/testing.md](../design/testing.md) |
 | [ADR-0027](./0027-vaults.md) | Sensitive Identity Vaults | **Accepted** | Vault `2` `ApprovalReceipt`, Vault `3` static BYOK + rotation checklist, Vault `4` Merkle scrub + tombstones, `Cedar` `inv-16e`/`inv-16f` | `Apache-2.0` | [design/identity.md](../design/identity.md) |
 | [ADR-0028](./0028-testing.md) | Trika TDD, Security Hardening, and Staging Verification | **Proposed** | External-only PRs + `refinery/verified`, `srx-sys`/`SecretDigest`/`clippy.toml`, `srx-verify` CLIs, Linux `gpui-headless`, nightly `cargo-mutants` | `Apache-2.0` | [design/testing.md](../design/testing.md) |
+| [ADR-0030](./0030-quota.md) | Subscription Quota Tracking and Multi-Account Rotation | **Accepted** | `CapFlags::QUOTA_POOL_V1`, `0x032C..=0x032F`, `KERNEL_V9_DDL`, `TrustRing`, `Draining`, `quota-panel.v1.json`, `SyncBatch < 256 KiB` | `Apache-2.0` | [design/quota.md](../design/quota.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 
@@ -150,6 +152,7 @@ flowchart LR
     ADR26["ADR-0026: Trinity TDD & UI Testing"] --> S26["gpui-headless + CDP Smoke + Stateless Red-First CI"]
     ADR27["ADR-0027: Sensitive Identity Vaults"] --> S27["Vaults 2-4 + inv-16e/f + FF-223..225"]
     ADR28["ADR-0028: Trika TDD & Hardening (Proposed)"] --> S28["refinery/verified + srx-sys + cargo-mutants"]
+    ADR30["ADR-0030: Quota & Multi-Account"] --> S30["QUOTA_POOL_V1 + KERNEL_V9 + 3-tool canvas"]
 ```
 
 ## Cross-References

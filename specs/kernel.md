@@ -2034,6 +2034,13 @@ pub trait PlanEngine: Send + Sync {
 * **Cedar and redaction:** `srx.cedarschema` adds `entity SyncVault` and actions `SyncVaultRead`, `SyncVaultWrite`, and `BindIdentity`. `inv-6` permits `TvKiosk` `SyncVaultRead` on `AppearanceWallboard` only. `inv-16a`–`inv-16d` block Vault `1` TV access, TV writes, `AirgapLocal` sync, and untrusted `BindIdentity` calls. `SECRET_PREFIXES` redacts `SRX-RK1-`.
 * **Daemon wall (`K-INV-15`):** `srxd` handles `0x0D70..=0x0D78` with zero HTTP, TLS, `iroh`, `ring`, or `argon2` edges. `DaemonStatus` adds `#[serde(default)] pub identity_active: bool`.
 
+### 6.5 Quota State Schema (`KERNEL_V9_DDL`) and Non-Serial Lanes ([ADR-0030](../adr/0030-quota.md))
+
+* **Schema migration:** `KERNEL_V9_USER_VERSION = 9` (`KERNEL_V9_TABLE_COUNT = 67`) creates a `VACUUM INTO` `.pre-v9.bak` backup, deduplicates legacy `(provider, handle_label)` rows, adds `idx_llm_accounts_provider_label`, and creates `STRICT` table `llm_account_quota_state` with `ON DELETE CASCADE` and monotonic `pool_epoch`.
+* **Rollback safety:** Keep `llm_accounts.status` within its 4-value `CHECK` constraint and keep `srx-audit.db` frozen at `user_version = 1` (`7` tables, `14` triggers).
+* **Concurrency fencing:** Use `cas_advance_llm_token_epoch` to serialize credential refreshes between `srxd` and `srx-llm serve`.
+* **RPC lanes:** Route session I/O, list, and resize RPCs to `Lane::Pty` (`8` permits), usage/quota/pool RPCs to `Lane::Quota` (`4` permits), and `CMD_LLM_POOL_HYDRATE` to `Lane::Relay`.
+
 ---
 
 ## Research Evidence Base

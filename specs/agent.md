@@ -1068,6 +1068,7 @@ pub trait QuotaTracker: Send + Sync {
 * **Zero secrets in `srx-agent`:** Store all tokens strictly inside `srx-proxy --broker` (OS keychain, `oo7`, or Windows DPAPI). `AccountProfileStore` returns opaque `AccountHandle` values only and exposes zero plaintext secret-read methods.
 * **Core vs expanded scope:** `v0.1.0` ships `Claude`, `Codex`, and `OpenCode` account switching plus standard `Retry-After` and `x-ratelimit-*` header tracking. Exotic providers, custom credit trackers, and external CLI usage log parsers ship in `v0.2.0`.
 * **Canonical redactor:** Scrub all logs and imports with `srx_policy::SecretMatcher` (`K-INV-12`).
+* **Quota and pool policy ([ADR-0030](../adr/0030-quota.md)):** Clamp rolling windows to `MAX_QUOTA_WINDOW_MS` (`31 d`), fuse `QuotaSource::{OfficialHeader, LocalLedger, Reconciled}` from `2xx`/`429` headers in `srx-llm serve`, hydrate from `CMD_LLM_POOL_HYDRATE`, pin sticky leases by `(provider, thread_id)`, enforce `TrustRing` isolation and `Draining` soft-cap hysteresis, and record decisions in a 256-entry `RotationDecisionRecord` ring.
 
 ### 6.2 Agent Modes, `/goal`, `btw`, `ToolOutputEnvelope`, and `ai-vault`
 

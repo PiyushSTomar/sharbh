@@ -2082,6 +2082,13 @@ CI executes every gate below before any commit lands on `main`.
 * **RPC opcodes:** `CMD_ID_INIT` (`0x0D70`) through `CMD_ID_VAULT_SYNC` (`0x0D78`); `0x0D79..=0x0D8F` stay reserved.
 * **Module (`srx_proto::identity`):** Defines `#![no_std]` DTOs (`VaultId`, `IdLogKind`, `SignerRole`, `IdentityFailureCode`, `DeviceCert`, `BindIntent`, `IdLogEntry`, `RecipientStanza`, `VaultEpochHeader`, `IdentityCtxTlv`, and RPC request/response structs). Every struct sets `#[serde(deny_unknown_fields)]`.
 
+### 5.3 Subscription Quota and Credential Pool Wire Contracts ([ADR-0030](../adr/0030-quota.md))
+
+* **Capability and trace TLV:** `CapFlags::QUOTA_POOL_V1 = 1 << 28`. Propagate `EXT_TAG_TRACE_CTX` (`TRACE_CTX_WIRE_LEN`) across `srx-relay`, `srxd`, and `srx-llm serve`.
+* **Additive opcodes:** `CMD_QUOTA_SUMMARY` (`0x032C`), `CMD_POOL_STATUS` (`0x032D`), `CMD_POOL_ACTION` (`0x032E`), and `CMD_LLM_POOL_HYDRATE` (`0x032F`, `SocketPlane::Worker | Admin`).
+* **Canonical identity (`srx_proto::llm`):** Compute deterministic `account_id` using `ACCOUNT_ID_DOMAIN`, expose non-PII 12-hex `account_fp`, and sanitize display labels via `scrub_handle_label`.
+* **Frozen `v1` contracts:** Do not alter `UsageSummaryResp` (`0x006D`) or `AuthProvider*` (`0x0094`). All new DTOs set `#[serde(deny_unknown_fields)]`.
+
 ### 5.3 Programmatic Tool Calling Wire Contracts ([ADR-0029](../adr/0029-ptc.md), `FF-039`)
 
 * **Capability and worker ID:** `CapFlags::PTC_V1 = 1 << 27`; `WORKER_ID_WASM_PTC_BYTES = 0x0194_0000_0000_7000_8000_0000_0000_0007`.

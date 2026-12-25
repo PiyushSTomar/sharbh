@@ -1389,6 +1389,13 @@ pub trait ComputerControl: Send + Sync {
 * **Diagnostics (`srx doctor --identity`):** Emits secret-free `DoctorIdentitySummary` metadata (`active`, `id_log_entries`, vault epochs, `revoked_devices`, `db_mode_0600`).
 * **TV view model (`srx_kit::TvEnrollmentView`):** Enforces `XXXX-XXXX` code syntax, secret scrubbing, and distinct read-only Vault `0` copy separate from `StepUpChallenge` (`INV-SURF-10`).
 
+### 6.6 Minimal 3-Tool Canvas, Streaming Media, and Quota Surfaces ([ADR-0030](../adr/0030-quota.md))
+
+* **Desktop (`srx-ui`):** Expose the `v0.1.0` 3-tool switcher (`Terminal`, `Review`, `Files`), ambient quota pill, and `0 px`-when-nominal alert slot. Persist drawer state in sidecar `quota-panel.v1.json` (`<= 32 KiB`, `O_NOFOLLOW`), leaving `WorkbenchLayoutV1` frozen. Sort unified diffs by 4-tier risk manifest before render.
+* **Relay (`srx-relay`):** Serve `/api/v1/quota/summary`, `/api/v1/auth/pool`, `/api/v1/auth/pool/action` (`<= 16 KiB`), confined `/api/v1/files(/<rel>)`, `O_NOFOLLOW` `pread` `Range` `/api/v1/media(/<rel>)` (`<= 4 MiB` chunks; validate full SVG `<= 1 MiB` before slicing), and `POST /api/v1/worktrees/apply-patch`. Preserve upstream `/api/v1/files/list`, `/api/v1/files/read`, and `/api/v1/media/stat`. Enforce `ReadOnlyKiosk` `403` (including `X-Srx-Surface: tv|tv_kiosk` fail-closed downgrade) and gate SSE snapshots on `quota_revision`.
+* **Web (`srx-web`):** Serve `GET /api/v1/daemon/quota`, `GET /api/v1/daemon/pool`, operator-only `POST /workspace/daemon/pool/action`, and zero-JS/zero-inline-style quota pill and pool card markup.
+* **Mobile (`srx-mobile`, `app/apple`, `app/android`):** Append tail-only `postcard` frames (`SyncQuotaPool`, `GetQuotaPool`, `PollSyncBatch`, `QuotaRevisionChanged`) strictly after existing variants inside frozen 8-symbol `srx_mobile.h` (`SRX_MOBILE_ABI_VERSION = 1`). Keep `SyncBatch` strictly under `256 KiB` via cursor pagination, preserve the 4-tab shell (`Files` and `Quota` inside `Workspace`), wrap quota/pool fetches in non-fatal `N-4` fallback, and enforce `!tvKiosk` mutation guards.
+
 ---
 
 ## Research Evidence Base
