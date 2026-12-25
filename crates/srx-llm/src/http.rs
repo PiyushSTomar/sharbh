@@ -114,6 +114,8 @@ impl EngineKind {
 }
 
 /// Loopback TCP or Unix-domain-socket HTTP/1.1 client with zero env reads and zero TLS.
+type HeaderPairs = Vec<(String, String)>;
+
 #[derive(Clone)]
 pub struct HyperLocalClient {
     base_url: String,
@@ -128,6 +130,7 @@ pub struct HyperLocalClient {
     backpressure: Option<Arc<crate::AmberBackpressureController>>,
     backpressure_provider: Option<String>,
     last_gateway_meta: Arc<Mutex<Option<srx_proto::GatewayResponseMeta>>>,
+    last_rate_limit_headers: Arc<Mutex<Option<HeaderPairs>>>,
     attestation_verifier: Option<Arc<crate::GatewayAttestationVerifier>>,
     last_verified_attestation: Arc<Mutex<Option<srx_proto::SignedRouteAttestation>>>,
 }
@@ -286,6 +289,7 @@ impl HyperLocalClient {
             backpressure: None,
             backpressure_provider: None,
             last_gateway_meta: Arc::new(Mutex::new(None)),
+            last_rate_limit_headers: Arc::new(Mutex::new(None)),
             attestation_verifier: None,
             last_verified_attestation: Arc::new(Mutex::new(None)),
         })
@@ -354,6 +358,37 @@ impl HyperLocalClient {
     /// Returns the most recently observed `X-Srx-*` Gateway response metadata.
     pub fn last_gateway_meta(&self) -> Option<srx_proto::GatewayResponseMeta> {
         self.last_gateway_meta.lock().ok().and_then(|g| g.clone())
+    }
+
+    /// Takes and clears the most recently captured rate-limit response header pairs.
+    pub fn take_last_rate_limit_headers(&self) -> Option<HeaderPairs> {
+        self.last_rate_limit_headers
+            .lock()
+            .ok()
+            .and_then(|mut g| g.take())
+    }
+
+    fn capture_rate_limit_headers(&self, headers: &hyper::HeaderMap) {
+        let mut pairs = Vec::new();
+        for (name, val) in headers {
+            let lower = name.as_str().to_ascii_lowercase();
+            let is_rl = lower == "retry-after"
+                || lower == "retry-after-ms"
+                || lower == "x-retry-after-ms"
+                || lower == "x-srx-quota-reset-ms"
+                || lower == "x-srx-limit-kind"
+                || lower == "ratelimit-reset"
+                || lower.starts_with("x-ratelimit-")
+                || lower.starts_with("anthropic-ratelimit-");
+            if is_rl && let Ok(v) = val.to_str() {
+                pairs.push((lower, v.to_owned()));
+            }
+        }
+        if !pairs.is_empty()
+            && let Ok(mut guard) = self.last_rate_limit_headers.lock()
+        {
+            *guard = Some(pairs);
+        }
     }
 
     fn observe_gateway_headers(
@@ -897,6 +932,7 @@ impl LlmTransport for HyperLocalClient {
                 traceparent.as_deref(),
             )
             .await?;
+        self.capture_rate_limit_headers(resp.headers());
         let mut gw_meta = self.observe_gateway_headers(resp.headers());
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
@@ -985,6 +1021,7 @@ impl LlmTransport for HyperLocalClient {
                 traceparent.as_deref(),
             )
             .await?;
+        self.capture_rate_limit_headers(resp.headers());
         let mut gw_meta = self.observe_gateway_headers(resp.headers());
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {

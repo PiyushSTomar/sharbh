@@ -1308,25 +1308,25 @@ mod serve_impl {
     use async_trait::async_trait;
     use sha2::{Digest, Sha256};
     use srx_llm::{
-        AuthKind, LeaseRevoke, LeaseRevokeAck, LlmError, PoolSyncSink, PoolSyncUpdate,
-        RouteDecision, RouterState, RuntimeClass, SrxdWorkerClient, StickyCredentialPool,
-        TokenRefresher, WeightCasStore, WorkerFrame, WorkerInferReq, default_weights_dir,
-        encode_req_id, estimate_model_mib, extract_req_id, extract_trace_ctx, select_route,
-        verify_model,
+        AuthKind, LeaseRevoke, LeaseRevokeAck, LlmError, PoolSyncSink, PoolSyncUpdate, QuotaPolicy,
+        QuotaTracker, QuotaWindowKind, RateLimitHeaders, RouteDecision, RouterState, RuntimeClass,
+        SrxdWorkerClient, StickyCredentialPool, TokenRefresher, TrustRing, WeightCasStore,
+        WorkerFrame, WorkerInferReq, default_weights_dir, encode_req_id, estimate_model_mib,
+        extract_req_id, extract_trace_ctx, parse_limit_kind, quota_key, select_route, verify_model,
     };
     use srx_proto::rpc_kind::{
         CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LLM_CANCEL,
-        CMD_LLM_DOCTOR_LOCAL, CMD_LLM_INFER, CMD_LLM_MODEL_IMPORT, CMD_LLM_POOL_SYNC,
-        CMD_LLM_REGISTER, CMD_LLM_RESET_QUARANTINE, CMD_LLM_ROLLBACK, CMD_LLM_ROUTE_EXPLAIN,
-        CMD_LLM_STATUS, CMD_PRESSURE_UPDATE, CMD_SUP_SPAWN_LLAMA, CMD_SUP_SPAWN_LOCAL,
-        CMD_SUP_STOP_WORKER, CMD_SUP_VERIFY_PORT, CMD_WORKER_CANCEL, CMD_WORKER_HEADROOM,
-        CMD_WORKER_LEASE_REVOKE, CMD_WORKER_LOAD,
+        CMD_LLM_DOCTOR_LOCAL, CMD_LLM_INFER, CMD_LLM_MODEL_IMPORT, CMD_LLM_POOL_HYDRATE,
+        CMD_LLM_POOL_SYNC, CMD_LLM_REGISTER, CMD_LLM_RESET_QUARANTINE, CMD_LLM_ROLLBACK,
+        CMD_LLM_ROUTE_EXPLAIN, CMD_LLM_STATUS, CMD_PRESSURE_UPDATE, CMD_SUP_SPAWN_LLAMA,
+        CMD_SUP_SPAWN_LOCAL, CMD_SUP_STOP_WORKER, CMD_SUP_VERIFY_PORT, CMD_WORKER_CANCEL,
+        CMD_WORKER_HEADROOM, CMD_WORKER_LEASE_REVOKE, CMD_WORKER_LOAD,
     };
     use srx_proto::{
         ComputeReceiptDto, DoctorLocalResponse, ErrorPayload, FrameFlags, LlmInferChunk,
-        LlmInferRequest, ModelImportRequest, PressureLevel, ProtoVersion, ResetQuarantineRequest,
-        ResourceGrantDto, ResourceRequestDto, RollbackRequest, RouteExplainRequest,
-        RouteExplainResponse, RpcEnvelope, SpawnLlamaResp, StreamChunk,
+        LlmInferRequest, LlmPoolHydrateResp, ModelImportRequest, PressureLevel, ProtoVersion,
+        ResetQuarantineRequest, ResourceGrantDto, ResourceRequestDto, RollbackRequest,
+        RouteExplainRequest, RouteExplainResponse, RpcEnvelope, SpawnLlamaResp, StreamChunk,
         WORKER_ID_LLAMA_SERVER_BYTES, WORKER_ID_LLM_LOCAL_BYTES,
     };
     use std::collections::HashMap;
@@ -1351,6 +1351,7 @@ mod serve_impl {
             let client = self.client.clone();
             let payload = serde_json::json!({
                 "account_id": row.account_id,
+                "account_fp": row.account_fp,
                 "provider": row.provider,
                 "handle_label": row.handle_label,
                 "auth_kind": row.auth_kind_wire(),
@@ -1498,6 +1499,7 @@ mod serve_impl {
         client: SrxdWorkerClient,
         cas: WeightCasStore,
         pool: Arc<StickyCredentialPool>,
+        quota: Arc<QuotaTracker>,
         engine_mode: Mutex<LlmEngineMode>,
         standard_profile: StandardProfile,
         egress_ceiling: EgressTier,
@@ -1667,6 +1669,7 @@ mod serve_impl {
         pool.set_sync_sink(Arc::new(DaemonPoolSync {
             client: client.clone(),
         }));
+        let quota = Arc::new(QuotaTracker::new(QuotaPolicy::default()));
         let _ = pool
             .add_account_with_kind(
                 "local",
@@ -1675,11 +1678,64 @@ mod serve_impl {
                 AuthKind::StaticApiKey,
             )
             .await;
+        // Hydrate persisted pool accounts and quota windows from srxd (non-fatal on older daemons).
+        if let Ok(hydrated) = client
+            .call_json::<_, LlmPoolHydrateResp>(CMD_LLM_POOL_HYDRATE, &serde_json::json!({}))
+            .await
+        {
+            for acct in hydrated.accounts {
+                let auth_kind = if acct.auth_kind == "oauth" {
+                    AuthKind::OAuth
+                } else {
+                    AuthKind::StaticApiKey
+                };
+                let ring = match acct.trust_ring.as_str() {
+                    "local" => TrustRing::Local,
+                    "org_zdr" => TrustRing::OrgZdr,
+                    "mesh" => TrustRing::Mesh,
+                    _ => TrustRing::Personal,
+                };
+                let handle = AccountHandle(acct.handle_label.clone());
+                pool.add_account_with_ring(
+                    &acct.provider,
+                    handle.clone(),
+                    acct.weight,
+                    auth_kind,
+                    ring,
+                )
+                .await;
+                let _ = pool.set_account_draining(&handle, acct.draining);
+            }
+            let now_ns = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
+                .unwrap_or(0);
+            for w in hydrated.quotas {
+                let key = quota_key(&w.provider, &AccountHandle(w.handle_label.clone()));
+                let reset_ms = w
+                    .reset_at_ns
+                    .and_then(|t| u64::try_from(t.saturating_sub(now_ns).max(0) / 1_000_000).ok())
+                    .filter(|&ms| ms > 0);
+                let headers = RateLimitHeaders {
+                    limit_requests: w.limit_requests,
+                    remaining_requests: w.remaining_requests,
+                    limit_tokens: w.limit_tokens,
+                    remaining_tokens: w.remaining_tokens,
+                    quota_reset_ms: reset_ms,
+                    limit_kind: parse_limit_kind(&w.window_kind),
+                    ..RateLimitHeaders::default()
+                };
+                if !headers.is_empty() {
+                    quota.record_at(&key, &headers, w.updated_ns);
+                }
+            }
+        }
 
         let state = Arc::new(ServeState {
             client: client.clone(),
             cas: WeightCasStore::new(default_weights_dir(), quota_gib),
             pool,
+            quota,
             engine_mode: Mutex::new(engine_mode),
             standard_profile,
             egress_ceiling,
@@ -2598,16 +2654,14 @@ mod serve_impl {
                     wire_protocol: None,
                     trace_ctx,
                 };
-                let mut rx = match transport_client
-                    .stream(
-                        &AccountHandle("supervised-local".to_owned()),
-                        llm_req,
-                        cancel,
-                    )
-                    .await
-                {
+                let acct_handle = AccountHandle("supervised-local".to_owned());
+                let acct_quota_key = quota_key("local", &acct_handle);
+                let mut rx = match transport_client.stream(&acct_handle, llm_req, cancel).await {
                     Ok(rx) => rx,
                     Err(err) => {
+                        if let Some(hdrs) = transport_client.take_last_rate_limit_headers() {
+                            state.quota.record_headers(&acct_quota_key, &hdrs);
+                        }
                         if state
                             .active_cancels
                             .lock()
@@ -2698,6 +2752,26 @@ mod serve_impl {
                             }
                             break;
                         }
+                    }
+                }
+                if let Some(hdrs) = transport_client.take_last_rate_limit_headers() {
+                    state.quota.record_headers(&acct_quota_key, &hdrs);
+                }
+                if let Some(ref u) = last_usage {
+                    let used = u.input_tokens.saturating_add(u.output_tokens);
+                    if used > 0 {
+                        let now_ns = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
+                            .unwrap_or(0);
+                        state.quota.record_local_usage_at(
+                            &acct_quota_key,
+                            u64::from(used),
+                            QuotaWindowKind::Rolling5h,
+                            None,
+                            5 * 3_600_000,
+                            now_ns,
+                        );
                     }
                 }
                 last_gateway_meta = transport_client.last_gateway_meta();

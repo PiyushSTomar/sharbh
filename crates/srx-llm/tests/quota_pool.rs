@@ -398,3 +398,120 @@ async fn rotation_ledger_is_bounded_to_256_and_contains_no_raw_emails() {
             && !r.note.contains('@')
     }));
 }
+
+#[tokio::test]
+async fn hyper_client_captures_2xx_and_429_rate_limit_headers_into_quota_tracker() {
+    use srx_llm::{
+        CacheRetention, CancelToken, EngineKind, GrammarConstraint, HyperLocalClient, LlmRequest,
+        LlmTransport, ModelIntent, quota_key,
+    };
+    use srx_proto::{IdempotencyKey, SessionId};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind loopback: {e}"));
+    let addr = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("local_addr: {e}"));
+
+    let server = tokio::spawn(async move {
+        // Response 1: 200 SSE with rolling 7d quota headers.
+        let (mut s1, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept 1: {e}"));
+        let mut buf = vec![0u8; 4096];
+        let _ = s1.read(&mut buf).await;
+        let seven_days_ms = 7u64 * 86_400_000;
+        let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        let resp1 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nx-ratelimit-limit-tokens: 500000\r\nx-ratelimit-remaining-tokens: 420000\r\nx-srx-quota-reset-ms: {seven_days_ms}\r\nx-srx-limit-kind: rolling_7d\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
+            sse.len()
+        );
+        let _ = s1.write_all(resp1.as_bytes()).await;
+
+        // Response 2: 429 with Retry-After + x-srx-quota-reset-ms.
+        let (mut s2, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept 2: {e}"));
+        let _ = s2.read(&mut buf).await;
+        let body2 = "{\"error\":\"rate_limited\"}";
+        let resp2 = format!(
+            "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nRetry-After: 120\r\nx-srx-quota-reset-ms: 18000000\r\nx-srx-limit-kind: rolling_5h\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body2}",
+            body2.len()
+        );
+        let _ = s2.write_all(resp2.as_bytes()).await;
+    });
+
+    let client = HyperLocalClient::new(
+        format!("http://{addr}"),
+        EngineKind::LlamaServer,
+        None,
+        Some("test-model".to_owned()),
+        None,
+        0,
+    )
+    .unwrap_or_else(|e| panic!("client: {e}"));
+    let now_ns = 1_000_000_000_000i64;
+    let tracker = QuotaTracker::with_clock(QuotaPolicy::default(), Arc::new(move || now_ns));
+    let handle = AccountHandle("work-seat".to_owned());
+    let key = quota_key("openai", &handle);
+    let make_req = |n: u8| LlmRequest {
+        session: SessionId([n; 16]),
+        idempotency_key: IdempotencyKey([n; 16]),
+        prefix_hash: BlobDigest(ContentDigest([n; 32])),
+        model_id: "test-model".to_owned(),
+        intent: ModelIntent::Deep,
+        cache_retention: CacheRetention::Default,
+        grammar: GrammarConstraint::None,
+        max_output_tokens: 16,
+        messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
+        declassification_receipt_b64: None,
+        upstream_host: None,
+        upstream_scheme: None,
+        upstream_path: None,
+        wire_protocol: None,
+        trace_ctx: None,
+    };
+
+    // 1) 2xx SSE headers feed OfficialHeader + Rolling7d > 24 h.
+    let mut rx = client
+        .stream(&handle, make_req(1), CancelToken::new())
+        .await
+        .unwrap_or_else(|e| panic!("stream 1: {e}"));
+    while rx.recv().await.is_some() {}
+    let hdrs1 = client
+        .take_last_rate_limit_headers()
+        .unwrap_or_else(|| panic!("expected 2xx rate-limit headers"));
+    tracker.record_headers_at(&key, &hdrs1, now_ns);
+    let snap1 = tracker
+        .snapshot(&key)
+        .unwrap_or_else(|| panic!("expected snap1"));
+    assert_eq!(snap1.source, QuotaSource::OfficialHeader);
+    assert_eq!(snap1.limit_kind, Some(QuotaWindowKind::Rolling7d));
+    assert_eq!(snap1.remaining_tokens, Some(420_000));
+    assert_eq!(
+        snap1.quota_reset_at_ns,
+        Some(now_ns + (7i64 * 86_400_000) * 1_000_000)
+    );
+
+    // 2) 429 headers still captured into QuotaTracker.
+    let err = client
+        .stream(&handle, make_req(2), CancelToken::new())
+        .await;
+    assert!(err.is_err());
+    let hdrs2 = client
+        .take_last_rate_limit_headers()
+        .unwrap_or_else(|| panic!("expected 429 rate-limit headers"));
+    tracker.record_headers_at(&key, &hdrs2, now_ns);
+    let snap2 = tracker
+        .snapshot(&key)
+        .unwrap_or_else(|| panic!("expected snap2"));
+    assert!(snap2.retry_after_until_ns.is_some());
+    assert_eq!(snap2.limit_kind, Some(QuotaWindowKind::Rolling5h));
+
+    let _ = server.await;
+}
