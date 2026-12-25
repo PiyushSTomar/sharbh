@@ -84,12 +84,13 @@ pub use quorum::{
     OrgLeaseGraceMode, OrgLeaseState, OrgQuorumError, OrgQuorumRotationOutcome, OrgQuorumTrustRoot,
     PRICING_RATE_CARD_V1_DOMAIN, SPEND_LEASE_CLOCK_SKEW_NS, SPEND_LEASE_V1_DOMAIN,
     evaluate_org_lease, org_freeze_clear_v1_signing_bytes, org_freeze_v1_signing_bytes,
-    org_mdm_v2_signing_bytes, org_quorum_rotate_v1_signing_bytes,
-    pricing_rate_card_v1_sha256_hex, pricing_rate_card_v1_signing_bytes, sign_org_freeze_clear_v1,
-    sign_org_freeze_v1, sign_org_mdm_v2, sign_org_quorum_rotate_v1, sign_pricing_rate_card_v1,
-    sign_spend_lease_v1, spend_lease_v1_signing_bytes, validate_org_quorum_trust_root,
-    verify_org_freeze_clear_v1, verify_org_freeze_v1, verify_org_mdm_v2,
-    verify_org_quorum_rotate_v1, verify_pricing_rate_card_v1, verify_spend_lease_v1,
+    org_mdm_v2_signing_bytes, org_quorum_rotate_v1_signing_bytes, pricing_rate_card_v1_sha256_hex,
+    pricing_rate_card_v1_signing_bytes, sign_org_freeze_clear_v1, sign_org_freeze_v1,
+    sign_org_mdm_v2, sign_org_quorum_rotate_v1, sign_pricing_rate_card_v1, sign_spend_lease_v1,
+    spend_lease_v1_signing_bytes, validate_org_quorum_trust_root,
+    validate_pricing_rate_card_v1_fields, verify_org_freeze_clear_v1, verify_org_freeze_v1,
+    verify_org_mdm_v2, verify_org_quorum_rotate_v1, verify_pricing_rate_card_v1,
+    verify_spend_lease_v1,
 };
 pub use report::{ReportPolicyError, authorize_report_submission, validate_report_draft};
 pub use secrets::{

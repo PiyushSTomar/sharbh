@@ -330,38 +330,17 @@ pub fn sign_pricing_rate_card_v1(
     }
 }
 
-/// Verifies a signed [`PricingRateCardV1`] and returns its lowercase 64-hex `pricing_rev` digest.
-pub fn verify_pricing_rate_card_v1(
+/// Validates structural bounds, safe identifiers, and TTL for a [`PricingRateCardV1`]
+/// without performing signature or wall-clock checks.
+pub fn validate_pricing_rate_card_v1_fields(
     card: &PricingRateCardV1,
-    root: &OrgQuorumTrustRoot,
-    min_revision_epoch: u64,
-    now_ns: i64,
-) -> Result<String, OrgQuorumError> {
-    validate_org_quorum_trust_root(root)?;
+) -> Result<(), OrgQuorumError> {
     if card.schema_ver != PRICING_RATE_CARD_V1_SCHEMA_VER {
         return Err(OrgQuorumError::InvalidField(format!(
             "PricingRateCardV1 schema_ver must equal {PRICING_RATE_CARD_V1_SCHEMA_VER}"
         )));
     }
     validate_safe_ident("org_scope", &card.org_scope, false)?;
-    if card.signer_set_epoch < root.signer_set_epoch {
-        return Err(OrgQuorumError::Rollback(format!(
-            "signer_set_epoch {} < pinned {}",
-            card.signer_set_epoch, root.signer_set_epoch
-        )));
-    }
-    if card.signer_set_epoch > root.signer_set_epoch {
-        return Err(OrgQuorumError::InvalidField(format!(
-            "signer_set_epoch {} > pinned {}",
-            card.signer_set_epoch, root.signer_set_epoch
-        )));
-    }
-    if card.revision_epoch < min_revision_epoch {
-        return Err(OrgQuorumError::Rollback(format!(
-            "revision_epoch {} < active {min_revision_epoch}",
-            card.revision_epoch
-        )));
-    }
     if !card.zero_byok_markup {
         return Err(OrgQuorumError::InvalidField(
             "zero_byok_markup must be true".to_owned(),
@@ -391,6 +370,36 @@ pub fn verify_pricing_rate_card_v1(
             "pricing rate card TTL exceeds {MAX_PRICING_RATE_CARD_TTL_NS} ns"
         )));
     }
+    Ok(())
+}
+
+/// Verifies a signed [`PricingRateCardV1`] and returns its lowercase 64-hex `pricing_rev` digest.
+pub fn verify_pricing_rate_card_v1(
+    card: &PricingRateCardV1,
+    root: &OrgQuorumTrustRoot,
+    min_revision_epoch: u64,
+    now_ns: i64,
+) -> Result<String, OrgQuorumError> {
+    validate_org_quorum_trust_root(root)?;
+    if card.signer_set_epoch < root.signer_set_epoch {
+        return Err(OrgQuorumError::Rollback(format!(
+            "signer_set_epoch {} < pinned {}",
+            card.signer_set_epoch, root.signer_set_epoch
+        )));
+    }
+    if card.signer_set_epoch > root.signer_set_epoch {
+        return Err(OrgQuorumError::InvalidField(format!(
+            "signer_set_epoch {} > pinned {}",
+            card.signer_set_epoch, root.signer_set_epoch
+        )));
+    }
+    if card.revision_epoch < min_revision_epoch {
+        return Err(OrgQuorumError::Rollback(format!(
+            "revision_epoch {} < active {min_revision_epoch}",
+            card.revision_epoch
+        )));
+    }
+    validate_pricing_rate_card_v1_fields(card)?;
     if now_ns <= 0 {
         return Err(OrgQuorumError::InvalidField(
             "now_ns must be positive".to_owned(),
