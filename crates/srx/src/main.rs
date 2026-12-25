@@ -18,6 +18,7 @@ mod hub;
 mod icons;
 mod id;
 mod ide_cli;
+mod init;
 mod mcp;
 mod mesh;
 mod open_cli;
@@ -503,6 +504,8 @@ enum OpsCommands {
     Scan(Box<scan::ScanArgs>),
     /// Run any command or coding agent inside a fail-closed sandbox with ambient secrets stripped.
     Wrap(Box<wrap::WrapArgs>),
+    /// Initialize fail-closed .srx/policy.cedar and .srx/config.toml baseline offline.
+    Init(Box<init::InitArgs>),
     /// Inspect and probe the out-of-process srx-relay worker via srxd.
     Relay {
         #[command(subcommand)]
@@ -2040,6 +2043,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             OpsCommands::Demo(args) => drill::run_verify_drill(*args),
             OpsCommands::Scan(args) => Ok(scan::cmd_scan(*args)),
             OpsCommands::Wrap(args) => Ok(wrap::cmd_wrap(*args)),
+            OpsCommands::Init(args) => Ok(init::cmd_init(*args)),
             OpsCommands::Relay { action } => workers::cmd_relay(*action),
             OpsCommands::Mcp { action } => mcp::cmd_mcp(*action),
             OpsCommands::Audit { action } => {
