@@ -102,7 +102,9 @@ const REQUIRED_MAIN_CALLS: [&str; 25] = [
 ];
 
 fn print_usage() {
-    println!("Usage: cargo xtask pqc <check|test|kat|ct|deny|verify-archive|cross-track>");
+    println!(
+        "Usage: cargo xtask pqc <check|test|kat|ct|deny|verify-archive|linked-e2e|cross-track>"
+    );
     println!("  check           Run cargo check on excluded crates/srx-pqc-sys");
     println!("  test            Run cargo test on excluded crates/srx-pqc-sys");
     println!(
@@ -114,6 +116,9 @@ fn print_usage() {
     println!("  deny            Run cargo deny --config deny.toml on crates/srx-pqc-sys");
     println!(
         "  verify-archive  Build non-LTO staticlib (.a/.lib) and verify G17.3/G17.4 symbols, disassembly, and stripped text byte-identity"
+    );
+    println!(
+        "  linked-e2e      Link non-LTO srx-pqc-sys archive via SRX_PQC_SYS_LIB_DIR and run live G17.5/X-Wing E2E suites"
     );
     println!(
         "  cross-track     Verify bit-for-bit ADR-0010 wire parity between Track A srx-pqc-sys and Track B shulni/crates/sn-sys"
@@ -171,6 +176,7 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
         "ct" => run_ct(repo_root, &args[1..]),
         "deny" => run_deny(repo_root),
         "verify-archive" => verify_archive(repo_root),
+        "linked-e2e" => run_linked_e2e(repo_root),
         "cross-track" => run_cross_track(repo_root),
         "-h" | "--help" | "help" => {
             print_usage();
@@ -535,6 +541,164 @@ fn run_cross_track(repo_root: &Path) -> Result<(), String> {
 
     println!(
         "OK: ADR-0010 cross-track PQC wire parity verified across 6 suites (ML-KEM-768, ML-DSA-65, X-Wing, COMPSIG, live X25519MLKEM768 handshake, SLH-DSA-SHAKE-192s)."
+    );
+    Ok(())
+}
+
+fn run_linked_cargo_test(
+    repo_root: &Path,
+    lib_dir: &Path,
+    target_dir: &Path,
+    label: &str,
+    args: &[&str],
+) -> Result<(String, String), String> {
+    let mut cmd = Command::new("cargo");
+    cmd.current_dir(repo_root)
+        .env("SRX_PQC_SYS_LIB_DIR", lib_dir)
+        .env("CARGO_PROFILE_DEV_DEBUG", "0")
+        .env("CARGO_INCREMENTAL", "0")
+        .arg("test")
+        .arg("--target-dir")
+        .arg(target_dir)
+        .args(args);
+    let output = run_cmd_bounded(
+        &mut cmd,
+        PQC_CARGO_PROBE_TIMEOUT,
+        PQC_KV_MAX_STDOUT_BYTES,
+        PQC_KV_MAX_STDOUT_BYTES,
+    )
+    .map_err(|e| format!("Failed invoking linked test suite '{label}': {e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    if !output.status.success() {
+        return Err(format!(
+            "Linked test suite '{label}' exited with {}.\nstdout:\n{}\nstderr:\n{}",
+            output.status,
+            stdout.trim(),
+            stderr.trim()
+        ));
+    }
+    Ok((stdout, stderr))
+}
+
+fn verify_linked_e2e_output(
+    label: &str,
+    stdout: &str,
+    stderr: &str,
+    required_markers: &[&str],
+    forbidden_markers: &[&str],
+) -> Result<(), String> {
+    for marker in required_markers {
+        if !stdout.contains(marker) {
+            return Err(format!(
+                "Linked test suite '{label}' missing required marker '{marker}'."
+            ));
+        }
+    }
+    for marker in forbidden_markers {
+        if stdout.contains(marker) || stderr.contains(marker) {
+            return Err(format!(
+                "Linked test suite '{label}' emitted forbidden skip/fallback marker '{marker}'."
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn run_linked_e2e(repo_root: &Path) -> Result<(), String> {
+    run_cargo(
+        repo_root,
+        &["build", "--release", "--manifest-path", PQC_MANIFEST],
+        Some("-C lto=no -C embed-bitcode=no"),
+    )?;
+    let archive_name = if cfg!(windows) {
+        "srx_pqc_sys.lib"
+    } else {
+        "libsrx_pqc_sys.a"
+    };
+    let lib_dir = repo_root.join("crates/srx-pqc-sys/target/release");
+    let archive_path = lib_dir.join(archive_name);
+    if !archive_path.is_file() {
+        return Err(format!(
+            "Expected non-LTO static archive at '{}'.",
+            archive_path.display()
+        ));
+    }
+    let target_dir = repo_root.join("target/pqc-linked");
+
+    let (sandbox_out, sandbox_err) = run_linked_cargo_test(
+        repo_root,
+        &lib_dir,
+        &target_dir,
+        "srx-sandbox-sys live FFI seam",
+        &[
+            "-p",
+            "srx-sandbox-sys",
+            "--features",
+            "pqc-compsig",
+            "--lib",
+            "pqc::tests",
+            "--",
+            "--nocapture",
+        ],
+    )?;
+    verify_linked_e2e_output(
+        "srx-sandbox-sys live FFI seam",
+        &sandbox_out,
+        &sandbox_err,
+        &[
+            "live_archive_compsig_roundtrip_and_tamper_rejection ... ok",
+            "live_archive_mlkem768_and_xwing_combine_roundtrip ... ok",
+        ],
+        &[],
+    )?;
+
+    let (collab_out, collab_err) = run_linked_cargo_test(
+        repo_root,
+        &lib_dir,
+        &target_dir,
+        "srx-collab hybrid X-Wing DTN mailbox",
+        &[
+            "-p",
+            "srx-collab",
+            "--features",
+            "proximity-ble",
+            "--test",
+            "proximity_dtn",
+            "xwing_hybrid_proximity_mailbox_roundtrip_or_fail_closed",
+            "--",
+            "--exact",
+            "--nocapture",
+        ],
+    )?;
+    verify_linked_e2e_output(
+        "srx-collab hybrid X-Wing DTN mailbox",
+        &collab_out,
+        &collab_err,
+        &["xwing_hybrid_proximity_mailbox_roundtrip_or_fail_closed ... ok"],
+        &["expected fail-closed srx-pqc-sys error"],
+    )?;
+
+    let (cli_out, cli_err) = run_linked_cargo_test(
+        repo_root,
+        &lib_dir,
+        &target_dir,
+        "srx airgap_cli live G17.5 suite",
+        &["-p", "srx", "--test", "airgap_cli", "--", "--nocapture"],
+    )?;
+    verify_linked_e2e_output(
+        "srx airgap_cli live G17.5 suite",
+        &cli_out,
+        &cli_err,
+        &[
+            "bundle_live_g17_5_export_inspect_import_promote_and_tamper_rejection ... ok",
+            "bundle_export_live_g17_5_tainted_single_use_receipt_and_replay_rejection ... ok",
+        ],
+        &["skipping live G17.5"],
+    )?;
+
+    println!(
+        "OK: ADR-0010/ADR-0017 live-linked srx-pqc-sys E2E verified (srx-sandbox-sys FFI seam, srx-collab X-Wing DTN mailbox, srx airgap_cli G17.5 suite)."
     );
     Ok(())
 }
@@ -1350,6 +1514,49 @@ Contents of section .rodata:
         assert_eq!(parse_ct_scope(&["--all".to_owned()])?, CtScope::All);
         assert!(parse_ct_scope(&["--bogus".to_owned()]).is_err());
         assert!(parse_ct_scope(&["--track-a".to_owned(), "--track-b".to_owned()]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn verifies_linked_e2e_output_markers_and_rejects_silent_skips() -> Result<(), String> {
+        let ok_stdout = "test live_a ... ok\ntest live_b ... ok\n";
+        verify_linked_e2e_output(
+            "suite",
+            ok_stdout,
+            "",
+            &["live_a ... ok", "live_b ... ok"],
+            &["skipping live"],
+        )?;
+        assert!(
+            verify_linked_e2e_output(
+                "suite",
+                "test live_a ... ok\n",
+                "",
+                &["live_a ... ok", "live_b ... ok"],
+                &["skipping live"],
+            )
+            .is_err()
+        );
+        assert!(
+            verify_linked_e2e_output(
+                "suite",
+                "test live_a ... ok\nskipping live test\n",
+                "",
+                &["live_a ... ok"],
+                &["skipping live"],
+            )
+            .is_err()
+        );
+        assert!(
+            verify_linked_e2e_output(
+                "suite",
+                "test live_a ... ok\n",
+                "skipping live test\n",
+                &["live_a ... ok"],
+                &["skipping live"],
+            )
+            .is_err()
+        );
         Ok(())
     }
 }
