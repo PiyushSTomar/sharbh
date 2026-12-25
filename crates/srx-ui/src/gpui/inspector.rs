@@ -2,7 +2,9 @@
 
 use crate::antigravity::format_short_change_id;
 use crate::gpui::assets::{file_icon, icon, icon_id_styled, resolve_icon_id};
-use crate::gpui::tokens::{cedar_capsule, chrome_border, rgba8};
+use crate::gpui::tokens::{
+    cedar_capsule, chrome_border, morph_chip_radius_px, morph_chrome_bg, rgba8, zone1_accent_border,
+};
 use crate::gpui_app::{InspectorTab, SharbhDesktopView};
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
@@ -20,7 +22,7 @@ pub fn render_inspector(
     let theme_id = view.shell.theme_id();
     let spec = view.shell.active_theme();
     let chrome = spec.chrome();
-    let border = chrome_border(theme_id, chrome);
+    let intent = view.shell.active_effect_intent();
     let live = view.shell.live_state();
     let pending = live
         .pending_approval_count
@@ -45,7 +47,7 @@ pub fn render_inspector(
         .gap_1()
         .p_2()
         .border_b_1()
-        .border_color(rgba8(border));
+        .border_color(rgba8(zone1_accent_border(theme_id, chrome, intent)));
     for (tab, glyph, label) in tabs {
         let active = view.inspector_tab == tab;
         let show_cnt = tab == InspectorTab::Approvals && pending > 0;
@@ -63,7 +65,7 @@ pub fn render_inspector(
                 .gap_1()
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(morph_chip_radius_px(intent)))
                 .bg(rgba8(if active {
                     chrome.bg_selection
                 } else {
@@ -119,7 +121,7 @@ pub fn render_inspector(
         .w(px(view.inspector_width_px))
         .flex_shrink_0()
         .min_h_0()
-        .bg(rgba8(chrome.bg_recessed))
+        .bg(morph_chrome_bg(theme_id, spec, intent))
         .child(seg)
         .child(
             div()

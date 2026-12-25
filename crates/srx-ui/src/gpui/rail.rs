@@ -1,7 +1,9 @@
 //! Left worktree and collapsible file tree rail (`design/workbench.md`, `design/icons.md`).
 
 use crate::gpui::assets::{file_icon, icon};
-use crate::gpui::tokens::{chrome_border, rgba8};
+use crate::gpui::tokens::{
+    chrome_border, morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg, rgba8,
+};
 use crate::gpui_app::SharbhDesktopView;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
@@ -123,6 +125,7 @@ pub fn render_rail(
     let chrome = spec.chrome();
     let syn = spec.syntax();
     let border = chrome_border(theme_id, chrome);
+    let intent = view.shell.active_effect_intent();
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
     let selected_wt = view.selected_worktree.clone();
@@ -161,7 +164,7 @@ pub fn render_rail(
                     .gap_2()
                     .px_2()
                     .py_1()
-                    .rounded_md()
+                    .rounded(px(morph_card_radius_px(intent).min(8.0)))
                     .bg(rgba8(bg))
                     .when(is_sel, |el| {
                         el.border_l_2().border_color(rgba8(chrome.accent_primary))
@@ -226,7 +229,7 @@ pub fn render_rail(
                 .id(SharedString::from(format!("rail-filter-{label}")))
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(morph_chip_radius_px(intent)))
                 .bg(rgba8(if active {
                     chrome.bg_selection
                 } else {
@@ -542,7 +545,7 @@ pub fn render_rail(
         .w(px(view.rail_width_px))
         .flex_shrink_0()
         .min_h_0()
-        .bg(rgba8(chrome.bg_recessed))
+        .bg(morph_chrome_bg(theme_id, spec, intent))
         .child(scroll_body)
         .child(footer)
 }
