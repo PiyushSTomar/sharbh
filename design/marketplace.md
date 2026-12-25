@@ -20,9 +20,9 @@
 
 This document defines **Sharbh Marketplace** as **Layer 3** catalog discovery over **Layer 1** (`Sharbh Hub`, `hub.sharbh.dev`, `SharbhDev/hub`, [ADR-0014](../adr/0014-platforms.md)) and **Layer 2** (Unified Plugin Ecosystem, [plugins.md](./plugins.md), [ADR-0015](../adr/0015-plugin.md)).
 
-Layer 3 adds static web discovery at `hub.sharbh.dev/marketplace/` and dedicated Trinity origins (`market.sharbh.dev`, `hub.shulni.dev`, `market.shulni.dev`, `hub.prangri.dev`, `market.prangri.dev`), canonical browse coordinates, and in-memory catalog search over cached `Sharbh Hub` snapshots.
+Layer 3 adds static web discovery across the twelve-origin Trinity matrix (`sharbh.dev`, `shulni.dev`, `prangri.dev`, plus `hub.*`, `market.*`, and `app.*`), canonical browse coordinates, and in-memory catalog search over cached `Sharbh Hub` snapshots.
 
-This design keeps `v0.1.0` free of extra runtime work beyond [ADR-0015](../adr/0015-plugin.md). It preserves the frozen `44`-crate partition (`38 + 3 + 0 + 3 = 44`), the six-origin matrix in [platforms.md](./platforms.md), `AirgapLocal` defaults, and zero Sharbh billing or DRM custody.
+This design keeps `v0.1.0` free of extra runtime work beyond [ADR-0015](../adr/0015-plugin.md). It preserves the frozen `44`-crate partition (`38 + 3 + 0 + 3 = 44`), `AirgapLocal` defaults, and zero Sharbh billing or DRM custody.
 
 ### Phased Rollout Summary
 
@@ -66,7 +66,7 @@ See [plugins.md](./plugins.md) and [platforms.md](./platforms.md) for all remain
 | **Layering** | Layer 3 over [ADR-0014](../adr/0014-platforms.md) (`Sharbh Hub`) and [ADR-0015](../adr/0015-plugin.md) (`plugin.toml`, `plugins.lock`, `plugin_taps`, `plugin_revocations`). Zero new manifest, lockfile, or CLI namespace. |
 | **Repository Ownership** | Catalog metadata and static `hub.sharbh.dev/marketplace/` HTML generation live inside sibling repo `SharbhDev/hub` (submodule `hub`). `sharbh.dev` keeps one static link. |
 | **Coordinates and CLI** | Use `<tap_id>/<namespace>/<slug>@<version>`. Use `srx hub search` (in-memory over `< 2 MiB` snapshot) and copyable `srx plugin add`. |
-| **Static Web Limits** | `0 B JS`, `0 B WASM`, `connect-src 'none'`, `<= 100` rows per shard, `<= 120 KiB` gzip per page, and inline `<details id="<slug>">` with CSS `:target`. |
+| **Static Web Limits** | `0 B JS`, `0 B WASM`, `connect-src 'none'`, `form-action 'none'`, `font-src 'self'`, `<= 100` rows per shard, `<= 120 KiB` gzip per page, compact `.catalog-bar`, self-hosted WOFF 1.0 webfonts, and bounded `/p/<slug>/` detail pages. |
 | **Trust and Verification** | `srx-policy::hub` is the sole `DSSE`, `TUF`, revocation, witness age-gate, and base SPDX verifier (`is_allowed_hub_spdx`). Runtime `Quarantined` status stays separate from `HubTrustTier`. |
 | **Licensing and Scope** | Keep default `ADR-0014` permissive SPDX checks. Defer commercial vendor registries, proprietary licensing, dynamic policy packs, and billing past `v0.2.0`. |
 
@@ -77,7 +77,7 @@ See [plugins.md](./plugins.md) and [platforms.md](./platforms.md) for all remain
 `ADR-0014` defines the signed Hub wire format and `ADR-0015` defines local plugin runtime rules. Three Layer 3 catalog gaps remain:
 
 1. **No unified browse surface:** Users need a static web directory at `hub.sharbh.dev/marketplace/` and local `srx hub search` over cached snapshots without a hosted SaaS backend.
-2. **Static-site scale hazard:** Static Sharbh origins forbid JavaScript and WebAssembly. An unpaginated catalog breaks `120 KiB` gzip caps, and standalone per-pack HTML pages trigger the `20,000`-file Cloudflare Pages limit.
+2. **Static-site scale hazard:** Static Sharbh origins forbid JavaScript and WebAssembly. An unpaginated catalog breaks `120 KiB` gzip caps, and unbounded per-pack HTML pages risk the `20,000`-file Cloudflare Pages limit.
 3. **Unresolved Layer 1 and Layer 2 prerequisites:** Live codebase checks show four real gaps in `tar.rs`, `sbom.rs`, `HubArtifactClass`, and `hub_download.rs` that must be tracked before `v0.2.0` catalog rollout.
 
 ---
@@ -89,10 +89,10 @@ See [plugins.md](./plugins.md) and [platforms.md](./platforms.md) for all remain
 | Metric | Milestone | Target | Hard CI Gate |
 | :--- | :---: | :--- | :--- |
 | Runtime crate count | All | `44` (`38 + 3 + 0 + 3`) | Zero new runtime crates in workspace `Cargo.toml`. |
-| Web origin count | All | `6` ([platforms.md](./platforms.md)) | Static catalog stays at `hub.sharbh.dev/marketplace/`. |
+| Web origin count | All | `12` Trinity origins (`apex`, `hub`, `market`, `app` × `3` brands) | Static catalog stays outside `sharbh.dev/marketplace/`. |
 | Core crate isolation | All | `0` HTTP, TLS, or YAML edges | `cargo tree` forbids those edges in `srxd`, `srx-kernel`, `srx-store`, `srx-policy`, `srx-mcp`, and `srx-vcs`. |
 | `Zone 0` startup cost | All | `0` tokens on install | Operator-only `manual_only: true` default; `<= 8` inline stubs and `<= 600` tokens total. |
-| Static shard payload | `v0.2.0` | `0 B JS`, `0 B WASM`, `<= 120 KiB` gzip | `<= 100` rows per shard; `connect-src 'none'`; zero `<input type="search">` elements. |
+| Static shard payload | `v0.2.0` | `0 B JS`, `0 B WASM`, `<= 120 KiB` gzip | `<= 100` rows per shard; `connect-src 'none'`; `form-action 'none'`; `font-src 'self'`; zero `<input type="search">` elements. |
 | Trust snapshot size | `v0.2.0` | `< 2 MiB` (`StaticHubSnapshot`) | Display shards stay decoupled from signed snapshot envelopes. |
 | Declarative bundle limit | `v0.2.0` | `<= 4 MiB` | Enforced before archive unpack after `tar.rs` hardening completes. |
 | Extra SQLite tables | All | `0` beyond `ADR-0015` `v5` | Reuse `plugin_taps` and `plugin_revocations`. |
@@ -108,12 +108,12 @@ See [plugins.md](./plugins.md) and [platforms.md](./platforms.md) for all remain
 
 ## Non-Goals
 
-* Adding a seventh web origin or duplicating `Sharbh Hub` at `sharbh.dev/marketplace/`.
-* Creating a third repository (`sharbh-marketplace-index`) or editing `crates/srx-site` for Hub pages.
+* Duplicating `Sharbh Hub` at `sharbh.dev/marketplace/` or adding a third metadata repository (`sharbh-marketplace-index`).
+* Editing `crates/srx-site` to render Hub catalog pages.
 * Introducing parallel manifests, lockfiles, CLI verbs (`srx pack`, `srx registry`), or SQLite files (`srx-advisory.db`).
 * Adding dynamic per-plugin Cedar policy files or `forbid`-only overlay engines.
 * Hosting paid vendor billing, subscriptions, creator payouts, or DRM custody.
-* Serving `/marketplace/all/` or standalone per-pack HTML detail pages.
+* Serving `/marketplace/all/` or unbounded per-pack HTML trees that breach the `20,000`-file Cloudflare Pages limit.
 * Adding `wasmtime`, `.cwasm`, OCI Distribution v1.1, or offline Sigstore roots before `v0.4.0` (`FF-172`).
 
 ---
@@ -185,7 +185,9 @@ Layer 3 reuses existing workspace symbols and adds zero runtime crates.
 * **Coordinates and taps:** Every listing uses `<tap_id>/<namespace>/<slug>@<version>` over `ADR-0015` `plugin_taps.tap_id`. Only `UserGlobal` or root-owned `ConfigLayer::OrgMdm` (`FF-011`) can add taps. Repository configs cannot override taps.
 * **Canonical manifest reuse:** Listings reference `ADR-0015` `plugin.toml` (`schema_version = 1`, `[ext.<feature>]`) and `plugins.lock`. Author-signed manifests never contain `trust_tier` or override `manual_only`.
 * **Contribution facets:** Static browse filters mirror the nine `ADR-0015` contribution types (`Skill`, `Rule`, `Subagent`, `Hook`, `McpServer`, `UiSlot`, `Theme`, `Language`, and `WasmComponent`).
-* **Pagination and detail disclosure:** `SharbhDev/hub` generates paginated shards (`<= 100` rows, `<= 120 KiB` gzip, `0 B JS`, `0 B WASM`, `connect-src 'none'`). Each row folds details inline with `<details id="<slug>">` and CSS `:target`. This avoids `/marketplace/all/` and standalone per-pack HTML files.
+* **Catalog-first layout and filtering:** `hub.*`, `market.*`, shard pages, and `srx-web` `/marketplace` start with a compact `.catalog-bar` instead of a marketing hero. Index pages with `<= 48` items use slot-indexed pure-CSS `:has()` filters (`#flt-s0..15`, `data-fslot="0..15"`) over all items. Larger catalogs use a stratified `24`-card preview and direct shard links.
+* **Pagination and detail disclosure:** `SharbhDev/hub` emits paginated shards (`<= 100` rows, `<= 120 KiB` gzip, `0 B JS`, `0 B WASM`, `connect-src 'none'`, `form-action 'none'`, `font-src 'self'`). Shard rows close by default above three items (`AUTO_OPEN_SHARD_THRESHOLD = 3`). Bounded `/p/<slug>/` and `/marketplace/p/<slug>/` pages stay under the `20,000`-file Cloudflare Pages limit, while `/marketplace/all/` remains forbidden.
+* **Typography and digest copy:** All twelve Trinity origins self-host Apache-2.0 `Sharbh Mono Nerd Font` WOFF 1.0 webfonts (`<= 1.5 MiB` budget) with immutable cache headers. SHA-256 table cells use `.sha-cell` (`user-select: all`) so one click selects all 64 characters without JavaScript.
 * **Snapshot decoupling:** Display shard metadata lives separately from the `< 2 MiB` `StaticHubSnapshot`. The signed snapshot commits shard digests only so catalog growth does not hit `HUB_MAX_SNAPSHOT_BYTES` near `1,000` packs.
 * **Visibility rules:** Static shards mark `Yanked` rows with a warning badge and hide `Tombstone` takedowns from default browse pages (keeping signed records in `plugin_revocations`). Local `Quarantined` status appears only inside client surfaces, never as a publisher-assigned catalog tier.
 
@@ -208,7 +210,7 @@ The items below are prerequisites outside Layer 3. None are claimed as finished 
 | **Hosted SaaS registry (`registry.sharbh.dev`)** | Requires servers, accounts, and moderation queues before `v0.1.0`; conflicts with `AirgapLocal` and `0 B JS` static hosting. |
 | **Peer-to-peer `iroh` catalog** | Complicates enterprise mirror imports, static `hub.sharbh.dev` indexing, and monotonic revocation snapshots. |
 | **Third metadata repo (`sharbh-marketplace-index`) plus `srx-site`** | Duplicates `SharbhDev/hub` and pushes Hub routes into `srx-site`, which targets `sharbh.dev` and `GhPages` only. |
-| **`/marketplace/all/` plus per-pack HTML detail pages** | Breaches `<= 100`-row and `<= 120 KiB` gzip CI caps and triggers the `20,000`-file Cloudflare Pages limit. |
+| **`/marketplace/all/` plus unbounded per-pack HTML** | Breaches `<= 100`-row and `<= 120 KiB` gzip CI caps and risks the `20,000`-file Cloudflare Pages limit. |
 | **Dynamic `forbid`-only Cedar overlay packs** | Prevents `O(1)` SMT proofs required by `ADR-0015` and fails open when diagnostics drop a `forbid` rule (`specs/sandbox.md §3.2`). |
 
 ---

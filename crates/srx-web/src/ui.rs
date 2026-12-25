@@ -152,7 +152,7 @@ const BASE_APP_CSS: &str = r#"/* Sharbh Web Workspace (app.sharbh.dev) — 0 B J
   --info: #38BDF8; --info-soft: rgba(56,189,248,0.13);
   --shadow-card: 0 1px 0 rgba(255,255,255,0.04) inset, 0 12px 32px rgba(0,0,0,0.32);
   --font-sans: "SF Pro Display", "Segoe UI Variable", system-ui, -apple-system, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-mono: "Sharbh Mono Nerd Font", "Sharbh Symbols Nerd Font", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: light) {
   :root:has(#mode-auto:checked) {
@@ -237,6 +237,16 @@ body {
 .fam-dot--sharbh { background: linear-gradient(135deg, #07080B 50%, #D4AD84 50%); }
 .wrap { padding: 1.15rem 20px 3.5rem; }
 .hero { margin-bottom: 1rem; }
+.catalog-bar { display: flex; flex-direction: column; gap: 0.65rem; padding: 0.65rem 0 0.85rem; margin: 0 0 0.9rem; border-bottom: 1px solid var(--border); }
+.catalog-bar-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.45rem 1rem; }
+.catalog-bar-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.75rem; min-width: 0; }
+.catalog-bar h1 { margin: 0; font-size: clamp(1.3rem, 2.2vw, 1.65rem); line-height: 1.18; letter-spacing: -0.022em; color: var(--ink); display: inline-flex; align-items: center; gap: 0.45rem; }
+.catalog-sub { margin: 0; font-size: 0.86rem; color: var(--muted); }
+.catalog-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.36rem; }
+.catalog-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.55rem 0.85rem; }
+.catalog-filter-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin: 0; }
+.catalog-filter-form input[type="text"] { max-width: 220px; padding: 0.36rem 0.62rem; font-size: 0.8rem; }
+.sha-cell { display: inline-block; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; user-select: all; font-family: var(--font-mono); font-size: 0.78rem; }
 .hero-pair { max-width: 960px; margin: 2.2rem auto 1.4rem; text-align: center; }
 .hero-pair h1 { font-size: clamp(2rem, 4vw, 2.9rem); letter-spacing: -0.035em; margin: 0.6rem 0 0.55rem; line-height: 1.08; }
 .hero-pair p { max-width: 620px; margin: 0 auto 0.85rem; }
@@ -4624,26 +4634,65 @@ pub fn render_marketplace_page(
             )
         })
         .unwrap_or_default();
+    let mut meta_badges = format!(
+        "<span class=\"badge badge-ok\">READ-ONLY</span><span class=\"badge badge-info\">0 B JS</span><span class=\"badge\">{}</span>",
+        html_escape(&format!("{egress:?}")),
+    );
+    let mut shard_pills = String::new();
+    if let Some(cat) = page {
+        meta_badges.push_str(&format!(
+            "<span class=\"badge badge-info\">snapshot v{}</span>\
+<span class=\"badge\">crl epoch {}</span>\
+<span class=\"badge\">tap {}</span>\
+<span class=\"badge\">{} matched</span>\
+<span class=\"badge\">{}</span>",
+            cat.snapshot_version,
+            cat.revocation_epoch,
+            html_escape(&cat.tap),
+            cat.total_matched,
+            html_escape(&cat.source),
+        ));
+        if !cat.shards.is_empty() {
+            shard_pills.push_str("<div class=\"pills\" aria-label=\"Display shards\">");
+            shard_pills
+                .push_str("<a class=\"badge\" href=\"/marketplace\">All Verified Manifests</a>");
+            for shard in &cat.shards {
+                let active_cls = if active_shard == Some(shard.shard_id.as_str()) {
+                    "badge badge-ok"
+                } else {
+                    "badge"
+                };
+                shard_pills.push_str(&format!(
+                    "<a class=\"{active_cls}\" href=\"/marketplace?shard={}\">{} ({} · p{})</a>",
+                    html_escape(&shard.shard_id),
+                    html_escape(&shard.shard_id),
+                    html_escape(&shard.facet),
+                    shard.page,
+                ));
+            }
+            shard_pills.push_str("</div>");
+        }
+    }
+
     let mut body = format!(
-        "<section class=\"hero\">\n\
-<div class=\"pills\"><span class=\"badge badge-ok\">READ-ONLY</span><span class=\"badge badge-info\">0 B JS</span><span class=\"badge\">{}</span></div>\n\
-<h1>{ic_pkg} Sharbh Marketplace</h1>\n\
-<p>Verified offline catalog browse over cached Sharbh Hub snapshots and digest-committed display shards.</p>\n\
-</section>\n\
-<section class=\"card\">\n\
-<form method=\"get\" action=\"/marketplace\">\n\
+        "<header class=\"catalog-bar\">\n\
+<div class=\"catalog-bar-top\">\
+<div class=\"catalog-bar-title\"><h1>{ic_pkg} Sharbh Marketplace</h1><p class=\"catalog-sub\">Verified offline catalog over cached Hub snapshots and display shards.</p></div>\
+<div class=\"catalog-meta\">{meta_badges}</div>\
+</div>\n\
+<div class=\"catalog-controls\">\
+<form class=\"catalog-filter-form\" method=\"get\" action=\"/marketplace\">\
 {shard_input}\
-<div class=\"btn-row\">\
 <label class=\"sr-only\" for=\"market-q\">Query</label>\
-<input id=\"market-q\" type=\"text\" name=\"q\" value=\"{}\" placeholder=\"Filter by id, class, version, or SPDX\">\
+<input id=\"market-q\" type=\"text\" name=\"q\" value=\"{}\" placeholder=\"Filter id, class, or SPDX\">\
 <label class=\"sr-only\" for=\"market-class\">Class</label>\
 <input id=\"market-class\" type=\"text\" name=\"class\" value=\"{}\" placeholder=\"Class (e.g. skill)\">\
 <button class=\"btn btn-primary\" type=\"submit\">Filter</button>\
 <a class=\"btn\" href=\"/marketplace\">Reset</a>\
+</form>\
+{shard_pills}\
 </div>\n\
-</form>\n\
-</section>\n",
-        html_escape(&format!("{egress:?}")),
+</header>\n",
         html_escape(query),
         html_escape(class_filter),
     );
@@ -4661,43 +4710,6 @@ pub fn render_marketplace_page(
         );
         return page_shell("Marketplace", egress, &body);
     };
-
-    body.push_str(&format!(
-        "<section class=\"card card-spacer\">\n\
-<div class=\"pills\">\
-<span class=\"badge badge-info\">snapshot v{}</span>\
-<span class=\"badge\">crl epoch {}</span>\
-<span class=\"badge\">tap {}</span>\
-<span class=\"badge\">{} matched</span>\
-<span class=\"badge\">{}</span>\
-</div>\n",
-        cat.snapshot_version,
-        cat.revocation_epoch,
-        html_escape(&cat.tap),
-        cat.total_matched,
-        html_escape(&cat.source),
-    ));
-
-    if !cat.shards.is_empty() {
-        body.push_str("<div class=\"pills\" aria-label=\"Display shards\">");
-        body.push_str("<a class=\"badge\" href=\"/marketplace\">All Verified Manifests</a>");
-        for shard in &cat.shards {
-            let active_cls = if active_shard == Some(shard.shard_id.as_str()) {
-                "badge badge-ok"
-            } else {
-                "badge"
-            };
-            body.push_str(&format!(
-                "<a class=\"{active_cls}\" href=\"/marketplace?shard={}\">{} ({} · p{})</a>",
-                html_escape(&shard.shard_id),
-                html_escape(&shard.shard_id),
-                html_escape(&shard.facet),
-                shard.page,
-            ));
-        }
-        body.push_str("</div>\n");
-    }
-    body.push_str("</section>\n");
 
     if cat.rows.is_empty() {
         body.push_str(
@@ -4740,7 +4752,7 @@ pub fn render_marketplace_page(
 <dt>version</dt><dd>{}</dd>\
 <dt>license_spdx</dt><dd>{}</dd>\
 <dt>byte_size</dt><dd>{}</dd>\
-<dt>sha256</dt><dd><code>{}</code></dd>\
+<dt>sha256</dt><dd><code class=\"sha-cell\" title=\"{}\">{}</code></dd>\
 </dl>\n\
 {install_html}\
 </details>\n",
@@ -4754,6 +4766,7 @@ pub fn render_marketplace_page(
                 html_escape(&row.version),
                 html_escape(&row.license_spdx),
                 row.byte_size,
+                html_escape(&row.sha256),
                 html_escape(&row.sha256),
             ));
         }

@@ -699,7 +699,7 @@ fn marketplace_html_escapes_xss_strips_bidi_and_preserves_security_headers() {
 
     let state_dir = temp_dir("html");
     write_signed_cache(&state_dir, now_secs() + 3600, true);
-    let (addr, handle) = spawn_server(state_dir.clone(), 1);
+    let (addr, handle) = spawn_server(state_dir.clone(), 2);
 
     let (st, head, body) = send_http(
         addr,
@@ -711,6 +711,24 @@ fn marketplace_html_escapes_xss_strips_bidi_and_preserves_security_headers() {
     assert!(head.contains("Cross-Origin-Opener-Policy: same-origin"));
     assert!(head.contains("Cross-Origin-Embedder-Policy: require-corp"));
     assert!(head.contains(&format!("Content-Security-Policy: {DOCUMENT_CSP}")));
+    assert!(body.contains("class=\"catalog-bar\""));
+    assert!(!body.contains("<section class=\"hero\">"));
+    assert!(body.contains("class=\"sha-cell\""));
+    let (st_css, _, css_body) = send_http(
+        addr,
+        &format!("GET /assets/app.css HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"),
+    );
+    assert_eq!(st_css, 200);
+    assert!(css_body.contains("Sharbh Mono Nerd Font"));
+    assert!(css_body.contains(".catalog-bar"));
+    assert!(css_body.contains(".sha-cell"));
+    let bar_pos = body
+        .find("class=\"catalog-bar\"")
+        .unwrap_or_else(|| panic!("missing catalog-bar"));
+    let row_pos = body
+        .find("<details class=\"card\" id=\"pkg-")
+        .unwrap_or_else(|| panic!("missing catalog row"));
+    assert!(bar_pos < row_pos, "catalog-bar must precede catalog rows");
     assert!(body.contains("<details class=\"card\" id=\"pkg-"));
     assert!(body.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     assert!(!body.contains("<script"));
