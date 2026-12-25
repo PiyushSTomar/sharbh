@@ -17,22 +17,60 @@ pub const DEFAULT_RO_MAX_GLOB_RESULTS: usize = 500;
 pub const DEFAULT_RO_MAX_GREP_MATCHES: usize = 200;
 /// Default maximum directory recursion depth for workspace walks.
 pub const DEFAULT_RO_MAX_WALK_DEPTH: usize = 32;
+/// Hard ceiling on bytes returned by [`read_file_ro`] or scanned per file in [`grep_search_ro`] (`1 MiB`).
+pub const HARD_MAX_RO_READ_BYTES: u64 = 1024 * 1024;
+/// Hard ceiling on entries returned by [`list_dir_ro`].
+pub const HARD_MAX_RO_LIST_ENTRIES: usize = 2_000;
+/// Hard ceiling on paths returned by [`glob_files_ro`].
+pub const HARD_MAX_RO_GLOB_RESULTS: usize = 2_000;
+/// Hard ceiling on matches returned by [`grep_search_ro`].
+pub const HARD_MAX_RO_GREP_MATCHES: usize = 1_000;
+/// Hard ceiling on regular files collected during a workspace walk.
+pub const MAX_RO_WALK_FILES: usize = 20_000;
+/// Hard ceiling on directories visited during a workspace walk.
+pub const MAX_RO_WALK_DIRS: usize = 4_000;
+/// Hard ceiling on glob pattern length in UTF-8 bytes.
+pub const MAX_GLOB_PATTERN_BYTES: usize = 512;
+/// Hard ceiling on grep literal query length in UTF-8 bytes.
+pub const MAX_GREP_QUERY_BYTES: usize = 1_024;
+/// Hard ceiling on UTF-8 bytes returned for a single matched grep line.
+pub const MAX_GREP_LINE_BYTES: usize = 4_096;
 
 const DENIED_EXACT_NAMES: &[&str] = &[
     ".env",
+    ".envrc",
     ".git",
     ".ssh",
     ".aws",
+    ".azure",
+    ".gcp",
     ".gnupg",
     ".kube",
+    ".docker",
+    ".srx",
+    ".claude",
+    ".codex",
+    ".gemini",
+    ".pgpass",
+    ".my.cnf",
+    ".vault-token",
+    ".htpasswd",
+    ".secret",
+    ".secrets",
     "id_rsa",
+    "id_dsa",
     "id_ed25519",
     "id_ecdsa",
+    "id_xmss",
+    "authorized_keys",
+    "known_hosts",
     ".netrc",
     ".npmrc",
     ".pypirc",
     "credentials",
     "credentials.json",
+    "service-account.json",
+    "application_default_credentials.json",
 ];
 
 const DENIED_EXTENSIONS: &[&str] = &[
@@ -52,11 +90,21 @@ pub fn is_denied_ro_path(rel_path: &str) -> bool {
         if raw_seg.is_empty() || raw_seg == "." {
             continue;
         }
-        let seg = raw_seg.to_ascii_lowercase();
+        if raw_seg.chars().all(|c| c == '.' || c == ' ') {
+            return true;
+        }
+        let seg = raw_seg.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+        if seg.is_empty() {
+            return true;
+        }
         if DENIED_EXACT_NAMES.contains(&seg.as_str()) {
             return true;
         }
-        if seg.starts_with(".env.") || seg.starts_with("secrets.") {
+        if seg.starts_with(".env.")
+            || seg.starts_with("secrets.")
+            || seg.ends_with(".env")
+            || seg.ends_with(".secrets")
+        {
             return true;
         }
         if DENIED_EXTENSIONS.iter().any(|ext| seg.ends_with(ext)) {
@@ -134,7 +182,7 @@ pub fn read_file_ro(
             "sensitive read-only path denied: {rel_path}"
         )));
     }
-    let cap = max_bytes.max(1);
+    let cap = max_bytes.clamp(1, HARD_MAX_RO_READ_BYTES);
     let mut bytes = NativeFs.read_capped_under(root, &norm, cap.saturating_add(1))?;
     let truncated = bytes.len() as u64 > cap;
     if truncated {
@@ -179,7 +227,7 @@ pub fn list_dir_ro(
     let dir = resolve_existing_dir(root, &parts)?;
     let rd = std::fs::read_dir(&dir)
         .map_err(|e| SysError::Io(format!("read_dir {}: {e}", dir.display())))?;
-    let cap = max_entries.max(1);
+    let cap = max_entries.clamp(1, HARD_MAX_RO_LIST_ENTRIES);
     let mut out = Vec::new();
     for entry in rd {
         let entry = entry.map_err(|e| SysError::Io(format!("dir entry: {e}")))?;
@@ -208,6 +256,7 @@ pub fn list_dir_ro(
 
 fn validate_glob_pattern(pattern: &str) -> Result<(), SysError> {
     if pattern.is_empty()
+        || pattern.len() > MAX_GLOB_PATTERN_BYTES
         || pattern.contains('\0')
         || pattern.contains("..")
         || pattern.contains(':')
@@ -267,17 +316,15 @@ fn tokenize_glob(pattern: &str) -> Vec<GlobTok> {
     toks
 }
 
-/// Pure-Rust O(|pattern| * |text|) glob matcher supporting `*`, `**`, `**/`, and `?`.
-fn glob_match(pattern: &str, text: &str) -> bool {
-    let toks = tokenize_glob(pattern);
+/// Pure-Rust O(|pattern| * |text|) glob matcher over pre-tokenized patterns.
+fn glob_match_tokens(toks: &[GlobTok], text: &str) -> bool {
     let chars: Vec<char> = text.chars().collect();
-    let m = toks.len();
     let n = chars.len();
     // `dp[i][j]` = `toks[0..i]` matches `chars[0..j]`.
     let mut prev = vec![false; n + 1];
     prev[0] = true;
 
-    for tok in toks {
+    for &tok in toks {
         let mut curr = vec![false; n + 1];
         match tok {
             GlobTok::DoubleStarSlash => {
@@ -328,7 +375,6 @@ fn glob_match(pattern: &str, text: &str) -> bool {
         }
         prev = curr;
     }
-    let _ = m;
     prev[n]
 }
 
@@ -339,8 +385,13 @@ fn collect_regular_files(
     max_depth: usize,
 ) -> Result<Vec<String>, SysError> {
     let mut files = Vec::new();
+    let mut visited_dirs = 0usize;
     let mut stack = vec![(start_dir.to_path_buf(), start_rel.to_owned(), 0usize)];
     while let Some((dir, rel_prefix, depth)) = stack.pop() {
+        if visited_dirs >= MAX_RO_WALK_DIRS || files.len() >= MAX_RO_WALK_FILES {
+            break;
+        }
+        visited_dirs = visited_dirs.saturating_add(1);
         let rd = match std::fs::read_dir(&dir) {
             Ok(r) => r,
             Err(_) => continue,
@@ -367,17 +418,31 @@ fn collect_regular_files(
         children.sort_by(|a, b| a.1.cmp(&b.1));
         for (path, child_rel, is_dir, is_file) in children.into_iter().rev() {
             if is_dir {
-                if depth < max_depth {
+                if depth < max_depth && visited_dirs + stack.len() < MAX_RO_WALK_DIRS {
                     stack.push((path, child_rel, depth + 1));
                 }
             } else if is_file {
                 files.push(child_rel);
+                if files.len() >= MAX_RO_WALK_FILES {
+                    break;
+                }
             }
         }
     }
     let _ = root;
     files.sort();
     Ok(files)
+}
+
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
 }
 
 /// Finds regular files strictly beneath `root` matching `pattern` (`*`, `**`, `?`).
@@ -388,11 +453,12 @@ pub fn glob_files_ro(
 ) -> Result<Vec<String>, SysError> {
     validate_glob_pattern(pattern)?;
     let norm_pat = pattern.replace('\\', "/");
+    let toks = tokenize_glob(&norm_pat);
     let files = collect_regular_files(root, root.as_path(), "", DEFAULT_RO_MAX_WALK_DEPTH)?;
-    let cap = max_results.max(1);
+    let cap = max_results.clamp(1, HARD_MAX_RO_GLOB_RESULTS);
     let mut out = Vec::new();
     for rel in files {
-        if glob_match(&norm_pat, &rel) {
+        if glob_match_tokens(&toks, &rel) {
             out.push(rel);
             if out.len() >= cap {
                 break;
@@ -413,12 +479,18 @@ pub fn grep_search_ro(
     if query.is_empty() {
         return Err(SysError::Io("grep query must not be empty".to_owned()));
     }
+    if query.len() > MAX_GREP_QUERY_BYTES || query.contains('\0') {
+        return Err(SysError::PathTraversal(
+            "invalid grep query length or NUL byte".to_owned(),
+        ));
+    }
     let parts = validate_rel_allow_dot(rel_path.unwrap_or("."))?;
     let targets = if parts.is_empty() {
         collect_regular_files(root, root.as_path(), "", DEFAULT_RO_MAX_WALK_DEPTH)?
     } else {
         let joined = parts.join("/");
-        let candidate = root.as_path().join(&joined);
+        let parent_dir = resolve_existing_dir(root, &parts[..parts.len() - 1])?;
+        let candidate = parent_dir.join(&parts[parts.len() - 1]);
         let meta = std::fs::symlink_metadata(&candidate)
             .map_err(|e| SysError::Io(format!("stat {joined}: {e}")))?;
         if meta.file_type().is_symlink() {
@@ -429,15 +501,14 @@ pub fn grep_search_ro(
         if meta.file_type().is_file() {
             vec![joined]
         } else if meta.file_type().is_dir() {
-            let dir = resolve_existing_dir(root, &parts)?;
-            collect_regular_files(root, &dir, &joined, DEFAULT_RO_MAX_WALK_DEPTH)?
+            collect_regular_files(root, &candidate, &joined, DEFAULT_RO_MAX_WALK_DEPTH)?
         } else {
             return Ok(Vec::new());
         }
     };
 
-    let cap = max_matches.max(1);
-    let file_cap = max_file_bytes.max(1);
+    let cap = max_matches.clamp(1, HARD_MAX_RO_GREP_MATCHES);
+    let file_cap = max_file_bytes.clamp(1, HARD_MAX_RO_READ_BYTES);
     let mut matches = Vec::new();
     for rel in targets {
         if is_denied_ro_path(&rel) {
@@ -455,7 +526,7 @@ pub fn grep_search_ro(
                 matches.push(GrepMatchRo {
                     rel_path: rel.clone(),
                     line_no: idx + 1,
-                    line: line.to_owned(),
+                    line: truncate_utf8_bytes(line, MAX_GREP_LINE_BYTES).to_owned(),
                 });
                 if matches.len() >= cap {
                     return Ok(matches);
@@ -572,7 +643,50 @@ mod tests {
                 .is_empty()
         );
 
+        let dir_link = root_dir.join("sub");
+        std::os::unix::fs::symlink(&outside, &dir_link)
+            .unwrap_or_else(|e| panic!("symlink dir: {e}"));
+        assert!(matches!(
+            grep_search_ro(&root, "needle", Some("sub/outside.txt"), 10, 1024),
+            Err(SysError::PathTraversal(_))
+        ));
+
         let _ = fs::remove_dir_all(&root_dir);
         let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn hardens_trailing_dots_extra_secrets_and_grep_glob_caps() {
+        for bad in [
+            ".env.",
+            "certs/server.pem.",
+            "prod.env",
+            ".srx/.identity-admin.seed",
+            ".docker/config.json",
+            "service-account.json",
+            "...",
+        ] {
+            assert!(is_denied_ro_path(bad), "expected denied: {bad}");
+        }
+
+        let root_dir = temp_root();
+        let long_line = format!("needle {}", "x".repeat(MAX_GREP_LINE_BYTES + 512));
+        fs::write(root_dir.join("long.txt"), long_line)
+            .unwrap_or_else(|e| panic!("write long.txt: {e}"));
+        let root = ConfinedDir::open(&root_dir).unwrap_or_else(|e| panic!("open root: {e}"));
+
+        let oversized_glob = "a".repeat(MAX_GLOB_PATTERN_BYTES + 1);
+        assert!(glob_files_ro(&root, &oversized_glob, 10).is_err());
+
+        let oversized_query = "q".repeat(MAX_GREP_QUERY_BYTES + 1);
+        assert!(grep_search_ro(&root, &oversized_query, None, 10, 1024).is_err());
+        assert!(grep_search_ro(&root, "a\0b", None, 10, 1024).is_err());
+
+        let hits = grep_search_ro(&root, "needle", Some("long.txt"), 10, 64 * 1024)
+            .unwrap_or_else(|e| panic!("grep long: {e}"));
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].line.len() <= MAX_GREP_LINE_BYTES);
+
+        let _ = fs::remove_dir_all(&root_dir);
     }
 }
