@@ -2529,6 +2529,16 @@ mod unix {
         Ok(snap)
     }
 
+    pub fn delta_record_op(
+        state_dir: &Path,
+        req: &srx_proto::DeltaRecordOpReq,
+    ) -> Result<srx_proto::DeltaRecordOpResp, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid delta record JSON: {e}")))?;
+        call_json(&mut client, srx_proto::CMD_DELTA_RECORD_OP, &body)
+    }
+
     pub fn delta_fork(
         state_dir: &Path,
         req: &srx_proto::DeltaForkReq,
@@ -2962,6 +2972,23 @@ pub fn fetch_daemon_delta_snapshot(
     #[cfg(not(unix))]
     {
         let _ = state_dir;
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+pub fn record_daemon_delta_op(
+    state_dir: &Path,
+    req: &srx_proto::DeltaRecordOpReq,
+) -> Result<srx_proto::DeltaRecordOpResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::delta_record_op(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
         Err(WebError::Forbidden(
             "Local Unix IPC unavailable on this target.".to_owned(),
         ))

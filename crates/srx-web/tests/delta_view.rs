@@ -44,7 +44,7 @@ fn web_delta_route_is_read_only_strict_csp_and_loads_passive_zed_settings()
     let addr = server.local_addr();
     let srv = Arc::clone(&server);
     let handle = thread::spawn(move || {
-        for _ in 0..9 {
+        for _ in 0..11 {
             let _ = srv.serve_once();
         }
     });
@@ -128,6 +128,26 @@ fn web_delta_route_is_read_only_strict_csp_and_loads_passive_zed_settings()
     assert_eq!(bad_status, 200);
     assert!(bad_text.contains("Invalid blame target"));
     assert!(!bad_text.contains("/etc/passwd"));
+
+    let (thread_status, thread_text) = send_http(
+        addr,
+        &format!(
+            "GET /delta/thread?thread=thread-main HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+        ),
+    )?;
+    assert_eq!(thread_status, 200);
+    assert!(thread_text.contains("Thread filter:"));
+    assert!(thread_text.contains("thread-main"));
+    assert!(!thread_text.contains("<script"));
+    assert!(!thread_text.contains("style=\""));
+
+    let (api_record_status, _) = send_http(
+        addr,
+        &format!(
+            "POST /api/v1/daemon/delta/record HTTP/1.1\r\nHost: {addr}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+        ),
+    )?;
+    assert_eq!(api_record_status, 401);
 
     let _ = handle.join();
     let _ = fs::remove_dir_all(&root);

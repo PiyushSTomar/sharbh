@@ -185,7 +185,14 @@ mod unix_delta_cli_live_tests {
             .unwrap_or_else(|| panic!("missing worktree id"))
             .to_owned();
 
-        let sw_out = run_srx(&["delta", "switch", &wt_id, "--state-dir", &state_str, "--json"]);
+        let sw_out = run_srx(&[
+            "delta",
+            "switch",
+            &wt_id,
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
         assert!(sw_out.status.success());
 
         let add_out = run_srx(&[
@@ -225,16 +232,58 @@ mod unix_delta_cli_live_tests {
             serde_json::from_slice(&res_out.stdout).unwrap_or_else(|e| panic!("resolve json: {e}"));
         assert_eq!(res_json["resolved"], true);
 
-        let rew_out = run_srx(&[
+        let audit_zed_out = run_srx(&["zed", "audit", &root_or_work(&work_dir), "--json"]);
+        assert!(
+            audit_zed_out.status.success(),
+            "zed audit stderr: {}",
+            String::from_utf8_lossy(&audit_zed_out.stderr)
+        );
+        let audit_zed_json: serde_json::Value = serde_json::from_slice(&audit_zed_out.stdout)
+            .unwrap_or_else(|e| panic!("zed audit json: {e}"));
+        assert_eq!(audit_zed_json["ok"], true);
+
+        let rec_out = run_srx(&[
             "delta",
-            "rewind",
+            "record",
+            "src/lib.rs",
+            "4",
+            "6",
+            "Recorded CLI op",
+            "--worktree-id",
             &wt_id,
-            "0",
             "--state-dir",
             &state_str,
             "--json",
         ]);
-        assert!(rew_out.status.success());
+        assert!(
+            rec_out.status.success(),
+            "record stderr: {}",
+            String::from_utf8_lossy(&rec_out.stderr)
+        );
+        let rec_json: serde_json::Value =
+            serde_json::from_slice(&rec_out.stdout).unwrap_or_else(|e| panic!("record json: {e}"));
+        assert_eq!(rec_json["op_id"], 1);
+
+        let wts_out = run_srx(&["delta", "worktrees", "--state-dir", &state_str, "--json"]);
+        assert!(wts_out.status.success());
+        let wts_json: serde_json::Value = serde_json::from_slice(&wts_out.stdout)
+            .unwrap_or_else(|e| panic!("worktrees json: {e}"));
+        assert_eq!(wts_json.as_array().map(Vec::len), Some(2));
+
+        let cmts_out = run_srx(&[
+            "delta",
+            "comments",
+            "--all",
+            "--thread-id",
+            "thread-main",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(cmts_out.status.success());
+        let cmts_json: serde_json::Value = serde_json::from_slice(&cmts_out.stdout)
+            .unwrap_or_else(|e| panic!("comments json: {e}"));
+        assert_eq!(cmts_json.as_array().map(Vec::len), Some(1));
 
         let blame_out = run_srx(&[
             "delta",
@@ -246,6 +295,20 @@ mod unix_delta_cli_live_tests {
             "--json",
         ]);
         assert!(blame_out.status.success());
+        let blame_json: serde_json::Value =
+            serde_json::from_slice(&blame_out.stdout).unwrap_or_else(|e| panic!("blame json: {e}"));
+        assert_eq!(blame_json["op"]["op_id"], 1);
+
+        let rew_out = run_srx(&[
+            "delta",
+            "rewind",
+            &wt_id,
+            "0",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(rew_out.status.success());
 
         // Restart srxd and verify delta_state.json survived intact.
         drop(_daemon);
@@ -261,9 +324,14 @@ mod unix_delta_cli_live_tests {
             serde_json::from_slice(&st2.stdout).unwrap_or_else(|e| panic!("status2 json: {e}"));
         assert_eq!(st2_json["active_worktree_id"], wt_id);
         assert_eq!(st2_json["worktrees"].as_array().map(Vec::len), Some(2));
+        assert_eq!(st2_json["ops"].as_array().map(Vec::len), Some(1));
         assert_eq!(st2_json["comments"].as_array().map(Vec::len), Some(1));
 
         let _ = std::fs::remove_dir_all(&state_dir);
         let _ = std::fs::remove_dir_all(&work_dir);
+    }
+
+    fn root_or_work(dir: &Path) -> String {
+        dir.to_string_lossy().into_owned()
     }
 }

@@ -4983,6 +4983,7 @@ pub struct DeltaWebSummary {
     pub worktree_count: usize,
     pub op_count: usize,
     pub worktrees: Vec<String>,
+    pub selected_thread: Option<String>,
     pub selected_worktree: Option<String>,
     pub blame_result: Option<String>,
     pub recent_ops: Vec<String>,
@@ -5043,6 +5044,14 @@ pub fn render_delta_thread_page(egress: EgressTier, summary: &DeltaWebSummary) -
         }
         format!("<ul>{}</ul>", items.join(""))
     };
+    let thread_filter_html = if let Some(ref tid) = summary.selected_thread {
+        format!(
+            "<p><span class=\"badge badge-info\">Thread filter: <code>{}</code></span> <a href=\"/delta\">All threads</a></p>",
+            html_escape(tid)
+        )
+    } else {
+        String::new()
+    };
     let blame_html = if let Some(ref res) = summary.blame_result {
         format!("<p><code>{}</code></p>", html_escape(res))
     } else {
@@ -5076,6 +5085,7 @@ pub fn render_delta_thread_page(egress: EgressTier, summary: &DeltaWebSummary) -
 <section class=\"card\">\n\
 <h1>{} — Delta Thread &amp; Zed Workspace View</h1>\n\
 <p>{settings_badge} {daemon_badge}</p>\n\
+{thread_filter_html}\n\
 <dl class=\"kv\">\
 <dt>thread_id</dt><dd><code>{}</code></dd>\
 <dt>active_worktree</dt><dd><code>{}</code></dd>\

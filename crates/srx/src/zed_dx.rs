@@ -11,10 +11,10 @@ use srx_kit::{
     import_zed_snippets_jsonc, import_zed_theme_jsonc,
 };
 use srx_proto::{
-    CMD_DELTA_BLAME, CMD_DELTA_COMMENT, CMD_DELTA_REWIND, CMD_DELTA_SNAPSHOT,
+    CMD_DELTA_BLAME, CMD_DELTA_COMMENT, CMD_DELTA_RECORD_OP, CMD_DELTA_REWIND, CMD_DELTA_SNAPSHOT,
     CMD_DELTA_WORKTREE_FORK, CMD_DELTA_WORKTREE_SWITCH, DeltaBlameReq, DeltaBlameResp,
-    DeltaCommentDto, DeltaCommentReq, DeltaForkReq, DeltaRewindReq, DeltaSnapshotResp,
-    DeltaSwitchReq, DeltaWorktreeDto, SocketPlane,
+    DeltaCommentDto, DeltaCommentReq, DeltaForkReq, DeltaRecordOpReq, DeltaRecordOpResp,
+    DeltaRewindReq, DeltaSnapshotResp, DeltaSwitchReq, DeltaWorktreeDto, SocketPlane,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,6 +32,14 @@ pub enum ZedCommand {
         /// Config scope (`workspace` or `user`).
         #[arg(long, default_value = "workspace")]
         scope: String,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Audit a `.zed/` directory for unsafe settings, env vars, or cloud endpoints.
+    Audit {
+        /// Workspace root or `.zed` directory path.
+        dir: PathBuf,
         /// Emit machine-readable JSON output.
         #[arg(long)]
         json: bool,
@@ -118,6 +126,49 @@ pub enum DeltaCommand {
     Comment {
         #[command(subcommand)]
         action: DeltaCommentCommand,
+    },
+    /// Record one immutable causal provenance operation inside `srxd`.
+    Record {
+        file: String,
+        start_line: usize,
+        end_line: usize,
+        summary: String,
+        #[arg(long, default_value = "agent")]
+        author_kind: String,
+        #[arg(long, default_value = "cli")]
+        author: String,
+        #[arg(long)]
+        acp_source: Option<String>,
+        #[arg(long, default_value = "thread-main")]
+        thread_id: String,
+        #[arg(long, default_value = "vwt-main")]
+        worktree_id: String,
+        #[arg(long, default_value_t = 0)]
+        line_delta: isize,
+        #[arg(long, default_value = "")]
+        prompt: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List virtual worktrees tracked by `srxd`.
+    Worktrees {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List line-anchored review comments tracked by `srxd`.
+    Comments {
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        thread_id: Option<String>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -365,7 +416,47 @@ pub fn run_zed(cmd: ZedCommand) -> i32 {
             }
             0
         }
+        ZedCommand::Audit { dir, json } => run_delta_audit(&dir, json),
     }
+}
+
+fn run_delta_audit(dir: &Path, json: bool) -> i32 {
+    let base = resolve_zed_dir(dir);
+    let scanned = match scan_zed_dir(&base, SettingScope::Workspace) {
+        Ok(r) => r,
+        Err(err) => {
+            eprintln!("ERROR: {err}");
+            return 1;
+        }
+    };
+    let report = DeltaAuditReport {
+        base_dir: scanned.base_dir,
+        ok: scanned.ignored_unsafe_keys.is_empty(),
+        files_scanned: scanned.files_loaded.len(),
+        unsafe_keys: scanned.ignored_unsafe_keys,
+    };
+    if json {
+        match serde_json::to_string_pretty(&report) {
+            Ok(s) => println!("{s}"),
+            Err(e) => {
+                eprintln!("ERROR: failed to serialize audit report: {e}");
+                return 1;
+            }
+        }
+    } else if report.ok {
+        println!(
+            "OK: {} file(s) scanned in {} — zero unsafe keys or cloud endpoints.",
+            report.files_scanned, report.base_dir
+        );
+    } else {
+        println!(
+            "WARN: {} unsafe key(s) detected in {}: {}",
+            report.unsafe_keys.len(),
+            report.base_dir,
+            report.unsafe_keys.join(", ")
+        );
+    }
+    0
 }
 
 /// Executes `srx delta ...` subcommands.
@@ -394,44 +485,7 @@ pub fn run_delta(cmd: DeltaCommand) -> i32 {
                 1
             }
         },
-        DeltaCommand::Audit { dir, json } => {
-            let base = resolve_zed_dir(&dir);
-            let scanned = match scan_zed_dir(&base, SettingScope::Workspace) {
-                Ok(r) => r,
-                Err(err) => {
-                    eprintln!("ERROR: {err}");
-                    return 1;
-                }
-            };
-            let report = DeltaAuditReport {
-                base_dir: scanned.base_dir,
-                ok: scanned.ignored_unsafe_keys.is_empty(),
-                files_scanned: scanned.files_loaded.len(),
-                unsafe_keys: scanned.ignored_unsafe_keys,
-            };
-            if json {
-                match serde_json::to_string_pretty(&report) {
-                    Ok(s) => println!("{s}"),
-                    Err(e) => {
-                        eprintln!("ERROR: failed to serialize audit report: {e}");
-                        return 1;
-                    }
-                }
-            } else if report.ok {
-                println!(
-                    "OK: {} file(s) scanned in {} — zero unsafe keys or cloud endpoints.",
-                    report.files_scanned, report.base_dir
-                );
-            } else {
-                println!(
-                    "WARN: {} unsafe key(s) detected in {}: {}",
-                    report.unsafe_keys.len(),
-                    report.base_dir,
-                    report.unsafe_keys.join(", ")
-                );
-            }
-            0
-        }
+        DeltaCommand::Audit { dir, json } => run_delta_audit(&dir, json),
         DeltaCommand::Status { state_dir, json } => {
             let sd = resolve_state_dir(state_dir);
             let snap: DeltaSnapshotResp =
@@ -685,6 +739,133 @@ pub fn run_delta(cmd: DeltaCommand) -> i32 {
                 }
             }
         },
+        DeltaCommand::Record {
+            file,
+            start_line,
+            end_line,
+            summary,
+            author_kind,
+            author,
+            acp_source,
+            thread_id,
+            worktree_id,
+            line_delta,
+            prompt,
+            state_dir,
+            json,
+        } => {
+            let sd = resolve_state_dir(state_dir);
+            let timestamp_ns = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
+            let req = DeltaRecordOpReq {
+                parent_op_ids: Vec::new(),
+                thread_id,
+                turn_id: 0,
+                worktree_id,
+                author_kind,
+                author_label: author,
+                acp_source,
+                change_id_hex: "cli-record".to_owned(),
+                diff_bytes_b64: String::new(),
+                prompt_text: prompt,
+                file_path: file,
+                line_start: start_line,
+                line_end: end_line,
+                line_delta,
+                summary,
+                timestamp_ns,
+            };
+            let resp: DeltaRecordOpResp =
+                match rpc_call(&sd, SocketPlane::Client, CMD_DELTA_RECORD_OP, &req) {
+                    Ok(r) => r,
+                    Err(err) => {
+                        eprintln!("ERROR: {err}");
+                        return 1;
+                    }
+                };
+            if json {
+                print_json_or_err(&resp)
+            } else {
+                println!(
+                    "Recorded op #{} (patch={}): {}",
+                    resp.op_id, resp.patch_hash_hex, resp.summary
+                );
+                0
+            }
+        }
+        DeltaCommand::Worktrees { state_dir, json } => {
+            let sd = resolve_state_dir(state_dir);
+            let snap: DeltaSnapshotResp =
+                match rpc_call_empty(&sd, SocketPlane::Client, CMD_DELTA_SNAPSHOT) {
+                    Ok(s) => s,
+                    Err(err) => {
+                        eprintln!("ERROR: {err}");
+                        return 1;
+                    }
+                };
+            if json {
+                print_json_or_err(&snap.worktrees)
+            } else {
+                for wt in snap.worktrees {
+                    let mark = if wt.id == snap.active_worktree_id {
+                        "*"
+                    } else {
+                        " "
+                    };
+                    println!(
+                        "{mark} {} ({}) head={} thread={} files={}",
+                        wt.id,
+                        wt.name,
+                        wt.head_op_id,
+                        wt.thread_id,
+                        wt.active_files.len()
+                    );
+                }
+                0
+            }
+        }
+        DeltaCommand::Comments {
+            all,
+            thread_id,
+            state_dir,
+            json,
+        } => {
+            let sd = resolve_state_dir(state_dir);
+            let snap: DeltaSnapshotResp =
+                match rpc_call_empty(&sd, SocketPlane::Client, CMD_DELTA_SNAPSHOT) {
+                    Ok(s) => s,
+                    Err(err) => {
+                        eprintln!("ERROR: {err}");
+                        return 1;
+                    }
+                };
+            let items: Vec<_> = snap
+                .comments
+                .into_iter()
+                .filter(|c| all || !c.resolved)
+                .filter(|c| thread_id.as_deref().is_none_or(|tid| c.thread_id == tid))
+                .collect();
+            if json {
+                print_json_or_err(&items)
+            } else if items.is_empty() {
+                println!("No matching review comments.");
+                0
+            } else {
+                for c in items {
+                    println!(
+                        "#{} [{}] {}:{} ({}): {}",
+                        c.id,
+                        if c.resolved { "resolved" } else { "open" },
+                        c.file_path,
+                        c.line_1based,
+                        c.author,
+                        c.body
+                    );
+                }
+                0
+            }
+        }
     }
 }
 

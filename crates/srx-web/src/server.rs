@@ -23,7 +23,8 @@ use crate::daemon::{
     manage_daemon_machine, message_daemon_subagent, move_daemon_chat, mutate_daemon_plan,
     push_daemon_thread_queue, push_daemon_worktree, query_daemon_identity_status,
     query_daemon_mcp_grants, query_daemon_mcp_status, query_daemon_mesh_banner,
-    query_daemon_snapshot, query_daemon_swarm_events, read_daemon_session, remove_daemon_plugin,
+    query_daemon_snapshot, query_daemon_swarm_events, read_daemon_session, record_daemon_delta_op,
+    remove_daemon_plugin,
     remove_daemon_worktree, resolve_daemon_diff_comment, resolve_daemon_gate, revert_daemon_chat,
     revert_daemon_thread_checkpoint, revoke_daemon_mcp_tool, revoke_daemon_pair,
     revoke_daemon_plugin, rewind_daemon_delta, run_daemon_mcp_probe, run_daemon_relay_probe,
@@ -1399,6 +1400,18 @@ fn dispatch(
                     None
                 }
             });
+            let filter_thread = req.query.get("thread").and_then(|raw| {
+                let t = raw.trim();
+                if !t.is_empty()
+                    && t.len() <= 128
+                    && t.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+                {
+                    Some(t.to_owned())
+                } else {
+                    None
+                }
+            });
             let mut summary = DeltaWebSummary {
                 workspace_name: cfg
                     .workspace_dir
@@ -1414,12 +1427,15 @@ fn dispatch(
                 tab_size: 4,
                 relative_line_numbers: false,
                 stripped_unsafe_keys: Vec::new(),
-                thread_id: "thread-main".to_owned(),
+                thread_id: filter_thread
+                    .clone()
+                    .unwrap_or_else(|| "thread-main".to_owned()),
                 active_worktree: "vwt-main".to_owned(),
                 daemon_connected: false,
                 worktree_count: 1,
                 op_count: 0,
                 worktrees: vec!["vwt-main (main, head=0)".to_owned()],
+                selected_thread: filter_thread.clone(),
                 selected_worktree: filter_wt.clone(),
                 blame_result: None,
                 recent_ops: Vec::new(),
@@ -1443,6 +1459,11 @@ fn dispatch(
                     .iter()
                     .rev()
                     .filter(|o| filter_wt.as_deref().is_none_or(|wt| o.worktree_id == wt))
+                    .filter(|o| {
+                        filter_thread
+                            .as_deref()
+                            .is_none_or(|tid| o.thread_id == tid)
+                    })
                     .take(10)
                     .map(|o| {
                         format!(
@@ -1460,6 +1481,11 @@ fn dispatch(
                     .comments
                     .iter()
                     .filter(|c| !c.resolved)
+                    .filter(|c| {
+                        filter_thread
+                            .as_deref()
+                            .is_none_or(|tid| c.thread_id == tid)
+                    })
                     .take(10)
                     .map(|c| {
                         format!(
@@ -6677,6 +6703,40 @@ fn dispatch(
                 None => HttpResponse::err_json(&WebError::BadRequest(
                     "No --state-dir configured.".to_owned(),
                 )),
+            }
+        }
+        ("POST", "/api/v1/daemon/delta/record") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can record Delta ops.".to_owned(),
+                ));
+            }
+            let parsed: Result<srx_proto::DeltaRecordOpReq, WebError> =
+                serde_json::from_slice(&req.body)
+                    .map_err(|e| WebError::BadRequest(format!("Invalid delta record JSON: {e}")));
+            match parsed.and_then(|body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                record_daemon_delta_op(sd, &body)
+            }) {
+                Ok(resp) => HttpResponse::json(200, json!(resp)),
+                Err(err) => HttpResponse::err_json(&err),
             }
         }
         ("POST", "/api/v1/daemon/delta/fork") => {
