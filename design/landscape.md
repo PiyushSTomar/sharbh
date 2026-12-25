@@ -670,6 +670,14 @@
 | **Debezium** (`debezium`) | Open-source, **Apache-2.0** | Java CDC platform | Log-based DB CDC (tag `v3.8.0.Final`, `13,453` stars). | **Interop** | Monitor WAL slots; disable scripting hooks (see [debezium](../dossiers/debezium/README.md)). |
 | **Apache Superset** (`superset`) | Open-source, **Apache-2.0** | Python + TypeScript BI | SQL Lab + dashboards (`6.1.0`, `76,125` stars). | **Interop** | Permissive BI over `Metabase`; distinct from `superset-paradev` (see [superset](../dossiers/superset/README.md)). |
 | **Metabase** (`metabase`) | Split: **`AGPL-3.0`** / **Commercial** | Clojure + frontend BI | Self-serve BI (`v0.66.3`, `51,121` stars). | **Disqualified** | Excluded by `AGPL-3.0` + `enterprise/`; use `Superset` (see [metabase](../dossiers/metabase/README.md)). |
+| **Apache Arrow** (`arrow`) | Open-source, **Apache-2.0** | C++ / Py / R / Ruby / GLib | Columnar spec + IPC (`apache-arrow-27.0.0`, `17,474` stars). | **Interop** | External format; keep `cpp/` outside `srxd` (see [arrow](../dossiers/arrow/README.md)). |
+| **Apache Hudi** (`hudi`) | Open-source, **Apache-2.0** | Java incremental lakehouse | CDC upserts + `hudi-trino` (`release-1.2.1`, `6,419` stars). | **Interop** | External format; follow `RFC-105` pin (see [hudi](../dossiers/hudi/README.md)). |
+| **Dask** (`dask`) | Open-source, **BSD-3-Clause** | Python parallel DAGs | NumPy/xarray scaling (`2026.11.0`, `13,984` stars). | **Interop** | External PyData; lock distributed pickle ports (see [dask](../dossiers/dask/README.md)). |
+| **Celery** (`celery`) | Open-source, **BSD-3-Clause** | Python task queue | Async worker/beat (`v5.7.0`, `29,436` stars). | **Interop** | Enforce JSON-only serializer + broker TLS (see [celery](../dossiers/celery/README.md)). |
+| **Airbyte** (`airbyte`) | Source-available, **`ELv2`** | Python / Gradle ELT pods | Container ELT + Builder (`v2.0.0`, `22,566` stars). | **Disqualified** | Excluded by `ELv2`; route to `Debezium`/`Kestra` (see [airbyte](../dossiers/airbyte/README.md)). |
+| **Feast** (`feast`) | Open-source, **Apache-2.0** | Python + Go + Java | ML feature store (`v0.69.0`, `7,413` stars). | **Interop** | Audit `pull_request_target` CI & auth (see [feast](../dossiers/feast/README.md)). |
+| **DataHub** (`datahub`) | Open-source, **Apache-2.0** | Python + Java + React | Metadata graph + `/mcp` ON (`v1.10.0`, `13,152` stars). | **Interop** | Gate `/mcp` read-only; enforce LDAPS (see [datahub](../dossiers/datahub/README.md)). |
+| **Kestra** (`kestra`) | Open-source, **Apache-2.0** | Java YAML orchestrator | Event-driven flows + UI (`v2.1.2`, `30,603` stars). | **Interop** | Pin `v2.1.2+`; cap webhooks + case-sensitive DB (see [kestra](../dossiers/kestra/README.md)). |
 
 ---
 

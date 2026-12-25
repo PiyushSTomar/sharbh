@@ -336,6 +336,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: airbyte
+    name: Airbyte
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Disqualified
+    license: "Source-available, Elastic License 2.0 (ELv2) (LICENSE — forbids hosted or managed services and disabling license-key ..."
+    dossier_path: dossiers/airbyte/README.md
+    local_checkout: null
+    upstream_repo: airbytehq/airbyte
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: airflow
     name: Apache Airflow
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -549,6 +561,18 @@ sources:
     local_checkout: null
     upstream_repo: Arize-ai/phoenix
     poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: arrow
+    name: Apache Arrow
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE.txt)"
+    dossier_path: dossiers/arrow/README.md
+    local_checkout: null
+    upstream_repo: null
+    poll_tier: none
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -1233,6 +1257,18 @@ sources:
     local_checkout: null
     upstream_repo: cedar-policy/cedar
     poll_tier: tier3-foundation
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: celery
+    name: Celery
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, BSD-3-Clause (LICENSE; GitHub API reports NOASSERTION)"
+    dossier_path: dossiers/celery/README.md
+    local_checkout: null
+    upstream_repo: celery/celery
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -2232,6 +2268,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v1.2.0
     last_polled_at: 2026-12-20
+  - slug: dask
+    name: Dask
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, BSD-3-Clause (LICENSE.txt)"
+    dossier_path: dossiers/dask/README.md
+    local_checkout: null
+    upstream_repo: dask/dask
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: datafusion
     name: Apache DataFusion
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -2241,6 +2289,18 @@ sources:
     local_checkout: null
     upstream_repo: null
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: datahub
+    name: DataHub
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/datahub/README.md
+    local_checkout: null
+    upstream_repo: datahub-project/datahub
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -2961,6 +3021,18 @@ sources:
     local_checkout: null
     upstream_repo: sharkdp/fd
     poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: feast
+    name: Feast
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/feast/README.md
+    local_checkout: null
+    upstream_repo: feast-dev/feast
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -3912,6 +3984,18 @@ sources:
     last_checked_ref: null
     last_release_tag: 0.50.0
     last_polled_at: 2026-12-20
+  - slug: hudi
+    name: Apache Hudi
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/hudi/README.md
+    local_checkout: null
+    upstream_repo: null
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: huggingface
     name: Hugging Face (Hub and Inference Providers)
     track: "Section 9. Observability, Tracing, Evals & MCP/LLM Gateways (Domain A)"
@@ -4328,6 +4412,18 @@ sources:
     dossier_path: dossiers/keda/README.md
     local_checkout: null
     upstream_repo: kedacore/keda
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: kestra
+    name: Kestra
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/kestra/README.md
+    local_checkout: null
+    upstream_repo: kestra-io/kestra
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -19113,6 +19209,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c0f070fcdb83f432
+  - id: FEAT-AIRBYTE-001
+    kind: feature
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Connector Development Kit (airbyte-cdk/, airbyte-integrations/)"
+    summary: Standardizes hundreds of source/destination ELT connectors emitting JSON record streams inside isolated container images.
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 27f361771ddfcca8
+  - id: FEAT-AIRBYTE-002
+    kind: feature
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Source-available ELv2 license (LICENSE)
+    summary: "Restricts commercial hosted/managed offerings and protects license-key gates, failing Sharbh's permissive allowlist (AGENTS.md Section 1)."
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1ccf5ab07321719c
+  - id: FEAT-AIRBYTE-003
+    kind: feature
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: v2.0.0 faster sync speed (2025-10-15)
+    summary: Promotes GA sync-engine overhaul (upstream claims 4-6x faster average syncs; Unmeasured inside Sharbh harness).
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0607a9576349c394
+  - id: FEAT-AIRBYTE-004
+    kind: feature
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Gradle & Python build (buildSrc/, gradle/, poe-tasks/, airbyte-ci/)"
+    summary: "Orchestrates mixed Java/Python connector builds, Docker image publishing (docker-images/), and CI checks."
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 49aa59b7be997ba3
+  - id: FEAT-AIRBYTE-005
+    kind: feature
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Connector Builder RCE (GHSA-g35w-6r6v-h4r7, 2026-10-17)"
+    summary: Critical advisory enables remote code execution through custom components even with unsafe code disabled.
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: af2f210cc487487e
+  - id: FEAT-AIRBYTE-006
+    kind: feature
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Historical SSTI RCE (CVE-2024-38363 / GHSA-4j3c-fgvx-xgqq, 2024-07-08)"
+    summary: High advisory covering Server-Side Template Injection remote code execution.
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0c2798920a9fd36d
+  - id: FEAT-AIRBYTE-007
+    kind: feature
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Container-per-connector footprint
+    summary: "Spawns dedicated Docker/Kubernetes worker pods for each sync, creating heavy runtime overhead compared with lightweight local pipelines."
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2fc853d6b751f91f
+  - id: FEAT-AIRBYTE-008
+    kind: feature
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Documentation stack (docs/, docusaurus/)"
+    summary: Maintains Docusaurus documentation directly inside the main monorepo.
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d8b23fbe48444f2a
+  - id: FEAT-AIRBYTE-009
+    kind: feature
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: GitHub SPDX NOASSERTION caveat
+    summary: Automated scanners must read LICENSE directly to catch ELv2.
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d176309d2ac9880
+  - id: FEAT-AIRBYTE-010
+    kind: feature
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Permissive ELT/CDC peers
+    summary: "Teams seeking permissive pipelines route to Apache-2.0 Debezium, Apache Kafka, Apache Airflow, or Kestra."
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 08c8538e364c6678
+  - id: FEAT-AIRBYTE-011
+    kind: feature
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Why Sharbh disqualifies it
+    summary: "ELv2 source-available restrictions violate Sharbh's license allowlist (AGENTS.md Section 1); Sharbh excludes all Airbyte code, CDKs, connectors, and schemas (srx-policy, srxd, A..."
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4f9884fd164e695d
+  - id: FEAT-AIRBYTE-012
+    kind: feature
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Offers a broad containerized ELT catalog (22,566 stars, v2.0.0) with faster sync archit..."
+    summary: "Offers a broad containerized ELT catalog (22,566 stars, v2.0.0) with faster sync architecture and low-code Connector Builder workflows."
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L196
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 800664af5a6bec07
   - id: FEAT-AIRFLOW-001
     kind: feature
     source_slug: airflow
@@ -24733,6 +25069,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 0ad574c7789d7b77
+  - id: FEAT-ARROW-001
+    kind: feature
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Language-independent columnar spec (format/)
+    summary: "Defines zero-copy in-memory buffers, Flatbuffers schemas, Flight RPC, and IPC streaming formats shared across modern query engines."
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ac0aceb630f3ddff
+  - id: FEAT-ARROW-002
+    kind: feature
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: C++ core & compute (cpp/)
+    summary: "Provides high-speed native columnar arrays, Parquet readers, Acero execution plans, and Arrow Flight networking."
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: af08ba3fd03514fc
+  - id: FEAT-ARROW-003
+    kind: feature
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: PyArrow bindings (python/)
+    summary: Exposes zero-copy Arrow buffers and Parquet I/O to Python analytics ecosystems.
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f6d6adf9751f0400
+  - id: FEAT-ARROW-004
+    kind: feature
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Polyglot bindings (r/, ruby/, c_glib/, matlab/)"
+    summary: Ships maintained SDK layers connecting scientific and application runtimes directly to cpp/.
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6bfbd4ebb2f6ffa2
+  - id: FEAT-ARROW-005
+    kind: feature
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Major release cadence (apache-arrow-27.0.0)
+    summary: Published 2026-12-21 (after apache-arrow-27.0.0-rc0 on 2026-12-15 and apache-arrow-26.0.1 on 2026-11-03).
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ea0e33846114c62d
+  - id: FEAT-ARROW-006
+    kind: feature
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Zero-copy IPC foundation
+    summary: "Powers data exchange across DuckDB, Apache DataFusion, Polars, Apache Spark, and Apache Iceberg."
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2eee2510905263b2
+  - id: FEAT-ARROW-007
+    kind: feature
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Arrow Extension Type caution
+    summary: Downstream engines like Ray (CVE-2026-41486) suffered RCE when deserializing untrusted Parquet Arrow extension types blindly.
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 689764e6ed5535f1
+  - id: FEAT-ARROW-008
+    kind: feature
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: C++ build weight vs. Rust ADE
+    summary: "Building apache/arrow cpp/ requires heavy CMake/native toolchains, so Sharbh avoids linking C++ Arrow directly inside core crates."
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3788a81b568365cc
+  - id: FEAT-ARROW-009
+    kind: feature
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Permissive ASF governance
+    summary: Carries Apache-2.0 licensing under vendor-neutral Apache Software Foundation stewardship.
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f5a2935abd48c05f
+  - id: FEAT-ARROW-010
+    kind: feature
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Release documentation (apache.org)
+    summary: Release notes publish externally at https://arrow.apache.org/release/27.0.0.html.
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bf7d728226789725
+  - id: FEAT-ARROW-011
+    kind: feature
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh exchanges columnar data externally over open Arrow/Parquet formats and keeps cpp/ builds outside srxd, relying on safe pure-Rust crates when native Arrow integration is n..."
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c57be946b87ad79e
+  - id: FEAT-ARROW-012
+    kind: feature
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Sets the universal Apache-2.0 columnar memory and IPC standard (17,474 stars, 27.0.0) s..."
+    summary: "Sets the universal Apache-2.0 columnar memory and IPC standard (17,474 stars, 27.0.0) spanning format/, cpp/, python/, r/, ruby/, c_glib/, and matlab/."
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L195
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 76a34e2a1038d3ef
   - id: FEAT-ARTEMIS-001
     kind: feature
     source_slug: artemis
@@ -44313,6 +44889,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 4244a7b20bf2d880
+  - id: FEAT-CELERY-001
+    kind: feature
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Broker-backed task queue (celery/)
+    summary: Dispatches asynchronous Python jobs across worker pools over external brokers like RabbitMQ or Valkey.
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1c214b918eced9f8
+  - id: FEAT-CELERY-002
+    kind: feature
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Canvas workflow primitives (v5.7.0)
+    summary: "Chains, groups, and chords orchestrate multi-step task DAGs with improved reliability and efficiency in v5.7.0."
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c1074064feb2c936
+  - id: FEAT-CELERY-003
+    kind: feature
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Result backends & scheduling (celery beat)
+    summary: Tracks task outcomes and cron-like periodic triggers independently of worker execution.
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 43280fbf812363f1
+  - id: FEAT-CELERY-004
+    kind: feature
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Worker reliability & broker connectivity (v5.7.0)
+    summary: "Refines reconnect logic, result handling, Python compatibility, and performance across long-running worker pools."
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5e040d4d6851addf
+  - id: FEAT-CELERY-005
+    kind: feature
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Kubernetes Helm chart (helm-chart/)
+    summary: "Packages deployment templates for worker, beat, and autoscaled consumer fleets."
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3d4aa6633ec7fd1b
+  - id: FEAT-CELERY-006
+    kind: feature
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Requirements & test suite (requirements/, t/)"
+    summary: Maintains pinned optional broker/backend extras and comprehensive unit/integration tests.
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 23688529b939d32f
+  - id: FEAT-CELERY-007
+    kind: feature
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: JSON-only serialization rule
+    summary: Never enable pickle task serialization on shared message brokers; restrict accept_content strictly to json.
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 23859cee795cfc09
+  - id: FEAT-CELERY-008
+    kind: feature
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Permissive BSD-3-Clause license (LICENSE)
+    summary: Verified clean despite GitHub API returning NOASSERTION due to header formatting.
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 33c0923257139d49
+  - id: FEAT-CELERY-009
+    kind: feature
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Broker coupling vs. Rust ADE
+    summary: "Requires Python workers plus external message brokers and result stores, far outside Sharbh's self-contained pure-Rust srxd task runner."
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L47
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f3a0b21a39de5476
+  - id: FEAT-CELERY-010
+    kind: feature
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Companion stack role
+    summary: Frequently paired behind Apache Superset and Django/Flask backends for background jobs.
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6fa9a35cf1535ec1
+  - id: FEAT-CELERY-011
+    kind: feature
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh executes its own task DAGs natively in Rust and treats Celery strictly as an external BSD-3-Clause Interop worker fleet, auditing accept_content=[\"json\"] and broker TLS i..."
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 15e7421b0fcdaea7
+  - id: FEAT-CELERY-012
+    kind: feature
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Offers a battle-tested BSD-3-Clause Python task queue (29,436 stars, v5.7.0) with impro..."
+    summary: "Offers a battle-tested BSD-3-Clause Python task queue (29,436 stars, v5.7.0) with improved Canvas reliability, helm-chart/, and broad broker integrations."
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L195
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3e9f0704e9c8f3eb
   - id: FEAT-CENTAUR-001
     kind: feature
     source_slug: centaur
@@ -71493,6 +72309,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f1bc6d2916b04dc9
+  - id: FEAT-DASK-001
+    kind: feature
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Task-graph scheduler (dask/)
+    summary: "Builds lazy directed acyclic graphs (DAG) over familiar NumPy, Pandas, and bag APIs for parallel local or cluster execution."
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f6ac68f7330b3633
+  - id: FEAT-DASK-002
+    kind: feature
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: CalVer release 2026.11.0 (2026-11-23)
+    summary: Documents Series.unique does not preserve order (#12747) and fixes analyze() type annotations (#12748).
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d231f43470a9bc31
+  - id: FEAT-DASK-003
+    kind: feature
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Optional-import hygiene (#12682)
+    summary: "Avoids importing xarray just to run isinstance checks, checking whether the module is already loaded instead."
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7eea200c5619dbbd
+  - id: FEAT-DASK-004
+    kind: feature
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Sparse-matrix improvements (#12722)
+    summary: Improves scipy.sparse compatibility inside array computations.
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 58c582bc8881a2c4
+  - id: FEAT-DASK-005
+    kind: feature
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: CI & environment modernization (#12737)
+    summary: Updates setup-miniconda (4.1.0) and setup-pixi (0.11.3) workflows inside .github/ and .pixi/.
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1438d9554ecc0030
+  - id: FEAT-DASK-006
+    kind: feature
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Permissive BSD-3-Clause license
+    summary: "Complies cleanly with Sharbh's permissive ecosystem boundary (AGENTS.md Section 1)."
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2df3e89eb08785b9
+  - id: FEAT-DASK-007
+    kind: feature
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Python GIL & multi-process overhead
+    summary: "Relies on threads, processes, or companion dask/distributed workers, trading single-node speed against Polars or DuckDB."
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5d65c6cd68b8a6b4
+  - id: FEAT-DASK-008
+    kind: feature
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Companion serialization caution
+    summary: "Distributed Python execution in companion distributed stacks frequently touches pickle/cloudpickle, requiring strict network isolation."
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ee6d65e32fcb3dd9
+  - id: FEAT-DASK-009
+    kind: feature
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Agent config directory (.agents/)
+    summary: Tracks contributor agent instructions cleanly at the repo root.
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 374f20df19d47256
+  - id: FEAT-DASK-010
+    kind: feature
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Python library vs. Rust ADE
+    summary: Sharbh stays pure Rust locally and never embeds Python interpreters inside srxd.
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L48
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 51d395b65deacea0
+  - id: FEAT-DASK-011
+    kind: feature
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh invokes Dask workflows strictly externally inside user Python environments while recommending MIT Polars / DuckDB for fast local tabular work (srx-verify, srx-policy, ADR..."
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5af3756d711137e0
+  - id: FEAT-DASK-012
+    kind: feature
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Offers a mature BSD-3-Clause parallel Python library (13,984 stars, 2026.11.0) closely ..."
+    summary: "Offers a mature BSD-3-Clause parallel Python library (13,984 stars, 2026.11.0) closely integrated with NumPy, xarray, and scipy.sparse."
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L194
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 04335d30b1e98be8
   - id: FEAT-DATAFUSION-001
     kind: feature
     source_slug: datafusion
@@ -71733,6 +72789,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 8a4117cd1ab1fb3c
+  - id: FEAT-DATAHUB-001
+    kind: feature
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Event-driven metadata graph (metadata-events/, metadata-service/, metadata-io/)"
+    summary: "Tracks datasets, schemas, lineage, ownership, and governance tags across warehouses and streaming platforms."
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3c50e660e945870c
+  - id: FEAT-DATAHUB-002
+    kind: feature
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Default-ON MCP server (v1.10.0)
+    summary: Runs a new datahub-ai-service container exposing /mcp on the UI address (http://localhost:9002/mcp) for AI coding/chat clients.
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fc65ce690c654a71
+  - id: FEAT-DATAHUB-003
+    kind: feature
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Agent context & skills (datahub-agent-context/, .agent-skills/)"
+    summary: Packages structured metadata context helpers for LLM tool workflows.
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 686483d9d51d2ecc
+  - id: FEAT-DATAHUB-004
+    kind: feature
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Ingestion framework (metadata-ingestion/, metadata-ingestion-modules/, ingestion-schedu..."
+    summary: Extracts schema and lineage metadata from dozens of external databases and BI tools.
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f634f9da0d87ee69
+  - id: FEAT-DATAHUB-005
+    kind: feature
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "GraphQL & React frontend (datahub-graphql-core/, datahub-frontend/, datahub-web-react/)"
+    summary: "Serves search, lineage graphs, and governance actions over HTTP."
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2c2010991d128260
+  - id: FEAT-DATAHUB-006
+    kind: feature
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "LDAP TLS downgrade MITM (CVE-2026-25644 / GHSA-j34h-x7qg-4qw5, 2026-02-04)"
+    summary: High advisory exposes LDAP ingestion sources to MITM attacks via TLS downgrade.
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e09d310bafd5eff1
+  - id: FEAT-DATAHUB-007
+    kind: feature
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "OIDC cookie deserialization (CVE-2026-44501 / GHSA-rjf9-p49v-42c4, 2026-04-30)"
+    summary: Medium advisory covers unsafe OIDC REDIRECT_URL cookie deserialization.
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 726f7f20380cd92d
+  - id: FEAT-DATAHUB-008
+    kind: feature
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Open redirect fixes (GHSA-3p57-xxv6-6wqp, GHSA-phm8-vwjg-f442)"
+    summary: Medium 2026-02 and 2026-05 advisories targeting redirect_uri and BasePathRedirectFilter.
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ac1887913cd06771
+  - id: FEAT-DATAHUB-009
+    kind: feature
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Stored XSS (GHSA-8v62-ch9g-mvw9, 2025-05-29)"
+    summary: Low advisory covering stored XSS inside UI v1 sidebar descriptions.
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 15ed3f31f16a587d
+  - id: FEAT-DATAHUB-010
+    kind: feature
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Heavy multi-container stack vs. Rust ADE
+    summary: "Ships dozens of Java/Python/React modules plus datahub-ai-service, far outside Sharbh's lightweight local Apache-2.0 daemon."
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: accc1c02529c1ed4
+  - id: FEAT-DATAHUB-011
+    kind: feature
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh connects optionally to external DataHub /mcp or GraphQL endpoints as read-only metadata sources, auditing default-ON /mcp exposure, TLS downgrade, and redirect hygiene in..."
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 92111df3c3f36e00
+  - id: FEAT-DATAHUB-012
+    kind: feature
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Leads Apache-2.0 enterprise metadata/lineage (13,152 stars, v1.10.0) and now ships a bu..."
+    summary: "Leads Apache-2.0 enterprise metadata/lineage (13,152 stars, v1.10.0) and now ships a built-in /mcp server (datahub-ai-service) ON by default."
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L198
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7eb12a280820b741
   - id: FEAT-DAYTONA-001
     kind: feature
     source_slug: daytona
@@ -90233,6 +91529,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 8ba05fd061250271
+  - id: FEAT-FEAST-001
+    kind: feature
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Offline + online feature store (sdk/, protos/)"
+    summary: Keeps ML training features and low-latency online serving synchronized using declarative Python definitions and shared Protobuf contracts.
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 63498447a0fa27a6
+  - id: FEAT-FEAST-002
+    kind: feature
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Multi-language serving servers (go/, java/)"
+    summary: Offers Go and Java feature-serving runtimes alongside the core Python SDK for lower online inference latency.
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b57dbd1254784845
+  - id: FEAT-FEAST-003
+    kind: feature
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Registry browser UI (ui/)
+    summary: "Exposes read-only metadata exploration of entities, feature views, and data sources over HTTP."
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1b7e032439106981
+  - id: FEAT-FEAST-004
+    kind: feature
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: v0.69.0 reliability fixes (2026-12-04)
+    summary: "Accepts uuid.UUID values during DataFrame online writes (a6d2e7a) and permits scaling a FeatureStore when the online store is disabled (#7070, closes #6865)."
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e3589337ec012e35
+  - id: FEAT-FEAST-005
+    kind: feature
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Cloud infra & community (infra/, community/, examples/)"
+    summary: Packages Terraform/Kubernetes reference setups for cloud offline and online stores.
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 819a3b276330c84e
+  - id: FEAT-FEAST-006
+    kind: feature
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: AI skills directory (skills/)
+    summary: Ships reusable agent workflow skills directly inside the repository tree.
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b2fdc056d0008cd5
+  - id: FEAT-FEAST-007
+    kind: feature
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: CI pull_request_target vulnerability (CVE-2026-55563 / GHSA-2j2x-r73g-hrr5)
+    summary: High advisory (2026-06-23) details how ok-to-test label persistence across synchronize events let untrusted fork PRs execute with production cloud secrets.
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c9c69e0a5bbff23a
+  - id: FEAT-FEAST-008
+    kind: feature
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Permissive Apache-2.0 licensing
+    summary: "Fits cleanly into Sharbh's permissive ecosystem boundary (AGENTS.md Section 1)."
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a2e7f7da1c07d00f
+  - id: FEAT-FEAST-009
+    kind: feature
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Polyglot ML stack vs. Rust ADE
+    summary: Targets external ML feature pipelines rather than local developer ADE runtime tasks.
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: add807c210b1ef3a
+  - id: FEAT-FEAST-010
+    kind: feature
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External store coupling
+    summary: "Relies on backing stores (e.g., Valkey, Postgres, warehouses) outside Sharbh core."
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 95da288b04c10d1b
+  - id: FEAT-FEAST-011
+    kind: feature
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh interacts with Feast strictly over external CLI/Protobuf APIs and enforces pull_request_target CI safety rules in srx-verify (srx-policy, srxd, ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 364c1ce7898d6ff8
+  - id: FEAT-FEAST-012
+    kind: feature
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Provides a vendor-neutral Apache-2.0 ML feature store (7,413 stars, v0.69.0) with Pytho..."
+    summary: "Provides a vendor-neutral Apache-2.0 ML feature store (7,413 stars, v0.69.0) with Python/Go/Java runtimes, protos/ contracts, and skills/."
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L194
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0680390e8423d74b
   - id: FEAT-FIEND-001
     kind: feature
     source_slug: fiend
@@ -115733,6 +117269,246 @@ items:
     approved_at: 2026-12-20
     decision_note: Deferred optional Interop capability; Sharbh invokes external targets out-of-process.
     fingerprint: 960e1f32b45bc6a7
+  - id: FEAT-HUDI-001
+    kind: feature
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Transactional lakehouse engine (hudi-common/, hudi-client/, hudi-timeline-service/)"
+    summary: "Manages copy-on-write and merge-on-read tables with incremental upserts, record indexing, and timeline metadata over cloud object stores."
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ff5c44977e33555d
+  - id: FEAT-HUDI-002
+    kind: feature
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Trino connector consolidation (hudi-trino/, RFC-105, #18837)"
+    summary: "Publishes unshaded org.apache.hudi:hudi-trino against Trino 483 and JDK 25, dropping hudi-trino-bundle after 1.2.0."
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ef156b5355652478
+  - id: FEAT-HUDI-003
+    kind: feature
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Agent & AI modules (hudi-agent-gateway/, hudi-ai-operator/)"
+    summary: Adds agent gateway and operator modules directly inside the lakehouse monorepo.
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 017717212187eaca
+  - id: FEAT-HUDI-004
+    kind: feature
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Spark & Flink datasources (hudi-spark-datasource/, hudi-flink-datasource/)"
+    summary: Integrates incremental writes and streaming reads with Apache Spark and Apache Flink.
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3bf0ad91273be74b
+  - id: FEAT-HUDI-005
+    kind: feature
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Multi-cloud adapters (hudi-aws/, hudi-azure/, hudi-gcp/, hudi-io/)"
+    summary: "Abstracts S3, ADLS, GCS, and low-level I/O routines cleanly."
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c7ec0d04aef53559
+  - id: FEAT-HUDI-006
+    kind: feature
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Ingestion utilities (hudi-utilities/, hudi-kafka-connect/)"
+    summary: Runs continuous Streamer/DeltaStreamer ingestion directly from Apache Kafka and object stores.
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dddc3a61999ce751
+  - id: FEAT-HUDI-007
+    kind: feature
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Catalog sync & platform (hudi-sync/, hudi-platform-service/, hudi-lakehouse/)"
+    summary: "Synchronizes table metadata into Hive Metastore, Glue, and external catalogs."
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c04ee7fc7c8ac046
+  - id: FEAT-HUDI-008
+    kind: feature
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Hadoop legacy bridges (hudi-hadoop-common/, hudi-hadoop-mr/)"
+    summary: Preserves compatibility with legacy MapReduce/Hive ecosystems.
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6137b0c618efb2b7
+  - id: FEAT-HUDI-009
+    kind: feature
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Interactive admin shell (hudi-cli/)
+    summary: "Inspects commits, cleans orphaned files, and runs table compaction jobs manually."
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4364e32ca7e41a04
+  - id: FEAT-HUDI-010
+    kind: feature
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: JVM lakehouse footprint vs. Rust ADE
+    summary: "Targets multi-node cloud data lakes, far outside Sharbh's lightweight local Apache-2.0 daemon."
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 46f03e090fd1e715
+  - id: FEAT-HUDI-011
+    kind: feature
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh queries Hudi tables strictly through external engines (Trino, Spark, Flink) and tracks RFC-105 artifact changes plus ASF advisories inside srx-verify (srx-policy, srxd, A..."
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 11b0530aabc1db89
+  - id: FEAT-HUDI-012
+    kind: feature
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Delivers an Apache-2.0 incremental CDC lakehouse (6,419 stars, 1.2.1) with native Spark..."
+    summary: "Delivers an Apache-2.0 incremental CDC lakehouse (6,419 stars, 1.2.1) with native Spark/Flink/Trino (RFC-105) support and new hudi-agent-gateway/ modules."
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L195
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 525106e55bed1022
   - id: FEAT-HUGGINGFACE-001
     kind: feature
     source_slug: huggingface
@@ -126173,6 +127949,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 7948915a44806ef7
+  - id: FEAT-KESTRA-001
+    kind: feature
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Declarative YAML orchestrator (core/, model/, executor/, scheduler/)"
+    summary: "Defines multi-language workflows in YAML rather than Python DAGs, dispatching jobs across workers (worker/, worker-controller/)."
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b111d9a426318336
+  - id: FEAT-KESTRA-002
+    kind: feature
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Pluggable queues & storage (queue/, queue-jdbc/, jdbc-postgres/, jdbc-mysql/, jdbc-h2/,..."
+    summary: Supports standalone memory/H2 quickstarts and distributed JDBC/Postgres/MySQL deployments.
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 283f838de2a828c8
+  - id: FEAT-KESTRA-003
+    kind: feature
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Built-in UI & blueprints (ui/, webserver/)"
+    summary: Ships an interactive YAML flow editor and lists verified community blueprints only in v2.1.2 (9219606).
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0dd3e9e686e9880d
+  - id: FEAT-KESTRA-004
+    kind: feature
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: v2.1.2 feature & safety updates (2026-12-22)
+    summary: "Adds isLastDayOfMonth() and loopOutputs() expressions, expression support for Approval users/groups, graceful-shutdown taskrun/trigger ID logging, and bounded jq filter outputs ..."
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5cfd3cee2237bc1f
+  - id: FEAT-KESTRA-005
+    kind: feature
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Script & plugin execution (script/, plugins/)"
+    summary: "Runs Python, Node, shell, and SQL tasks across modular connector plugins."
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 649d77136efb0720
+  - id: FEAT-KESTRA-006
+    kind: feature
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Webhook multipart OOM (GHSA-2355-646m-8m98, 2026-11-12)"
+    summary: High advisory lets unauthenticated multipart webhook requests exhaust webserver memory.
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e7fe3c9e96a93c05
+  - id: FEAT-KESTRA-007
+    kind: feature
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Token Optimization
+    title: "CSRF Basic Auth bypass (GHSA-pwf9-5wqv-vc68, 2026-12-02)"
+    summary: Medium advisory bypasses CSRF via browser-cached HTTP Basic Auth credentials in CsrfTokenFilter.
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b9ca5bc347c9d0b5
+  - id: FEAT-KESTRA-008
+    kind: feature
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Orphan webhook files (GHSA-xqpv-549c-545c, 2026-12-02)"
+    summary: Medium advisory leaves persistent orphan files on valid-key multipart webhook failures (2.0.10).
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ce5888c3dbce0782
+  - id: FEAT-KESTRA-009
+    kind: feature
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "1.3 LTS FILE input bypass (GHSA-wv8g-gfwp-cj9w, 2026-11-12)"
+    summary: "Medium advisory reports sending a FILE input as text copies arbitrary host files into executions, bypassing allowed-paths."
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eefa1865f38a42cd
+  - id: FEAT-KESTRA-010
+    kind: feature
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Tenant & collation isolation bugs (GHSA-v3p3-qrvf-jgmr, GHSA-4cpw-cp2h-qh6q, 2026-11-03)"
+    summary: "Medium advisories cover JDBC dashboard OR filters returning other tenants' rows (1.3.x) and MySQL case-insensitive collation conflating namespaces/flows/KV keys."
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c080f90652ff6258
+  - id: FEAT-KESTRA-011
+    kind: feature
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh runs local agent DAGs in pure Rust and triggers external Kestra flows over HTTP/webhooks while auditing v2.1.2+ patches, multipart limits, and collation settings inside s..."
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 478590ab685ab37b
+  - id: FEAT-KESTRA-012
+    kind: feature
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Combines Apache-2.0 licensing, 30,603 stars, declarative YAML authoring, a polished web..."
+    summary: "Combines Apache-2.0 licensing, 30,603 stars, declarative YAML authoring, a polished web editor, Helm charts/, and verified blueprints (v2.1.2)."
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L199
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b75d566a9e2236c5
   - id: FEAT-KEYCLOAK-001
     kind: feature
     source_slug: keycloak
@@ -264113,6 +266129,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 989fc8b6a34d2e18
+  - id: PAIN-AIRBYTE-001
+    kind: pain-point
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: Broad connector catalog vs. ELv2 lock-in and RCE risk
+    summary: "Standardizing hundreds of connectors inside Docker containers drove 22,566 stars, yet ELv2 forbids commercial hosted reuse and custom-component sandbox escapes turned low-code U..."
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L104
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 871b105772d19128
+  - id: PAIN-AIRBYTE-002
+    kind: pain-point
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Strict disqualification
+    summary: "Sharbh copies zero source, connector manifests, CDK code, or templates from airbytehq/airbyte."
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L105
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 70ec0e5ded748c9a
+  - id: PAIN-AIRBYTE-003
+    kind: pain-point
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Gating source code behind source-available ELv2 restrictions (LICENSE).
+    summary: Gating source code behind source-available ELv2 restrictions (LICENSE).
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a909a3d75bbeebd7
+  - id: PAIN-AIRBYTE-004
+    kind: pain-point
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Relying on fragile in-app \"unsafe disabled\" toggles to contain custom code (GHSA-g35w-6..."
+    summary: "Relying on fragile in-app \"unsafe disabled\" toggles to contain custom code (GHSA-g35w-6r6v-h4r7)."
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c1025109b3ec49fa
+  - id: PAIN-AIRBYTE-005
+    kind: pain-point
+    source_slug: airbyte
+    source_name: Airbyte
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Allowing template rendering engines to escalate to RCE (CVE-2024-38363).
+    summary: Allowing template rendering engines to escalate to RCE (CVE-2024-38363).
+    origin: dossier
+    origin_ref: dossiers/airbyte/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7c89330acca76cf9
   - id: PAIN-AIRFLOW-001
     kind: pain-point
     source_slug: airflow
@@ -267173,6 +269289,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: d05ec85568c8202c
+  - id: PAIN-ARROW-001
+    kind: pain-point
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Universal zero-copy format vs. C++ build complexity
+    summary: "Sharing one Apache-2.0 memory layout across cpp/, python/, r/, and ruby/ eliminates costly serialization across engines, yet bundling heavy C++ builds slows local iteration and ..."
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L103
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0af452003f3a4172
+  - id: PAIN-ARROW-002
+    kind: pain-point
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External format boundary
+    summary: Sharbh treats apache/arrow strictly as an Interop spec and polyglot ecosystem target.
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L104
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bd964c13a7f6fd79
+  - id: PAIN-ARROW-003
+    kind: pain-point
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Relying on heavy C++ CMake builds across multi-language monorepos.
+    summary: Relying on heavy C++ CMake builds across multi-language monorepos.
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L205
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 70d280f5481a6526
+  - id: PAIN-ARROW-004
+    kind: pain-point
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Allowing downstream consumers to run unsafe dynamic extension deserializers by default.
+    summary: Allowing downstream consumers to run unsafe dynamic extension deserializers by default.
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6cf047ecbb349357
+  - id: PAIN-ARROW-005
+    kind: pain-point
+    source_slug: arrow
+    source_name: Apache Arrow
+    verdict: Interop
+    domain: Terminal and Multiplexer
+    title: Shipping empty GitHub Advisories feeds without machine-readable CVE metadata.
+    summary: Shipping empty GitHub Advisories feeds without machine-readable CVE metadata.
+    origin: dossier
+    origin_ref: dossiers/arrow/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1e9c2c366025526d
   - id: PAIN-ARTEMIS-001
     kind: pain-point
     source_slug: artemis
@@ -278633,6 +280849,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 4d25990550e67a0b
+  - id: PAIN-CELERY-001
+    kind: pain-point
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Ubiquitous Python task queue vs. multi-service ops
+    summary: "Simple @app.task ergonomics won 29,436 stars, yet require operating an external broker, result backend, beat scheduler, and monitoring UI alongside Python workers."
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L103
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0a71b54a72d82e1b
+  - id: PAIN-CELERY-002
+    kind: pain-point
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External worker boundary
+    summary: Sharbh never embeds Celery inside srxd.
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L104
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b05312ff2843f9a3
+  - id: PAIN-CELERY-003
+    kind: pain-point
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Requiring external brokers, result backends, and schedulers for local async tasks."
+    summary: "Requiring external brokers, result backends, and schedulers for local async tasks."
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L205
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f80211c9982e9256
+  - id: PAIN-CELERY-004
+    kind: pain-point
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Supporting unsafe pickle serialization defaults over shared network queues.
+    summary: Supporting unsafe pickle serialization defaults over shared network queues.
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1bb861454c5da71c
+  - id: PAIN-CELERY-005
+    kind: pain-point
+    source_slug: celery
+    source_name: Celery
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Lacking built-in durable replay visibility without external third-party dashboards.
+    summary: Lacking built-in durable replay visibility without external third-party dashboards.
+    origin: dossier
+    origin_ref: dossiers/celery/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c63a5d9efd220ccf
   - id: PAIN-CENTAUR-001
     kind: pain-point
     source_slug: centaur
@@ -293913,6 +296229,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f20abd24bda9b093
+  - id: PAIN-DASK-001
+    kind: pain-point
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Familiar PyData compatibility vs. Python runtime overhead
+    summary: "Scaling NumPy/Pandas/xarray code with minimal rewrites wins scientific teams, yet pays Python task-scheduling and serialization overhead compared with vectorized Rust engines."
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L102
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2afab6374370daa
+  - id: PAIN-DASK-002
+    kind: pain-point
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External library boundary
+    summary: Sharbh never embeds Python Dask inside srxd.
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L103
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ee72bd8dafc251a5
+  - id: PAIN-DASK-003
+    kind: pain-point
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Relying on Python pickle serialization across distributed worker boundaries.
+    summary: Relying on Python pickle serialization across distributed worker boundaries.
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L204
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8a23a40fc2e862d6
+  - id: PAIN-DASK-004
+    kind: pain-point
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Incurring Python interpreter and GIL scheduling overhead for local tabular tasks.
+    summary: Incurring Python interpreter and GIL scheduling overhead for local tabular tasks.
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L205
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6840d6a3eebda7ce
+  - id: PAIN-DASK-005
+    kind: pain-point
+    source_slug: dask
+    source_name: Dask
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Ordering legacy Git tags ahead of active CalVer releases.
+    summary: Ordering legacy Git tags ahead of active CalVer releases.
+    origin: dossier
+    origin_ref: dossiers/dask/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c5e6d9ffd84e0194
   - id: PAIN-DATAFUSION-001
     kind: pain-point
     source_slug: datafusion
@@ -294013,6 +296429,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: b638a6b35d2028ec
+  - id: PAIN-DATAHUB-001
+    kind: pain-point
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Full-featured metadata graph + MCP vs. heavy footprint
+    summary: "Shipping lineage, GraphQL, React UI, ingestion scheduler, and default-ON datahub-ai-service (/mcp) makes AI catalog integration turnkey, yet expands the auth/redirect/deserializ..."
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L106
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6172fdb3ec8ca0bc
+  - id: PAIN-DATAHUB-002
+    kind: pain-point
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External catalog boundary
+    summary: Sharbh consumes DataHub strictly as an external Interop MCP/metadata target.
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L107
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9f50f8340e9706ef
+  - id: PAIN-DATAHUB-003
+    kind: pain-point
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Enabling read/write AI /mcp surfaces ON by default during minor upgrades (v1.10.0).
+    summary: Enabling read/write AI /mcp surfaces ON by default during minor upgrades (v1.10.0).
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 53c3215288e2ca4c
+  - id: PAIN-DATAHUB-004
+    kind: pain-point
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Deserializing untrusted HTTP/OIDC cookies or permitting open redirects (CVE-2026-44501,..."
+    summary: "Deserializing untrusted HTTP/OIDC cookies or permitting open redirects (CVE-2026-44501, GHSA-3p57-xxv6-6wqp)."
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ed3e3ac345638c54
+  - id: PAIN-DATAHUB-005
+    kind: pain-point
+    source_slug: datahub
+    source_name: DataHub
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Allowing LDAP ingestion sources to silently downgrade TLS (CVE-2026-25644).
+    summary: Allowing LDAP ingestion sources to silently downgrade TLS (CVE-2026-25644).
+    origin: dossier
+    origin_ref: dossiers/datahub/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2e3d5adf8041c361
   - id: PAIN-DAYTONA-001
     kind: pain-point
     source_slug: daytona
@@ -303813,6 +306329,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 8903ab5c6acf9df2
+  - id: PAIN-FEAST-001
+    kind: pain-point
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Composable open feature store vs. backing-store ops
+    summary: "Decoupling registry definitions (protos/) from offline/online stores keeps Feast cloud-agnostic under Apache-2.0, yet leaves teams operating separate storage, materialization, a..."
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L102
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 39872500f53bfd08
+  - id: PAIN-FEAST-002
+    kind: pain-point
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External ML boundary
+    summary: Sharbh never embeds Feast; it targets it strictly as Interop.
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L103
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1fbaa2fe84c9b005
+  - id: PAIN-FEAST-003
+    kind: pain-point
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Mixing privileged pull_request_target workflows with persistent approval labels on fork...
+    summary: Mixing privileged pull_request_target workflows with persistent approval labels on fork PRs (CVE-2026-55563).
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L204
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 75be32c2880fffff
+  - id: PAIN-FEAST-004
+    kind: pain-point
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Fragmenting parity across separate Python, Go, and Java SDK implementations."
+    summary: "Fragmenting parity across separate Python, Go, and Java SDK implementations."
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L205
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e9b24771e2ec7cb4
+  - id: PAIN-FEAST-005
+    kind: pain-point
+    source_slug: feast
+    source_name: Feast
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring external backing stores and schedulers for basic serving tests.
+    summary: Requiring external backing stores and schedulers for basic serving tests.
+    origin: dossier
+    origin_ref: dossiers/feast/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5fb67d88b42ef60e
   - id: PAIN-FIEND-001
     kind: pain-point
     source_slug: fiend
@@ -318033,6 +320649,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: c7c78389391bde75
+  - id: PAIN-HUDI-001
+    kind: pain-point
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Incremental upsert lakehouse vs. configuration complexity
+    summary: "Native record indexing and streaming upserts shine on CDC-heavy lakes, yet expose hundreds of hoodie.* knobs and lag Apache Iceberg in multi-vendor catalog breadth."
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L103
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 78d20a435c79e2d7
+  - id: PAIN-HUDI-002
+    kind: pain-point
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External format boundary
+    summary: Sharbh never embeds Java Hudi jars; it models it strictly as Interop.
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L104
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: "0bb8cf439985a8d6"
+  - id: PAIN-HUDI-003
+    kind: pain-point
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Exposing sprawling hoodie.* configuration matrices that hide performance footguns.
+    summary: Exposing sprawling hoodie.* configuration matrices that hide performance footguns.
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L205
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fec8791546b66c9c
+  - id: PAIN-HUDI-004
+    kind: pain-point
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Publishing patch backports chronologically ahead of newer major branches without clear ...
+    summary: Publishing patch backports chronologically ahead of newer major branches without clear stream metadata.
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 73acb38f27568126
+  - id: PAIN-HUDI-005
+    kind: pain-point
+    source_slug: hudi
+    source_name: Apache Hudi
+    verdict: Interop
+    domain: Terminal and Multiplexer
+    title: Relying on empty GitHub Advisories feeds without automated vulnerability metadata.
+    summary: Relying on empty GitHub Advisories feeds without automated vulnerability metadata.
+    origin: dossier
+    origin_ref: dossiers/hudi/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e97a6b9c4ea208b4
   - id: PAIN-HUGGINGFACE-001
     kind: pain-point
     source_slug: huggingface
@@ -323753,6 +326469,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 718dfa1c7968ff2e
+  - id: PAIN-KESTRA-001
+    kind: pain-point
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Declarative YAML UX vs. tenant/webhook surface
+    summary: "Browser-based YAML authoring and broad plugins made Kestra explode to 30,603 stars, yet webhook multipart handling, FILE inputs, and SQL collation assumptions created real isola..."
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L107
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 54d3a104c2eed973
+  - id: PAIN-KESTRA-002
+    kind: pain-point
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External orchestrator boundary
+    summary: Sharbh never embeds Kestra; it models it strictly as Interop.
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L108
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8410b179a16b4c39
+  - id: PAIN-KESTRA-003
+    kind: pain-point
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Accepting unbounded unauthenticated multipart webhook uploads into webserver RAM (GHSA-...
+    summary: Accepting unbounded unauthenticated multipart webhook uploads into webserver RAM (GHSA-2355-646m-8m98).
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3bef567b3638574f
+  - id: PAIN-KESTRA-004
+    kind: pain-point
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Leaving tenant/namespace identifiers vulnerable to case-insensitive DB collations (GHSA...
+    summary: Leaving tenant/namespace identifiers vulnerable to case-insensitive DB collations (GHSA-4cpw-cp2h-qh6q).
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bca9d7e96027f86c
+  - id: PAIN-KESTRA-005
+    kind: pain-point
+    source_slug: kestra
+    source_name: Kestra
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Delaying security fixes between Enterprise and OSS LTS branches (GHSA-wv8g-gfwp-cj9w).
+    summary: Delaying security fixes between Enterprise and OSS LTS branches (GHSA-wv8g-gfwp-cj9w).
+    origin: dossier
+    origin_ref: dossiers/kestra/README.md#L211
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 82f9fa953ac68708
   - id: PAIN-KEYCLOAK-001
     kind: pain-point
     source_slug: keycloak

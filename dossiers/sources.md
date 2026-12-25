@@ -214,6 +214,10 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `apache/incubator-superset` | [superset](./superset/README.md) | Graduated to `apache/superset` (verified 2026-12-25) |
 | `airbnb/superset` | [superset](./superset/README.md) | Donated to `apache/superset` (verified 2026-12-25) |
 | `airbnb/caravel` | [superset](./superset/README.md) | Renamed and donated to `apache/superset` (verified 2026-12-25) |
+| `uber/hudi` | [hudi](./hudi/README.md) | Donated to `apache/hudi` (verified 2026-12-25) |
+| `apache/incubator-hudi` | [hudi](./hudi/README.md) | Graduated to `apache/hudi` (verified 2026-12-25) |
+| `linkedin/datahub` | [datahub](./datahub/README.md) | Transferred to `datahub-project/datahub` (verified 2026-12-25) |
+| `gojek/feast` | [feast](./feast/README.md) | Transferred to `feast-dev/feast` (verified 2026-12-25) |
 
 ---
 

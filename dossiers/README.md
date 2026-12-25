@@ -713,6 +713,14 @@
 | Debezium | [debezium](./debezium/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Apache Superset | [superset](./superset/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Metabase | [metabase](./metabase/README.md) | Split: **`AGPL-3.0`** / **`Metabase Commercial License`** (`enterprise/`) | **Disqualified** |
+| Apache Arrow | [arrow](./arrow/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Apache Hudi | [hudi](./hudi/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Dask | [dask](./dask/README.md) | Open-source, **BSD-3-Clause** | **Interop** |
+| Celery | [celery](./celery/README.md) | Open-source, **BSD-3-Clause** | **Interop** |
+| Airbyte | [airbyte](./airbyte/README.md) | Source-available, **`ELv2`** | **Disqualified** |
+| Feast | [feast](./feast/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| DataHub | [datahub](./datahub/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Kestra | [kestra](./kestra/README.md) | Open-source, **Apache-2.0** | **Interop** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 
