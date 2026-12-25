@@ -43,5 +43,6 @@ Reports on these boundaries receive top priority:
 
 ## Historical Commit Provenance and Signing
 
-* **Maintainer SSH signing key fingerprint:** `SHA256:WwQ2rJYJd1x9u6KG1Fe/2yxGG1XXIxbY4cH+xewWaSQ` (`.srx/allowed_signers`, ED25519).
+* **Maintainer SSH signing key fingerprints:** `SHA256:WwQ2rJYJd1x9u6KG1Fe/2yxGG1XXIxbY4cH+xewWaSQ` and `SHA256:WJJJhe2BpwfB08UfMJWYwkeg7WxATwK17Uess1e0F8A` (`.srx/allowed_signers`, ED25519).
+* **Org CI file-signing key fingerprint:** `SHA256:vvuveqj20Vy/qoFvVnAXWcQRAJhBMaN4GwdG2GHWD3k` (`.srx/allowed_signers`, ED25519, `file` namespace only).
 * **Preserved founding commits:** Pushed founding commits `25aefaa0` and `adb75978` in `sharbh` (plus `8abe6a2` in `shulni` and `6ccb536` in `prangri`) carry `sarvex@ethara.ai` author metadata. Sharbh keeps those pushed commits untouched to avoid history rewriting or discovery spoliation. Offline employer IP waiver review is tracked under `OQ-S3` in [design/sovereignty.md](./design/sovereignty.md).

@@ -8,6 +8,8 @@
 # If you are reading this file be aware that the original Cargo.toml
 # will likely look very different (and much more reasonable).
 # See Cargo.toml.orig for the original contents.
+#
+# Modified 2026-12-23 by Sarvex Jatasra: set publish = false and removed cbindgen build-dependency.
 
 [package]
 edition = "2024"

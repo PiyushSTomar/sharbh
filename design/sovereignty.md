@@ -18,7 +18,7 @@ This document defines a phased defense against hostile takeovers, license disput
 
 To match solo-founder execution at `0.0.1`, the architecture splits into two tiers:
 
-* **Minimal Viable Defense Set (`0.0.1`):** Evict `zed` (`GPL-3.0`) and permissive rival submodules (`opencode`, `orca`, `rscode`). Keep `{shulni, prangri, gateway, hub, catalog}` over HTTPS. Standardize all ten public repositories on sole `Apache-2.0` (`sn-base` `LLVM-exception`) and `DCO` 1.1. Fix live fail-open bugs in hooks, `Refinery` promotion, and CI workflows. Adopt one declarative `REUSE.toml`, standalone `cargo-deny --all-features`, and the `SharbhDev/.github` reusable CI hub (`reusable-provenance.yml` and daily `org-parity-audit.yml`). Add `Apache-2.0` Section 4(b) modification notices on vendored and adapted files. Protect accounts with two FIDO2 hardware keys, DNSSEC, registrar lock, and offline `git bundle` backups.
+* **Minimal Viable Defense Set (`0.0.1`):** Evict `zed` (`GPL-3.0`) and permissive rival submodules (`opencode`, `orca`, `rscode`). Keep `{shulni, prangri, gateway, hub, catalog}` over HTTPS. Standardize all nine public repositories on sole `Apache-2.0` (`sn-base` `LLVM-exception`) and `DCO` 1.1. Fix live fail-open bugs in hooks, `Refinery` promotion, and CI workflows. Adopt one declarative `REUSE.toml`, standalone `cargo-deny --all-features`, and the `SharbhDev/.github` reusable CI hub (`reusable-provenance.yml` and daily `org-parity-audit.yml`). Add `Apache-2.0` Section 4(b) modification notices on vendored and adapted files. Protect accounts with two FIDO2 hardware keys, DNSSEC, registrar lock, and offline `git bundle` backups.
 * **Deferred Controls (`v0.1.0+`):** `crates.io` OIDC Trusted Publishing, short-lived GitHub App tap tokens, `cleanroom.rs` negative-hash scanning, multi-party custody, Steward-Owned Purpose Trust formation, and global trademark filings.
 
 ### Document Scope Split
@@ -360,7 +360,7 @@ Commercial `SWOT`, `Competitive Positioning and TCO`, `Jobs-to-be-Done`, and `GT
 
 ## Future Improvements
 
-* **`SharbhDev/.github` centralized CI hub (Shipped):** `reusable-provenance.yml` (`60f94c3b`) runs across all ten public repositories. Daily `org-parity-audit.yml` verifies license, 10 required files, `REUSE.toml` globs, and 40-char SHA pins (`10/10 PASS`, run `51530745250`).
+* **`SharbhDev/.github` centralized CI hub (Shipped):** `reusable-provenance.yml` (`60f94c3b`) runs across all nine public repositories. Daily `org-parity-audit.yml` verifies license, 10 required files, `REUSE.toml` globs, 40-char SHA pins, top-level workflow permissions, and `.srx/allowed_signers` parity (`9/9 PASS` baseline run `51838617663`; retired key evicted).
 * **CI-only keyed-HMAC negative-hash check:** Evaluate a blind CI service with minimum non-boilerplate span threshold `k`, `P-04` two-halves calibration, and opaque ticket responses (zero rival text in repos) plus `DSSE` context receipts.
 * **`v0.1.0` OIDC Trusted Publishing and tap automation:** Bootstrap initial `crates.io` crate records safely, then bind OIDC (`id-token: write`) and replace static `HOMEBREW_TAP_TOKEN`/`SCOOP_BUCKET_TOKEN` with short-lived GitHub App tokens.
 * **`v0.1.0` Steward-Owned Purpose Trust:** Form the anti-capture brand entity and transition to `>= 5` vetted Core Maintainers with employer-acquisition recusal, funding disclosures, and removal votes.
@@ -393,8 +393,8 @@ Execute edits inside a dedicated worktree under `~/Knowledge/worktrees/sharbh-so
 
 #### 2A. Normative Documents, Rules, and Legal Root Files
 
-5. **Sequential licensing ADR (`adr/0016-licensing.md`) and `adr/README.md`** (Create / Modify)
-   * Create `adr/0016-licensing.md` (next sequential slot after accepted `adr/0015-plugin.md`; `check_adr_numbering` rejects gaps). Update stale `adr/0015-commercial.md` references in `design/business.md`.
+5. **Sequential licensing ADR (historical Phase 2 note; landed as [ADR-0019](../adr/0019-licensing.md)) and `adr/README.md`** (Create / Modify)
+   * Note: Slots `0015`–`0018` were taken on `origin/main` (`OQ-S2`), so the licensing ADR landed as [ADR-0019](../adr/0019-licensing.md) and commercial shifted to [ADR-0020](../adr/0020-commercial.md).
    * Update the index table in `adr/README.md` (`ADR-0007` `OPA/Z3`, `ADR-0013` scope, and `MIT` license cells for `ADR-0009`, `0012`, `0013`, `0014`, plus `0015` if applicable).
 6. **`design/sovereignty.md`** (Modify)
    * Change `Status` to `Accepted` once `OQ-S2`–`OQ-S7` resolve. (`design/README.md:41` already registers this file.)
