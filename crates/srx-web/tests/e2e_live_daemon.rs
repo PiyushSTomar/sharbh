@@ -4531,6 +4531,134 @@ done\n",
         assert!(!off_ws.body.contains("BLE:ACTIVE"));
         assert!(!off_ws.body.contains("[BLE:L2CAP]"));
 
+        // Verify /api/v1/daemon/proximity HTTP API auth, enable, status, and disable round-trip.
+        let unauth_prox = {
+            let h = spawn_one_shot(Arc::clone(&lan_server));
+            let resp = send_http(lan_addr, "GET", "/api/v1/daemon/proximity", &[], "");
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(unauth_prox.status, 401);
+
+        let lan_token = extract_form_token(&off_ws.body);
+        let auth_hdr = format!("Bearer {lan_token}");
+        let en_http = {
+            let h = spawn_one_shot(Arc::clone(&lan_server));
+            let resp = send_http(
+                lan_addr,
+                "POST",
+                "/api/v1/daemon/proximity/enable",
+                &[
+                    ("Authorization", &auth_hdr),
+                    ("Content-Type", "application/json"),
+                ],
+                r#"{"ttl_secs":600}"#,
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(en_http.status, 200, "enable body={}", en_http.body);
+        let en_val: Value = serde_json::from_str(&en_http.body)
+            .unwrap_or_else(|e| panic!("parse enable json: {e}"));
+        assert_eq!(en_val["radio_active"], true);
+
+        let st_http = {
+            let h = spawn_one_shot(Arc::clone(&lan_server));
+            let resp = send_http(
+                lan_addr,
+                "GET",
+                "/api/v1/daemon/proximity",
+                &[("Authorization", &auth_hdr)],
+                "",
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(st_http.status, 200, "status body={}", st_http.body);
+        let st_val: Value = serde_json::from_str(&st_http.body)
+            .unwrap_or_else(|e| panic!("parse status json: {e}"));
+        assert_eq!(st_val["radio_active"], true);
+
+        let dis_http = {
+            let h = spawn_one_shot(Arc::clone(&lan_server));
+            let resp = send_http(
+                lan_addr,
+                "POST",
+                "/api/v1/daemon/proximity/disable",
+                &[
+                    ("Authorization", &auth_hdr),
+                    ("Content-Type", "application/json"),
+                ],
+                r#"{"reason":"wave14_test"}"#,
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(dis_http.status, 200, "disable body={}", dis_http.body);
+        let dis_val: Value = serde_json::from_str(&dis_http.body)
+            .unwrap_or_else(|e| panic!("parse disable json: {e}"));
+        assert_eq!(dis_val["radio_active"], false);
+
+        // AirgapLocal server fails closed on /api/v1/daemon/proximity and rejects enable with 403.
+        let ag_state2 = temp_dir("ag-http-s");
+        let ag_work2 = temp_dir("ag-http-w");
+        let ag_server2 = Arc::new(
+            WebServer::bind(WebSecurityConfig {
+                bind: "127.0.0.1:0".to_owned(),
+                root_dir: None,
+                workspace_dir: Some(ag_work2.clone()),
+                state_dir: Some(ag_state2.clone()),
+                relay_urls: Vec::new(),
+                egress: EgressTier::AirgapLocal,
+                allow_remote: false,
+            })
+            .unwrap_or_else(|e| panic!("bind ag_server2: {e}")),
+        );
+        let ag_addr2 = ag_server2.local_addr();
+        let ag_ws2 = {
+            let h = spawn_one_shot(Arc::clone(&ag_server2));
+            let resp = send_http(ag_addr2, "POST", "/pair/local", &[], "");
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(ag_ws2.status, 200);
+        let ag_tok2 = extract_form_token(&ag_ws2.body);
+        let ag_auth2 = format!("Bearer {ag_tok2}");
+        let ag_get = {
+            let h = spawn_one_shot(Arc::clone(&ag_server2));
+            let resp = send_http(
+                ag_addr2,
+                "GET",
+                "/api/v1/daemon/proximity",
+                &[("Authorization", &ag_auth2)],
+                "",
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(ag_get.status, 200);
+        let ag_get_val: Value = serde_json::from_str(&ag_get.body)
+            .unwrap_or_else(|e| panic!("parse ag status json: {e}"));
+        assert_eq!(ag_get_val["radio_active"], false);
+        let ag_en = {
+            let h = spawn_one_shot(Arc::clone(&ag_server2));
+            let resp = send_http(
+                ag_addr2,
+                "POST",
+                "/api/v1/daemon/proximity/enable",
+                &[
+                    ("Authorization", &ag_auth2),
+                    ("Content-Type", "application/json"),
+                ],
+                r#"{"ttl_secs":60}"#,
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(ag_en.status, 403);
+        let _ = fs::remove_dir_all(&ag_state2);
+        let _ = fs::remove_dir_all(&ag_work2);
+
         drop(lan_daemon);
         let _ = fs::remove_dir_all(&lan_state);
         let _ = fs::remove_dir_all(&lan_work);

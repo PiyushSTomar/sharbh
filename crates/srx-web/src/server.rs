@@ -9,8 +9,9 @@ use crate::daemon::{
     compact_daemon_chat, create_daemon_chat_session, create_daemon_pair, create_daemon_run,
     create_daemon_schedule, create_daemon_thread, create_daemon_thread_checkpoint,
     create_daemon_worktree, decide_daemon_approval, delete_daemon_chat, delete_daemon_schedule,
-    disable_daemon_plugin, dispatch_daemon_mesh_intent, dispatch_daemon_work, draft_daemon_learn,
-    draft_daemon_worktree_pr, enable_daemon_plugin, explain_daemon_plugin, export_daemon_chat,
+    disable_daemon_plugin, disable_daemon_proximity, dispatch_daemon_mesh_intent,
+    dispatch_daemon_work, draft_daemon_learn, draft_daemon_worktree_pr, enable_daemon_plugin,
+    enable_daemon_proximity, explain_daemon_plugin, export_daemon_chat,
     fetch_daemon_delta_snapshot, fetch_daemon_usage, fetch_daemon_worktree_diff,
     fork_daemon_delta_worktree, fork_daemon_session, get_daemon_chat_session, get_daemon_plan_item,
     get_daemon_settings, grant_daemon_mcp_tool, handoff_daemon_thread, import_daemon_chat,
@@ -23,9 +24,9 @@ use crate::daemon::{
     manage_daemon_machine, message_daemon_subagent, move_daemon_chat, mutate_daemon_plan,
     push_daemon_thread_queue, push_daemon_worktree, query_daemon_identity_status,
     query_daemon_mcp_grants, query_daemon_mcp_status, query_daemon_mesh_banner,
-    query_daemon_snapshot, query_daemon_swarm_events, read_daemon_session, record_daemon_delta_op,
-    remove_daemon_plugin,
-    remove_daemon_worktree, resolve_daemon_diff_comment, resolve_daemon_gate, revert_daemon_chat,
+    query_daemon_proximity_view, query_daemon_snapshot, query_daemon_swarm_events,
+    read_daemon_session, record_daemon_delta_op, remove_daemon_plugin, remove_daemon_worktree,
+    resolve_daemon_diff_comment, resolve_daemon_gate, revert_daemon_chat,
     revert_daemon_thread_checkpoint, revoke_daemon_mcp_tool, revoke_daemon_pair,
     revoke_daemon_plugin, rewind_daemon_delta, run_daemon_mcp_probe, run_daemon_relay_probe,
     run_daemon_schedule_now, run_daemon_verify_self_test, sanitize_terminal_output,
@@ -58,7 +59,7 @@ use crate::workspace::{
 use serde::Deserialize;
 use serde_json::json;
 use srx_kit::tv::{TV_OVERSCAN_PERCENT, TvFocusProfile, TvSanitizedView};
-use srx_kit::{MeshBannerState, MeshUiIntent};
+use srx_kit::{MeshBannerState, MeshUiIntent, ProximitySurfaceView};
 use srx_policy::{
     CedarPolicyEngine, LinearSecretMatcher, PolicyContext, PolicyDecision, PolicyEngine,
     PolicyRequest, SecretMatcher,
@@ -4954,6 +4955,192 @@ fn dispatch(
             match query_daemon_mesh_banner(sd, cfg.egress) {
                 Ok(banner) => HttpResponse::json(200, json!(banner)),
                 Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("GET", "/api/v1/daemon/proximity") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let active = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+                .is_some();
+            if !active {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            }
+            if cfg.egress == EgressTier::AirgapLocal {
+                return HttpResponse::json(200, json!(ProximitySurfaceView::for_airgap_override()));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::json(200, json!(ProximitySurfaceView::disabled()));
+            };
+            match query_daemon_proximity_view(sd, cfg.egress) {
+                Ok(view) => HttpResponse::json(200, json!(view)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/daemon/proximity/enable") => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct ProximityEnableBody {
+                #[serde(default)]
+                ttl_secs: Option<u64>,
+            }
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_proximity_enable",
+                    &session.role,
+                    "api",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can enable BLE proximity.".to_owned(),
+                ));
+            }
+            if cfg.egress == EgressTier::AirgapLocal {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_proximity_enable",
+                    &session.role,
+                    "airgap",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "BLE proximity is blocked under AirgapLocal.".to_owned(),
+                ));
+            }
+            let parsed: Result<ProximityEnableBody, WebError> = if req.body.is_empty() {
+                Ok(ProximityEnableBody { ttl_secs: None })
+            } else {
+                serde_json::from_slice(&req.body).map_err(|e| {
+                    WebError::BadRequest(format!("Invalid proximity enable JSON: {e}"))
+                })
+            };
+            let res = parsed.and_then(|body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                enable_daemon_proximity(sd, cfg.egress, body.ttl_secs)
+            });
+            match res {
+                Ok(view) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_proximity_enable",
+                        &session.role,
+                        "api",
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(view))
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_proximity_enable",
+                        &session.role,
+                        "api",
+                        "ERR",
+                    );
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
+        ("POST", "/api/v1/daemon/proximity/disable") => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct ProximityDisableBody {
+                #[serde(default)]
+                reason: Option<String>,
+            }
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_proximity_disable",
+                    &session.role,
+                    "api",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can disable BLE proximity.".to_owned(),
+                ));
+            }
+            let parsed: Result<ProximityDisableBody, WebError> = if req.body.is_empty() {
+                Ok(ProximityDisableBody { reason: None })
+            } else {
+                serde_json::from_slice(&req.body).map_err(|e| {
+                    WebError::BadRequest(format!("Invalid proximity disable JSON: {e}"))
+                })
+            };
+            let res = parsed.and_then(|body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                disable_daemon_proximity(sd, body.reason.as_deref())
+            });
+            match res {
+                Ok(view) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_proximity_disable",
+                        &session.role,
+                        "api",
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(view))
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_proximity_disable",
+                        &session.role,
+                        "api",
+                        "ERR",
+                    );
+                    HttpResponse::err_json(&err)
+                }
             }
         }
         ("GET", "/api/v1/daemon/identity") => {

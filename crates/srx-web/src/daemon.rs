@@ -1723,6 +1723,94 @@ mod unix {
         Ok(parse_mesh_banner_from_json(&status, &peers_val))
     }
 
+    fn decode_proximity_status_bytes(bytes: &[u8]) -> super::ProximitySurfaceView {
+        #[derive(serde::Deserialize)]
+        struct ProximityStatusWire {
+            #[serde(default)]
+            active: bool,
+            #[serde(default)]
+            remaining_ttl_secs: u64,
+            #[serde(default)]
+            transport_mode: Option<String>,
+            #[serde(default)]
+            spool_queued: u32,
+            #[serde(default)]
+            spool_control: u32,
+            #[serde(default)]
+            spool_bulk: u32,
+            #[serde(default)]
+            spool_tombstones: u32,
+        }
+        serde_json::from_slice::<ProximityStatusWire>(bytes)
+            .map(|wire| {
+                if wire.active {
+                    srx_kit::ProximitySurfaceView::active(wire.remaining_ttl_secs, None)
+                        .with_dtn_telemetry(
+                            wire.transport_mode,
+                            wire.spool_queued,
+                            wire.spool_control,
+                            wire.spool_bulk,
+                            wire.spool_tombstones,
+                        )
+                } else {
+                    srx_kit::ProximitySurfaceView::disabled()
+                }
+            })
+            .unwrap_or_else(|_| srx_kit::ProximitySurfaceView::disabled())
+    }
+
+    pub fn query_proximity_view(state_dir: &Path) -> Result<super::ProximitySurfaceView, WebError> {
+        let mut client = connect(state_dir)?;
+        let bytes = client
+            .call_raw(rpc_kind::CMD_PROXIMITY_STATUS, Vec::new())
+            .map_err(|e| {
+                let msg = LinearSecretMatcher::new().redact(&e.to_string()).0;
+                WebError::BadRequest(format!(
+                    "srxd RPC error ({:#06x}): {msg}",
+                    rpc_kind::CMD_PROXIMITY_STATUS
+                ))
+            })?;
+        Ok(decode_proximity_status_bytes(&bytes))
+    }
+
+    pub fn enable_proximity(
+        state_dir: &Path,
+        ttl_secs: Option<u64>,
+    ) -> Result<super::ProximitySurfaceView, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(&serde_json::json!({ "ttl_secs": ttl_secs }))
+            .map_err(|e| WebError::BadRequest(format!("Invalid proximity enable payload: {e}")))?;
+        let _ = client
+            .call_raw(rpc_kind::CMD_PROXIMITY_ENABLE, body)
+            .map_err(|e| {
+                let msg = LinearSecretMatcher::new().redact(&e.to_string()).0;
+                WebError::BadRequest(format!(
+                    "srxd RPC error ({:#06x}): {msg}",
+                    rpc_kind::CMD_PROXIMITY_ENABLE
+                ))
+            })?;
+        query_proximity_view(state_dir)
+    }
+
+    pub fn disable_proximity(
+        state_dir: &Path,
+        reason: Option<&str>,
+    ) -> Result<super::ProximitySurfaceView, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(&serde_json::json!({ "reason": reason }))
+            .map_err(|e| WebError::BadRequest(format!("Invalid proximity disable payload: {e}")))?;
+        let _ = client
+            .call_raw(rpc_kind::CMD_PROXIMITY_DISABLE, body)
+            .map_err(|e| {
+                let msg = LinearSecretMatcher::new().redact(&e.to_string()).0;
+                WebError::BadRequest(format!(
+                    "srxd RPC error ({:#06x}): {msg}",
+                    rpc_kind::CMD_PROXIMITY_DISABLE
+                ))
+            })?;
+        Ok(super::ProximitySurfaceView::disabled())
+    }
+
     pub fn query_identity_status(
         state_dir: &Path,
         egress: super::EgressTier,
@@ -3365,6 +3453,72 @@ pub fn query_daemon_mesh_banner(
     {
         let _ = state_dir;
         Ok(MeshBannerState::disabled())
+    }
+}
+
+/// Queries live BLE 5 proximity posture and DTN spool telemetry from `srxd`, failing closed under `AirgapLocal`.
+pub fn query_daemon_proximity_view(
+    state_dir: &Path,
+    egress: EgressTier,
+) -> Result<ProximitySurfaceView, WebError> {
+    if egress == EgressTier::AirgapLocal {
+        return Ok(ProximitySurfaceView::for_airgap_override());
+    }
+    #[cfg(unix)]
+    {
+        unix::query_proximity_view(state_dir)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = state_dir;
+        Ok(ProximitySurfaceView::disabled())
+    }
+}
+
+/// Enables a foreground BLE 5 proximity session on `srxd`, rejecting `AirgapLocal` and invalid TTLs.
+pub fn enable_daemon_proximity(
+    state_dir: &Path,
+    egress: EgressTier,
+    ttl_secs: Option<u64>,
+) -> Result<ProximitySurfaceView, WebError> {
+    if egress == EgressTier::AirgapLocal {
+        return Err(WebError::Forbidden(
+            "BLE proximity is blocked under AirgapLocal.".to_owned(),
+        ));
+    }
+    if matches!(ttl_secs, Some(0) | Some(86_401..)) {
+        return Err(WebError::BadRequest(
+            "Proximity TTL must be within 1..=86400 seconds.".to_owned(),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        unix::enable_proximity(state_dir, ttl_secs)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, ttl_secs);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Disables the active foreground BLE 5 proximity session on `srxd`.
+pub fn disable_daemon_proximity(
+    state_dir: &Path,
+    reason: Option<&str>,
+) -> Result<ProximitySurfaceView, WebError> {
+    #[cfg(unix)]
+    {
+        unix::disable_proximity(state_dir, reason)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, reason);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
     }
 }
 
