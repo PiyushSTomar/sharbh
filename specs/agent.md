@@ -1210,3 +1210,4 @@ pub trait ForgeProvider: Send + Sync + 'static {
 | [`2612.34761v1`](https://arxiv.org/abs/2612.34761v1) | `adopt` | [agents](../research/agents.md) | RAVEN pairs task-oriented repo navigation with reusable review notes to improve `srx-agent` code reviews. |
 | [`2211.10438v7`](https://arxiv.org/abs/2211.10438v7) | `baseline` | [decoding](../research/decoding.md) | SmoothQuant W8A8 quantization sets a training-free INT8 baseline beside AWQ and KV-quant in `srx-llm`. |
 | [`10.1145/3397271.3401075`](https://doi.org/10.1145/3397271.3401075) | `baseline` | [memory](../research/memory.md) | ColBERT late-interaction retrieval sets a baseline beside `FTS5` BM25 and `sqlite-vec` in `srx-index`. |
+| [`10.18653/v1/2025.naacl-long.239`](https://doi.org/10.18653/v1/2025.naacl-long.239) | `adopt` | [decoding](../research/decoding.md) | CDSL speculative draft lookaheads accelerate constrained `srx-llm` decoding without constraint-satisfaction loss. |

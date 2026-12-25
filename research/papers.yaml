@@ -1129,6 +1129,28 @@
   relation: validate
   sharbh_components: "srx-kernel, Refinery"
   summary: WorkflowArena evaluates LLM-authored executable workflows that instantiate and coordinate worker agents at runtime.
+- id: 10.1145/3712003
+  canonical_id: doi:10.1145/3712003
+  channel: doi
+  title: "LLM-Based Multi-Agent Systems for Software Engineering: Literature Review, Vision, and the Road Ahead"
+  authors:
+    - Junda He
+    - Christoph Treude
+    - David Lo
+  published: 2025-06-30
+  venue: ACM Transactions on Software Engineering and Methodology
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3712003
+  pdf_url: null
+  doi: 10.1145/3712003
+  domain: orchestration
+  subdomain: se-multi-agent
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-kernel, srx-daemon"
+  summary: "Maps LLM multi-agent studies across software lifecycle stages and defines a baseline agenda for scalable, trustworthy engineering agent teams."
 - id: 2503.13657v3
   canonical_id: arxiv:2503.13657
   channel: arxiv
@@ -3520,6 +3542,31 @@
   relation: adopt
   sharbh_components: srx-llm
   summary: This ACM GetMobile 2025 article presents activation-aware weight quantization to protect salient weights during on-device 4-bit LLM compression.
+- id: 10.18653/v1/2025.naacl-long.239
+  canonical_id: doi:10.18653/v1/2025.naacl-long.239
+  channel: doi
+  title: Constrained Decoding with Speculative Lookaheads
+  authors:
+    - Nishanth Sridhar Nakshatri
+    - Shamik Roy
+    - Rajarshi Das
+    - Suthee Chaidaroon
+    - Leonid Boytsov
+    - Rashmi Gangadharaiah
+  published: 2025-01-01
+  venue: "Proceedings of the 2025 Conference of the Nations of the Americas Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers)"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/v1/2025.naacl-long.239
+  pdf_url: null
+  doi: 10.18653/v1/2025.naacl-long.239
+  domain: decoding
+  subdomain: constrained-decoding
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-llm, srx-agent"
+  summary: Replaces costly roll-out lookaheads in constrained decoding with small draft models verified by the target model and task rewards.
 - id: 2411.01076v4
   canonical_id: arxiv:2411.01076
   channel: arxiv
@@ -3895,6 +3942,29 @@
   relation: validate
   sharbh_components: "srx-collab, srx-editor"
   summary: This paper advocates stable character-ID APIs over volatile numeric array indices for collaborative text editors.
+- id: 10.1145/3839478
+  canonical_id: doi:10.1145/3839478
+  channel: doi
+  title: Composing CRDTs Convergent by Construction
+  authors:
+    - Alexander Städing Dominguez
+    - George Zakhour
+    - Pascal Weisenburger
+    - Guido Salvaneschi
+  published: 2026-10-01
+  venue: Proceedings of the ACM on Programming Languages
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3839478
+  pdf_url: null
+  doi: 10.1145/3839478
+  domain: crdt
+  subdomain: compositional-crdt
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-collab, srx-store"
+  summary: Defines five Lean 4 verified combinators for operation-based CRDTs that preserve convergence by construction when developers compose nested data types.
 - id: 2609.18886v2
   canonical_id: arxiv:2609.18886
   channel: arxiv
@@ -6088,6 +6158,28 @@
   relation: adopt
   sharbh_components: "srx-pty, srx-policy"
   summary: "This POPL 2020 paper defines Smoosh, an executable small-step formal semantics for the POSIX shell specification."
+- id: 10.1145/3276604.3276615
+  canonical_id: doi:10.1145/3276604.3276615
+  channel: doi
+  title: "Morbig: a static parser for POSIX shell"
+  authors:
+    - Yann Régis-Gianas
+    - Nicolas Jeannerod
+    - Ralf Treinen
+  published: 2018-10-24
+  venue: Proceedings of the 11th ACM SIGPLAN International Conference on Software Language Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3276604.3276615
+  pdf_url: null
+  doi: 10.1145/3276604.3276615
+  domain: terminal
+  subdomain: shell-parsing
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-pty, srx-store"
+  summary: Resolves POSIX shell context-dependent lexing and parsing ambiguities with pure incremental LR(1) parsing for verifiable static script analysis.
 - id: 10.63317/42er6x4bacdf
   canonical_id: doi:10.63317/42er6x4bacdf
   channel: doi

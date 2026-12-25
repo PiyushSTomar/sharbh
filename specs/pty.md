@@ -849,3 +849,4 @@ These rules align `srx-pty` with Section 3.3.1, `PTY-18`, and [features/freeze.m
 | [`2605.21404v1`](https://arxiv.org/abs/2605.21404v1) | `counterpoint` | [terminal](../research/terminal.md) | Agent benchmarks omit cost and pinned images; emit full environment digests in `srx-pty` receipts. |
 | [`10.1109/saner60148.2024.00048`](https://doi.org/10.1109/saner60148.2024.00048) | `adopt` | [terminal](../research/terminal.md) | SHREC behavior graphs inform offline `srx-pty` sequence suggestions built from local shell history. |
 | [`2612.37049v1`](https://arxiv.org/abs/2612.37049v1) | `validate` | [terminal](../research/terminal.md) | MobiCLI validates hybrid GUI-CLI handoffs inside `srx-oracle` multi-surface agent benchmarks. |
+| [`10.1145/3276604.3276615`](https://doi.org/10.1145/3276604.3276615) | `validate` | [terminal](../research/terminal.md) | Morbig validates why `srx-pty` policy checks require typed argv and AST parsing over regex. |

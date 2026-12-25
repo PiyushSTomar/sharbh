@@ -7,7 +7,7 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 
 <!-- srx:sync:start:research_index_summary -->
-* **Version:** `0.0.1` | **Verified Papers:** 296 | **Domain Briefs:** 12
+* **Version:** `0.0.1` | **Verified Papers:** 300 | **Domain Briefs:** 12
 <!-- srx:sync:end:research_index_summary -->
 
 This directory holds Sharbh's verified academic literature catalog, claim-to-architecture briefs, PRISMA-S discovery receipts, and BibTeX bibliography. `srx-research` generates this index and all domain briefs from [catalog.yaml](./catalog.yaml).
@@ -38,15 +38,15 @@ flowchart LR
 | Brief | Domain | Sharbh Specs and ADRs | Papers |
 | :--- | :--- | :--- | ---: |
 | [agents.md](./agents.md) | Coding Agents and ADE Benchmarks | [`specs/agent.md`](../specs/agent.md), [`specs/pty.md`](../specs/pty.md), [`adr/0006-transport.md`](../adr/0006-transport.md) | 30 |
-| [orchestration.md](./orchestration.md) | Multi-Agent Orchestration and Review | [`specs/kernel.md`](../specs/kernel.md), [`adr/0006-transport.md`](../adr/0006-transport.md) | 23 |
+| [orchestration.md](./orchestration.md) | Multi-Agent Orchestration and Review | [`specs/kernel.md`](../specs/kernel.md), [`adr/0006-transport.md`](../adr/0006-transport.md) | 24 |
 | [security.md](./security.md) | Agent Security, Sandboxing, and Prompt Injection | [`specs/sandbox.md`](../specs/sandbox.md), [`adr/0007-sandbox.md`](../adr/0007-sandbox.md), [`adr/0008-microvm.md`](../adr/0008-microvm.md) | 33 |
 | [verification.md](./verification.md) | Formal Verification, Rust, and Proof Assistants | [`specs/verify.md`](../specs/verify.md), [`adr/0007-sandbox.md`](../adr/0007-sandbox.md) | 22 |
 | [memory.md](./memory.md) | Agent Memory and Code Indexing | [`specs/agent.md`](../specs/agent.md), [`specs/kernel.md`](../specs/kernel.md), [`adr/0003-search.md`](../adr/0003-search.md) | 21 |
-| [decoding.md](./decoding.md) | Constrained Decoding and Local LLM Routing | [`specs/agent.md`](../specs/agent.md), [`adr/0006-transport.md`](../adr/0006-transport.md) | 25 |
-| [crdt.md](./crdt.md) | CRDTs and Local-First Collaboration | [`specs/collab.md`](../specs/collab.md), [`adr/0002-crdt.md`](../adr/0002-crdt.md) | 25 |
+| [decoding.md](./decoding.md) | Constrained Decoding and Local LLM Routing | [`specs/agent.md`](../specs/agent.md), [`adr/0006-transport.md`](../adr/0006-transport.md) | 26 |
+| [crdt.md](./crdt.md) | CRDTs and Local-First Collaboration | [`specs/collab.md`](../specs/collab.md), [`adr/0002-crdt.md`](../adr/0002-crdt.md) | 26 |
 | [fuzzing.md](./fuzzing.md) | Vulnerability Discovery and Fuzzing | [`specs/verify.md`](../specs/verify.md), [`adr/0007-sandbox.md`](../adr/0007-sandbox.md) | 21 |
 | [editor.md](./editor.md) | Text Buffers, Incremental Parsing, and Code Editing | [`specs/surfaces.md`](../specs/surfaces.md), [`adr/0004-buffer.md`](../adr/0004-buffer.md), [`adr/0001-ui.md`](../adr/0001-ui.md) | 25 |
-| [terminal.md](./terminal.md) | Terminal Emulation, Escape Security, and CLI Agents | [`specs/pty.md`](../specs/pty.md), [`adr/0005-vt.md`](../adr/0005-vt.md) | 23 |
+| [terminal.md](./terminal.md) | Terminal Emulation, Escape Security, and CLI Agents | [`specs/pty.md`](../specs/pty.md), [`adr/0005-vt.md`](../adr/0005-vt.md) | 24 |
 | [transport.md](./transport.md) | QUIC, NAT Traversal, HTTP/3, and End-to-End Messaging | [`specs/collab.md`](../specs/collab.md), [`specs/proto.md`](../specs/proto.md), [`adr/0006-transport.md`](../adr/0006-transport.md) | 26 |
 | [voice.md](./voice.md) | Streaming ASR, TTS, VAD, and Full-Duplex Voice Agents | [`specs/collab.md`](../specs/collab.md), [`adr/0006-transport.md`](../adr/0006-transport.md) | 22 |
 
@@ -55,10 +55,10 @@ flowchart LR
 | File | Purpose |
 | :--- | :--- |
 | [protocol.md](./protocol.md) | Research protocol, Trust Ladder, GRADE rubric, stopping rule, and query packs |
-| [catalog.yaml](./catalog.yaml) | Single authoritative catalog (296 admitted, 380 claims, 84 cached PDFs, 30 rejected, 29 swept windows) |
+| [catalog.yaml](./catalog.yaml) | Single authoritative catalog (300 admitted, 384 claims, 84 cached PDFs, 30 rejected, 30 swept windows) |
 | [receipts.jsonl](./receipts.jsonl) | Append-only PRISMA-S discovery receipt ledger |
-| [papers.yaml](./papers.yaml) | Flat machine-readable paper export (296 entries) |
-| [references.bib](./references.bib) | Deterministic BibTeX bibliography (296 entries) |
+| [papers.yaml](./papers.yaml) | Flat machine-readable paper export (300 entries) |
+| [references.bib](./references.bib) | Deterministic BibTeX bibliography (300 entries) |
 
 ## Window Coverage Ledger
 
@@ -93,8 +93,9 @@ flowchart LR
 | `2015-01-01..2026-12-25` | `2026-12-25` | `targeted` | crdt, decoding, memory, orchestration, terminal | 18 | 5 | 0 | Batch 23: peer-reviewed DOI sweep across 5 pr=8 domains to reach >=20 papers and >=9 peer-reviewed per domain |
 | `2025-01-01..2026-12-25` | `2026-12-25` | `targeted` | agents, crdt, decoding, editor, fuzzing, orchestration, terminal, transport, verification, voice | 70 | 10 | 0 | Batch 24: 10 2025+ arXiv papers across 10 domains to raise strict floors to >=8 recent, >=7 adopt, and >=4 validate |
 | `2020-01-01..2026-12-25` | `2026-12-25` | `targeted` | decoding, editor, memory, security, transport, verification, voice | 44 | 7 | 0 | Batch 25: 7 baseline papers across base=3 domains to raise strict floors to >=21 papers and >=4 baselines per domain |
+| `2015-01-01..2026-12-25` | `2026-12-25` | `targeted` | crdt, decoding, orchestration, terminal | 44 | 4 | 0 | Batch 26: 4 peer-reviewed DOIs (300 total papers) across pr=9 domains including 2025+ crdt to raise strict floors to >=10 PR and >=9 recent per domain |
 
-## Master Paper Catalog (296 Verified Papers)
+## Master Paper Catalog (300 Verified Papers)
 
 | ID | Published | Domain | Tier / GRADE | Relation | Venue | Title |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -141,6 +142,7 @@ flowchart LR
 | [`2611.29942v1`](https://arxiv.org/abs/2611.29942v1) | 2026-11-23 | [orchestration](./orchestration.md) | `T1` / `moderate` | `baseline` | arXiv | LLM-Assisted Software Migration: from Module-Level Transformation to Repository-Level Integration |
 | [`2611.19140v1`](https://arxiv.org/abs/2611.19140v1) | 2026-11-14 | [orchestration](./orchestration.md) | `T1` / `moderate` | `validate` | arXiv | When the Mythical Man-Month Meets Agentic Web Systems: Structured Coordination for Scalable Development |
 | [`2611.12856v1`](https://arxiv.org/abs/2611.12856v1) | 2026-11-09 | [orchestration](./orchestration.md) | `T1` / `moderate` | `validate` | arXiv | WorkflowArena: Benchmarking Executable Workflow Orchestration in LLM-Based Multi-Agent Systems |
+| [`10.1145/3712003`](https://doi.org/10.1145/3712003) | 2025-06-30 | [orchestration](./orchestration.md) | `T1` / `high` | `baseline` | ACM Transactions on Software Engineering and Methodology | LLM-Based Multi-Agent Systems for Software Engineering: Literature Review, Vision, and the Road Ahead |
 | [`2503.13657v3`](https://arxiv.org/abs/2503.13657v3) | 2025-03-17 | [orchestration](./orchestration.md) | `T1` / `high` | `threat` | arXiv | Why Do Multi-Agent LLM Systems Fail? |
 | [`10.18653/v1/2024.acl-long.810`](https://doi.org/10.18653/v1/2024.acl-long.810) | 2024-01-01 | [orchestration](./orchestration.md) | `T1` / `high` | `baseline` | ACL 2024 | ChatDev: Communicative Agents for Software Development |
 | [`2308.00352v7`](https://arxiv.org/abs/2308.00352v7) | 2023-08-01 | [orchestration](./orchestration.md) | `T1` / `high` | `baseline` | ICLR 2024 | MetaGPT: Meta Programming for A Multi-Agent Collaborative Framework |
@@ -238,6 +240,7 @@ flowchart LR
 | [`10.1145/3695053.3730999`](https://doi.org/10.1145/3695053.3730999) | 2025-06-21 | [decoding](./decoding.md) | `T1` / `high` | `adopt` | Proceedings of the 52nd Annual International Symposium on Computer Architecture | WindServe: Efficient Phase-Disaggregated LLM Serving with Stream-based Dynamic Scheduling |
 | [`2502.05111v2`](https://arxiv.org/abs/2502.05111v2) | 2025-02-07 | [decoding](./decoding.md) | `T1` / `high` | `adopt` | arXiv | Flexible and Efficient Grammar-Constrained Decoding |
 | [`10.1145/3714983.3714987`](https://doi.org/10.1145/3714983.3714987) | 2025-01-20 | [decoding](./decoding.md) | `T1` / `high` | `adopt` | ACM GetMobile 2025 | AWQ: Activation-aware Weight Quantization for On-Device LLM Compression and Acceleration |
+| [`10.18653/v1/2025.naacl-long.239`](https://doi.org/10.18653/v1/2025.naacl-long.239) | 2025-01-01 | [decoding](./decoding.md) | `T1` / `high` | `adopt` | Proceedings of the 2025 Conference of the Nations of the Americas Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers) | Constrained Decoding with Speculative Lookaheads |
 | [`2411.01076v4`](https://arxiv.org/abs/2411.01076v4) | 2024-11-01 | [decoding](./decoding.md) | `T1` / `moderate` | `threat` | arXiv | When Speculation Spills Secrets: Side Channels via Speculative Decoding In LLMs |
 | [`2410.13344v1`](https://arxiv.org/abs/2410.13344v1) | 2024-10-17 | [decoding](./decoding.md) | `T1` / `moderate` | `adopt` | arXiv | Cerberus: Efficient Inference with Adaptive Parallel Decoding and Sequential Knowledge Enhancement |
 | [`2408.02442v3`](https://arxiv.org/abs/2408.02442v3) | 2024-08-05 | [decoding](./decoding.md) | `T1` / `high` | `counterpoint` | arXiv | Let Me Speak Freely? A Study on the Impact of Format Restrictions on Performance of Large Language Models |
@@ -253,6 +256,7 @@ flowchart LR
 | [`2211.10438v7`](https://arxiv.org/abs/2211.10438v7) | 2022-11-18 | [decoding](./decoding.md) | `T2` / `moderate` | `baseline` | arXiv | SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models |
 | [`10.18653/v1/2021.emnlp-main.779`](https://doi.org/10.18653/v1/2021.emnlp-main.779) | 2021-01-01 | [decoding](./decoding.md) | `T1` / `high` | `validate` | Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing | PICARD: Parsing Incrementally for Constrained Auto-Regressive Decoding from Language Models |
 | [`2612.25200v1`](https://arxiv.org/abs/2612.25200v1) | 2026-10-14 | [crdt](./crdt.md) | `T1` / `moderate` | `validate` | arXiv | Text Editing with Character IDs: Collaboration Made Simple |
+| [`10.1145/3839478`](https://doi.org/10.1145/3839478) | 2026-10-01 | [crdt](./crdt.md) | `T1` / `high` | `adopt` | Proceedings of the ACM on Programming Languages | Composing CRDTs Convergent by Construction |
 | [`2609.18886v2`](https://arxiv.org/abs/2609.18886v2) | 2026-09-16 | [crdt](./crdt.md) | `T1` / `high` | `adopt` | arXiv | Fluid Notarization: Verifiable Evolution of Concurrently Edited Structured Documents |
 | [`2608.23740v2`](https://arxiv.org/abs/2608.23740v2) | 2026-08-24 | [crdt](./crdt.md) | `T1` / `high` | `validate` | arXiv | AgentRoom: Concurrent Multi-Agent Coding in a CRDT-Backed Shared Workspace |
 | [`2608.16357v1`](https://arxiv.org/abs/2608.16357v1) | 2026-08-17 | [crdt](./crdt.md) | `T2` / `moderate` | `adopt` | arXiv | MELD: A Protocol for Merging Knowledge Across Distributed Agentic Memories |
@@ -343,6 +347,7 @@ flowchart LR
 | [`10.1007/s10664-021-10036-y`](https://doi.org/10.1007/s10664-021-10036-y) | 2022-03-01 | [terminal](./terminal.md) | `T1` / `high` | `counterpoint` | Empirical Software Engineering | An empirical investigation of command-line customization |
 | [`10.1145/3447786.3456228`](https://doi.org/10.1145/3447786.3456228) | 2021-04-21 | [terminal](./terminal.md) | `T1` / `high` | `adopt` | Proceedings of the Sixteenth European Conference on Computer Systems | PaSh |
 | [`10.1145/3371111`](https://doi.org/10.1145/3371111) | 2020-01-01 | [terminal](./terminal.md) | `T1` / `high` | `adopt` | PACMPL (POPL 2020) | Executable formal semantics for the POSIX shell |
+| [`10.1145/3276604.3276615`](https://doi.org/10.1145/3276604.3276615) | 2018-10-24 | [terminal](./terminal.md) | `T1` / `high` | `validate` | Proceedings of the 11th ACM SIGPLAN International Conference on Software Language Engineering | Morbig: a static parser for POSIX shell |
 | [`10.63317/42er6x4bacdf`](https://doi.org/10.63317/42er6x4bacdf) | 2018-05-01 | [terminal](./terminal.md) | `T1` / `high` | `baseline` | LREC 2018 | NL2Bash: A Corpus and Semantic Parser for Natural Language Interface to the Linux Operating System |
 | [`W1709547319`](https://openalex.org/W1709547319) | 2012-06-13 | [terminal](./terminal.md) | `T1` / `high` | `adopt` | USENIX ATC 2012 | Mosh: an interactive remote shell for mobile clients |
 | [`10.1145/1255329.1255347`](https://doi.org/10.1145/1255329.1255347) | 2007-06-14 | [terminal](./terminal.md) | `T1` / `high` | `validate` | Proceedings of the 2007 workshop on Programming languages and analysis for security | ABASH |

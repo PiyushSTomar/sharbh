@@ -617,6 +617,19 @@ swept:
     admitted: 7
     rejected: 0
     notes: "Batch 25: 7 baseline papers across base=3 domains to raise strict floors to >=21 papers and >=4 baselines per domain"
+  - from: 2015-01-01
+    to: 2026-12-25
+    run: 2026-12-25
+    battery: targeted
+    domains:
+      - crdt
+      - decoding
+      - orchestration
+      - terminal
+    hits_evaluated: 44
+    admitted: 4
+    rejected: 0
+    notes: "Batch 26: 4 peer-reviewed DOIs (300 total papers) across pr=9 domains including 2025+ crdt to raise strict floors to >=10 PR and >=9 recent per domain"
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -14154,6 +14167,174 @@ papers:
         evidence: AAC-BENCH reports MiMo-V2.6-Flash dropping from 79.7 to 55.6 and Gemini 3.8 Live from 82.9 to 45.8.
         sharbh_implication: Convert `srx-vad` ambient state into explicit structured text events before passing context to `srx-voice` planners.
         target_artifact: specs/collab.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: doi:10.1145/3839478
+    pinned_id: 10.1145/3839478
+    channel: doi
+    title: Composing CRDTs Convergent by Construction
+    authors:
+      - Alexander Städing Dominguez
+      - George Zakhour
+      - Pascal Weisenburger
+      - Guido Salvaneschi
+    published: 2026-10-01
+    venue: Proceedings of the ACM on Programming Languages
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3839478
+    pdf_url: null
+    doi: 10.1145/3839478
+    code_url: null
+    domain: crdt
+    subdomain: compositional-crdt
+    sharbh_components:
+      - srx-collab
+      - srx-store
+    target_artifacts:
+      - specs/collab.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Defines five Lean 4 verified combinators for operation-based CRDTs that preserve convergence by construction when developers compose nested data types.
+    claims:
+      - id: C1
+        claim: Composing CRDTs via five verified combinators preserves convergence without re-proving each composite schema.
+        evidence: "PACMPL 2026 formalizes Product, MapState, Associate, Traverse, and MapInterpretation in Lean 4 and encodes Automerge-style JSON trees."
+        sharbh_implication: Restrict composite `CrdtStore` document schemas to convergence-preserving nested combinators over `Loro` primitives.
+        target_artifact: specs/collab.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: doi:10.18653/v1/2025.naacl-long.239
+    pinned_id: 10.18653/v1/2025.naacl-long.239
+    channel: doi
+    title: Constrained Decoding with Speculative Lookaheads
+    authors:
+      - Nishanth Sridhar Nakshatri
+      - Shamik Roy
+      - Rajarshi Das
+      - Suthee Chaidaroon
+      - Leonid Boytsov
+      - Rashmi Gangadharaiah
+    published: 2025-01-01
+    venue: "Proceedings of the 2025 Conference of the Nations of the Americas Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers)"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2025.naacl-long.239
+    pdf_url: null
+    doi: 10.18653/v1/2025.naacl-long.239
+    code_url: null
+    domain: decoding
+    subdomain: constrained-decoding
+    sharbh_components:
+      - srx-llm
+      - srx-agent
+    target_artifacts:
+      - specs/agent.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Replaces costly roll-out lookaheads in constrained decoding with small draft models verified by the target model and task rewards.
+    claims:
+      - id: C1
+        claim: Speculative draft lookaheads accelerate constrained decoding by 2.2x to 12.15x without significant constraint-satisfaction loss.
+        evidence: NAACL-HLT 2025 evaluates CDSL across two constraint tasks and three LLM families against lookahead-heuristic baselines.
+        sharbh_implication: Pair small draft lookahead models with target verification in `srx-llm` for heavy constraint-scoring workloads.
+        target_artifact: specs/agent.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: doi:10.1145/3712003
+    pinned_id: 10.1145/3712003
+    channel: doi
+    title: "LLM-Based Multi-Agent Systems for Software Engineering: Literature Review, Vision, and the Road Ahead"
+    authors:
+      - Junda He
+      - Christoph Treude
+      - David Lo
+    published: 2025-06-30
+    venue: ACM Transactions on Software Engineering and Methodology
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3712003
+    pdf_url: null
+    doi: 10.1145/3712003
+    code_url: null
+    domain: orchestration
+    subdomain: se-multi-agent
+    sharbh_components:
+      - srx-kernel
+      - srx-daemon
+    target_artifacts:
+      - specs/kernel.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "Maps LLM multi-agent studies across software lifecycle stages and defines a baseline agenda for scalable, trustworthy engineering agent teams."
+    claims:
+      - id: C1
+        claim: "Current multi-agent software engineering frameworks require stronger synergy, evaluation, and trustworthiness across full lifecycle stages."
+        evidence: ACM TOSEM 2025 conducts a systematic literature review and two case studies of multi-agent SE frameworks.
+        sharbh_implication: "Track `srx-kernel` orchestration gates across planning, coding, review, and verification rather than isolated code generation."
+        target_artifact: specs/kernel.md
+    limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-25
+  - canonical_id: doi:10.1145/3276604.3276615
+    pinned_id: 10.1145/3276604.3276615
+    channel: doi
+    title: "Morbig: a static parser for POSIX shell"
+    authors:
+      - Yann Régis-Gianas
+      - Nicolas Jeannerod
+      - Ralf Treinen
+    published: 2018-10-24
+    venue: Proceedings of the 11th ACM SIGPLAN International Conference on Software Language Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3276604.3276615
+    pdf_url: null
+    doi: 10.1145/3276604.3276615
+    code_url: null
+    domain: terminal
+    subdomain: shell-parsing
+    sharbh_components:
+      - srx-pty
+      - srx-store
+    target_artifacts:
+      - specs/pty.md
+    relation: validate
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Resolves POSIX shell context-dependent lexing and parsing ambiguities with pure incremental LR(1) parsing for verifiable static script analysis.
+    claims:
+      - id: C1
+        claim: Regex or standard lex/yacc pipelines cannot parse POSIX shell accurately because lexical tokens depend on parsing context.
+        evidence: "ACM SIGPLAN SLE 2018 builds Morbig using speculative parsing, state introspection, and longest-prefix rules over Menhir LR(1)."
+        sharbh_implication: Avoid regex-only command inspection in `srx-pty`; validate typed argv and AST-level parsing before policy checks.
+        target_artifact: specs/pty.md
     limitations: ""
     cache_pdf_sha256: null
     cache_text_sha256: null
