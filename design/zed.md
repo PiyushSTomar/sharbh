@@ -51,6 +51,9 @@ flowchart LR
 
 --------------------------------------------------------------------------------
 
+> [!NOTE]
+> **Single-authority shell reconciliation (2026-12-26):** [workbench.md](./workbench.md) Wave 3 is the single authority for shared resting-shell `PartRegion` topology, `workbench-layout.v2.json`, the `v0.1.0` `srx-webview` boundary ([ADR-0001](../adr/0001-ui.md)), `CapFlags::SHELL_DRAWER_V1 = 1 << 29`, disjoint opcodes `0x00C2..=0x00CD`, and `srx-mobile` `postcard` tail order. Zed Editor and Zed Delta parity details remain in this document.
+
 ## Overview
 
 This design replaces Sharbh's 36-surface desktop chrome with a minimal `ThreadFirst` shell on cold start. The default window displays one primary **Feed** and one collapsible side drawer that starts closed. One modifier shortcut (`Cmd/Ctrl+Shift+M`) switches the window non-destructively to the split-pane `IdeFull` layout.

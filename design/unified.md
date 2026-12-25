@@ -8,6 +8,9 @@
 
 --------------------------------------------------------------------------------
 
+> [!NOTE]
+> **Single-authority shell reconciliation (2026-12-26):** [workbench.md](./workbench.md) Wave 3 is the single authority for shared resting-shell `PartRegion` topology, `workbench-layout.v2.json`, the `v0.1.0` `srx-webview` boundary ([ADR-0001](../adr/0001-ui.md)), `CapFlags::SHELL_DRAWER_V1 = 1 << 29`, disjoint opcodes `0x00C2..=0x00CD`, and `srx-mobile` `postcard` tail order. Unified T3 Code parity details remain in this document.
+
 ## Overview
 
 This document specifies one minimal thread-first workbench across Desktop (`crates/srx-ui`), Web (`crates/srx-web`), and Mobile (`crates/srx-mobile`, `app/apple`, `app/android`). It pairs a low-noise launch layout with multi-agent Thread Hub workflows (`FF-187`–`FF-194`) and updated `srx-site` documentation.

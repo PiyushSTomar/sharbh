@@ -1,11 +1,11 @@
 # Sharbh Native GPUI Desktop Workbench Redesign
 
-* **Author:** Sarvex ☠ Jatasra (`@sarvex`)
-* **Date:** 2026-12-23
+* **Author:** Sarvex ☠ Jatasra
+* **Date:** 2026-12-26
 * **Version:** `0.0.1`
 * **Status:** Draft RFC (Team Feedback)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **References:** [Brand Design](../brand/DESIGN.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Icons Spec](./icons.md) | [Surfaces Spec](../specs/surfaces.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0005](../adr/0005-vt.md) | [Zed Dossier](../dossiers/zed/README.md) | [Zed Delta Dossier](../dossiers/zed-delta/README.md) | [Google Antigravity Dossier](../dossiers/google-antigravity/README.md) | [Design Index](./README.md)
+* **References:** [Brand Design](../brand/DESIGN.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Icons Spec](./icons.md) | [Morph Spec](./morph.md) | [Sublime Parity](./sublime.md) | [OpenCode Surfaces](./opencode.md) | [Unified Workbench](./unified.md) | [Zed Parity](./zed.md) | [Antigravity Workbench](./antigravity.md) | [Shell Delta](./shell.md) | [Surfaces Spec](../specs/surfaces.md) | [Protocol Spec](../specs/proto.md) | [Feature Freeze](../features/freeze.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0005](../adr/0005-vt.md) | [Zed Dossier](../dossiers/zed/README.md) | [Zed Delta Dossier](../dossiers/zed-delta/README.md) | [Google Antigravity Dossier](../dossiers/google-antigravity/README.md) | [Design Index](./README.md)
 
 ## Overview
 
@@ -86,9 +86,9 @@ Seven parallel Goldfish reviews (`egm-design`, `egm-codebase-details`, `egm-zoom
 ## Alternatives Weighed
 
 * **Patch `gpui_app.rs` styles in place:** Rejected because flex-`div()` explosion, proportional `SystemNative` fonts, synchronous single-session UDS polling, and 10 top-level chrome tabs cannot meet frame-time budgets or Day-0 usability.
-* **Switch Track A desktop away from GPUI:** Rejected by author; GPUI 0.3 is already vendored, audited (`zero-cbindgen`, `zero-option-ext`), and passes `cargo xtask gui linked-libs`.
-* **Keep hand-rolled `TerminalScreen` in Phase 1:** Rejected by author in favor of `alacritty_terminal` (`ADR-0005` `Foundation`) to gain reflow, wide CJK/emoji widths, DECSTBM, `?2004`, and selection immediately.
-* **Build recursive N-pane `SplitTree` and full inline code editor in Phase 1:** Rejected by author to ship visual polish and terminal fidelity faster in Phase 1.
+* **Switch Track A desktop away from GPUI:** Rejected because GPUI 0.3 is vendored, audited (`zero-cbindgen`, `zero-option-ext`), and passes `cargo xtask gui linked-libs`.
+* **Keep hand-rolled `TerminalScreen` in Phase 1:** Rejected because `alacritty_terminal` (`ADR-0005` `Foundation`) provides reflow, wide CJK/emoji widths, DECSTBM, `?2004`, and selection without duplicate parser code.
+* **Build recursive N-pane `SplitTree` and full inline code editor in Phase 1:** Rejected to limit Phase 1 scope to visual craft and terminal fidelity before recursive docking.
 * **Mutate `ui-state.v1.json` in place:** Rejected because `#[serde(deny_unknown_fields)]` and `schema_ver == 1` break rollback.
 * **Name GPUI modules `crates/srx-ui/src/ui/*`:** Rejected because `srx_ui::ui::*` stutters, collides with `terminal.rs`, and breaks single-word naming.
 
@@ -151,11 +151,120 @@ Wave 2 UI parity spans all three Trinity repositories:
 
 ---
 
+## Wave 3: Single-Authority Minimal Default Shell and Unified Tool Contract
+
+### Single-Authority Boundary
+
+This section is the single authority for the Sharbh `v0.1.0` default shell, `PartRegion` topology, `v2` layout file, `srx-webview` boundary, `srx-proto` drawer opcodes, and `srx-mobile` `postcard` tail order. It supersedes conflicting shell sections in [shell.md](./shell.md), [opencode.md](./opencode.md), [unified.md](./unified.md), [zed.md](./zed.md), and [antigravity.md](./antigravity.md). Domain parity specs stay scoped to their own features ([sublime.md](./sublime.md) owns `FF-175`–`FF-178`).
+
+### Six `PartRegion` Topology and Default Preset
+
+Keep six long-lived `PartRegion` entities: `TopBar`, `WorkspaceRail`, `MainStage`, `ToolDrawer` (evolved from `DiffDrawer`), `TerminalDock`, and `StatusBar`.
+
+* **Cold start (`WorkspaceMode::ThreadFirst`):** Close `ToolDrawer` and `TerminalDock` (`drawer_open = false`, `terminal_drawer_open = false`). Show zero persistent shell or tool tab bars.
+* **Peer `MainStage`:** Open `Thread` on zero-argument launch. Open `Editor` on cold `srx edit <file>` without a full repo scan. Warm attach switches to split view on wide windows (`>= 768 px`) and swaps on `NarrowDesktop` (`600–767 px`).
+* **Progressive editor tabs:** Hide the Editor buffer strip when one clean buffer is open in `ThreadFirst`. Show a 1-line Sublime buffer strip when two or more buffers, dirty drafts, or `FF-176` split tabs exist.
+* **Mode morph:** Switch between `ThreadFirst` and `IdeFull` in `O(1)` through `Cmd+Alt+M` / `Ctrl+Alt+M` (`SPC w m` in SSH TUI, `VER-SURF-26`).
+* **Orthogonal docks:** Keep bottom `TerminalDock` (`Cmd+J`) separate from right `ToolDrawer` so `Review` and `Terminal` stay open together.
+* **`TopBar` (Zone 0):** Keep native macOS clearance (`76 px` windowed, `12 px` fullscreen in `gpui/chrome.rs`), the non-stealing `Alt+A` Approval Beacon (`Esc`-immune `SafetyCapsuleLock`), the mode toggle, and the `Tools` pill (`Cmd+Shift+P` / `Ctrl+Shift+P`). Update numeric health badges through `srxd` push wakeups (`0 Hz` dormant).
+
+### Unified Tool Routing
+
+| Tool | Mount Location | `v0.1.0` Behavior |
+| :--- | :--- | :--- |
+| **`Open File`** | `MainStage` Editor (`Cmd+P`) | Fuzzy `CompoundGotoQuery` picker; loads into the center Editor stage. |
+| **`Review`** | Right `ToolDrawer` | Shared `HeadlessDiffReview` with hunk provenance and `UndoToast`. |
+| **`Terminal`** | Bottom `TerminalDock` (`Cmd+J`) | `alacritty_terminal` batched GPUI `Element` (`2,000`-line cap, `50–75 ms` resize debounce, `PTY Raw Lock`, `Shift+Esc` exit). |
+| **`Browser`** | Right `ToolDrawer` | `@eN` accessibility snapshot over `LoopbackPreviewProxy` (`<branch>-<hash>.localhost`, fail-closed under `AirgapLocal`) plus OS `"Open in Browser"`. |
+| **`Media`** | Right `ToolDrawer` | EXIF-stripped PNG, JPEG, and WebP rasters (`<= 10 MiB` input, distinct from `MAX_MEDIA_FILE_BYTES = 512 MiB`, downscaled to `<= 2048×2048`, `<= 16 MiB` decoded RGBA, evict on close). PDF, audio, and video use OS `"Open in Viewer"`. |
+| **`Plugins`** | Right `ToolDrawer` slot or `Cmd+,` | `UiSlotTree` summary (`TuiFallbackNode` on SSH TUI). |
+| **`Background Tasks`** | Right `ToolDrawer` slot or `Cmd+,` | Unified rollup across `runs`, `tasks`, `schedules`, `subagents`, and `processes`. |
+
+### `v0.1.0` `srx-webview` Boundary (`ADR-0001`)
+
+Honor accepted [ADR-0001](../adr/0001-ui.md): `v0.1.0` ships zero embedded WebViews and zero DNS resolution in `srxd`. `crates/srx-webview/src/pdf.rs` currently paints synthetic hash stripes, so PDF, audio, and video hand off to OS viewers in `v0.1.0`. Live embedded browser frames (`srx-webview` or `Interop` Chromium SHM) and visual PDF rendering land in `v0.2.0`. Reconcile [surfaces.md](../specs/surfaces.md) §1.1, §1.4, §3.6, §6.1, and §6.4 to match this boundary.
+
+### Single `v2` Layout File
+
+Persist layout state in one additive file: `workbench-layout.v2.json` (`0o600`, `O_NOFOLLOW`, `flock`/`LockFileEx`, atomic rename, `.bak` rotation, `<= 16 KiB`). Keep `ui-state.v1.json` and `workbench-layout.v1.json` immutable as read-only migration sources. On conflict between `v1` files, `workbench-layout.v1.json` wins. Force `drawer_open = false` and `terminal_drawer_open = false` on every cold start.
+
+### Disjoint `srx-proto` Opcodes and `CapFlags`
+
+Reserve `CapFlags::SHELL_DRAWER_V1 = 1 << 29` immediately after `QUOTA_POOL_V1 = 1 << 28` (`crates/srx-proto/src/version.rs:209`). Intersect it inside `DaemonRuntime::handshake`. Reuse `EXT_TAG_TRACE_CTX` (`0x0001`, 128-bit `trace_id` validated on `X-Srx-Trace-Id`) and `EXT_TAG_REQ_ID` (`0x0002`, `u64` request ID).
+
+| Opcode | Name | Notes |
+| :--- | :--- | :--- |
+| `0x00C2` | `CMD_WORKSPACE_FILE_LIST` | Confined directory listing for drawers and thin clients. |
+| `0x00C3` | `CMD_WORKSPACE_FILE_READ` | Confined paged file read (`<= 64 KiB` inline cap). |
+| `0x00C4` | `CMD_WORKTREE_DIFF_SUMMARY` | Lazy worktree diff summary list. |
+| `0x00C5` | `CMD_WORKTREE_DIFF_FILE` | Per-file diff hunks with canonical `srxd` hashes. |
+| `0x00C6..=0x00C9` | `CMD_BROWSER_{RESIZE,INPUT,HISTORY,CLOSE}` | Reserved for `v0.2.0` live browser control. |
+| `0x00CA` | `CMD_MEDIA_STAT_RANGE` | Unified bounded media metadata and byte-range descriptor. |
+| `0x00CB` | `CMD_BG_TASKS_SUMMARY` | Rollup (`<= 64 KiB` inline): `runs`, `tasks`, `schedules`, `subagents`, `processes`. |
+| `0x00CC` | `CMD_WEBVIEW_HEALTH` | Separate from LLM worker opcodes (`0x031F..=0x0323`). |
+| `0x00CD` | `CMD_WEBVIEW_RESTART` | Gated by `Cedar` and `TvKioskReadOnly`. |
+
+Slots `0x00B7` and `0x00CE..=0x00CF` remain free.
+
+### Frozen `srx-mobile` C-ABI and Two-Lane Queue
+
+Keep `SRX_MOBILE_ABI_VERSION = 1` and the exact 8 exported symbols in `srx_mobile.h`. Serialize positional `postcard` tail appends in this strict order:
+
+1. `IngestDeltaChunk`, `SessionDeltaBatch`, `TerminalGridPatch`.
+2. `BgTasksSummary`, `MediaMeta`, `WorkerHealth`.
+
+Add golden `postcard` byte-vector tests. Split `MobileSession::events` (`crates/srx-mobile/src/ffi.rs`) into a non-droppable Control lane (`ApprovalReady`) and a coalescing Delta lane. Keep the `PartRegion` ID enum free of `srx-editor` dependencies so `srx-kit --no-default-features --features std` and `srx-mobile` compile.
+
+### Six-Surface Matrix and `srx-web` Zero-JS Media
+
+| Surface | Default Posture and Key Bounds |
+| :--- | :--- |
+| **`CLI` (`srx`)** | `srx edit [-w] <file>` passes the OS wait pipe through `srxd`; `srx import sublime` parses passive JSON/JSONC. |
+| **`Desktop` (`srx-ui`)** | Six `PartRegion` entities, `ThreadFirst` default, `<= 180 MiB` PSS, `0 Hz` dormant, `tokio`-free `DaemonWorker`. |
+| **`SSH TUI` (`srx-tui`)** | Two-zone layout at `>= 100` cols (`Mini` overlay `< 100` cols), shared `HeadlessDiffReview`, `< 30 MiB` RSS, `Tab` isolated in Editor. |
+| **`Web` (`srx-web`)** | Static SSR drawers use `script-src 'none'` (`0 B` JS) and same-origin `GET /api/v1/media/blob` (`Content-Security-Policy: sandbox`, `X-Content-Type-Options: nosniff`, `img-src 'self'`; zero `blob:` URLs, zero `media-src`, zero inline SVG in user media responses). `/editor` keeps the Document-vs-Worker CSP `wasm32` island (`FF-106` `<= 2.0 MiB` cap, `FF-185` zero browser storage; `VER-SURF-77` baseline `305,763 B` / `298.6 KiB` `dist` gzip). |
+| **`Mobile` (`srx-mobile`)** | Frozen 8-symbol C-ABI, compact bottom sheets (`Compact`), tablet slide-overs (`Medium`, `768–1023 px`), read-only `Open File` or `<= 64 KiB` capped drafts per route, OS-native `Media` viewers over HTTP `206`. |
+| **`TV` (`--kiosk-tv`)** | Read-only 2×2 `NormalizedTileGrid` (`5%` overscan, OLED shift, `60 s` stale lock, zero mutations, `INV-SURF-10`). |
+
+### Keybindings, Pacing, and Execution Priority
+
+Inherit [surfaces.md](../specs/surfaces.md) §3.7 for shortcuts: `Cmd+Shift+P` / `Ctrl+Shift+P` command and tool launcher, `Cmd+P` / `Ctrl+P` `Open File`, `Cmd+Alt+M` / `Ctrl+Alt+M` / `SPC w m` mode morph, `Cmd+J` `TerminalDock`, `Alt+A` Approval Beacon, and `Primary+K` strictly for two-stroke chords. Inherit [morph.md](./morph.md) for pacing (`InteractiveNative { refresh_mhz }` on active input or transitions; `Dormant0Hz` once settled or occluded).
+
+Prioritize runtime root-cause fixes before new drawer tools:
+
+1. Persistent `tokio`-free `DaemonWorker` UDS thread (`0` UI-thread socket calls).
+2. Batched GPUI `Element` terminal renderer (`gpui/pty.rs`) and single scrollback source (`2,000`-line active cap).
+3. Deferred Frame-0 boot (`SystemNative` fonts, background `sync_daemon()` and `workspace.rescan()`).
+4. Retire `self.ag` mock cards and legacy `DesktopTab` renderers.
+5. Extract `PartRegion` IDs from `#[cfg(feature = "editor")]`.
+
+### Wave 3 Risks and Mitigations
+
+| Risk | Mitigation |
+| :--- | :--- |
+| `v1` rollback corruption | Keep `ui-state.v1.json` and `workbench-layout.v1.json` read-only; write `workbench-layout.v2.json` with `O_NOFOLLOW`, `flock`, atomic rename, and `.bak` rotation. |
+| Stale `FocusRestoreStack` tokens | Validate focus target existence on pop; fall back to `MainStage` when a drawer closes or worktree switches. |
+| `ApprovalReady` eviction on Mobile | Split `MobileSession::events` into a non-droppable Control lane and a coalescing Delta lane. |
+| `NarrowDesktop` (`600–767 px`) split overflow | Swap `MainStage` instead of splitting on warm `srx edit` below `768 px`. |
+| `srx-webview` version drift | Reconcile `specs/surfaces.md` §1.1, §1.4, §3.6, §6.1, and §6.4 with `ADR-0001` (`v0.1.0` zero embedded WebViews). |
+| Security boundaries | Reuse `specs/surfaces.md` and `specs/sandbox.md` for `INV-GUI-07`, `O_NOFOLLOW`, `AirgapLocal`, `LinearSecretMatcher`, `TrustRank::UntrustedExternal`, and `Authorization: Bearer`. |
+
+### Wave 3 Verification Commands
+
+* Run `cargo fmt --check`.
+* Run `cargo check -p srx-kit --no-default-features --features std`.
+* Run `cargo check -p srx-mobile`.
+* Run `cargo build -p srx-web --target wasm32-unknown-unknown --release --no-default-features`.
+* Run `cargo deny check`.
+* Run `cargo test --release -p srx-drive --features gpui-native --test drive`.
+* Run `cargo xtask docs check`, `cargo xtask research check`, `cargo xtask track check`, `cargo xtask design check --strict`, and `cargo xtask site check --verify-target gh-pages --verify-target website`.
+
 ## Research Evidence Base
 
 | Paper | Relation | Domain | Grounding in This Document |
 | :--- | :--- | :--- | :--- |
 | [`10.1145/1073204.1073303`](https://doi.org/10.1145/1073204.1073303) | `baseline` | [editor](../research/editor.md) | Loop-Blinn curve rendering informs crisp GPU text and pane vector output. |
 | [`10.1145/344949.344959`](https://doi.org/10.1145/344949.344959) | `counterpoint` | [editor](../research/editor.md) | UI toolkit survey highlights maintenance risks in bespoke widget stacks. |
-| [`10.1145/1476589.1476628`](https://doi.org/10.1145/1476589.1476628) | `adopt` | [editor](../research/editor.md) | Response-time thresholds motivate moving daemon IPC off the UI render thread. |
+| [`10.1145/1476589.1476628`](https://doi.org/10.1145/1476589.1476628) | `adopt` | [editor](../research/editor.md) | Response-time thresholds (`100 ms`) motivate moving daemon IPC off the UI render thread. |
 | [`2412.06090v1`](https://arxiv.org/abs/2412.06090v1) | `threat` | [terminal](../research/terminal.md) | Terminal CIA injection risks require `DropPasteGuard` and escape sanitization. |
+| [`2111.00169v2`](https://arxiv.org/abs/2111.00169v2) | `threat` | [editor](../research/editor.md) | Trojan Source BiDi risks require stripping BiDi and control characters from untrusted snapshots. |

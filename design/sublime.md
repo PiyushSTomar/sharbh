@@ -626,6 +626,20 @@ pub struct EditorViewportDiff {
 
 ---
 
+## Post-Wave 4 Wiring Errata and Minimal Shell Integration
+
+The resting shell layout, progressive 1-line Editor buffer strip, `Cmd+Shift+P` launcher, `Cmd+Alt+M` mode morph, `Primary+K` two-stroke chords, and `workbench-layout.v2.json` live under the single authority in [workbench.md](./workbench.md) Wave 3. This document remains strictly scoped to Sublime Text editor parity (`FF-175`–`FF-178`).
+
+An audit of `origin/main` (`44b23345f`) confirmed three residual wiring gaps across Desktop, SSH TUI, and CLI:
+
+* **Desktop (`crates/srx-ui/src/gpui_app.rs`):** Wire remaining GPUI actions for `Distraction-Free Mode`, bookmark gutter marks (`◆`), declarative macros, soft undo and redo, `run_compound_goto`, and `import_sublime_keymap_text`.
+* **SSH TUI (`crates/srx-tui/src/{editor,render,runtime}.rs`):** Wire `distraction_free`, `keymap_preset`, `goto_compound`, `add_next_occurrence`, and the `/distraction-free`, `/goto`, `/find`, `/replace`, `/bookmark`, `/macro`, and `/keymap` commands.
+* **CLI (`crates/srx/src/main.rs:791`):** Reconcile `srx import sublime` flags (`--keymap`, `--project`, `--macro` documented in `srx-site`) with the current positional `<path>` parser.
+
+Allocate new post-Wave 4 verification gates from `VER-SURF-79` upward to avoid overlap with `specs/surfaces.md` §6.12 (`VER-SURF-69`–`78`).
+
+---
+
 ## Research Evidence Base
 
 | Paper | Authors / Year / Title | Relation | Domain | Application in This Document |

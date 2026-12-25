@@ -9,6 +9,9 @@
 
 ---
 
+> [!NOTE]
+> **Single-authority shell reconciliation (2026-12-26):** [workbench.md](./workbench.md) Wave 3 is the single authority for shared resting-shell `PartRegion` topology, `workbench-layout.v2.json`, the `v0.1.0` `srx-webview` boundary ([ADR-0001](../adr/0001-ui.md)), `CapFlags::SHELL_DRAWER_V1 = 1 << 29`, disjoint opcodes `0x00C2..=0x00CD`, and `srx-mobile` `postcard` tail order. OpenCode-specific session workflows and parity details remain in this document.
+
 ## Overview
 
 This design defines the minimal, session-first Desktop and Mobile surfaces for Sharbh `v0.1.0` Checkpoint `0I` (`FF-179`–`FF-186`). It refines [workbench.md](./workbench.md) Wave 2 (`WorkspaceMode::ThreadFirst <-> IdeFull`) and introduces five isolated internal tools: `Preview Browser`, `Review`, `Terminal`, `Media`, and `Open File`.
