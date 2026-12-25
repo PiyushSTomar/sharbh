@@ -485,27 +485,121 @@ fn validate_gateway_ed25519_pubkey_hex(hex: &str) -> Result<(), KernelError> {
     Ok(())
 }
 
+fn is_non_global_gateway_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let oct = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || (oct[0] == 100 && (oct[1] & 0b1100_0000) == 64)
+                || oct[0] == 0
+                || oct[0] >= 240
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_non_global_gateway_ip(std::net::IpAddr::V4(v4));
+            }
+            let seg = v6.segments();
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || ((seg[0] & 0xfe00) == 0xfc00)
+                || ((seg[0] & 0xffc0) == 0xfe80)
+        }
+    }
+}
+
 fn validate_gateway_base_url(url: &str) -> Result<(), KernelError> {
+    let deny = || KernelError::ConfigWeakenDenied("llm.gateway.base_url".into());
     if url.is_empty()
         || url.len() > MAX_GATEWAY_BASE_URL_BYTES
         || url
             .chars()
             .any(|c| c.is_whitespace() || c.is_control() || crate::is_invisible_format(c))
-        || url.contains(['@', '?', '#', '\\'])
+        || url.contains(['@', '?', '#', '\\', '%'])
     {
-        return Err(KernelError::ConfigWeakenDenied(
-            "llm.gateway.base_url".into(),
-        ));
+        return Err(deny());
     }
     let Some(rest) = url.strip_prefix("https://") else {
-        return Err(KernelError::ConfigWeakenDenied(
-            "llm.gateway.base_url".into(),
-        ));
+        return Err(deny());
     };
-    if !rest.split('/').next().is_some_and(|h| !h.is_empty()) {
-        return Err(KernelError::ConfigWeakenDenied(
-            "llm.gateway.base_url".into(),
-        ));
+    let (authority, path_opt) = match rest.split_once('/') {
+        Some((a, p)) => (a, Some(p)),
+        None => (rest, None),
+    };
+    if authority.is_empty() {
+        return Err(deny());
+    }
+    if let Some(after_open) = authority.strip_prefix('[') {
+        let Some((v6_str, tail)) = after_open.split_once(']') else {
+            return Err(deny());
+        };
+        let v6: std::net::Ipv6Addr = v6_str.parse().map_err(|_| deny())?;
+        if is_non_global_gateway_ip(std::net::IpAddr::V6(v6)) {
+            return Err(deny());
+        }
+        if !tail.is_empty() {
+            let Some(port_str) = tail.strip_prefix(':') else {
+                return Err(deny());
+            };
+            let port: u16 = port_str.parse().map_err(|_| deny())?;
+            if port == 0 {
+                return Err(deny());
+            }
+        }
+    } else {
+        let host = match authority.split_once(':') {
+            Some((h, port_str)) => {
+                if port_str.contains(':') {
+                    return Err(deny());
+                }
+                let port: u16 = port_str.parse().map_err(|_| deny())?;
+                if port == 0 {
+                    return Err(deny());
+                }
+                h
+            }
+            None => authority,
+        };
+        if host.is_empty() || host.starts_with('.') || host.ends_with('.') {
+            return Err(deny());
+        }
+        if let Ok(v4) = host.parse::<std::net::Ipv4Addr>() {
+            if is_non_global_gateway_ip(std::net::IpAddr::V4(v4)) {
+                return Err(deny());
+            }
+        } else {
+            let lower = host.to_ascii_lowercase();
+            if lower == "localhost"
+                || lower.ends_with(".localhost")
+                || lower.ends_with(".local")
+                || lower.ends_with(".internal")
+            {
+                return Err(deny());
+            }
+            for label in host.split('.') {
+                if label.is_empty()
+                    || label.len() > 63
+                    || label.starts_with('-')
+                    || label.ends_with('-')
+                    || !label
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                {
+                    return Err(deny());
+                }
+            }
+        }
+    }
+    if let Some(path) = path_opt
+        && path.split('/').any(|seg| matches!(seg, "." | ".."))
+    {
+        return Err(deny());
     }
     Ok(())
 }
@@ -670,6 +764,11 @@ fn apply_llm_layer(
             }
         }
         if let Some(revoked) = gw.revoked_gateway_keys {
+            if revoked.len() > MAX_GATEWAY_REVOKED_KEYS {
+                return Err(KernelError::ConfigWeakenDenied(
+                    "llm.gateway.revoked_gateway_keys".into(),
+                ));
+            }
             for kid in revoked {
                 validate_gateway_key_id(&kid)?;
                 cfg.gateway.revoked_gateway_keys.insert(kid);
@@ -3392,6 +3491,20 @@ gw-evil = "{pk2}"
             format!("[llm.gateway.trusted_gateway_keys]\n\"gw-\u{202e}1\" = \"{pk1}\"\n"),
             "[llm.gateway]\nbase_url = \"http://api.sharbh.dev\"\n".to_owned(),
             "[llm.gateway]\nbase_url = \"https://user@api.sharbh.dev\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://127.0.0.1\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://169.254.169.254\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://10.0.0.1\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://100.64.0.1\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://[::1]\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://[::ffff:127.0.0.1]\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://localhost\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://gw.localhost\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://gw.internal\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://api.sharbh.dev:0\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://api.sharbh.dev:99999\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://api.sharbh.dev/v1/../admin\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://api.sharbh.dev/%2e%2e\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://api..sharbh.dev\"\n".to_owned(),
         ] {
             let bad_jcs = toml_to_jcs(&bad_toml)?;
             assert!(
@@ -3402,6 +3515,27 @@ gw-evil = "{pk2}"
                 "expected ConfigWeakenDenied for: {bad_toml}"
             );
         }
+
+        // Valid port and path accepted; revoked_gateway_keys flood denied pre-loop.
+        let port_jcs =
+            toml_to_jcs("[llm.gateway]\nbase_url = \"https://api.sharbh.dev:8443/v1\"\n")?;
+        assert!(
+            resolver
+                .resolve_llm(None, None, None, Some(&port_jcs), false)
+                .is_ok()
+        );
+        let mut flood_revoked = Vec::new();
+        for i in 0..=MAX_GATEWAY_REVOKED_KEYS {
+            flood_revoked.push(format!("\"rk-{i}\""));
+        }
+        let flood_jcs = toml_to_jcs(&format!(
+            "[llm.gateway]\nrevoked_gateway_keys = [{}]\n",
+            flood_revoked.join(",")
+        ))?;
+        assert!(matches!(
+            resolver.resolve_llm(None, None, None, Some(&flood_jcs), false),
+            Err(KernelError::ConfigWeakenDenied(_))
+        ));
 
         // Legacy LlmConfig JSON without gateway field still deserializes cleanly.
         let legacy_json = r#"{"schema_version":1,"engine":"interop","standard_profile":"local_only","weight_cache_quota_gib":16,"llama_server_path":null}"#;
