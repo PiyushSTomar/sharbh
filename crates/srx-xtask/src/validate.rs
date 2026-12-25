@@ -861,37 +861,10 @@ fn check_brand_svgs(repo_root: &Path, errors: &mut Vec<String>) {
 
 fn check_journey_svgs(repo_root: &Path, errors: &mut Vec<String>) {
     let rel_dir = "journeys/generated/svg";
-    let dir = repo_root.join(rel_dir);
-    if !dir.is_dir() {
+    if !repo_root.join(rel_dir).is_dir() {
         return;
     }
     check_svg_dir(repo_root, rel_dir, true, errors);
-    let Ok(entries) = fs::read_dir(&dir) else {
-        errors.push(format!("Cannot read {rel_dir} directory."));
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("svg") {
-            continue;
-        }
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("unknown.svg")
-            .to_owned();
-        let Ok(content) = fs::read_to_string(&path) else {
-            continue;
-        };
-        let sanitized = content
-            .replace("http://www.w3.org/2000/svg", "")
-            .to_ascii_lowercase();
-        if sanitized.contains("http://") || sanitized.contains("https://") {
-            errors.push(format!(
-                "External URL is forbidden in generated SVG {rel_dir}/{name}."
-            ));
-        }
-    }
 }
 
 fn check_svg_dir(repo_root: &Path, rel_dir: &str, require_dir: bool, errors: &mut Vec<String>) {
@@ -959,6 +932,8 @@ fn check_svg_dir(repo_root: &Path, rel_dir: &str, require_dir: bool, errors: &mu
             "<foreignobject",
             "javascript:",
             "vbscript:",
+            "data:",
+            "https://",
             "<?xml-stylesheet",
         ] {
             if lower.contains(forbidden) {
@@ -966,6 +941,14 @@ fn check_svg_dir(repo_root: &Path, rel_dir: &str, require_dir: bool, errors: &mu
                     "Forbidden SVG construct '{forbidden}' in {rel_dir}/{name}."
                 ));
             }
+        }
+        let cleaned_http = lower
+            .replace("http://www.w3.org/2000/svg", "")
+            .replace("http://www.w3.org/1999/xlink", "");
+        if cleaned_http.contains("http://") {
+            errors.push(format!(
+                "Forbidden external http:// URL in {rel_dir}/{name}."
+            ));
         }
         if has_inline_svg_event_handler(&lower) {
             errors.push(format!(
@@ -2125,7 +2108,7 @@ mod github_script_policy_tests {
 
 #[cfg(test)]
 mod shop_catalog_tests {
-    use super::{check_brand_svgs, check_shop_catalog};
+    use super::{check_brand_svgs, check_journey_svgs, check_shop_catalog};
     use std::fs;
     use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -2267,6 +2250,75 @@ skus:
                 e.contains("pitch/assets/slide-03-light.svg") && e.contains("Symlinked SVG")
             }),
             "expected symlink error for slide-03-light.svg, got: {errors:?}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn svg_dir_guards_reject_external_urls_data_uris_and_journey_symlinks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-svg-unified-val-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir_all(dir.join("brand/assets"))?;
+        fs::create_dir_all(dir.join("journeys/generated/svg"))?;
+        fs::write(
+            dir.join("brand/assets/mark.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"></svg>\n",
+        )?;
+        fs::write(
+            dir.join("journeys/generated/svg/cli.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>\n",
+        )?;
+        fs::write(
+            dir.join("brand/assets/ext-https.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"https://example.com/x.png\"/></svg>\n",
+        )?;
+        fs::write(
+            dir.join("brand/assets/ext-http.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"http://example.com/x.png\"/></svg>\n",
+        )?;
+        fs::write(
+            dir.join("brand/assets/data-uri.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"data:image/svg+xml;base64,AA==\"/></svg>\n",
+        )?;
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("cli.svg", dir.join("journeys/generated/svg/sym.svg"))?;
+
+        let mut errors = Vec::new();
+        check_brand_svgs(&dir, &mut errors);
+        check_journey_svgs(&dir, &mut errors);
+
+        for (file, token) in [
+            ("brand/assets/ext-https.svg", "https://"),
+            ("brand/assets/ext-http.svg", "http://"),
+            ("brand/assets/data-uri.svg", "data:"),
+        ] {
+            assert!(
+                errors.iter().any(|e| e.contains(file) && e.contains(token)),
+                "expected error for {file} containing '{token}', got: {errors:?}"
+            );
+        }
+        #[cfg(unix)]
+        assert!(
+            errors.iter().any(|e| {
+                e.contains("journeys/generated/svg/sym.svg") && e.contains("Symlinked SVG")
+            }),
+            "expected symlink error for journeys/generated/svg/sym.svg, got: {errors:?}"
+        );
+        assert!(
+            !errors.iter().any(|e| e.contains("brand/assets/mark.svg")),
+            "valid SVG namespaces should not fail: {errors:?}"
+        );
+        assert!(
+            !errors
+                .iter()
+                .any(|e| e.contains("journeys/generated/svg/cli.svg")),
+            "valid journey SVG should not fail: {errors:?}"
         );
 
         let _ = fs::remove_dir_all(&dir);

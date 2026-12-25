@@ -3,8 +3,15 @@
 use super::yaml::{Value, parse_json, parse_yaml_file, read_regular_utf8_capped};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
+use std::io::Read;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+const RATCHET_GIT_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_RATCHET_STDOUT_BYTES: usize = 2 * 1024 * 1024;
+const MAX_RATCHET_STDERR_BYTES: usize = 64 * 1024;
+const RATCHET_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 pub const SURFACES: [&str; 6] = ["desktop", "tui", "web", "mobile", "cli", "tv"];
 pub const EXPECTED_JOURNEY_IDS: [&str; 14] = [
@@ -994,20 +1001,147 @@ fn validate_surface_binding(
     }
 }
 
-fn check_ratchet(repo_root: &Path, repo: &JourneysRepo, base_ref: &str, errors: &mut Vec<String>) {
-    let spec = format!("{base_ref}:journeys/generated/contracts.json");
-    let Ok(out) = Command::new("git")
-        .args(["show", &spec])
-        .current_dir(repo_root)
-        .output()
-    else {
-        return;
+fn validate_git_base_ref(base_ref: &str) -> Result<(), String> {
+    if base_ref.is_empty() {
+        return Err("base_ref must not be empty.".to_owned());
+    }
+    if base_ref.starts_with('-') {
+        return Err(format!("base_ref '{base_ref}' must not start with '-'."));
+    }
+    if base_ref.contains("..") || base_ref.contains(':') {
+        return Err(format!(
+            "base_ref '{base_ref}' must not contain '..' or ':'."
+        ));
+    }
+    for ch in base_ref.chars() {
+        let is_bidi = matches!(
+            ch,
+            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        );
+        if is_bidi
+            || ch.is_whitespace()
+            || ch.is_ascii_control()
+            || !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '/' | '~' | '^' | '-'))
+        {
+            return Err(format!(
+                "base_ref '{base_ref}' contains forbidden character {ch:?}."
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn run_hardened_git_show_bounded(repo_root: &Path, spec: &str) -> Result<Option<Vec<u8>>, String> {
+    #[cfg(windows)]
+    const NULL_DEV: &str = "NUL";
+    #[cfg(not(windows))]
+    const NULL_DEV: &str = "/dev/null";
+
+    let mut cmd = Command::new("git");
+    cmd.current_dir(repo_root)
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            &format!("core.hooksPath={NULL_DEV}"),
+            "-c",
+            "protocol.ext.allow=never",
+            "show",
+            spec,
+        ])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", NULL_DEV)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to spawn git show '{spec}': {e}"))?;
+    let stdout_pipe = child
+        .stdout
+        .take()
+        .ok_or_else(|| "git stdout pipe missing.".to_owned())?;
+    let stderr_pipe = child
+        .stderr
+        .take()
+        .ok_or_else(|| "git stderr pipe missing.".to_owned())?;
+
+    let out_cap = (MAX_RATCHET_STDOUT_BYTES as u64).saturating_add(1);
+    let out_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let res = stdout_pipe.take(out_cap).read_to_end(&mut buf);
+        res.map(|_| buf)
+    });
+    let err_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stderr_pipe
+            .take(MAX_RATCHET_STDERR_BYTES as u64)
+            .read_to_end(&mut buf);
+        buf
+    });
+
+    let deadline = Instant::now() + RATCHET_GIT_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = out_handle.join();
+                    let _ = err_handle.join();
+                    return Err(format!(
+                        "Command 'git show {spec}' timed out after {}s.",
+                        RATCHET_GIT_TIMEOUT.as_secs()
+                    ));
+                }
+                std::thread::sleep(RATCHET_POLL_INTERVAL);
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = out_handle.join();
+                let _ = err_handle.join();
+                return Err(format!("Failed waiting on git show '{spec}': {e}"));
+            }
+        }
     };
-    if !out.status.success() {
+
+    let stdout = out_handle
+        .join()
+        .map_err(|_| "git stdout reader thread panicked.".to_owned())?
+        .map_err(|e| format!("Failed reading git stdout for '{spec}': {e}"))?;
+    let _ = err_handle.join();
+
+    if !status.success() {
         // Base commit predates journeys/generated/contracts.json; empty baseline passes cleanly.
+        return Ok(None);
+    }
+    if stdout.len() > MAX_RATCHET_STDOUT_BYTES {
+        return Err(format!(
+            "Ratchet base '{spec}' exceeds {MAX_RATCHET_STDOUT_BYTES} byte limit."
+        ));
+    }
+    Ok(Some(stdout))
+}
+
+fn check_ratchet(repo_root: &Path, repo: &JourneysRepo, base_ref: &str, errors: &mut Vec<String>) {
+    if let Err(msg) = validate_git_base_ref(base_ref) {
+        errors.push(format!("[WF:ratchet:base_ref] {msg}"));
         return;
     }
-    let Ok(base_text) = String::from_utf8(out.stdout) else {
+    let spec = format!("{base_ref}:journeys/generated/contracts.json");
+    let bytes = match run_hardened_git_show_bounded(repo_root, &spec) {
+        Ok(Some(b)) => b,
+        Ok(None) => return,
+        Err(msg) => {
+            errors.push(format!("[WF:ratchet:git] {msg}"));
+            return;
+        }
+    };
+    let Ok(base_text) = String::from_utf8(bytes) else {
         errors.push(format!("Ratchet base '{spec}' is not valid UTF-8."));
         return;
     };
@@ -1108,5 +1242,51 @@ mod tests {
         validate_flow_graph(&flow, &mut errs);
         assert!(errs.iter().any(|e| e.contains("duplicate transition")));
         assert!(errs.iter().any(|e| e.contains("unreachable")));
+    }
+
+    #[test]
+    fn validate_git_base_ref_allows_valid_refs_and_blocks_flag_injection() {
+        for good in [
+            "HEAD",
+            "origin/main",
+            "v0.0.1",
+            "HEAD~1",
+            "HEAD^2",
+            "abcdef0123456789",
+        ] {
+            assert!(
+                validate_git_base_ref(good).is_ok(),
+                "expected valid base_ref '{good}' to pass"
+            );
+        }
+        for bad in [
+            "",
+            "--format=raw",
+            "-q",
+            "HEAD:evil",
+            "main..other",
+            "origin/main\n",
+            "main\u{202E}",
+            "foo bar",
+        ] {
+            assert!(
+                validate_git_base_ref(bad).is_err(),
+                "expected invalid base_ref '{bad:?}' to fail"
+            );
+        }
+    }
+
+    #[test]
+    fn check_ratchet_fails_closed_on_invalid_base_ref() {
+        let empty_repo = JourneysRepo {
+            screen_files: BTreeMap::new(),
+            flows: BTreeMap::new(),
+        };
+        let mut errs = Vec::new();
+        check_ratchet(Path::new("."), &empty_repo, "--format=raw", &mut errs);
+        assert!(
+            errs.iter().any(|e| e.contains("base_ref")),
+            "expected base_ref error, got: {errs:?}"
+        );
     }
 }
