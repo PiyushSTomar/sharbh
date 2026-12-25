@@ -563,14 +563,121 @@ fn run_mesh(repo_root: &std::path::Path, args: &[String]) -> Result<(), String> 
             }
             Ok(())
         }
+        "gate" => {
+            run_mesh(repo_root, &["deny".to_owned()])?;
+            check_crate_tree_walls(
+                repo_root,
+                &["tree", "--edges", "normal", "-p", "srxd"],
+                &["iroh", "rustls", "candle-core"],
+                "srxd",
+            )?;
+            check_crate_tree_walls(
+                repo_root,
+                &["tree", "--edges", "normal", "-p", "srx"],
+                &["iroh", "rustls", "candle-core"],
+                "srx",
+            )?;
+            check_crate_tree_walls(
+                repo_root,
+                &[
+                    "tree",
+                    "--edges",
+                    "normal",
+                    "--no-default-features",
+                    "-p",
+                    "srx-llm",
+                ],
+                &["iroh", "rustls"],
+                "srx-llm --no-default-features",
+            )?;
+            check_crate_tree_walls(
+                repo_root,
+                &[
+                    "tree",
+                    "--edges",
+                    "normal",
+                    "--features",
+                    "local-infer",
+                    "-p",
+                    "srx-llm",
+                ],
+                &["iroh", "rustls"],
+                "srx-llm --features local-infer",
+            )?;
+            for (label, args) in [
+                (
+                    "srx-policy mesh_cedar",
+                    &["test", "-p", "srx-policy", "--test", "mesh_cedar"][..],
+                ),
+                (
+                    "srx-store mesh_broker_v7",
+                    &["test", "-p", "srx-store", "--test", "mesh_broker_v7"][..],
+                ),
+                (
+                    "srx-remote mesh_dispatch",
+                    &["test", "-p", "srx-remote", "--test", "mesh_dispatch"][..],
+                ),
+                (
+                    "srx-llm default mesh tests",
+                    &[
+                        "test",
+                        "-p",
+                        "srx-llm",
+                        "--test",
+                        "mesh_speculative",
+                        "--test",
+                        "mesh_pipeline",
+                    ][..],
+                ),
+                (
+                    "srx-collab mesh_iroh_mux",
+                    &[
+                        "test",
+                        "-p",
+                        "srx-collab",
+                        "--features",
+                        "compute-mesh",
+                        "--test",
+                        "mesh_iroh_mux",
+                    ][..],
+                ),
+                (
+                    "srxd handshake_caps",
+                    &["test", "-p", "srxd", "--test", "handshake_caps"][..],
+                ),
+                (
+                    "srx mesh_cli",
+                    &["test", "-p", "srx", "--test", "mesh_cli"][..],
+                ),
+            ] {
+                run_cargo_step(repo_root, args, label)?;
+            }
+            println!("OK: Sharbh compute-mesh gate passed.");
+            Ok(())
+        }
         "-h" | "--help" | "help" => {
-            println!("Usage: cargo xtask mesh <deny|bench|soak>");
+            println!("Usage: cargo xtask mesh <deny|bench|soak|gate>");
             Ok(())
         }
         other => Err(format!(
-            "Unknown mesh subcommand '{other}'. Use deny|bench|soak."
+            "Unknown mesh subcommand '{other}'. Use deny|bench|soak|gate."
         )),
     }
+}
+
+fn check_crate_tree_walls(
+    repo_root: &std::path::Path,
+    tree_args: &[&str],
+    banned: &[&str],
+    label: &str,
+) -> Result<(), String> {
+    let tree = capture_cargo_stdout(repo_root, tree_args)?;
+    for name in banned {
+        if tree_contains_crate(&tree, name) {
+            return Err(format!("Forbidden crate '{name}' found in {label}."));
+        }
+    }
+    Ok(())
 }
 
 fn run_cargo_step(repo_root: &std::path::Path, args: &[&str], label: &str) -> Result<(), String> {

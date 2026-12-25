@@ -6,7 +6,10 @@
 //! Pure integer basis-point arithmetic with zero `iroh` or `candle` dependencies so both
 //! default `srx-llm` and `--features local-infer` share identical admission and replay rules.
 
+use serde::{Deserialize, Serialize};
 use srx_proto::{EgressTier, HoldReason, TokenFrontierSnapshot};
+use std::collections::BTreeSet;
+use std::path::{Component, Path};
 
 /// Basis-point denominator representing `1.0` (`100.00%`).
 pub const BPS_ONE: u32 = 10_000;
@@ -301,4 +304,334 @@ pub fn build_frontier_replay(
     replay.extend_from_slice(&snapshot.prompt_tokens);
     replay.extend_from_slice(&snapshot.emitted_tokens);
     Ok(replay)
+}
+
+/// Hard upper bound on fallback verifier peers accepted by [`build_fleet_spec_plan`].
+pub const MAX_FLEET_VERIFIERS: usize = 8;
+
+/// One paired remote target verifier node in a Phase 1.5 speculative decoding plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetVerifierSpec {
+    pub name: String,
+    pub device: String,
+}
+
+/// Options governing [`build_fleet_spec_plan`] admission checks and emitted CLI commands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecPlanOptions {
+    pub draft_path: String,
+    pub target_path: String,
+    pub draft_device: String,
+    pub context_tokens: u32,
+    pub kv_quant: crate::fit::KvQuantMode,
+    pub egress: EgressTier,
+    pub rtt_ms: u32,
+    pub gate: SpeculativeGateConfig,
+    pub greedy: bool,
+    pub sock_dir: String,
+    pub state_dir: String,
+}
+
+/// Per-verifier socket assignment and ready-to-run commands inside [`FleetSpecPlan`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpecVerifierAssignment {
+    pub node: String,
+    pub device: String,
+    pub spec_sock: String,
+    pub proxy_sock: String,
+    pub serve_verify_argv: Vec<String>,
+    pub mesh_argv: Vec<String>,
+}
+
+/// Complete Phase 1.5 distributed speculative decoding plan emitted by `srx-llm spec-plan`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FleetSpecPlan {
+    pub draft_path: String,
+    pub target_path: String,
+    pub draft_arch: String,
+    pub target_arch: String,
+    pub tokenizer_sha256: String,
+    pub egress: String,
+    pub rtt_ms: u32,
+    pub draft_len: u16,
+    pub expected_speedup_bps: u32,
+    pub context_tokens: u32,
+    pub kv_quant: String,
+    pub draft_est_mib: u32,
+    pub target_est_mib: u32,
+    pub verifiers: Vec<SpecVerifierAssignment>,
+    pub coord_mesh_argv: Vec<String>,
+    pub spec_run_argv: Vec<String>,
+}
+
+fn validate_clean_spec_path(raw: &str, label: &str) -> Result<(), String> {
+    if raw.is_empty()
+        || raw.chars().any(char::is_control)
+        || Path::new(raw)
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(format!("invalid {label} path"));
+    }
+    Ok(())
+}
+
+/// Parses `<name>` or `<name>:<device>` for `srx-llm spec-plan`.
+pub fn parse_fleet_verifier_spec(raw: &str) -> Result<FleetVerifierSpec, String> {
+    if raw.is_empty() || raw.chars().any(char::is_control) {
+        return Err("invalid --verifier specification".to_owned());
+    }
+    let parts: Vec<&str> = raw.split(':').collect();
+    if parts.len() != 1 && parts.len() != 2 {
+        return Err(format!(
+            "invalid --verifier '{raw}': expected <name>[:<device>]"
+        ));
+    }
+    let name = parts[0];
+    if name.is_empty()
+        || name.len() > 32
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(format!(
+            "invalid verifier name '{name}': use 1..=32 ASCII letters, digits, '-' or '_'"
+        ));
+    }
+    let device = if parts.len() == 2 {
+        parts[1].to_ascii_lowercase()
+    } else {
+        "cpu".to_owned()
+    };
+    if device != "cpu" && device != "metal" {
+        return Err(format!(
+            "invalid device '{device}' for verifier '{name}': expected 'cpu' or 'metal'"
+        ));
+    }
+    Ok(FleetVerifierSpec {
+        name: name.to_owned(),
+        device,
+    })
+}
+
+fn spec_egress_label(egress: EgressTier) -> &'static str {
+    match egress {
+        EgressTier::AirgapLocal => "airgap-local",
+        EgressTier::LanVpnMesh => "lan-vpn-mesh",
+        EgressTier::InternetRelay => "internet-relay",
+    }
+}
+
+fn spec_kv_label(kv_quant: crate::fit::KvQuantMode) -> &'static str {
+    match kv_quant {
+        crate::fit::KvQuantMode::F16 => "f16",
+        crate::fit::KvQuantMode::Q8_0 => "q8_0",
+        crate::fit::KvQuantMode::Q4_0 => "q4_0",
+    }
+}
+
+fn format_hex_32(bytes: &[u8; 32]) -> String {
+    let mut out = String::with_capacity(64);
+    for b in bytes {
+        use std::fmt::Write;
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+/// Builds a fail-closed Phase 1.5 distributed speculative decoding plan with failover proxies.
+pub fn build_fleet_spec_plan(
+    draft_header: &crate::fit::GgufHeaderSummary,
+    target_header: &crate::fit::GgufHeaderSummary,
+    draft_tok_sha: &[u8; 32],
+    target_tok_sha: &[u8; 32],
+    verifiers: &[FleetVerifierSpec],
+    opts: &SpecPlanOptions,
+) -> Result<FleetSpecPlan, String> {
+    let (expected_speedup_bps, draft_len) = match check_speculative_admission(
+        opts.egress,
+        draft_tok_sha,
+        target_tok_sha,
+        opts.rtt_ms,
+        &opts.gate,
+    ) {
+        SpeculativeAdmission::Admit {
+            expected_speedup_bps,
+            draft_len,
+        } => (expected_speedup_bps, draft_len),
+        SpeculativeAdmission::Reject {
+            reason: SpeculativeRejectReason::AirgapForbidden,
+        } => return Err("speculative offload rejected under airgap-local egress".to_owned()),
+        SpeculativeAdmission::Reject {
+            reason: SpeculativeRejectReason::TokenizerMismatch,
+        } => return Err("draft and target tokenizer SHA-256 digests do not match".to_owned()),
+        SpeculativeAdmission::Reject {
+            reason: SpeculativeRejectReason::RttExceedsBreakEven,
+        } => {
+            return Err(format!(
+                "RTT {} ms exceeds speculative break-even threshold",
+                opts.rtt_ms
+            ));
+        }
+        SpeculativeAdmission::Reject {
+            reason: SpeculativeRejectReason::InvalidConfig,
+        } => return Err("invalid speculative gate configuration".to_owned()),
+    };
+
+    if verifiers.is_empty() {
+        return Err("spec-plan requires at least 1 --verifier entry".to_owned());
+    }
+    if verifiers.len() > MAX_FLEET_VERIFIERS {
+        return Err(format!(
+            "spec-plan verifier count {} exceeds cap {MAX_FLEET_VERIFIERS}",
+            verifiers.len()
+        ));
+    }
+    if opts.context_tokens == 0 {
+        return Err("--ctx must be > 0".to_owned());
+    }
+    if opts.draft_device != "cpu" && opts.draft_device != "metal" {
+        return Err(format!(
+            "invalid --draft-device '{}': expected 'cpu' or 'metal'",
+            opts.draft_device
+        ));
+    }
+    validate_clean_spec_path(&opts.draft_path, "--draft-gguf")?;
+    validate_clean_spec_path(&opts.target_path, "--target-gguf")?;
+    validate_clean_spec_path(&opts.sock_dir, "--sock-dir")?;
+    validate_clean_spec_path(&opts.state_dir, "--state-dir")?;
+
+    let mut seen_names = BTreeSet::new();
+    for v in verifiers {
+        if !seen_names.insert(v.name.as_str()) {
+            return Err(format!("duplicate verifier name '{}'", v.name));
+        }
+    }
+
+    let draft_est_mib = crate::fit::predict_fit_from_summary_with_kv_quant(
+        draft_header,
+        opts.context_tokens,
+        u32::MAX,
+        opts.kv_quant,
+    )
+    .total_mib;
+    let target_est_mib = crate::fit::predict_fit_from_summary_with_kv_quant(
+        target_header,
+        opts.context_tokens,
+        u32::MAX,
+        opts.kv_quant,
+    )
+    .total_mib;
+
+    let egress_str = spec_egress_label(opts.egress);
+    let kv_flag = spec_kv_label(opts.kv_quant);
+    let sock_dir = opts.sock_dir.trim_end_matches('/');
+    let state_dir = opts.state_dir.trim_end_matches('/');
+
+    let mut coord_mesh_argv = vec![
+        "srx-mesh".to_owned(),
+        "--store-dir".to_owned(),
+        format!("{state_dir}/coord/store"),
+        "--data-dir".to_owned(),
+        format!("{state_dir}/coord/data"),
+        "--staging-dir".to_owned(),
+        format!("{state_dir}/coord/staging"),
+        "--egress".to_owned(),
+        egress_str.to_owned(),
+    ];
+    let mut spec_run_argv = vec![
+        "srx-llm".to_owned(),
+        "spec-run".to_owned(),
+        "--draft-gguf".to_owned(),
+        opts.draft_path.clone(),
+    ];
+    let mut assignments = Vec::with_capacity(verifiers.len());
+
+    for v in verifiers {
+        let spec_sock = format!("{sock_dir}/{}-verify.sock", v.name);
+        let proxy_sock = format!("{sock_dir}/spec-proxy-{}.sock", v.name);
+        let addr_file = format!("{state_dir}/{}/endpoint_addr.json", v.name);
+
+        let serve_verify_argv = vec![
+            "srx-llm".to_owned(),
+            "serve-verify".to_owned(),
+            "--gguf".to_owned(),
+            opts.target_path.clone(),
+            "--spec-sock".to_owned(),
+            spec_sock.clone(),
+            "--device".to_owned(),
+            v.device.clone(),
+            "--max-ctx".to_owned(),
+            opts.context_tokens.to_string(),
+            "--kv-quant".to_owned(),
+            kv_flag.to_owned(),
+        ];
+        let mesh_argv = vec![
+            "srx-mesh".to_owned(),
+            "--store-dir".to_owned(),
+            format!("{state_dir}/{}/store", v.name),
+            "--data-dir".to_owned(),
+            format!("{state_dir}/{}/data", v.name),
+            "--staging-dir".to_owned(),
+            format!("{state_dir}/{}/staging", v.name),
+            "--egress".to_owned(),
+            egress_str.to_owned(),
+            "--spec-sock".to_owned(),
+            spec_sock.clone(),
+            "--allow-peer".to_owned(),
+            "<coord-endpoint-id>".to_owned(),
+        ];
+
+        coord_mesh_argv.push("--allow-peer".to_owned());
+        coord_mesh_argv.push(format!("<{}-endpoint-id>", v.name));
+        coord_mesh_argv.push("--spec-proxy".to_owned());
+        coord_mesh_argv.push(format!("{proxy_sock}={addr_file}"));
+
+        spec_run_argv.push("--spec-sock".to_owned());
+        spec_run_argv.push(proxy_sock.clone());
+
+        assignments.push(SpecVerifierAssignment {
+            node: v.name.clone(),
+            device: v.device.clone(),
+            spec_sock,
+            proxy_sock,
+            serve_verify_argv,
+            mesh_argv,
+        });
+    }
+
+    spec_run_argv.extend([
+        "--prompt".to_owned(),
+        "<prompt>".to_owned(),
+        "--draft-len".to_owned(),
+        draft_len.to_string(),
+        "--device".to_owned(),
+        opts.draft_device.clone(),
+        "--max-ctx".to_owned(),
+        opts.context_tokens.to_string(),
+        "--kv-quant".to_owned(),
+        kv_flag.to_owned(),
+    ]);
+    if opts.greedy {
+        spec_run_argv.push("--greedy".to_owned());
+    }
+
+    Ok(FleetSpecPlan {
+        draft_path: opts.draft_path.clone(),
+        target_path: opts.target_path.clone(),
+        draft_arch: draft_header.architecture.clone(),
+        target_arch: target_header.architecture.clone(),
+        tokenizer_sha256: format_hex_32(draft_tok_sha),
+        egress: egress_str.to_owned(),
+        rtt_ms: opts.rtt_ms,
+        draft_len,
+        expected_speedup_bps,
+        context_tokens: opts.context_tokens,
+        kv_quant: opts.kv_quant.as_str().to_owned(),
+        draft_est_mib,
+        target_est_mib,
+        verifiers: assignments,
+        coord_mesh_argv,
+        spec_run_argv,
+    })
 }

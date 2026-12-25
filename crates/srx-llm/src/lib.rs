@@ -45,7 +45,8 @@ pub use client::{
 pub use fit::{
     AcceleratorKind, FitEstimate, FitVerdict, GgufHeaderSummary, HardwareProfile, KvQuantMode,
     LOCAL_MODEL_CATALOG, LocalModelSpec, ModelRecommendation, QUANT_LADDER, QuantLevel,
-    ScoreBreakdown, UseCase, compute_hardware_budgets, detect_hardware, infer_amd_bandwidth_gb_s,
+    ScoreBreakdown, UseCase, compute_hardware_budgets, detect_hardware,
+    gguf_header_tokenizer_sha256, infer_amd_bandwidth_gb_s,
     infer_apple_silicon_bandwidth_gb_s, infer_nvidia_bandwidth_gb_s,
     open_verified_regular_readonly, parse_gguf_header, parse_nvidia_smi_csv,
     parse_proc_meminfo_total_mib, predict_fit, predict_fit_calibrated_with_kv_quant,
@@ -123,11 +124,12 @@ pub use router::{
     estimate_cost_micros_with_cache_write, select_route,
 };
 pub use speculative::{
-    BPS_ONE, SPEC_FLAG_FRONTIER_SYNC, SPEC_FLAG_OK, SPEC_FLAG_VERIFY_BATCH,
-    SPEC_FLAG_VERIFY_GREEDY, SRXM_HEADER_LEN, SpeculativeAdmission, SpeculativeGateConfig,
-    SpeculativeRejectReason, SrxmSpecFrame, build_frontier_replay, check_speculative_admission,
-    deterministic_spec_draws_bps, read_spec_srxm_frame, verify_draft_tokens_bps,
-    write_spec_srxm_frame,
+    BPS_ONE, FleetSpecPlan, FleetVerifierSpec, MAX_FLEET_VERIFIERS, SPEC_FLAG_FRONTIER_SYNC,
+    SPEC_FLAG_OK, SPEC_FLAG_VERIFY_BATCH, SPEC_FLAG_VERIFY_GREEDY, SRXM_HEADER_LEN,
+    SpecPlanOptions, SpecVerifierAssignment, SpeculativeAdmission, SpeculativeGateConfig,
+    SpeculativeRejectReason, SrxmSpecFrame, build_fleet_spec_plan, build_frontier_replay,
+    check_speculative_admission, deterministic_spec_draws_bps, parse_fleet_verifier_spec,
+    read_spec_srxm_frame, verify_draft_tokens_bps, write_spec_srxm_frame,
 };
 pub use srx_proto::{HubTrustTier, WeightProvenance};
 pub use sse::{

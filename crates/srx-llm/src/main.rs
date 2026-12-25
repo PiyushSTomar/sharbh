@@ -55,7 +55,10 @@ fn print_help() {
         "  srx-llm serve-verify --gguf <path> --spec-sock <path> [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>]"
     );
     println!(
-        "  srx-llm spec-run --draft-gguf <path> --spec-sock <path> (--tokens <t0,t1,...> | --prompt <text>) [--steps <n>] [--draft-len <n>] [--greedy] [--verify-gguf <path>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>] [--ignore-eos] [--json]"
+        "  srx-llm spec-run --draft-gguf <path> --spec-sock <path>... (--tokens <t0,t1,...> | --prompt <text>) [--steps <n>] [--draft-len <n>] [--greedy] [--verify-gguf <path>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>] [--ignore-eos] [--json]"
+    );
+    println!(
+        "  srx-llm spec-plan --draft-gguf <path> --target-gguf <path> --verifier <name>[:<device>]... [--draft-device <cpu|metal>] [--ctx <tokens>] [--kv-quant <f16|q8_0|q4_0>] [--egress <airgap-local|lan-vpn-mesh|internet-relay>] [--rtt-ms <ms>] [--draft-tps <n>] [--target-local-tps <n>] [--verifier-batch-ms <ms>] [--draft-len <n>] [--acceptance-bps <bps>] [--max-rtt-ms <ms>] [--stochastic] [--sock-dir <dir>] [--state-dir <dir>] [--json]"
     );
     println!(
         "  srx-llm bench-pipe --model <path> [--worker-bin <path>] [--kv-quant <f16|q8_0|q4_0>]"
@@ -5006,11 +5009,12 @@ fn run_spec_run(args: &[String]) -> Result<(), String> {
     use candle_core::quantized::gguf_file;
     use srx_llm::kv::KvSlot;
     use srx_llm::{
-        GqaModel, SPEC_FLAG_FRONTIER_SYNC, SPEC_FLAG_OK, SPEC_FLAG_VERIFY_BATCH,
-        SPEC_FLAG_VERIFY_GREEDY, SrxmSpecFrame, gguf_tokenizer_sha256, read_spec_srxm_frame,
-        write_spec_srxm_frame,
+        GqaModel, MAX_FLEET_VERIFIERS, SPEC_FLAG_FRONTIER_SYNC, SPEC_FLAG_OK,
+        SPEC_FLAG_VERIFY_BATCH, SPEC_FLAG_VERIFY_GREEDY, SrxmSpecFrame, gguf_tokenizer_sha256,
+        read_spec_srxm_frame, write_spec_srxm_frame,
     };
-    use srx_proto::{SpecDraftBatchReq, SpecVerifyBatchResp, TokenFrontierSnapshot};
+    use srx_proto::{HoldReason, SpecDraftBatchReq, SpecVerifyBatchResp, TokenFrontierSnapshot};
+    use std::collections::BTreeSet;
     use std::io::BufReader;
     use std::os::unix::net::UnixStream;
     use std::path::{Component, Path};
@@ -5031,23 +5035,47 @@ fn run_spec_run(args: &[String]) -> Result<(), String> {
     {
         return Err("invalid --draft-gguf path".to_owned());
     }
-    let sock_raw = parse_flag_val(args, "--spec-sock")?
-        .ok_or_else(|| "missing required --spec-sock".to_owned())?;
-    reject_cli_control(sock_raw, "--spec-sock")?;
-    let spec_sock = PathBuf::from(sock_raw);
-    if sock_raw.is_empty()
-        || spec_sock
-            .components()
-            .any(|c| matches!(c, Component::ParentDir))
-    {
-        return Err("invalid --spec-sock path".to_owned());
+    let mut spec_socks: Vec<PathBuf> = Vec::new();
+    let mut seen_socks = BTreeSet::new();
+    let mut arg_i = 0;
+    while arg_i < args.len() {
+        let sock_raw = if args[arg_i] == "--spec-sock" {
+            let Some(val) = args.get(arg_i + 1) else {
+                return Err("missing value for --spec-sock".to_owned());
+            };
+            arg_i += 2;
+            Some(val.as_str())
+        } else {
+            arg_i += 1;
+            args[arg_i - 1].strip_prefix("--spec-sock=")
+        };
+        if let Some(raw) = sock_raw {
+            reject_cli_control(raw, "--spec-sock")?;
+            let sock = PathBuf::from(raw);
+            if raw.is_empty() || sock.components().any(|c| matches!(c, Component::ParentDir)) {
+                return Err("invalid --spec-sock path".to_owned());
+            }
+            if let Ok(meta) = std::fs::symlink_metadata(&sock)
+                && meta.file_type().is_symlink()
+            {
+                return Err(format!(
+                    "--spec-sock must not be a symlink: {}",
+                    sock.display()
+                ));
+            }
+            if !seen_socks.insert(sock.clone()) {
+                return Err(format!("duplicate --spec-sock path: {}", sock.display()));
+            }
+            spec_socks.push(sock);
+        }
     }
-    if let Ok(meta) = std::fs::symlink_metadata(&spec_sock)
-        && meta.file_type().is_symlink()
-    {
+    if spec_socks.is_empty() {
+        return Err("missing required --spec-sock".to_owned());
+    }
+    if spec_socks.len() > MAX_FLEET_VERIFIERS {
         return Err(format!(
-            "--spec-sock must not be a symlink: {}",
-            spec_sock.display()
+            "--spec-sock count {} exceeds cap {MAX_FLEET_VERIFIERS}",
+            spec_socks.len()
         ));
     }
 
@@ -5206,24 +5234,37 @@ fn run_spec_run(args: &[String]) -> Result<(), String> {
         device.clone(),
     );
 
+    enum SpecCallError {
+        Transient(String),
+        Fatal(String),
+    }
+
     let io_timeout = Duration::from_secs(30);
-    let call_spec = |sock: &Path, frame: &SrxmSpecFrame| -> Result<SpecVerifyBatchResp, String> {
-        let mut stream = UnixStream::connect(sock)
-            .map_err(|e| format!("connect spec socket {}: {e}", sock.display()))?;
-        let _ = stream.set_read_timeout(Some(io_timeout));
-        let _ = stream.set_write_timeout(Some(io_timeout));
-        write_spec_srxm_frame(&mut stream, frame)?;
-        let resp_frame = read_spec_srxm_frame(&mut stream)?;
-        let resp: SpecVerifyBatchResp = serde_json::from_slice(&resp_frame.payload)
-            .map_err(|e| format!("decode verifier response: {e}"))?;
-        if resp_frame.flags != SPEC_FLAG_OK || resp.hold_reason.is_some() {
-            return Err(format!(
-                "verifier rejected request: hold={:?}",
-                resp.hold_reason
-            ));
-        }
-        Ok(resp)
-    };
+    let call_spec =
+        |sock: &Path, frame: &SrxmSpecFrame| -> Result<SpecVerifyBatchResp, SpecCallError> {
+            let mut stream = UnixStream::connect(sock).map_err(|e| {
+                SpecCallError::Transient(format!("connect spec socket {}: {e}", sock.display()))
+            })?;
+            let _ = stream.set_read_timeout(Some(io_timeout));
+            let _ = stream.set_write_timeout(Some(io_timeout));
+            write_spec_srxm_frame(&mut stream, frame).map_err(SpecCallError::Transient)?;
+            let resp_frame = read_spec_srxm_frame(&mut stream).map_err(SpecCallError::Transient)?;
+            let resp: SpecVerifyBatchResp = serde_json::from_slice(&resp_frame.payload)
+                .map_err(|e| SpecCallError::Transient(format!("decode verifier response: {e}")))?;
+            if resp_frame.flags != SPEC_FLAG_OK || resp.hold_reason.is_some() {
+                let msg = format!("verifier rejected request: hold={:?}", resp.hold_reason);
+                return match resp.hold_reason {
+                    Some(
+                        HoldReason::PlatformUnavailable
+                        | HoldReason::DonorPreempted
+                        | HoldReason::PoolSaturated
+                        | HoldReason::DonorCooldown,
+                    ) => Err(SpecCallError::Transient(msg)),
+                    _ => Err(SpecCallError::Fatal(msg)),
+                };
+            }
+            Ok(resp)
+        };
 
     let mut session_id = [0u8; 16];
     let nanos = SystemTime::now()
@@ -5242,15 +5283,35 @@ fn run_spec_run(args: &[String]) -> Result<(), String> {
         emitted_tokens: Vec::new(),
     })
     .map_err(|e| format!("encode frontier snapshot: {e}"))?;
-    let init_resp = call_spec(
-        &spec_sock,
-        &SrxmSpecFrame {
-            flags: SPEC_FLAG_FRONTIER_SYNC,
-            payload: sync_payload,
-        },
-    )?;
-    if init_resp.session_id != session_id {
-        return Err("verifier session id mismatch on frontier sync".to_owned());
+    let mut active_idx: usize = 0;
+    let mut failover_count: u64 = 0;
+    let mut init_ok = false;
+    let mut last_err = String::new();
+    for (idx, sock) in spec_socks.iter().enumerate() {
+        match call_spec(
+            sock,
+            &SrxmSpecFrame {
+                flags: SPEC_FLAG_FRONTIER_SYNC,
+                payload: sync_payload.clone(),
+            },
+        ) {
+            Ok(init_resp) => {
+                if init_resp.session_id != session_id {
+                    return Err("verifier session id mismatch on frontier sync".to_owned());
+                }
+                active_idx = idx;
+                if idx > 0 {
+                    failover_count = failover_count.saturating_add(1);
+                }
+                init_ok = true;
+                break;
+            }
+            Err(SpecCallError::Fatal(msg)) => return Err(msg),
+            Err(SpecCallError::Transient(msg)) => last_err = msg,
+        }
+    }
+    if !init_ok {
+        return Err(format!("all speculative verifiers failed init: {last_err}"));
     }
 
     let prefill = &prompt_tokens[..prompt_tokens.len() - 1];
@@ -5309,28 +5370,86 @@ fn run_spec_run(args: &[String]) -> Result<(), String> {
         }
 
         round_seq = round_seq.saturating_add(1);
-        let req_payload = serde_json::to_vec(&SpecDraftBatchReq {
-            session_id,
-            round_seq,
-            tokenizer_sha256: tok_sha,
-            prefix_len: u32::try_from(prefix_len)
-                .map_err(|_| "prefix length overflow".to_owned())?,
-            draft_tokens: draft_tokens.clone(),
-            draft_probs_bps,
-        })
-        .map_err(|e| format!("encode SpecDraftBatchReq: {e}"))?;
         let req_flags = if greedy {
             SPEC_FLAG_VERIFY_GREEDY
         } else {
             SPEC_FLAG_VERIFY_BATCH
         };
-        let resp = call_spec(
-            &spec_sock,
+        let prefix_len_u32 =
+            u32::try_from(prefix_len).map_err(|_| "prefix length overflow".to_owned())?;
+        let build_req_payload = |sid: [u8; 16], seq: u32| -> Result<Vec<u8>, String> {
+            serde_json::to_vec(&SpecDraftBatchReq {
+                session_id: sid,
+                round_seq: seq,
+                tokenizer_sha256: tok_sha,
+                prefix_len: prefix_len_u32,
+                draft_tokens: draft_tokens.clone(),
+                draft_probs_bps: draft_probs_bps.clone(),
+            })
+            .map_err(|e| format!("encode SpecDraftBatchReq: {e}"))
+        };
+        let initial_payload = build_req_payload(session_id, round_seq)?;
+        let resp = match call_spec(
+            &spec_socks[active_idx],
             &SrxmSpecFrame {
                 flags: req_flags,
-                payload: req_payload,
+                payload: initial_payload,
             },
-        )?;
+        ) {
+            Ok(r) => r,
+            Err(SpecCallError::Fatal(msg)) => return Err(msg),
+            Err(SpecCallError::Transient(mut last_err)) => {
+                let mut recovered: Option<SpecVerifyBatchResp> = None;
+                for (next_idx, next_sock) in spec_socks.iter().enumerate().skip(active_idx + 1) {
+                    let mut next_sid = session_id;
+                    next_sid[0] = next_sid[0].wrapping_add(1).max(1);
+                    let replay_payload = serde_json::to_vec(&TokenFrontierSnapshot {
+                        session_id: next_sid,
+                        tokenizer_sha256: tok_sha,
+                        prompt_tokens: prompt_tokens.clone(),
+                        emitted_tokens: emitted_tokens.clone(),
+                    })
+                    .map_err(|e| format!("encode failover frontier snapshot: {e}"))?;
+                    match call_spec(
+                        next_sock,
+                        &SrxmSpecFrame {
+                            flags: SPEC_FLAG_FRONTIER_SYNC,
+                            payload: replay_payload,
+                        },
+                    ) {
+                        Ok(sync_resp) if sync_resp.session_id == next_sid => {
+                            let retry_payload = build_req_payload(next_sid, 1)?;
+                            match call_spec(
+                                next_sock,
+                                &SrxmSpecFrame {
+                                    flags: req_flags,
+                                    payload: retry_payload,
+                                },
+                            ) {
+                                Ok(retry_resp) => {
+                                    session_id = next_sid;
+                                    round_seq = 1;
+                                    active_idx = next_idx;
+                                    failover_count = failover_count.saturating_add(1);
+                                    recovered = Some(retry_resp);
+                                    break;
+                                }
+                                Err(SpecCallError::Fatal(msg)) => return Err(msg),
+                                Err(SpecCallError::Transient(e)) => last_err = e,
+                            }
+                        }
+                        Ok(_) => {
+                            last_err = "failover verifier session id mismatch".to_owned();
+                        }
+                        Err(SpecCallError::Fatal(msg)) => return Err(msg),
+                        Err(SpecCallError::Transient(e)) => last_err = e,
+                    }
+                }
+                recovered.ok_or_else(|| {
+                    format!("verifier failed and no failover peer recovered: {last_err}")
+                })?
+            }
+        };
         let acc = usize::from(resp.accepted_count);
         if resp.session_id != session_id || resp.round_seq != round_seq || acc > k {
             return Err("invalid verifier reply metadata".to_owned());
@@ -5455,6 +5574,9 @@ fn run_spec_run(args: &[String]) -> Result<(), String> {
             "acceptance_rate": acceptance_rate,
             "verifier_calls": rounds + 1,
             "tokens_per_round": tokens_per_round,
+            "failover_count": failover_count,
+            "spec_sock_count": spec_socks.len(),
+            "active_spec_sock": spec_socks[active_idx].to_string_lossy(),
             "verified_full_match": verified_full_match,
             "tokenizer_sha256": hex_encode_32(&tok_sha),
         });
@@ -5706,6 +5828,144 @@ fn run_catalog(args: &[String], as_json: bool) -> Result<(), String> {
 
 fn run_spec_run(_args: &[String]) -> Result<(), String> {
     Err("spec-run requires a Unix build with feature local-infer".to_owned())
+}
+
+fn run_spec_plan(args: &[String]) -> Result<(), String> {
+    use srx_llm::{
+        KvQuantMode, SpecPlanOptions, SpeculativeGateConfig, build_fleet_spec_plan,
+        gguf_header_tokenizer_sha256, parse_fleet_verifier_spec, parse_gguf_header,
+    };
+    use std::path::Path;
+
+    let draft_raw = parse_flag_val(args, "--draft-gguf")?
+        .ok_or_else(|| "missing required --draft-gguf".to_owned())?;
+    reject_cli_control(draft_raw, "--draft-gguf")?;
+    let target_raw = parse_flag_val(args, "--target-gguf")?
+        .ok_or_else(|| "missing required --target-gguf".to_owned())?;
+    reject_cli_control(target_raw, "--target-gguf")?;
+
+    let mut verifiers = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--verifier" {
+            let Some(val) = args.get(i + 1) else {
+                return Err("missing value for --verifier".to_owned());
+            };
+            reject_cli_control(val, "--verifier")?;
+            verifiers.push(parse_fleet_verifier_spec(val)?);
+            i += 2;
+            continue;
+        }
+        if let Some(val) = args[i].strip_prefix("--verifier=") {
+            reject_cli_control(val, "--verifier")?;
+            verifiers.push(parse_fleet_verifier_spec(val)?);
+        }
+        i += 1;
+    }
+
+    let draft_header = parse_gguf_header(Path::new(draft_raw)).map_err(|e| e.to_string())?;
+    let target_header = parse_gguf_header(Path::new(target_raw)).map_err(|e| e.to_string())?;
+    let draft_tok_sha =
+        gguf_header_tokenizer_sha256(Path::new(draft_raw)).map_err(|e| e.to_string())?;
+    let target_tok_sha =
+        gguf_header_tokenizer_sha256(Path::new(target_raw)).map_err(|e| e.to_string())?;
+
+    let parse_u32_opt = |flag: &str, default: u32| -> Result<u32, String> {
+        match parse_flag_val(args, flag)? {
+            Some(raw) => {
+                reject_cli_control(raw, flag)?;
+                raw.parse::<u32>()
+                    .map_err(|_| format!("invalid {flag} '{raw}'"))
+            }
+            None => Ok(default),
+        }
+    };
+    let default_ctx = draft_header
+        .context_length
+        .unwrap_or(4_096)
+        .min(target_header.context_length.unwrap_or(4_096))
+        .clamp(1, 4_096);
+    let context_tokens = parse_u32_opt("--ctx", default_ctx)?;
+    let kv_quant = parse_strict_kv_quant_flag(args)?.unwrap_or(KvQuantMode::Q8_0);
+    let draft_device = parse_flag_val(args, "--draft-device")?
+        .unwrap_or("cpu")
+        .to_ascii_lowercase();
+    reject_cli_control(&draft_device, "--draft-device")?;
+    let egress = match parse_flag_val(args, "--egress")? {
+        Some(raw) => {
+            reject_cli_control(raw, "--egress")?;
+            parse_egress(raw).ok_or_else(|| format!("invalid --egress '{raw}'"))?
+        }
+        None => EgressTier::LanVpnMesh,
+    };
+    let rtt_ms = parse_u32_opt("--rtt-ms", 10)?;
+    let draft_tok_per_s = parse_u32_opt("--draft-tps", 80)?;
+    let target_local_tok_per_s = parse_u32_opt("--target-local-tps", 12)?;
+    let verifier_batch_ms = parse_u32_opt("--verifier-batch-ms", 25)?;
+    let max_draft_len_u32 = parse_u32_opt("--draft-len", 8)?;
+    let max_draft_len =
+        u16::try_from(max_draft_len_u32).map_err(|_| "--draft-len exceeds u16::MAX".to_owned())?;
+    let acceptance_u32 = parse_u32_opt("--acceptance-bps", 7_000)?;
+    let expected_acceptance_bps = u16::try_from(acceptance_u32)
+        .map_err(|_| "--acceptance-bps exceeds u16::MAX".to_owned())?;
+    let max_rtt_ms = parse_u32_opt("--max-rtt-ms", 150)?;
+    let sock_dir = parse_flag_val(args, "--sock-dir")?.unwrap_or("/tmp/srx-spec");
+    reject_cli_control(sock_dir, "--sock-dir")?;
+    let state_dir = parse_flag_val(args, "--state-dir")?.unwrap_or(".srx/mesh");
+    reject_cli_control(state_dir, "--state-dir")?;
+    let greedy = !args.iter().any(|a| a == "--stochastic");
+    let as_json = args.iter().any(|a| a == "--json");
+
+    let plan = build_fleet_spec_plan(
+        &draft_header,
+        &target_header,
+        &draft_tok_sha,
+        &target_tok_sha,
+        &verifiers,
+        &SpecPlanOptions {
+            draft_path: draft_raw.to_owned(),
+            target_path: target_raw.to_owned(),
+            draft_device,
+            context_tokens,
+            kv_quant,
+            egress,
+            rtt_ms,
+            gate: SpeculativeGateConfig {
+                draft_tok_per_s,
+                target_local_tok_per_s,
+                verifier_batch_ms,
+                max_draft_len,
+                expected_acceptance_bps,
+                max_rtt_ms,
+            },
+            greedy,
+            sock_dir: sock_dir.to_owned(),
+            state_dir: state_dir.to_owned(),
+        },
+    )?;
+
+    if as_json {
+        let out = serde_json::to_string_pretty(&plan)
+            .map_err(|e| format!("encode spec-plan JSON: {e}"))?;
+        println!("{out}");
+    } else {
+        println!(
+            "spec-plan draft={} target={} speedup_bps={} draft_len={} verifiers={}",
+            plan.draft_arch,
+            plan.target_arch,
+            plan.expected_speedup_bps,
+            plan.draft_len,
+            plan.verifiers.len()
+        );
+        for v in &plan.verifiers {
+            println!("  verifier={} device={}", v.node, v.device);
+            println!("    serve: {}", v.serve_verify_argv.join(" "));
+            println!("    mesh:  {}", v.mesh_argv.join(" "));
+        }
+        println!("  coord: {}", plan.coord_mesh_argv.join(" "));
+        println!("  run:   {}", plan.spec_run_argv.join(" "));
+    }
+    Ok(())
 }
 
 fn run_pipe_plan(args: &[String]) -> Result<(), String> {
@@ -6109,6 +6369,13 @@ async fn main() -> ExitCode {
             }
         },
         "spec-run" => match run_spec_run(rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        "spec-plan" => match run_spec_plan(rest) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("error: {err}");

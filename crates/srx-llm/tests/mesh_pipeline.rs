@@ -3301,3 +3301,259 @@ fn pipe_plan_cli_binary_emits_ring_plan_and_rejects_invalid_gates()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[cfg(all(feature = "local-infer", unix))]
+#[test]
+fn spec_plan_cli_admits_matched_tokenizers_and_rejects_mismatch_or_high_rtt()
+-> Result<(), Box<dyn std::error::Error>> {
+    use candle_core::quantized::gguf_file;
+    use srx_llm::{gguf_header_tokenizer_sha256, gguf_tokenizer_sha256};
+    use std::io::Cursor;
+
+    let draft_bytes = build_synthetic_qwen3moe_gguf_with_tokenizer(1, true)?;
+    let target_bytes = build_synthetic_qwen3moe_gguf_with_tokenizer(2, true)?;
+    let untok_bytes = build_synthetic_qwen3moe_gguf(2)?;
+    let dir = std::path::PathBuf::from(format!(
+        "/tmp/srx-spn-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() % 1_000_000_000)
+    ));
+    std::fs::create_dir_all(&dir)?;
+    let draft_path = dir.join("draft.gguf");
+    let target_path = dir.join("target.gguf");
+    let untok_path = dir.join("untok.gguf");
+    std::fs::write(&draft_path, &draft_bytes)?;
+    std::fs::write(&target_path, &target_bytes)?;
+    std::fs::write(&untok_path, &untok_bytes)?;
+
+    // Header-only digest MUST match GqaModel loader digest byte-for-byte.
+    let mut cur = Cursor::new(target_bytes.as_slice());
+    let ct = gguf_file::Content::read(&mut cur)?;
+    let loader_sha = gguf_tokenizer_sha256(&ct, 32);
+    let header_sha = gguf_header_tokenizer_sha256(&target_path)?;
+    assert_eq!(header_sha, loader_sha);
+    assert!(gguf_header_tokenizer_sha256(&untok_path).is_err());
+
+    let bin = env!("CARGO_BIN_EXE_srx-llm");
+    let ok = std::process::Command::new(bin)
+        .args(["spec-plan", "--draft-gguf"])
+        .arg(&draft_path)
+        .args(["--target-gguf"])
+        .arg(&target_path)
+        .args([
+            "--verifier",
+            "gpu1:metal",
+            "--verifier",
+            "gpu2:cpu",
+            "--ctx",
+            "64",
+            "--kv-quant",
+            "q8_0",
+            "--rtt-ms",
+            "10",
+            "--json",
+        ])
+        .output()?;
+    if !ok.status.success() {
+        return Err(format!(
+            "spec-plan failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&ok.stdout),
+            String::from_utf8_lossy(&ok.stderr)
+        )
+        .into());
+    }
+    let val: serde_json::Value = serde_json::from_slice(&ok.stdout)?;
+    assert!(
+        val["expected_speedup_bps"]
+            .as_u64()
+            .is_some_and(|bps| bps > 10_000)
+    );
+    assert_eq!(val["verifiers"].as_array().map(Vec::len), Some(2));
+    let spec_run_argv = val["spec_run_argv"]
+        .as_array()
+        .ok_or("missing spec_run_argv")?;
+    assert_eq!(
+        spec_run_argv
+            .iter()
+            .filter(|a| a.as_str() == Some("--spec-sock"))
+            .count(),
+        2
+    );
+    let coord_argv = val["coord_mesh_argv"]
+        .as_array()
+        .ok_or("missing coord_mesh_argv")?;
+    assert_eq!(
+        coord_argv
+            .iter()
+            .filter(|a| a.as_str() == Some("--spec-proxy"))
+            .count(),
+        2
+    );
+
+    // Reject airgap-local and excessive RTT fail-closed.
+    for bad in [vec!["--egress", "airgap-local"], vec!["--rtt-ms", "500"]] {
+        let out = std::process::Command::new(bin)
+            .args(["spec-plan", "--draft-gguf"])
+            .arg(&draft_path)
+            .args(["--target-gguf"])
+            .arg(&target_path)
+            .args(["--verifier", "gpu1:cpu"])
+            .args(&bad)
+            .output()?;
+        assert!(!out.status.success(), "expected rejection for {bad:?}");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[cfg(all(feature = "local-infer", unix))]
+#[test]
+fn spec_run_live_automatic_midstream_failover_across_two_verifiers()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_llm::{read_spec_srxm_frame, write_spec_srxm_frame};
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::process::{Child, Command, Stdio};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    struct ChildGuard(Option<Child>);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    let target_bytes = build_synthetic_qwen3moe_gguf_with_tokenizer(2, true)?;
+    let draft_bytes = build_synthetic_qwen3moe_gguf_with_tokenizer(1, true)?;
+    let dir = std::path::PathBuf::from(format!(
+        "/tmp/srx-sfo-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() % 1_000_000_000)
+    ));
+    std::fs::create_dir_all(&dir)?;
+    let target_path = dir.join("target.gguf");
+    let draft_path = dir.join("draft.gguf");
+    let v1_real = dir.join("v1r.sock");
+    let v1_flaky = dir.join("v1f.sock");
+    let v2_sock = dir.join("v2.sock");
+    std::fs::write(&target_path, &target_bytes)?;
+    std::fs::write(&draft_path, &draft_bytes)?;
+
+    let bin = env!("CARGO_BIN_EXE_srx-llm");
+    let spawn_verifier =
+        |sock: &std::path::Path| -> Result<ChildGuard, Box<dyn std::error::Error>> {
+            let mut proc = Command::new(bin)
+                .args(["serve-verify", "--gguf"])
+                .arg(&target_path)
+                .args(["--spec-sock"])
+                .arg(sock)
+                .args(["--device", "cpu", "--max-ctx", "64"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()?;
+            let out = proc.stdout.take().ok_or("missing verifier stdout")?;
+            let guard = ChildGuard(Some(proc));
+            let mut line = String::new();
+            BufReader::new(out).read_line(&mut line)?;
+            let ready: serde_json::Value = serde_json::from_str(line.trim())?;
+            assert_eq!(ready["ready"], true);
+            Ok(guard)
+        };
+    let _g1 = spawn_verifier(&v1_real)?;
+    let _g2 = spawn_verifier(&v2_sock)?;
+
+    // Flaky proxy forwards the first 2 SRXM calls (sync + round 1) then drops call 3.
+    let listener = UnixListener::bind(&v1_flaky)?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let stop_bg = Arc::clone(&stop);
+    let calls_bg = Arc::clone(&calls);
+    let v1_real_c = v1_real.clone();
+    let proxy = std::thread::spawn(move || {
+        for incoming in listener.incoming() {
+            if stop_bg.load(Ordering::Acquire) {
+                break;
+            }
+            let Ok(mut client) = incoming else {
+                break;
+            };
+            if stop_bg.load(Ordering::Acquire) {
+                break;
+            }
+            let n = calls_bg.fetch_add(1, Ordering::AcqRel);
+            if n >= 2 {
+                drop(client);
+                continue;
+            }
+            let Ok(frame) = read_spec_srxm_frame(&mut client) else {
+                continue;
+            };
+            let Ok(mut backend) = UnixStream::connect(&v1_real_c) else {
+                continue;
+            };
+            if write_spec_srxm_frame(&mut backend, &frame).is_err() {
+                continue;
+            }
+            let Ok(resp) = read_spec_srxm_frame(&mut backend) else {
+                continue;
+            };
+            let _ = write_spec_srxm_frame(&mut client, &resp);
+        }
+    });
+
+    let out = Command::new(bin)
+        .args(["spec-run", "--draft-gguf"])
+        .arg(&draft_path)
+        .args(["--spec-sock"])
+        .arg(&v1_flaky)
+        .args(["--spec-sock"])
+        .arg(&v2_sock)
+        .args([
+            "--prompt",
+            "abc",
+            "--steps",
+            "7",
+            "--draft-len",
+            "2",
+            "--greedy",
+            "--ignore-eos",
+            "--verify-gguf",
+        ])
+        .arg(&target_path)
+        .args(["--device", "cpu", "--max-ctx", "64", "--json"])
+        .output()?;
+    if !out.status.success() {
+        return Err(format!(
+            "spec-run failover failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+        .into());
+    }
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    assert_eq!(val["verified_full_match"], true);
+    assert_eq!(val["failover_count"], 1);
+    assert_eq!(val["spec_sock_count"], 2);
+    assert_eq!(
+        val["active_spec_sock"].as_str(),
+        Some(v2_sock.to_string_lossy().as_ref())
+    );
+    assert_eq!(val["emitted_tokens"].as_array().map(Vec::len), Some(7));
+
+    stop.store(true, Ordering::Release);
+    let _ = UnixStream::connect(&v1_flaky);
+    let _ = proxy.join();
+    drop(_g2);
+    drop(_g1);
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

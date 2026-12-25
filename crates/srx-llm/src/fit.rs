@@ -2169,6 +2169,151 @@ pub fn parse_gguf_header(path: &Path) -> Result<GgufHeaderSummary, LlmError> {
     })
 }
 
+/// Computes the canonical `sharbh/spec-tok/v1` SHA-256 digest of a GGUF tokenizer
+/// directly from file metadata without loading model weights.
+pub fn gguf_header_tokenizer_sha256(path: &Path) -> Result<[u8; 32], LlmError> {
+    use sha2::{Digest, Sha256};
+
+    const MAX_TOKENIZER_ENTRIES: u64 = 512_000;
+    const MAX_TOKEN_STR_BYTES: u64 = 4_096;
+    const MAX_TOKENIZER_TOTAL_BYTES: usize = 32 * 1024 * 1024;
+
+    let read_string_array = |r: &mut BufReader<std::fs::File>,
+                             label: &str|
+     -> Result<Vec<String>, LlmError> {
+        let elem_type = read_u32(r, label)?;
+        let count = read_u64(r, label)?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        if elem_type != 8 {
+            return Err(LlmError::TransportFailed {
+                detail: format!("{label} must be a string array (type 8), got {elem_type}"),
+            });
+        }
+        if count > MAX_TOKENIZER_ENTRIES {
+            return Err(LlmError::TransportFailed {
+                detail: format!("{label} entry count {count} exceeds cap {MAX_TOKENIZER_ENTRIES}"),
+            });
+        }
+        let mut out = Vec::with_capacity((count as usize).min(4_096));
+        let mut total_bytes: usize = 0;
+        for _ in 0..count {
+            let s = read_string(r, MAX_TOKEN_STR_BYTES, label)?;
+            total_bytes = total_bytes.saturating_add(s.len());
+            if total_bytes > MAX_TOKENIZER_TOTAL_BYTES {
+                return Err(LlmError::TransportFailed {
+                    detail: format!("{label} exceeds {MAX_TOKENIZER_TOTAL_BYTES} bytes"),
+                });
+            }
+            out.push(s);
+        }
+        Ok(out)
+    };
+
+    let (file, _) = open_verified_regular_readonly(path, "gguf")?;
+    let mut reader = BufReader::new(file);
+    let mut magic = [0u8; 4];
+    read_exact_err(&mut reader, &mut magic, "gguf magic")?;
+    if &magic != GGUF_MAGIC {
+        return Err(LlmError::TransportFailed {
+            detail: "file is missing 4-byte GGUF magic".to_owned(),
+        });
+    }
+    let version = read_u32(&mut reader, "gguf version")?;
+    if !(2..=3).contains(&version) {
+        return Err(LlmError::TransportFailed {
+            detail: format!("unsupported gguf version {version} (expected 2 or 3)"),
+        });
+    }
+    let tensor_count = read_u64(&mut reader, "gguf tensor_count")?;
+    if tensor_count > MAX_TENSOR_COUNT {
+        return Err(LlmError::TransportFailed {
+            detail: format!("gguf tensor_count {tensor_count} exceeds cap {MAX_TENSOR_COUNT}"),
+        });
+    }
+    let kv_count = read_u64(&mut reader, "gguf kv_count")?;
+    if kv_count > MAX_KV_COUNT {
+        return Err(LlmError::TransportFailed {
+            detail: format!("gguf kv_count {kv_count} exceeds cap {MAX_KV_COUNT}"),
+        });
+    }
+
+    let mut tok_model: Option<String> = None;
+    let mut tok_tokens: Option<Vec<String>> = None;
+    let mut tok_merges: Option<Vec<String>> = None;
+    let mut bos_id: Option<u32> = None;
+    let mut eos_id: Option<u32> = None;
+
+    for _ in 0..kv_count {
+        let key = read_string(&mut reader, MAX_KEY_BYTES, "gguf metadata key")?;
+        let vtype = read_u32(&mut reader, "gguf metadata value type")?;
+        match key.as_str() {
+            "tokenizer.ggml.model" if vtype == 8 => {
+                tok_model = Some(read_string(
+                    &mut reader,
+                    MAX_KEY_BYTES,
+                    "tokenizer.ggml.model",
+                )?);
+            }
+            "tokenizer.ggml.tokens" if vtype == 9 => {
+                tok_tokens = Some(read_string_array(&mut reader, "tokenizer.ggml.tokens")?);
+            }
+            "tokenizer.ggml.merges" if vtype == 9 => {
+                tok_merges = Some(read_string_array(&mut reader, "tokenizer.ggml.merges")?);
+            }
+            "tokenizer.ggml.bos_token_id" => {
+                if let Some(v) = read_int_as_u32(&mut reader, vtype)? {
+                    bos_id = Some(v);
+                } else {
+                    skip_value(&mut reader, vtype, 0)?;
+                }
+            }
+            "tokenizer.ggml.eos_token_id" => {
+                if let Some(v) = read_int_as_u32(&mut reader, vtype)? {
+                    eos_id = Some(v);
+                } else {
+                    skip_value(&mut reader, vtype, 0)?;
+                }
+            }
+            _ => skip_value(&mut reader, vtype, 0)?,
+        }
+    }
+
+    let tokens = tok_tokens.ok_or_else(|| LlmError::TransportFailed {
+        detail: "gguf metadata is missing tokenizer.ggml.tokens".to_owned(),
+    })?;
+
+    let mut hasher = Sha256::new();
+    hasher.update(b"sharbh/spec-tok/v1\0");
+    let hash_str = |h: &mut Sha256, s: &str| {
+        h.update((s.len() as u64).to_le_bytes());
+        h.update(s.as_bytes());
+    };
+    if let Some(ref model) = tok_model {
+        hash_str(&mut hasher, model);
+    }
+    hasher.update((tokens.len() as u64).to_le_bytes());
+    for tok in &tokens {
+        hash_str(&mut hasher, tok);
+    }
+    if let Some(ref merges) = tok_merges {
+        hasher.update((merges.len() as u64).to_le_bytes());
+        for merge in merges {
+            hash_str(&mut hasher, merge);
+        }
+    }
+    if let Some(bos) = bos_id {
+        hasher.update(b"bos\0");
+        hasher.update(bos.to_le_bytes());
+    }
+    if let Some(eos) = eos_id {
+        hasher.update(b"eos\0");
+        hasher.update(eos.to_le_bytes());
+    }
+    Ok(hasher.finalize().into())
+}
+
 /// Computes memory footprint and verdict from a parsed [`GgufHeaderSummary`].
 pub fn predict_fit_from_summary(
     summary: &GgufHeaderSummary,
