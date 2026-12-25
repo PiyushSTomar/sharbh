@@ -2349,7 +2349,7 @@ public enum IdentityFederationKind: UInt8, Codable, Equatable, Sendable {
     }
 }
 
-/// Verified federation binding record (`ADR-0028`).
+/// Verified federation binding record (`ADR-0031`).
 public struct FederatedAttestationRecordDto: Codable, Equatable, Sendable {
     public let attestationIdHex: String
     public let kind: IdentityFederationKind
@@ -2405,7 +2405,7 @@ public struct IdentityFederationRevokeResponse: Codable, Equatable, Sendable {
     }
 }
 
-/// Summary of one isolated local `SrxId` profile (`ADR-0028`).
+/// Summary of one isolated local `SrxId` profile (`ADR-0031`).
 public struct IdentityProfileSummaryDto: Codable, Equatable, Sendable {
     public let slug: String
     public let active: Bool

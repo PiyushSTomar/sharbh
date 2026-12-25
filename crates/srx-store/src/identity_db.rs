@@ -15,7 +15,7 @@ pub const IDENTITY_V1_USER_VERSION: u32 = 1;
 /// Schema version (`PRAGMA user_version`) for `srx-identity.db` (`ADR-0027`, Vaults `0..=4` + tombstones).
 pub const IDENTITY_V2_USER_VERSION: u32 = 2;
 
-/// Schema version (`PRAGMA user_version`) for `srx-identity.db` (`ADR-0028`, `federated_bindings`).
+/// Schema version (`PRAGMA user_version`) for `srx-identity.db` (`ADR-0031`, `federated_bindings`).
 pub const IDENTITY_V3_USER_VERSION: u32 = 3;
 
 /// Non-rewindable `STRICT` DDL for `srx-identity.db` `v3` (`6` tables, `5` `ABORT` triggers).
@@ -311,7 +311,7 @@ pub struct VaultPurgeTombstoneRow {
     pub purged_ns: i64,
 }
 
-/// Row stored in `federated_bindings` (`ADR-0028`, revoke-only).
+/// Row stored in `federated_bindings` (`ADR-0031`, revoke-only).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FederatedBindingRow {
@@ -917,7 +917,7 @@ impl IdentityStore {
         Ok(out)
     }
 
-    /// Records a verified stateless federation binding idempotently (`ADR-0028`).
+    /// Records a verified stateless federation binding idempotently (`ADR-0031`).
     pub fn record_federated_binding(&self, row: &FederatedBindingRow) -> Result<(), KernelError> {
         if row.attestation_id == [0u8; 32] {
             return Err(KernelError::Storage(

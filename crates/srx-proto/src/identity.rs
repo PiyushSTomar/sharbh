@@ -39,7 +39,7 @@ pub const MAX_SECRETS_JIT_LEASE_SECS: u32 = 300;
 /// Current envelope format version for `v0.2.0` `X25519` + `ChaCha20-Poly1305` wrapping.
 pub const IDENTITY_ENVELOPE_VER_V1: u16 = 1;
 
-/// Envelope format version for `v0.4.0` hybrid `X-Wing` (`ML-KEM-768` + `X25519`) wrapping (`ADR-0028`).
+/// Envelope format version for `v0.4.0` hybrid `X-Wing` (`ML-KEM-768` + `X25519`) wrapping (`ADR-0031`).
 pub const IDENTITY_ENVELOPE_VER_V2_XWING: u16 = 2;
 
 /// Combined `X-Wing` public key length (`ML-KEM-768` `ek` `1184 B` + `X25519` `pk` `32 B`).
@@ -645,7 +645,7 @@ pub struct IdVaultPurgeChunkResp {
     pub purged_ns: i64,
 }
 
-/// External federation attestation kind (`ADR-0028`, `Interop` only).
+/// External federation attestation kind (`ADR-0031`, `Interop` only).
 #[derive(
     Debug,
     Clone,
@@ -675,7 +675,7 @@ impl FederationKind {
     }
 }
 
-/// `RFC 8628` OAuth 2.0 Device Authorization start payload (`ADR-0028`).
+/// `RFC 8628` OAuth 2.0 Device Authorization start payload (`ADR-0031`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OidcDeviceAuthStart {
@@ -751,7 +751,7 @@ pub struct IdFederationRevokeResp {
     pub attestation_id_hex: String,
 }
 
-/// Summary of one isolated local `SrxId` profile (`ADR-0028`).
+/// Summary of one isolated local `SrxId` profile (`ADR-0031`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IdentityProfileSummary {

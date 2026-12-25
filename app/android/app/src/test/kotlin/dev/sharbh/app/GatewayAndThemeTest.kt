@@ -925,7 +925,7 @@ class GatewayAndThemeTest {
         val policyBody = GatewayClient.buildApplyIdentityPolicyVaultBody(1L, "dd", null)
         assertEquals("dd", policyBody.getString("policy_digest_hex"))
 
-        // ADR-0028 v0.4.0 failure codes 10..=12, federation kind, DTOs, and TvKiosk guards.
+        // ADR-0031 v0.4.0 failure codes 10..=12, federation kind, DTOs, and TvKiosk guards.
         assertEquals(dev.sharbh.app.net.IdentityFailureCode.ENVELOPE_DOWNGRADE_REJECTED, dev.sharbh.app.net.IdentityFailureCode.fromJsonValueOrNull(10))
         assertEquals(dev.sharbh.app.net.IdentityFailureCode.FEDERATION_TOKEN_INVALID, dev.sharbh.app.net.IdentityFailureCode.fromJsonValueOrNull(11))
         assertEquals(dev.sharbh.app.net.IdentityFailureCode.PROFILE_ISOLATION_VIOLATION, dev.sharbh.app.net.IdentityFailureCode.fromJsonValueOrNull(12))

@@ -1295,7 +1295,7 @@ impl DaemonRuntime {
         })
     }
 
-    /// Handles `CMD_ID_FEDERATION_BIND` (`0x0D7C`) under Cedar `inv-16g` (`ADR-0028`).
+    /// Handles `CMD_ID_FEDERATION_BIND` (`0x0D7C`) under Cedar `inv-16g` (`ADR-0031`).
     pub fn handle_id_federation_bind(
         &self,
         req: IdFederationBindReq,

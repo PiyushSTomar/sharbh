@@ -1067,7 +1067,7 @@ final class SrxMobileKitTests: XCTestCase {
         )
         XCTAssertEqual((policyBody["vault_epoch"] as? NSNumber)?.uint64Value, 1)
 
-        // ADR-0028 v0.4.0 failure codes 10..=12, federation kind, DTOs, and TvKiosk guards.
+        // ADR-0031 v0.4.0 failure codes 10..=12, federation kind, DTOs, and TvKiosk guards.
         XCTAssertEqual(try decoder.decode(IdentityFailureCode.self, from: Data("10".utf8)), .envelopeDowngradeRejected)
         XCTAssertEqual(try decoder.decode(IdentityFailureCode.self, from: Data("11".utf8)), .federationTokenInvalid)
         XCTAssertEqual(try decoder.decode(IdentityFailureCode.self, from: Data("12".utf8)), .profileIsolationViolation)

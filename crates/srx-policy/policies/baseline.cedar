@@ -658,7 +658,7 @@ forbid (
     resource.attestationTier < 1
 };
 
-// Invariant 16g (ADR-0028): Guard BindFederation against untrusted rank, AirgapLocal, and TvKiosk.
+// Invariant 16g (ADR-0031): Guard BindFederation against untrusted rank, AirgapLocal, and TvKiosk.
 @id("inv-16g-identity-federation-guard")
 forbid (
     principal,

@@ -1715,7 +1715,7 @@ pub use envelope::{
 };
 
 // ---------------------------------------------------------------------------
-// ADR-0028 (v0.4.0): Envelope anti-downgrade, stateless OIDC/JWKS, did:web,
+// ADR-0031 (v0.4.0): Envelope anti-downgrade, stateless OIDC/JWKS, did:web,
 // RFC 8628 validation, and opt-in X-Wing (envelope_ver = 2)
 // ---------------------------------------------------------------------------
 
@@ -1725,7 +1725,7 @@ const MAX_OIDC_JWT_BYTES: usize = 16 * 1024;
 const MAX_OIDC_JWKS_BYTES: usize = 64 * 1024;
 const MAX_OIDC_CLOCK_SKEW_SECS: i64 = 60;
 
-/// Rejects envelopes whose `envelope_ver` falls below `min_envelope_ver` (`ADR-0028`).
+/// Rejects envelopes whose `envelope_ver` falls below `min_envelope_ver` (`ADR-0031`).
 pub fn enforce_min_envelope_ver(
     header: &VaultEpochHeader,
     min_envelope_ver: u16,
@@ -2117,7 +2117,7 @@ mod pqc_v2 {
         }
     }
 
-    /// Hybrid `X-Wing` (`ML-KEM-768` + `X25519`) recovery keypair (`ADR-0028`).
+    /// Hybrid `X-Wing` (`ML-KEM-768` + `X25519`) recovery keypair (`ADR-0031`).
     pub struct XWingKeypair {
         pub mlkem_ek: Vec<u8>,
         pub mlkem_dk: Zeroizing<Vec<u8>>,

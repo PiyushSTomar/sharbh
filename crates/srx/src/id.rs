@@ -242,12 +242,12 @@ pub enum IdAction {
         #[command(subcommand)]
         action: IdPolicyAction,
     },
-    /// Manage stateless OIDC/JWKS and did:web federation bindings (`ADR-0028`).
+    /// Manage stateless OIDC/JWKS and did:web federation bindings (`ADR-0031`).
     Federation {
         #[command(subcommand)]
         action: IdFederationAction,
     },
-    /// Manage isolated named local SrxId profiles (`ADR-0028`).
+    /// Manage isolated named local SrxId profiles (`ADR-0031`).
     Profile {
         #[command(subcommand)]
         action: IdProfileAction,
@@ -407,7 +407,7 @@ pub enum IdPolicyAction {
     },
 }
 
-/// Stateless federation subcommands under `srx id federation` (`ADR-0028`).
+/// Stateless federation subcommands under `srx id federation` (`ADR-0031`).
 #[derive(Debug, Subcommand)]
 pub enum IdFederationAction {
     /// Verify an EdDSA JWT against a local JWKS file and bind it to the local SrxId.
@@ -457,7 +457,7 @@ pub enum IdFederationAction {
     },
 }
 
-/// Multi-profile isolation subcommands under `srx id profile` (`ADR-0028`).
+/// Multi-profile isolation subcommands under `srx id profile` (`ADR-0031`).
 #[derive(Debug, Subcommand)]
 pub enum IdProfileAction {
     /// List isolated SrxId profiles inside `<state_dir>/profiles/`.
