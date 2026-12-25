@@ -174,6 +174,7 @@ fn check_workspace_hygiene(repo_root: &Path, errors: &mut Vec<String>) {
         "srx-arcade-sys",
         "srx-island-sys",
         "srx-mobile",
+        "srx-web",
     ];
     let mut crate_dirs = Vec::new();
     for entry in entries.flatten() {
@@ -260,6 +261,9 @@ fn check_workspace_hygiene(repo_root: &Path, errors: &mut Vec<String>) {
                     "FFI crate 'crates/{crate_name}/Cargo.toml' must inherit `[lints] workspace = true` or set `unsafe_code = \"deny\"` or `\"forbid\"`."
                 ));
             }
+            if crate_name == "srx-web" && dir.join("src").is_dir() {
+                check_srx_web_unsafe_boundary(&dir, errors);
+            }
         } else {
             if has_unsafe_allow || has_unsafe_warn || has_unsafe_deny {
                 errors.push(format!(
@@ -289,6 +293,282 @@ fn has_workspace_lints_table(toml: &str) -> bool {
         }
     }
     false
+}
+
+fn check_srx_web_unsafe_boundary(crate_dir: &Path, errors: &mut Vec<String>) {
+    let lib_rs = crate_dir.join("src/lib.rs");
+    match fs::symlink_metadata(&lib_rs) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
+            errors.push("crates/srx-web/src/lib.rs must be a regular non-symlink file.".to_owned());
+            return;
+        }
+        Ok(_) => {
+            let Ok(text) = fs::read_to_string(&lib_rs) else {
+                errors.push("Cannot read crates/srx-web/src/lib.rs.".to_owned());
+                return;
+            };
+            const REQUIRED_NATIVE_FORBID: &str =
+                "#![cfg_attr(not(target_arch = \"wasm32\"), forbid(unsafe_code))]";
+            if !text.contains(REQUIRED_NATIVE_FORBID) {
+                errors.push(format!(
+                    "crates/srx-web/src/lib.rs must declare `{REQUIRED_NATIVE_FORBID}`."
+                ));
+            }
+        }
+        Err(_) => {
+            errors.push("Missing crates/srx-web/src/lib.rs.".to_owned());
+            return;
+        }
+    }
+    let src_dir = crate_dir.join("src");
+    walk_srx_web_rs(&src_dir, &src_dir, 0, errors);
+}
+
+fn walk_srx_web_rs(src_root: &Path, dir: &Path, depth: usize, errors: &mut Vec<String>) {
+    if depth > MAX_WALK_DEPTH {
+        errors.push(format!(
+            "Directory recursion limit exceeded under crates/srx-web/src at {}.",
+            dir.display()
+        ));
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        errors.push(format!("Cannot read {}.", dir.display()));
+        return;
+    };
+    let mut paths = Vec::new();
+    for entry in entries.flatten() {
+        paths.push(entry.path());
+    }
+    paths.sort();
+    for path in paths {
+        let rel = path
+            .strip_prefix(src_root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            errors.push(format!("Cannot inspect crates/srx-web/src/{rel}."));
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            errors.push(format!(
+                "Symlinked entry 'crates/srx-web/src/{rel}' is forbidden."
+            ));
+            continue;
+        }
+        if meta.is_dir() {
+            walk_srx_web_rs(src_root, &path, depth + 1, errors);
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            errors.push(format!("Cannot read crates/srx-web/src/{rel}."));
+            continue;
+        };
+        let is_wasm_abi = rel == "wasm_abi.rs";
+        let stripped = strip_rust_comments_and_strings(&text);
+        for (idx, (code_line, raw_line)) in stripped.lines().zip(text.lines()).enumerate() {
+            let line_no = idx + 1;
+            check_srx_web_line(&rel, line_no, is_wasm_abi, code_line, raw_line, errors);
+        }
+    }
+}
+
+fn check_srx_web_line(
+    rel: &str,
+    line_no: usize,
+    is_wasm_abi: bool,
+    code_line: &str,
+    raw_line: &str,
+    errors: &mut Vec<String>,
+) {
+    let bytes = code_line.as_bytes();
+    let mut i = 0usize;
+    while let Some(offset) = code_line[i..].find("unsafe") {
+        let start = i + offset;
+        let end = start + "unsafe".len();
+        let prev_ident = start > 0 && is_rust_ident_byte(bytes[start - 1]);
+        let next_ident = end < bytes.len() && is_rust_ident_byte(bytes[end]);
+        i = end;
+        if prev_ident || next_ident {
+            continue;
+        }
+        if end < bytes.len() && code_line[end..].starts_with("_code") {
+            continue;
+        }
+        let rest_compact: String = code_line[end..]
+            .chars()
+            .filter(|c| !c.is_ascii_whitespace())
+            .collect();
+        if is_wasm_abi && rest_compact.starts_with("(no_mangle)") {
+            continue;
+        }
+        errors.push(format!(
+            "Forbidden `unsafe` token in crates/srx-web/src/{rel}:{line_no} (only `unsafe(no_mangle)` in wasm_abi.rs is allowed)."
+        ));
+    }
+
+    let code_compact: String = code_line
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    if code_compact.contains("allow(unsafe_code)") {
+        let raw_compact: String = raw_line
+            .chars()
+            .filter(|c| !c.is_ascii_whitespace())
+            .collect();
+        let allowed_wasm_attr = is_wasm_abi
+            && raw_compact.contains("cfg_attr(target_arch=\"wasm32\",allow(unsafe_code))");
+        if !allowed_wasm_attr {
+            errors.push(format!(
+                "Forbidden `allow(unsafe_code)` in crates/srx-web/src/{rel}:{line_no} (only `cfg_attr(target_arch = \"wasm32\", allow(unsafe_code))` in wasm_abi.rs is allowed)."
+            ));
+        }
+    }
+}
+
+fn is_rust_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn strip_rust_comments_and_strings(src: &str) -> String {
+    let bytes = src.as_bytes();
+    let mut out = String::with_capacity(src.len());
+    let mut i = 0usize;
+    let mut block_depth = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if block_depth > 0 {
+            if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+                block_depth += 1;
+                out.push_str("  ");
+                i += 2;
+            } else if b == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                block_depth -= 1;
+                out.push_str("  ");
+                i += 2;
+            } else if b == b'\n' {
+                out.push('\n');
+                i += 1;
+            } else {
+                out.push(' ');
+                i += 1;
+            }
+            continue;
+        }
+        // Line comment
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                out.push(' ');
+                i += 1;
+            }
+            continue;
+        }
+        // Block comment
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            block_depth = 1;
+            out.push_str("  ");
+            i += 2;
+            continue;
+        }
+        // Raw string: r"...", r#"..."#, br#"..."#
+        let raw_start = if b == b'r' {
+            Some(i + 1)
+        } else if b == b'b' && bytes.get(i + 1) == Some(&b'r') {
+            Some(i + 2)
+        } else {
+            None
+        };
+        if let Some(mut j) = raw_start
+            && (i == 0 || !is_rust_ident_byte(bytes[i - 1]))
+        {
+            let mut hashes = 0usize;
+            while bytes.get(j) == Some(&b'#') {
+                hashes += 1;
+                j += 1;
+            }
+            if bytes.get(j) == Some(&b'"') {
+                let start_i = i;
+                i = j + 1;
+                for _ in start_i..i {
+                    out.push(' ');
+                }
+                while i < bytes.len() {
+                    if bytes[i] == b'"'
+                        && i + hashes < bytes.len()
+                        && bytes[i + 1..=i + hashes].iter().all(|&h| h == b'#')
+                    {
+                        for _ in 0..=hashes {
+                            out.push(' ');
+                        }
+                        i += 1 + hashes;
+                        break;
+                    }
+                    if bytes[i] == b'\n' {
+                        out.push('\n');
+                    } else {
+                        out.push(' ');
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+        }
+        // Regular string literal (or b"...")
+        if b == b'"' {
+            out.push(' ');
+            i += 1;
+            while i < bytes.len() {
+                let sb = bytes[i];
+                if sb == b'\\' {
+                    out.push(' ');
+                    if let Some(&next) = bytes.get(i + 1) {
+                        out.push(if next == b'\n' { '\n' } else { ' ' });
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                } else if sb == b'"' {
+                    out.push(' ');
+                    i += 1;
+                    break;
+                } else {
+                    out.push(if sb == b'\n' { '\n' } else { ' ' });
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        // Char literal (avoid confusing lifetimes like 'a)
+        if b == b'\'' {
+            if bytes.get(i + 1) == Some(&b'\\') {
+                let mut j = i + 2;
+                while j < bytes.len() && bytes[j] != b'\'' && bytes[j] != b'\n' && j - i <= 12 {
+                    j += 1;
+                }
+                if bytes.get(j) == Some(&b'\'') {
+                    for _ in i..=j {
+                        out.push(' ');
+                    }
+                    i = j + 1;
+                    continue;
+                }
+            } else if bytes.get(i + 2) == Some(&b'\'') {
+                out.push_str("   ");
+                i += 3;
+                continue;
+            }
+        }
+        let Some(ch) = src[i..].chars().next() else {
+            break;
+        };
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }
 
 fn check_cleanroom_assets(repo_root: &Path, errors: &mut Vec<String>) {
@@ -1888,6 +2168,65 @@ skus:
             "forbidden prefix token 'srx'",
             "brand/print/missing.svg",
             "../brand/assets/mark.svg",
+        ] {
+            assert!(
+                errors.iter().any(|e| e.contains(needle)),
+                "expected error containing '{needle}', got: {errors:?}"
+            );
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod srx_web_unsafe_boundary_tests {
+    use super::{check_srx_web_unsafe_boundary, check_workspace_hygiene};
+    use std::fs;
+    use std::path::Path;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn live_workspace_hygiene_accepts_srx_web_wasm_abi_boundary() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut errors = Vec::new();
+        check_workspace_hygiene(&root, &mut errors);
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+    }
+
+    #[test]
+    fn srx_web_unsafe_boundary_rejects_native_weakening_and_unsafe_blocks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-web-unsafe-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir_all(dir.join("src"))?;
+        fs::write(
+            dir.join("src/lib.rs"),
+            "pub mod wasm_abi;\npub mod server;\n",
+        )?;
+        fs::write(
+            dir.join("src/wasm_abi.rs"),
+            "#[cfg_attr(target_arch = \"wasm32\", allow(unsafe_code))]\n\
+#[cfg_attr(target_arch = \"wasm32\", unsafe(no_mangle))]\n\
+pub extern \"C\" fn ok_fn() {}\n\
+pub fn bad() { unsafe { let _ = 1; } }\n",
+        )?;
+        fs::write(
+            dir.join("src/server.rs"),
+            "#[allow(unsafe_code)]\npub fn bad_server() {}\n",
+        )?;
+
+        let mut errors = Vec::new();
+        check_srx_web_unsafe_boundary(&dir, &mut errors);
+
+        for needle in [
+            "crates/srx-web/src/lib.rs",
+            "crates/srx-web/src/wasm_abi.rs:4",
+            "crates/srx-web/src/server.rs:1",
         ] {
             assert!(
                 errors.iter().any(|e| e.contains(needle)),
