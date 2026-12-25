@@ -44,7 +44,7 @@ fn web_delta_route_is_read_only_strict_csp_and_loads_passive_zed_settings()
     let addr = server.local_addr();
     let srv = Arc::clone(&server);
     let handle = thread::spawn(move || {
-        for _ in 0..6 {
+        for _ in 0..9 {
             let _ = srv.serve_once();
         }
     });
@@ -100,6 +100,34 @@ fn web_delta_route_is_read_only_strict_csp_and_loads_passive_zed_settings()
         ),
     )?;
     assert_eq!(api_blame_status, 401);
+
+    let (home_status, home_text) = send_http(
+        addr,
+        &format!("GET / HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"),
+    )?;
+    assert_eq!(home_status, 200);
+    assert!(home_text.contains("href=\"/delta\""));
+
+    let (filt_status, filt_text) = send_http(
+        addr,
+        &format!(
+            "GET /delta?worktree=vwt-main&blame=src/lib.rs:4 HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+        ),
+    )?;
+    assert_eq!(filt_status, 200);
+    assert!(filt_text.contains("vwt-main"));
+    assert!(!filt_text.contains("<script"));
+    assert!(!filt_text.contains("style=\""));
+
+    let (bad_status, bad_text) = send_http(
+        addr,
+        &format!(
+            "GET /delta?blame=../etc/passwd:1 HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+        ),
+    )?;
+    assert_eq!(bad_status, 200);
+    assert!(bad_text.contains("Invalid blame target"));
+    assert!(!bad_text.contains("/etc/passwd"));
 
     let _ = handle.join();
     let _ = fs::remove_dir_all(&root);

@@ -1222,6 +1222,7 @@ fn page_shell_with_mesh_posture(
 <a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Hub</a>\
 <a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
 <a href=\"/marketplace\">{market_icon}Marketplace</a>\
+<a href=\"/delta\">Delta</a>\
 <a href=\"/?mode=tv\">{tv_icon}TV</a>\
 </nav>\n\
 <div class=\"pills\">\
@@ -1251,7 +1252,7 @@ fn page_shell_with_mesh_posture(
 <div class=\"footer-col\"><h4>Sharbh</h4><ul><li><a href=\"https://sharbh.dev/\" rel=\"noopener noreferrer\">sharbh.dev</a></li><li><a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">hub.sharbh.dev</a></li><li><a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">market.sharbh.dev</a></li><li><a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">app.sharbh.dev</a></li></ul></div>\
 <div class=\"footer-col\"><h4>Shulni</h4><ul><li><a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">shulni.dev</a></li><li><a href=\"https://shulni.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.shulni.dev/\" rel=\"noopener noreferrer\">hub.shulni.dev</a></li><li><a href=\"https://market.shulni.dev/\" rel=\"noopener noreferrer\">market.shulni.dev</a></li><li><a href=\"https://app.shulni.dev/\" rel=\"noopener noreferrer\">app.shulni.dev</a></li></ul></div>\
 <div class=\"footer-col\"><h4>Prangri</h4><ul><li><a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">prangri.dev</a></li><li><a href=\"https://prangri.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.prangri.dev/\" rel=\"noopener noreferrer\">hub.prangri.dev</a></li><li><a href=\"https://market.prangri.dev/\" rel=\"noopener noreferrer\">market.prangri.dev</a></li><li><a href=\"https://app.prangri.dev/\" rel=\"noopener noreferrer\">app.prangri.dev</a></li></ul></div>\
-<div class=\"footer-col\"><h4>Workspace</h4><ul><li><a href=\"/marketplace\">Local Marketplace</a></li><li><a href=\"/?mode=tv\">TV Wallboard</a></li><li><a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a></li></ul></div>\
+<div class=\"footer-col\"><h4>Workspace</h4><ul><li><a href=\"/marketplace\">Local Marketplace</a></li><li><a href=\"/delta\">Delta Provenance</a></li><li><a href=\"/?mode=tv\">TV Wallboard</a></li><li><a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a></li></ul></div>\
 </div><div class=\"footer-bottom\"><div class=\"footer-inner\"><span>Origin-isolated workspace (app.sharbh.dev / loopback srx web serve) &middot; Apache-2.0 License</span><span>0 Cookies &middot; 0 Web Storage &middot; 0 B JS</span></div></div></footer>\n\
 </body>\n\
 </html>\n",
@@ -4880,6 +4881,8 @@ pub struct DeltaWebSummary {
     pub worktree_count: usize,
     pub op_count: usize,
     pub worktrees: Vec<String>,
+    pub selected_worktree: Option<String>,
+    pub blame_result: Option<String>,
     pub recent_ops: Vec<String>,
     pub open_comments: Vec<String>,
 }
@@ -4916,12 +4919,32 @@ pub fn render_delta_thread_page(egress: EgressTier, summary: &DeltaWebSummary) -
     let worktrees_html = if summary.worktrees.is_empty() {
         "<p class=\"muted\">No virtual worktrees reported.</p>".to_owned()
     } else {
-        let items: Vec<String> = summary
-            .worktrees
-            .iter()
-            .map(|w| format!("<li><code>{}</code></li>", html_escape(w)))
-            .collect();
+        let mut items: Vec<String> = Vec::new();
+        if summary.selected_worktree.is_some() {
+            items.push("<li><a href=\"/delta\">All worktrees</a></li>".to_owned());
+        }
+        for w in &summary.worktrees {
+            let wt_id = w.split_whitespace().next().unwrap_or(w.as_str());
+            let href = format!("/delta?worktree={}", html_escape(wt_id));
+            let active = summary.selected_worktree.as_deref() == Some(wt_id);
+            if active {
+                items.push(format!(
+                    "<li><strong><a href=\"{href}\"><code>{}</code></a></strong> (filtered)</li>",
+                    html_escape(w)
+                ));
+            } else {
+                items.push(format!(
+                    "<li><a href=\"{href}\"><code>{}</code></a></li>",
+                    html_escape(w)
+                ));
+            }
+        }
         format!("<ul>{}</ul>", items.join(""))
+    };
+    let blame_html = if let Some(ref res) = summary.blame_result {
+        format!("<p><code>{}</code></p>", html_escape(res))
+    } else {
+        String::new()
     };
     let ops_html = if summary.recent_ops.is_empty() {
         "<p class=\"muted\">No causal operations recorded yet.</p>".to_owned()
@@ -4963,6 +4986,12 @@ pub fn render_delta_thread_page(egress: EgressTier, summary: &DeltaWebSummary) -
 {stripped_html}\n\
 <h2>Virtual Worktrees</h2>\n\
 {worktrees_html}\n\
+<h2>Inspect Agent Blame (Read-Only)</h2>\n\
+<form method=\"get\" action=\"/delta\">\
+<input type=\"text\" name=\"blame\" placeholder=\"src/lib.rs:1\" required> \
+<button class=\"btn\" type=\"submit\">Inspect Blame</button>\
+</form>\n\
+{blame_html}\n\
 <h2>Recent Causal Operations</h2>\n\
 {ops_html}\n\
 <h2>Open Review Comments</h2>\n\

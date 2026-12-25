@@ -1386,6 +1386,18 @@ fn dispatch(
             )
         }
         ("GET", "/delta") | ("GET", "/delta/thread") => {
+            let filter_wt = req.query.get("worktree").and_then(|raw| {
+                let t = raw.trim();
+                if !t.is_empty()
+                    && t.len() <= 128
+                    && t.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+                {
+                    Some(t.to_owned())
+                } else {
+                    None
+                }
+            });
             let mut summary = DeltaWebSummary {
                 workspace_name: cfg
                     .workspace_dir
@@ -1407,6 +1419,8 @@ fn dispatch(
                 worktree_count: 1,
                 op_count: 0,
                 worktrees: vec!["vwt-main (main, head=0)".to_owned()],
+                selected_worktree: filter_wt.clone(),
+                blame_result: None,
                 recent_ops: Vec::new(),
                 open_comments: Vec::new(),
             };
@@ -1427,6 +1441,7 @@ fn dispatch(
                     .ops
                     .iter()
                     .rev()
+                    .filter(|o| filter_wt.as_deref().is_none_or(|wt| o.worktree_id == wt))
                     .take(10)
                     .map(|o| {
                         format!(
@@ -1452,6 +1467,69 @@ fn dispatch(
                         )
                     })
                     .collect();
+            }
+            if let Some(raw_blame) = req.query.get("blame") {
+                let parsed_blame = raw_blame.trim().rsplit_once(':').and_then(|(fp, ln_s)| {
+                    let ln = ln_s.parse::<usize>().ok()?;
+                    let bad_char = fp.chars().any(|c| {
+                        c.is_control()
+                            || matches!(
+                                c,
+                                '\u{061C}'
+                                    | '\u{200B}'..='\u{200F}'
+                                    | '\u{202A}'..='\u{202E}'
+                                    | '\u{2060}'..='\u{206F}'
+                                    | '\u{FEFF}'
+                            )
+                    });
+                    if fp.is_empty()
+                        || fp.len() > 1_024
+                        || fp.starts_with('/')
+                        || fp.contains('\\')
+                        || fp.contains("..")
+                        || bad_char
+                        || ln == 0
+                    {
+                        return None;
+                    }
+                    Some((fp.to_owned(), ln))
+                });
+                if let Some((file_path, line_1based)) = parsed_blame {
+                    if let Some(sd) = cfg.state_dir.as_deref() {
+                        match blame_daemon_delta(
+                            sd,
+                            &srx_proto::DeltaBlameReq {
+                                file_path: file_path.clone(),
+                                line_1based,
+                            },
+                        ) {
+                            Ok(resp) => {
+                                if let Some(op) = resp.op {
+                                    summary.blame_result = Some(format!(
+                                        "{file_path}:{line_1based} -> {} (op #{}): {}",
+                                        op.author_label, op.op_id, op.summary
+                                    ));
+                                } else {
+                                    summary.blame_result = Some(format!(
+                                        "No provenance recorded for {file_path}:{line_1based}."
+                                    ));
+                                }
+                            }
+                            Err(_) => {
+                                summary.blame_result = Some(format!(
+                                    "Offline: cannot query blame for {file_path}:{line_1based}."
+                                ));
+                            }
+                        }
+                    } else {
+                        summary.blame_result = Some(format!(
+                            "Offline snapshot: no live srxd configured for {file_path}:{line_1based}."
+                        ));
+                    }
+                } else {
+                    summary.blame_result =
+                        Some("Invalid blame target (expected relative path:line).".to_owned());
+                }
             }
             if let Some(root) = cfg.workspace_dir.as_deref() {
                 let settings_path = root.join(".zed").join("settings.json");
