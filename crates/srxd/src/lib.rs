@@ -17,6 +17,7 @@ pub mod ptc;
 pub mod pty_mgr;
 mod rpc_lanes;
 pub mod server;
+mod shell;
 pub mod sup;
 
 pub use proximity::{
@@ -79,13 +80,13 @@ use srx_proto::{
 pub use srx_proto::{
     AuditExportReq, AuditExportResp, AuditExportRowDto, AuditTableSummaryDto, CMD_APPROVAL_DECIDE,
     CMD_APPROVAL_DECIDE_SIGNED, CMD_APPROVAL_LIST, CMD_AUDIT_EXPORT, CMD_AUTH_PROVIDER,
-    CMD_BROWSER_ACT, CMD_BROWSER_ADD_TO_CHAT, CMD_BROWSER_LOGS, CMD_BROWSER_NAVIGATE,
-    CMD_BROWSER_OPEN, CMD_BROWSER_SNAPSHOT, CMD_CHAT_COMPACT, CMD_CHAT_INBOX_CANCEL,
-    CMD_CHAT_INTERRUPT, CMD_CHAT_PROMPT, CMD_CHAT_REVERT, CMD_CHAT_SESSION_CREATE,
-    CMD_CHAT_SESSION_DELETE, CMD_CHAT_SESSION_EXPORT, CMD_CHAT_SESSION_GET,
-    CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE, CMD_CHAT_SESSION_UPDATE,
-    CMD_CONFIG_SHOW, CMD_CUSTOMIZATION_LIST, CMD_DELTA_BLAME, CMD_DELTA_COMMENT,
-    CMD_DELTA_RECORD_OP, CMD_DELTA_REWIND, CMD_DELTA_SHARE, CMD_DELTA_SNAPSHOT,
+    CMD_BG_TASKS_SUMMARY, CMD_BROWSER_ACT, CMD_BROWSER_ADD_TO_CHAT, CMD_BROWSER_LOGS,
+    CMD_BROWSER_NAVIGATE, CMD_BROWSER_OPEN, CMD_BROWSER_SNAPSHOT, CMD_CHAT_COMPACT,
+    CMD_CHAT_INBOX_CANCEL, CMD_CHAT_INTERRUPT, CMD_CHAT_PROMPT, CMD_CHAT_REVERT,
+    CMD_CHAT_SESSION_CREATE, CMD_CHAT_SESSION_DELETE, CMD_CHAT_SESSION_EXPORT,
+    CMD_CHAT_SESSION_GET, CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE,
+    CMD_CHAT_SESSION_UPDATE, CMD_CONFIG_SHOW, CMD_CUSTOMIZATION_LIST, CMD_DELTA_BLAME,
+    CMD_DELTA_COMMENT, CMD_DELTA_RECORD_OP, CMD_DELTA_REWIND, CMD_DELTA_SHARE, CMD_DELTA_SNAPSHOT,
     CMD_DELTA_WORKTREE_FORK, CMD_DELTA_WORKTREE_SWITCH, CMD_DIAG_BUNDLE, CMD_DIFF_COMMENT_ADD,
     CMD_DIFF_COMMENT_LIST, CMD_DIFF_COMMENT_RESOLVE, CMD_DOCTOR, CMD_EDITOR_AUDIT_SAVE,
     CMD_EDITOR_OPEN, CMD_EDITOR_WAIT_EVENT, CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE,
@@ -94,30 +95,32 @@ pub use srx_proto::{
     CMD_IDE_IMPORT_VSCODE, CMD_IDE_STATE, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
     CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL,
     CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS,
-    CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE,
-    CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE,
-    CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER,
-    CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
-    CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
-    CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ,
-    CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
-    CMD_SETTINGS_UPDATE, CMD_SHUTDOWN, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
-    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
-    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
-    CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
-    CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
-    CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WORKER_DONE, CMD_WORKER_START,
-    CMD_WORKTREE_APPLY_PATCH, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
-    CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE,
-    CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq, ChatSessionUpdateReq,
-    DiagBundleDto, EDITOR_ACTOR_AGENT_OR_SCAN, EDITOR_ACTOR_HUMAN_EXPLICIT_CLI,
-    EDITOR_ACTOR_HUMAN_INTERACTIVE_UI, EDITOR_EXIT_CLEAN_CLOSE, EDITOR_EXIT_CRASHED,
-    EDITOR_EXIT_DISCARDED, EDITOR_EXIT_SIGNALED, EditorOpenRequest, EditorOpenResponse,
-    EditorWaitEventRequest, EditorWaitEventResponse, EmergencyFreezeFrameV1, IdeImportVsCodeResp,
-    IdeStateResp, IndexStatusResp, MAX_ACTIVE_WAIT_FDS, MAX_EDITOR_OPEN_PATH_BYTES,
-    MAX_EDITOR_OPEN_PATHS, OrgFreezeClearReq, OrgFreezeStatusResp, OrgMdmEnvelopeV2,
-    OrgQuorumRotateReq, ProtectedSaveAuditRequest, ProtectedSaveAuditResponse, RelayProbeResp,
-    RelayStatusResp, VerifySelfTestResp, VerifyStatusResp, WAIT_ATTACH_TIMEOUT_MS, WaitHandleId,
+    CMD_MEDIA_STAT_RANGE, CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD,
+    CMD_ORG_QUORUM_ROTATE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST,
+    CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PUSH_CLEAR,
+    CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
+    CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
+    CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
+    CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
+    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SHUTDOWN, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
+    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE,
+    CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
+    CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
+    CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
+    CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH,
+    CMD_WEBVIEW_RESTART, CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST,
+    CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_APPLY_PATCH, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE,
+    CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST,
+    CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS,
+    CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq, ChatSessionUpdateReq, DiagBundleDto,
+    EDITOR_ACTOR_AGENT_OR_SCAN, EDITOR_ACTOR_HUMAN_EXPLICIT_CLI, EDITOR_ACTOR_HUMAN_INTERACTIVE_UI,
+    EDITOR_EXIT_CLEAN_CLOSE, EDITOR_EXIT_CRASHED, EDITOR_EXIT_DISCARDED, EDITOR_EXIT_SIGNALED,
+    EditorOpenRequest, EditorOpenResponse, EditorWaitEventRequest, EditorWaitEventResponse,
+    EmergencyFreezeFrameV1, IdeImportVsCodeResp, IdeStateResp, IndexStatusResp,
+    MAX_ACTIVE_WAIT_FDS, MAX_EDITOR_OPEN_PATH_BYTES, MAX_EDITOR_OPEN_PATHS, OrgFreezeClearReq,
+    OrgFreezeStatusResp, OrgMdmEnvelopeV2, OrgQuorumRotateReq, ProtectedSaveAuditRequest,
+    ProtectedSaveAuditResponse, RelayProbeResp, RelayStatusResp, VerifySelfTestResp,
+    VerifyStatusResp, WAIT_ATTACH_TIMEOUT_MS, WaitHandleId,
 };
 use srx_sandbox::{DoctorReport, LocalSandboxProvider, run_doctor_probes};
 use srx_store::{
@@ -2051,7 +2054,8 @@ impl DaemonRuntime {
             | CapFlags::MORPH_FIDELITY_V1.bits()
             | CapFlags::IDENTITY_V1.bits()
             | CapFlags::PTC_V1.bits()
-            | CapFlags::QUOTA_POOL_V1.bits(),
+            | CapFlags::QUOTA_POOL_V1.bits()
+            | CapFlags::SHELL_DRAWER_V1.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
@@ -3910,6 +3914,61 @@ impl DaemonRuntime {
                     return Err(DaemonError::UnauthorizedPlane(CMD_IDE_IMPORT_VSCODE));
                 }
                 encode_json(&self.handle_ide_import_vscode()?)
+            }
+            CMD_WORKSPACE_FILE_LIST => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_WORKSPACE_FILE_LIST));
+                }
+                let req: srx_proto::WorkspaceFileListReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_workspace_file_list(&req)?)
+            }
+            CMD_WORKSPACE_FILE_READ => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_WORKSPACE_FILE_READ));
+                }
+                let req: srx_proto::WorkspaceFileReadReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_workspace_file_read(&req)?)
+            }
+            CMD_WORKTREE_DIFF_SUMMARY => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_WORKTREE_DIFF_SUMMARY));
+                }
+                let req: srx_proto::WorktreeDiffSummaryReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_worktree_diff_summary(&req)?)
+            }
+            CMD_WORKTREE_DIFF_FILE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_WORKTREE_DIFF_FILE));
+                }
+                let req: srx_proto::WorktreeDiffFileReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_worktree_diff_file(&req)?)
+            }
+            CMD_MEDIA_STAT_RANGE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_MEDIA_STAT_RANGE));
+                }
+                let req: srx_proto::MediaStatRangeReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_media_stat_range(&req)?)
+            }
+            CMD_BG_TASKS_SUMMARY => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_BG_TASKS_SUMMARY));
+                }
+                let req: srx_proto::BgTasksSummaryReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_bg_tasks_summary(&req)?)
+            }
+            CMD_WEBVIEW_HEALTH => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_WEBVIEW_HEALTH));
+                }
+                encode_json(&self.handle_webview_health()?)
+            }
+            CMD_WEBVIEW_RESTART => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_WEBVIEW_RESTART));
+                }
+                let req: srx_proto::WebviewRestartReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_webview_restart(&req)?)
             }
             CMD_LEASE_REQUEST => {
                 if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {

@@ -42,11 +42,8 @@ fn sanitize_last_error(raw: String) -> String {
     }
 }
 
-fn push_event_bounded(events: &mut VecDeque<MobileEvent>, ev: MobileEvent) {
-    if events.len() >= MAX_PENDING_EVENTS {
-        let _ = events.pop_front();
-    }
-    events.push_back(ev);
+fn is_control_event(ev: &MobileEvent) -> bool {
+    !matches!(ev, MobileEvent::EditorViewportUpdated { .. })
 }
 
 struct MobileSession {
@@ -57,7 +54,8 @@ struct MobileSession {
     editor_frames: crate::frames::MobileEditorFrameState,
     plugins: crate::MobilePluginState,
     posture: crate::MobilePostureState,
-    events: VecDeque<MobileEvent>,
+    control_events: VecDeque<MobileEvent>,
+    delta_events: VecDeque<MobileEvent>,
     last_error: Option<String>,
     lifecycle: LifecyclePhase,
 }
@@ -80,10 +78,29 @@ impl MobileSession {
             editor_frames: crate::frames::MobileEditorFrameState::new(),
             plugins: crate::MobilePluginState::default(),
             posture: crate::MobilePostureState::default(),
-            events: VecDeque::new(),
+            control_events: VecDeque::new(),
+            delta_events: VecDeque::new(),
             last_error: None,
             lifecycle: LifecyclePhase::Foreground,
         }
+    }
+
+    fn push_event(&mut self, ev: MobileEvent) {
+        if is_control_event(&ev) {
+            // Non-droppable lane: control and `ApprovalReady` events are never evicted by deltas.
+            self.control_events.push_back(ev);
+        } else {
+            if self.delta_events.len() >= MAX_PENDING_EVENTS {
+                let _ = self.delta_events.pop_front();
+            }
+            self.delta_events.push_back(ev);
+        }
+    }
+
+    fn pop_event(&mut self) -> Option<MobileEvent> {
+        self.control_events
+            .pop_front()
+            .or_else(|| self.delta_events.pop_front())
     }
 
     fn set_last_error(&mut self, next: Option<String>) {
@@ -260,12 +277,9 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                     ))
                 } else {
                     ApprovalVerifier::validate_card(&card).map(|()| {
-                        push_event_bounded(
-                            &mut session.events,
-                            MobileEvent::ApprovalReady {
-                                request_id: card.request_id,
-                            },
-                        );
+                        session.push_event(MobileEvent::ApprovalReady {
+                            request_id: card.request_id,
+                        });
                         MobileResponse::ApprovalCardAccepted {
                             request_id: card.request_id,
                         }
@@ -420,10 +434,9 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                         .handle_request(frame)
                         .map(|(response, viewport)| {
                             if let Some(ref diff) = viewport {
-                                push_event_bounded(
-                                    &mut session.events,
-                                    MobileEvent::EditorViewportUpdated { diff: diff.clone() },
-                                );
+                                session.push_event(MobileEvent::EditorViewportUpdated {
+                                    diff: diff.clone(),
+                                });
                             }
                             MobileResponse::EditorFrameReply { response, viewport }
                         })
@@ -531,7 +544,7 @@ pub unsafe extern "C" fn srx_mobile_poll_event(
         let Some(session) = map.get_mut(&handle) else {
             return SRX_MOBILE_ERR_INVALID_HANDLE;
         };
-        let Some(ev) = session.events.pop_front() else {
+        let Some(ev) = session.pop_event() else {
             return SRX_MOBILE_OK;
         };
         match postcard::to_allocvec(&ev) {
@@ -569,19 +582,19 @@ pub extern "C" fn srx_mobile_lifecycle(handle: u64, phase: u8) -> i32 {
         session.lifecycle = parsed;
         match parsed {
             LifecyclePhase::SuspendNow => {
-                // Preserve queued offline drafts across suspension; clear transient UI events only.
-                session.events.clear();
+                // Preserve queued offline drafts and pending approvals across suspension; clear transient UI events.
+                session.delta_events.clear();
+                session
+                    .control_events
+                    .retain(|ev| matches!(ev, MobileEvent::ApprovalReady { .. }));
                 session.set_last_error(None);
-                push_event_bounded(&mut session.events, MobileEvent::SuspendedCleanly);
+                session.push_event(MobileEvent::SuspendedCleanly);
             }
             LifecyclePhase::NetworkChange => {
-                push_event_bounded(&mut session.events, MobileEvent::NetworkResetRequired);
+                session.push_event(MobileEvent::NetworkResetRequired);
             }
             LifecyclePhase::Foreground | LifecyclePhase::BackgroundGrace => {
-                push_event_bounded(
-                    &mut session.events,
-                    MobileEvent::LifecycleChanged { phase: parsed },
-                );
+                session.push_event(MobileEvent::LifecycleChanged { phase: parsed });
             }
         }
         SRX_MOBILE_OK
@@ -722,6 +735,36 @@ mod tests {
             assert_eq!(ev, MobileEvent::SuspendedCleanly);
         }
         assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
+    }
+
+    #[test]
+    fn approval_ready_is_never_evicted_by_delta_viewport_bursts() {
+        let mut session = MobileSession::new();
+        let req_id = [0x42u8; 16];
+        session.push_event(MobileEvent::ApprovalReady { request_id: req_id });
+
+        let sample_diff = crate::frames::EditorViewportDiff {
+            doc_id: "doc-1".to_owned(),
+            rev: 1,
+            first_line: 0,
+            lines: vec!["line".to_owned()],
+        };
+        for rev in 1..=(MAX_PENDING_EVENTS + 500) {
+            let mut diff = sample_diff.clone();
+            diff.rev = rev as u64;
+            session.push_event(MobileEvent::EditorViewportUpdated { diff });
+        }
+
+        assert_eq!(session.delta_events.len(), MAX_PENDING_EVENTS);
+        assert_eq!(
+            session.pop_event(),
+            Some(MobileEvent::ApprovalReady { request_id: req_id })
+        );
+        let first_delta = session.pop_event();
+        assert!(matches!(
+            first_delta,
+            Some(MobileEvent::EditorViewportUpdated { ref diff }) if diff.rev == 501
+        ));
     }
 
     struct TestKeyLen(usize);
