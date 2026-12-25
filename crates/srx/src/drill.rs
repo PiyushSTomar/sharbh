@@ -166,6 +166,10 @@ pub enum DemoLab {
     Grammar,
     /// Sensitive Vaults (`inv-16a..inv-16f`, `ADR-0027`) and purge tombstone SHA-256 preview.
     Scrub,
+    /// Hard cost-cap `audit-roi/v1` (`srx_finops_v1`) Ed25519 DSSE signature and tamper check.
+    Finops,
+    /// Confined `srx-wasm` PTC self-test via out-of-process sibling `srx-wasm`.
+    Ptc,
 }
 
 struct LayerA4Proof {
@@ -1627,7 +1631,7 @@ fn run_layer_a4(
 /// Runs the deterministic offline 4-layer containment drill (`sharbh.attack-proof/v1`).
 pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
     if let Some(lab) = args.lab {
-        let bad_bin_dir = lab != DemoLab::Grammar && args.bin_dir.is_some();
+        let bad_bin_dir = !matches!(lab, DemoLab::Grammar | DemoLab::Ptc) && args.bin_dir.is_some();
         if bad_bin_dir
             || args.keep_evidence.is_some()
             || args.card.is_some()
@@ -1636,7 +1640,7 @@ pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
             || args.live
         {
             return Err(
-                "--lab cannot be combined with --keep-evidence, --card, --live, --share-url, --report (or --bin-dir for org-mdm/optical)"
+                "--lab cannot be combined with --keep-evidence, --card, --live, --share-url, --report (or --bin-dir for offline labs)"
                     .to_owned(),
             );
         }
@@ -2240,6 +2244,99 @@ fn run_demo_lab(
                 "passed": passed,
             })
         }
+        DemoLab::Finops => {
+            use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+            use sha2::{Digest, Sha256};
+
+            const SAMPLE_SEED: [u8; 32] = [0x53; 32];
+            let sk = SigningKey::from_bytes(&SAMPLE_SEED);
+            let pk_bytes = sk.verifying_key().to_bytes();
+            let pk_hex = hex_lower(&pk_bytes);
+            let rows_sha = hex_lower(&Sha256::digest(b"sharbh-finops-sample-v1"));
+            let policy_sha = hex_lower(&Sha256::digest(b"sharbh-sample-policy-v1"));
+            let org_mdm_sha = hex_lower(&Sha256::digest(b"sharbh-sample-org-mdm-v1"));
+            let payload_type = "application/vnd.in-toto+json";
+            let statement = json!({
+                "_type": "https://in-toto.io/Statement/v1",
+                "subject": [{
+                    "name": "srx-finops.sample-fixture",
+                    "digest": { "sha256": rows_sha },
+                }],
+                "predicateType": "https://sharbh.dev/attestations/audit-roi/v1",
+                "predicate": {
+                    "schema": "srx_finops_v1",
+                    "hard_cap_usd": 25,
+                    "spent_usd": 25,
+                    "halted_on_cap": true,
+                    "exported_row_count": 3,
+                    "policy_bundle_sha256": policy_sha,
+                    "org_mdm_sha256": org_mdm_sha,
+                    "sample_fixture": true,
+                },
+            });
+            let payload_json = serde_json::to_string(&statement)
+                .map_err(|e| format!("serialize finops statement: {e}"))?;
+            let pae_head = format!(
+                "DSSEv1 {} {} {} ",
+                payload_type.len(),
+                payload_type,
+                payload_json.len()
+            );
+            let mut pae = Vec::with_capacity(pae_head.len() + payload_json.len());
+            pae.extend_from_slice(pae_head.as_bytes());
+            pae.extend_from_slice(payload_json.as_bytes());
+            let sig = sk.sign(&pae);
+            let vk = VerifyingKey::from_bytes(&pk_bytes)
+                .map_err(|e| format!("finops verifying key: {e}"))?;
+            let sig_ok = vk.verify_strict(&pae, &Signature::from_bytes(&sig.to_bytes())).is_ok();
+            let mut tampered = pae.clone();
+            if let Some(last) = tampered.last_mut() {
+                *last ^= 1;
+            }
+            let tamper_rejected = vk
+                .verify_strict(&tampered, &Signature::from_bytes(&sig.to_bytes()))
+                .is_err();
+            let dsse_bundle_sha256 = hex_lower(&Sha256::digest(payload_json.as_bytes()));
+            let passed = sig_ok && tamper_rejected;
+            json!({
+                "schema": "sharbh.proof-lab/v1",
+                "lab": "finops",
+                "status": "LocalLive",
+                "provenance": "Local Engine · Lab Fixture",
+                "predicate_type": "https://sharbh.dev/attestations/audit-roi/v1",
+                "hard_cap_usd": 25,
+                "spent_usd": 25,
+                "halted_on_cap": true,
+                "verifying_key_hex": pk_hex,
+                "payload_sha256": dsse_bundle_sha256,
+                "signature_verified": sig_ok,
+                "tamper_rejected": tamper_rejected,
+                "passed": passed,
+            })
+        }
+        DemoLab::Ptc => match resolve_sibling_bin("srx-wasm", bin_dir)? {
+            None => json!({
+                "schema": "sharbh.proof-lab/v1",
+                "lab": "ptc",
+                "status": "Blocked_MissingPrereq",
+                "provenance": "Local Engine · Missing Prereq",
+                "reason": "missing sibling binary 'srx-wasm'",
+                "rebuild_cmd": "cargo build -p srx-wasm --bin srx-wasm",
+                "passed": false,
+            }),
+            Some(wasm_bin) => {
+                let mut cmd = Command::new(&wasm_bin);
+                cmd.arg("--ptc-demo-json");
+                let out = run_drill_command_bounded(&mut cmd)?;
+                let parsed: Value = serde_json::from_slice(&out.stdout).map_err(|e| {
+                    format!(
+                        "invalid JSON from srx-wasm --ptc-demo-json (exit={}): {e}",
+                        out.status
+                    )
+                })?;
+                parsed
+            }
+        },
     };
 
     let text = serde_json::to_string_pretty(&payload)
@@ -2277,6 +2374,8 @@ fn run_demo_lab(
             DemoLab::Optical => "optical",
             DemoLab::Grammar => "grammar",
             DemoLab::Scrub => "scrub",
+            DemoLab::Finops => "finops",
+            DemoLab::Ptc => "ptc",
         };
         let verdict = if passed { "PASS" } else { "FAIL" };
         println!("Sharbh Proof Lab ({lab_name}): {verdict} [Local Engine · Lab Fixture]");
@@ -2323,6 +2422,25 @@ fn run_demo_lab(
                     payload["inv16f_secrets_read_unattested_denied"],
                     payload["tombstone_sha256"],
                 );
+            }
+            DemoLab::Finops => {
+                println!(
+                    "  Hard cap: ${} / ${} halted={} | Sig OK: {} | Tamper rejected: {}",
+                    payload["spent_usd"],
+                    payload["hard_cap_usd"],
+                    payload["halted_on_cap"],
+                    payload["signature_verified"],
+                    payload["tamper_rejected"],
+                );
+            }
+            DemoLab::Ptc => {
+                println!(
+                    "  Status: {} | Engine: {} | WIT: {}",
+                    payload["status"], payload["engine"], payload["wit_version"]
+                );
+                if !passed {
+                    println!("  Rebuild: cargo build -p srx-wasm --bin srx-wasm");
+                }
             }
         }
     }
@@ -2857,6 +2975,119 @@ mod tests {
             vk.verify_strict(&tampered_pae, &sig).is_err(),
             "1-byte tampered payload must fail Ed25519 verification"
         );
+        Ok(())
+    }
+
+    fn build_replay_finops_sample_fixture_json() -> Result<String, Box<dyn std::error::Error>> {
+        use ed25519_dalek::{Signer, SigningKey};
+        use sha2::{Digest, Sha256};
+
+        const SAMPLE_SEED: [u8; 32] = [0x53; 32];
+        let sk = SigningKey::from_bytes(&SAMPLE_SEED);
+        let pk_hex = super::hex_lower(&sk.verifying_key().to_bytes());
+        let rows_sha = super::hex_lower(&Sha256::digest(b"sharbh-finops-sample-v1"));
+        let policy_sha = super::hex_lower(&Sha256::digest(b"sharbh-sample-policy-v1"));
+        let org_mdm_sha = super::hex_lower(&Sha256::digest(b"sharbh-sample-org-mdm-v1"));
+        let payload_type = "application/vnd.in-toto+json";
+
+        let statement = serde_json::json!({
+            "_type": "https://in-toto.io/Statement/v1",
+            "subject": [{
+                "name": "srx-finops.sample-fixture",
+                "digest": { "sha256": rows_sha },
+            }],
+            "predicateType": "https://sharbh.dev/attestations/audit-roi/v1",
+            "predicate": {
+                "schema": "srx_finops_v1",
+                "hard_cap_usd": 25,
+                "spent_usd": 25,
+                "halted_on_cap": true,
+                "exported_row_count": 3,
+                "policy_bundle_sha256": policy_sha,
+                "org_mdm_sha256": org_mdm_sha,
+                "sample_fixture": true,
+            },
+        });
+        let payload_json = serde_json::to_string(&statement)?;
+        let payload_bytes = payload_json.as_bytes();
+        let pae_head = format!(
+            "DSSEv1 {} {} {} ",
+            payload_type.len(),
+            payload_type,
+            payload_bytes.len()
+        );
+        let mut pae = Vec::with_capacity(pae_head.len() + payload_bytes.len());
+        pae.extend_from_slice(pae_head.as_bytes());
+        pae.extend_from_slice(payload_bytes);
+        let sig_bytes = sk.sign(&pae).to_bytes();
+
+        let dsse_bundle = serde_json::json!({
+            "schema_version": 1,
+            "key_id": "sample-finops-ed25519",
+            "verifying_key_hex": pk_hex,
+            "envelope": {
+                "payloadType": payload_type,
+                "payload": encode_base64_std(payload_bytes),
+                "signatures": [{
+                    "keyid": "sample-finops-ed25519",
+                    "sig": encode_base64_std(&sig_bytes),
+                }],
+            },
+        });
+        let dsse_json = serde_json::to_string(&dsse_bundle)?;
+        let wrapper = serde_json::json!({
+            "dsse_json": dsse_json,
+            "verifying_key_hex": pk_hex,
+            "receipt_json": "",
+        });
+        Ok(serde_json::to_string(&wrapper)?)
+    }
+
+    #[test]
+    fn replay_finops_sample_fixture_verifies_and_rejects_one_byte_tamper()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ed25519_dalek::{Signature, VerifyingKey};
+        let expected = build_replay_finops_sample_fixture_json()?;
+        println!("FINOPS_FIXTURE={expected}");
+        let wrapper: serde_json::Value = serde_json::from_str(&expected)?;
+        let dsse: serde_json::Value =
+            serde_json::from_str(wrapper["dsse_json"].as_str().ok_or("dsse_json")?)?;
+        let pk_hex = wrapper["verifying_key_hex"].as_str().ok_or("pk_hex")?;
+        let mut pk_bytes = [0u8; 32];
+        for (i, slot) in pk_bytes.iter_mut().enumerate() {
+            *slot = u8::from_str_radix(&pk_hex[i * 2..i * 2 + 2], 16)?;
+        }
+        let vk = VerifyingKey::from_bytes(&pk_bytes)?;
+        let env = &dsse["envelope"];
+        let payload_type = env["payloadType"].as_str().ok_or("payloadType")?;
+        let payload_bytes = decode_base64_std(env["payload"].as_str().ok_or("payload")?)?;
+        let sig_bytes =
+            decode_base64_std(env["signatures"][0]["sig"].as_str().ok_or("sig")?)?;
+        let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| "sig len")?;
+        let sig = Signature::from_bytes(&sig_arr);
+        let pae_head = format!(
+            "DSSEv1 {} {} {} ",
+            payload_type.len(),
+            payload_type,
+            payload_bytes.len()
+        );
+        let mut pae = Vec::with_capacity(pae_head.len() + payload_bytes.len());
+        pae.extend_from_slice(pae_head.as_bytes());
+        pae.extend_from_slice(&payload_bytes);
+        vk.verify_strict(&pae, &sig)?;
+        let mut bad = pae;
+        bad[pae_head.len()] ^= 1;
+        assert!(vk.verify_strict(&bad, &sig).is_err());
+
+        let replay_rs = fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../srx-site/src/replay.rs"),
+        )?;
+        if let Some(pos) = replay_rs.find("const REPLAY_FINOPS_SAMPLE_FIXTURE_JSON: &str = r##\"")
+        {
+            let rest = &replay_rs[pos + "const REPLAY_FINOPS_SAMPLE_FIXTURE_JSON: &str = r##\"".len()..];
+            let end = rest.find("\"##;").ok_or("missing closing marker")?;
+            assert_eq!(&rest[..end], expected, "REPLAY_FINOPS_SAMPLE_FIXTURE_JSON drift");
+        }
         Ok(())
     }
 

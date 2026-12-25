@@ -172,6 +172,35 @@ fn demo_lab_org_mdm_and_optical_run_offline_without_sibling_bins() {
     assert!(scrub_json.contains("\"inv16e_policy_write_no_receipt_denied\": true"));
     assert!(scrub_json.contains("\"inv16f_secrets_read_unattested_denied\": true"));
     assert!(scrub_json.contains("\"passed\": true"));
+
+    let fin_out = Command::new(SRX_BIN)
+        .args(["demo", "--lab", "finops", "--json"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx demo --lab finops failed: {e}"));
+    assert!(
+        fin_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&fin_out.stderr)
+    );
+    let fin_json = String::from_utf8_lossy(&fin_out.stdout);
+    assert!(fin_json.contains("\"lab\": \"finops\""));
+    assert!(fin_json.contains("\"signature_verified\": true"));
+    assert!(fin_json.contains("\"tamper_rejected\": true"));
+    assert!(fin_json.contains("\"passed\": true"));
+
+    let empty_wasm = empty_temp_dir("missing-wasm");
+    let ptc_out = Command::new(SRX_BIN)
+        .args(["demo", "--lab", "ptc", "--bin-dir"])
+        .arg(&empty_wasm)
+        .arg("--json")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx demo --lab ptc failed: {e}"));
+    let _ = std::fs::remove_dir_all(&empty_wasm);
+    assert!(!ptc_out.status.success());
+    let ptc_json = String::from_utf8_lossy(&ptc_out.stdout);
+    assert!(ptc_json.contains("\"lab\": \"ptc\""));
+    assert!(ptc_json.contains("\"status\": \"Blocked_MissingPrereq\""));
+    assert!(ptc_json.contains("\"passed\": false"));
 }
 
 #[test]

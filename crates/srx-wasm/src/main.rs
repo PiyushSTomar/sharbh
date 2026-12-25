@@ -302,7 +302,6 @@ return { tool: res.tool, len: res.tool.length };
         }
     }
 
-    println!("OK: srx-wasm self-test passed");
     Ok(())
 }
 
@@ -809,12 +808,43 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
     match arg_refs.as_slice() {
-        ["--self-test"] => {
-            if let Err(err) = run_self_test() {
+        ["--self-test"] => match run_self_test() {
+            Ok(()) => println!("OK: srx-wasm self-test passed"),
+            Err(err) => {
                 eprintln!("ERROR: {err}");
                 std::process::exit(1);
             }
-        }
+        },
+        ["--ptc-demo-json"] => match run_self_test() {
+            Ok(()) => {
+                let out = json!({
+                    "schema": "sharbh.proof-lab/v1",
+                    "lab": "ptc",
+                    "status": "LocalLive",
+                    "engine": "srx-wasm",
+                    "provenance": "Local Engine · Lab Fixture",
+                    "wit_version": "sharbh:core@1.0.0",
+                    "self_test_ok": true,
+                    "passed": true,
+                });
+                println!("{out}");
+            }
+            Err(err) => {
+                let out = json!({
+                    "schema": "sharbh.proof-lab/v1",
+                    "lab": "ptc",
+                    "status": "Blocked_MissingPrereq",
+                    "engine": "srx-wasm",
+                    "provenance": "Local Engine · Self-Test Failed",
+                    "wit_version": "sharbh:core@1.0.0",
+                    "self_test_ok": false,
+                    "reason": err,
+                    "passed": false,
+                });
+                println!("{out}");
+                std::process::exit(1);
+            }
+        },
         ["--wit"] => {
             print!("{SHARBH_CORE_WIT}");
         }
