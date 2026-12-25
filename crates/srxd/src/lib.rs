@@ -8,6 +8,7 @@ pub mod blob;
 pub mod collab;
 pub mod delta;
 pub mod identity;
+mod index_worker;
 pub mod market;
 pub mod mcp_diag;
 pub mod mesh;
@@ -93,14 +94,16 @@ pub use srx_proto::{
     CMD_DELTA_SNAPSHOT, CMD_DELTA_WORKTREE_FORK, CMD_DELTA_WORKTREE_SWITCH,
     CMD_DEVICE_APPROVAL_CHECK, CMD_DIAG_BUNDLE, CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST,
     CMD_DIFF_COMMENT_RESOLVE, CMD_DOCTOR, CMD_EDITOR_AUDIT_SAVE, CMD_EDITOR_OPEN,
-    CMD_EDITOR_WAIT_EVENT, CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_HOOK_STATUS,
-    CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV,
-    CMD_ID_POLICY_APPLY, CMD_ID_RECOVERY_EXPORT, CMD_ID_RECOVERY_ROTATE, CMD_ID_STATUS,
-    CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK, CMD_ID_VAULT_SYNC, CMD_IDE_IMPORT_VSCODE,
-    CMD_IDE_STATE, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MACHINE_LIST,
-    CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT,
-    CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE,
-    CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE,
+    CMD_EDITOR_WAIT_EVENT, CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_GRAPH_BACKLINKS,
+    CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH,
+    CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS, CMD_HOOK_STATUS, CMD_ID_DEVICE_ADD,
+    CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY,
+    CMD_ID_RECOVERY_EXPORT, CMD_ID_RECOVERY_ROTATE, CMD_ID_STATUS, CMD_ID_UNLINK,
+    CMD_ID_VAULT_PURGE_CHUNK, CMD_ID_VAULT_SYNC, CMD_IDE_IMPORT_VSCODE, CMD_IDE_STATE,
+    CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE,
+    CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST,
+    CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE, CMD_ORG_FREEZE,
+    CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE, CMD_OUTLINER_PATCH_FILE,
     CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE,
     CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER,
     CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
@@ -1116,6 +1119,7 @@ pub struct DaemonRuntime {
     pub(crate) quota_revision: AtomicU64,
     opencode_revert_staged: Mutex<BTreeMap<[u8; 16], u32>>,
     opencode_revert_undo_stack: Mutex<BTreeMap<[u8; 16], Vec<Vec<srx_store::SessionNodeRow>>>>,
+    index_worker: Mutex<index_worker::LazyIndexWorker>,
 }
 
 struct WaitHandleSlot {
@@ -1447,6 +1451,7 @@ impl DaemonRuntime {
         let org_quorum_roots = load_org_quorum_roots(&config.state_dir)?;
         let org_quorum_pending = load_org_quorum_pending(&config.state_dir)?;
         let delta_state = delta::DeltaDaemonState::load_or_init(&config.state_dir)?;
+        let index_db_path = config.state_dir.join("srx-index.db");
         Ok(Self {
             config,
             delta_state: Mutex::new(delta_state),
@@ -1505,6 +1510,7 @@ impl DaemonRuntime {
             quota_revision: AtomicU64::new(1),
             opencode_revert_staged: Mutex::new(BTreeMap::new()),
             opencode_revert_undo_stack: Mutex::new(BTreeMap::new()),
+            index_worker: Mutex::new(index_worker::LazyIndexWorker::new(index_db_path)),
         })
     }
 
@@ -2140,7 +2146,8 @@ impl DaemonRuntime {
             | CapFlags::PTC_V1.bits()
             | CapFlags::QUOTA_POOL_V1.bits()
             | CapFlags::SHELL_DRAWER_V1.bits()
-            | CapFlags::COLLAB_LIVE_V1.bits(),
+            | CapFlags::COLLAB_LIVE_V1.bits()
+            | CapFlags::OUTLINER_GRAPH_V1.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
@@ -2279,6 +2286,9 @@ impl DaemonRuntime {
             CMD_SHUTDOWN => {
                 if plane != SocketPlane::Admin {
                     return Err(DaemonError::UnauthorizedPlane(CMD_SHUTDOWN));
+                }
+                if let Ok(mut worker) = self.index_worker.lock() {
+                    worker.shutdown();
                 }
                 let _ = self.flush_org_elapsed_wall();
                 let _ = self.drain_outbox()?;
@@ -4052,6 +4062,31 @@ impl DaemonRuntime {
                     return Err(DaemonError::UnauthorizedPlane(CMD_INDEX_STATUS));
                 }
                 encode_json(&self.handle_index_status()?)
+            }
+            CMD_GRAPH_STATUS
+            | CMD_GRAPH_REINDEX_PATH
+            | CMD_GRAPH_PAGE_LIST
+            | CMD_GRAPH_BACKLINKS
+            | CMD_GRAPH_RESOLVE_REF
+            | CMD_GRAPH_QUERY
+            | CMD_GRAPH_NEIGHBORS => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(env.kind));
+                }
+                self.validate_graph_request(env.kind, &env.body_bytes)?;
+                let resp_bytes = self
+                    .index_worker
+                    .lock()
+                    .map_err(|_| DaemonError::Io("index_worker lock poisoned".to_owned()))?
+                    .call(env.kind, &env.body_bytes)?;
+                Ok((resp_bytes, false))
+            }
+            CMD_OUTLINER_PATCH_FILE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_OUTLINER_PATCH_FILE));
+                }
+                let req: srx_proto::OutlinerPatchFileReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_outliner_patch_file(req)?)
             }
             CMD_VERIFY_SELF_TEST => {
                 if plane == SocketPlane::Worker {
@@ -6340,6 +6375,172 @@ impl DaemonRuntime {
             offline_capable: true,
             total_scanned,
             nodes,
+        })
+    }
+
+    /// Validates graph RPC JSON strictly against `#[serde(deny_unknown_fields)]` DTOs.
+    fn validate_graph_request(&self, kind: u16, body: &[u8]) -> Result<(), DaemonError> {
+        match kind {
+            CMD_GRAPH_STATUS => {
+                let _: srx_proto::GraphStatusReq = decode_json(body)?;
+            }
+            CMD_GRAPH_REINDEX_PATH => {
+                let req: srx_proto::GraphReindexPathReq = decode_json(body)?;
+                if !srx_policy::is_safe_vault_rel_path(&req.rel_path) {
+                    return Err(DaemonError::BadRequest(format!(
+                        "unsafe vault relative path: {}",
+                        req.rel_path
+                    )));
+                }
+            }
+            CMD_GRAPH_PAGE_LIST => {
+                let _: srx_proto::GraphPageListReq = decode_json(body)?;
+            }
+            CMD_GRAPH_BACKLINKS => {
+                let _: srx_proto::GraphBacklinksReq = decode_json(body)?;
+            }
+            CMD_GRAPH_RESOLVE_REF => {
+                let _: srx_proto::GraphResolveRefReq = decode_json(body)?;
+            }
+            CMD_GRAPH_QUERY => {
+                let _: srx_proto::GraphQueryReq = decode_json(body)?;
+            }
+            CMD_GRAPH_NEIGHBORS => {
+                let _: srx_proto::GraphNeighborsReq = decode_json(body)?;
+            }
+            _ => return Err(DaemonError::BadRequest("unknown graph opcode".to_owned())),
+        }
+        Ok(())
+    }
+
+    /// Applies hash-guarded raw UTF-8 byte-range edits inside a vault without linking `srx-editor`.
+    pub fn handle_outliner_patch_file(
+        &self,
+        req: srx_proto::OutlinerPatchFileReq,
+    ) -> Result<srx_proto::OutlinerPatchFileResp, DaemonError> {
+        const MAX_PATCH_FILE_BYTES: u64 = 2 * 1024 * 1024;
+        if !srx_policy::is_safe_vault_rel_path(&req.rel_path) {
+            return Err(DaemonError::BadRequest(format!(
+                "unsafe vault relative path: {}",
+                req.rel_path
+            )));
+        }
+        let root_path = Path::new(&req.vault_root);
+        let root_meta = std::fs::symlink_metadata(root_path)
+            .map_err(|e| DaemonError::BadRequest(format!("vault_root unavailable: {e}")))?;
+        if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+            return Err(DaemonError::BadRequest(
+                "vault_root must be a regular non-symlink directory".to_owned(),
+            ));
+        }
+        let confined = ConfinedDir::open(root_path)
+            .map_err(|e| DaemonError::BadRequest(format!("cannot confine vault_root: {e}")))?;
+
+        let target_path = root_path.join(&req.rel_path);
+        let current_bytes = match std::fs::symlink_metadata(&target_path) {
+            Ok(meta) => {
+                if !meta.file_type().is_file() {
+                    return Err(DaemonError::BadRequest(
+                        "target is not a regular file (symlink refused)".to_owned(),
+                    ));
+                }
+                let raw = NativeFs
+                    .read_capped_under(
+                        &confined,
+                        &req.rel_path,
+                        MAX_PATCH_FILE_BYTES.saturating_add(1),
+                    )
+                    .map_err(|e| DaemonError::Io(e.to_string()))?;
+                if (raw.len() as u64) > MAX_PATCH_FILE_BYTES {
+                    return Err(DaemonError::BadRequest(
+                        "target file exceeds 2 MiB patch limit".to_owned(),
+                    ));
+                }
+                raw
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(DaemonError::Io(format!("stat vault target failed: {e}"))),
+        };
+
+        let actual_hash = *blake3::hash(&current_bytes).as_bytes();
+        if actual_hash != req.expected_blake3 {
+            return Ok(srx_proto::OutlinerPatchFileResp {
+                new_blake3: actual_hash,
+                bytes_written: 0,
+                conflict: true,
+                diagnostic: Some("expected_blake3 mismatch; reload before saving".to_owned()),
+            });
+        }
+
+        let current_text = String::from_utf8(current_bytes)
+            .map_err(|_| DaemonError::BadRequest("vault file must be valid UTF-8".to_owned()))?;
+        let text_len = current_text.len() as u64;
+
+        let mut sorted_edits = req.edits;
+        sorted_edits.sort_by_key(|op| (op.start_byte, op.end_byte));
+        let mut prev_end = 0u64;
+        for op in &sorted_edits {
+            if op.start_byte > op.end_byte || op.end_byte > text_len {
+                return Err(DaemonError::BadRequest(
+                    "outliner patch byte range out of bounds".to_owned(),
+                ));
+            }
+            if op.start_byte < prev_end {
+                return Err(DaemonError::BadRequest(
+                    "outliner patch edits must not overlap".to_owned(),
+                ));
+            }
+            let s = op.start_byte as usize;
+            let e = op.end_byte as usize;
+            if !current_text.is_char_boundary(s) || !current_text.is_char_boundary(e) {
+                return Err(DaemonError::BadRequest(
+                    "outliner patch range splits a UTF-8 code point".to_owned(),
+                ));
+            }
+            prev_end = op.end_byte;
+        }
+
+        let mut patched = current_text;
+        for op in sorted_edits.into_iter().rev() {
+            let s = op.start_byte as usize;
+            let e = op.end_byte as usize;
+            patched.replace_range(s..e, &op.replacement);
+        }
+
+        if matches!(
+            LinearSecretMatcher::default().scan(patched.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            return Ok(srx_proto::OutlinerPatchFileResp {
+                new_blake3: actual_hash,
+                bytes_written: 0,
+                conflict: false,
+                diagnostic: Some("secret_detected: auto-save paused".to_owned()),
+            });
+        }
+
+        NativeFs
+            .write_atomic_under(&confined, &req.rel_path, patched.as_bytes())
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        let new_blake3 = *blake3::hash(patched.as_bytes()).as_bytes();
+
+        // Notify only an already-active lazy `srx-index serve` child; never spawn on save alone.
+        if let Ok(mut worker) = self.index_worker.lock()
+            && worker.is_active()
+            && let Ok(body) = serde_json::to_vec(&srx_proto::GraphReindexPathReq {
+                vault_root: req.vault_root,
+                rel_path: req.rel_path,
+                expected_blake3: new_blake3,
+            })
+        {
+            let _ = worker.call(CMD_GRAPH_REINDEX_PATH, &body);
+        }
+
+        Ok(srx_proto::OutlinerPatchFileResp {
+            new_blake3,
+            bytes_written: patched.len() as u64,
+            conflict: false,
+            diagnostic: None,
         })
     }
 
@@ -9891,6 +10092,119 @@ mod editor_broker_tests {
             }),
             Err(DaemonError::BadRequest(_))
         ));
+
+        drop(rt);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn outliner_graph_cap_and_patch_file_cas_secret_and_traversal_guards() {
+        assert!(DaemonRuntime::DAEMON_SUPPORTED_CAPS.contains(CapFlags::OUTLINER_GRAPH_V1));
+
+        let root = std::env::temp_dir().join(format!(
+            "srxd-outliner-patch-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let state = root.join("state");
+        let vault = root.join("vault");
+        std::fs::create_dir_all(vault.join("journals"))
+            .unwrap_or_else(|e| panic!("mkdir journals: {e}"));
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state, vault.clone()))
+            .unwrap_or_else(|e| panic!("open daemon: {e}"));
+
+        // Worker plane cannot call outliner graph or patch RPCs.
+        let worker_env = RpcEnvelope {
+            proto_version: DAEMON_PROTO_VERSION,
+            kind: CMD_OUTLINER_PATCH_FILE,
+            body_bytes: Vec::new(),
+            ext_bytes: Vec::new(),
+        };
+        assert!(matches!(
+            rt.handle_rpc(SocketPlane::Worker, &worker_env),
+            Err(DaemonError::UnauthorizedPlane(CMD_OUTLINER_PATCH_FILE))
+        ));
+
+        // Initial create from empty hash succeeds.
+        let vault_str = vault.to_string_lossy().into_owned();
+        let empty_hash = *blake3::hash(b"").as_bytes();
+        let initial = rt
+            .handle_outliner_patch_file(srx_proto::OutlinerPatchFileReq {
+                vault_root: vault_str.clone(),
+                rel_path: "journals/2026_12_26.md".to_owned(),
+                expected_blake3: empty_hash,
+                edits: vec![srx_proto::OutlinerPatchOp {
+                    start_byte: 0,
+                    end_byte: 0,
+                    replacement: "- TODO Ship Wave 1C\n".to_owned(),
+                }],
+            })
+            .unwrap_or_else(|e| panic!("initial patch: {e}"));
+        assert!(!initial.conflict);
+        assert!(initial.diagnostic.is_none());
+        assert_eq!(
+            std::fs::read_to_string(vault.join("journals/2026_12_26.md")).unwrap_or_default(),
+            "- TODO Ship Wave 1C\n"
+        );
+
+        // Stale expected_blake3 returns conflict without mutating disk.
+        let conflict = rt
+            .handle_outliner_patch_file(srx_proto::OutlinerPatchFileReq {
+                vault_root: vault_str.clone(),
+                rel_path: "journals/2026_12_26.md".to_owned(),
+                expected_blake3: empty_hash,
+                edits: vec![srx_proto::OutlinerPatchOp {
+                    start_byte: 0,
+                    end_byte: 0,
+                    replacement: "BAD".to_owned(),
+                }],
+            })
+            .unwrap_or_else(|e| panic!("conflict patch: {e}"));
+        assert!(conflict.conflict);
+        assert_eq!(conflict.bytes_written, 0);
+        assert_eq!(conflict.new_blake3, initial.new_blake3);
+
+        // Secret detected pauses save without mutating disk.
+        let secret = rt
+            .handle_outliner_patch_file(srx_proto::OutlinerPatchFileReq {
+                vault_root: vault_str.clone(),
+                rel_path: "journals/2026_12_26.md".to_owned(),
+                expected_blake3: initial.new_blake3,
+                edits: vec![srx_proto::OutlinerPatchOp {
+                    start_byte: 0,
+                    end_byte: 0,
+                    replacement: "- token ghp_1234567890abcdef1234567890abcdef1234\n".to_owned(),
+                }],
+            })
+            .unwrap_or_else(|e| panic!("secret patch: {e}"));
+        assert!(!secret.conflict);
+        assert_eq!(secret.bytes_written, 0);
+        assert!(
+            secret
+                .diagnostic
+                .as_deref()
+                .is_some_and(|d| d.contains("secret_detected"))
+        );
+
+        // Path traversal is rejected.
+        let bad = rt.handle_outliner_patch_file(srx_proto::OutlinerPatchFileReq {
+            vault_root: vault_str,
+            rel_path: "../escape.md".to_owned(),
+            expected_blake3: empty_hash,
+            edits: Vec::new(),
+        });
+        assert!(matches!(bad, Err(DaemonError::BadRequest(_))));
+
+        // Lazy worker remains dormant across patch writes.
+        assert!(
+            !rt.index_worker
+                .lock()
+                .unwrap_or_else(|e| panic!("lock: {e}"))
+                .is_active()
+        );
 
         drop(rt);
         let _ = std::fs::remove_dir_all(&root);

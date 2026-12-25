@@ -195,6 +195,7 @@ fn print_help() {
     println!(
         "  srx-index vault-search --db <path> --query <q> [--tool <cli>] [--limit <n>] [--json]"
     );
+    println!("  srx-index serve --db <path> [--idle-secs <n>]");
     println!("  srx-index --version | --help");
 }
 
@@ -674,6 +675,7 @@ fn run() -> Result<(), String> {
         ["map", ..] => run_map(&args[1..]),
         ["vault-import", ..] => run_vault_import(&args[1..]),
         ["vault-search", ..] => run_vault_search(&args[1..]),
+        ["serve", ..] => run_serve(&args[1..]),
         ["status", "--db", db_path] => {
             let path = validate_cli_db_path(db_path)?;
             let idx = SqliteSearchIndex::open(&path, Arc::new(OfflineEmbedder::unavailable()))
@@ -686,6 +688,315 @@ fn run() -> Result<(), String> {
     }
 }
 
+fn validate_vault_root_dir(raw: &str) -> Result<PathBuf, (String, String)> {
+    if raw.trim().is_empty() {
+        return Err((
+            "bad_request".to_owned(),
+            "vault_root must not be empty".to_owned(),
+        ));
+    }
+    if validate_cli_arg(raw, "vault_root").is_err() {
+        return Err((
+            "bad_request".to_owned(),
+            "vault_root contains control or BiDi characters".to_owned(),
+        ));
+    }
+    let path = PathBuf::from(raw);
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err((
+            "invalid_path".to_owned(),
+            "vault_root must not contain '..' segments".to_owned(),
+        ));
+    }
+    let meta = std::fs::symlink_metadata(&path).map_err(|e| {
+        (
+            "invalid_path".to_owned(),
+            format!("vault_root unavailable: {e}"),
+        )
+    })?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return Err((
+            "invalid_path".to_owned(),
+            "vault_root must be a regular non-symlink directory".to_owned(),
+        ));
+    }
+    Ok(path)
+}
+
+fn ensure_vault_scanned(
+    idx: &SqliteSearchIndex,
+    vault_root: &Path,
+    vault_id: &[u8; 32],
+) -> Result<(), (String, String)> {
+    let status = srx_index::graph_status(idx, vault_id, true)
+        .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
+    if status.page_count == 0 && srx_index::is_marked_vault(vault_root) {
+        let _ = srx_index::scan_vault(
+            idx,
+            vault_root,
+            TrustRank::RepoUnverified,
+            srx_index::DEFAULT_MAX_VAULT_FILES,
+        )
+        .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
+    }
+    Ok(())
+}
+
+fn decode_worker_json<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, (String, String)> {
+    serde_json::from_slice(body)
+        .map_err(|e| ("bad_request".to_owned(), format!("invalid JSON: {e}")))
+}
+
+fn encode_worker_json<T: serde::Serialize>(val: &T) -> Result<Vec<u8>, (String, String)> {
+    serde_json::to_vec(val).map_err(|e| ("encode_error".to_owned(), e.to_string()))
+}
+
+fn handle_worker_envelope(
+    idx: &SqliteSearchIndex,
+    kind: u16,
+    body: &[u8],
+) -> Result<Vec<u8>, (String, String)> {
+    use srx_proto::{
+        CMD_GRAPH_BACKLINKS, CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY,
+        CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS, GraphBacklinksReq,
+        GraphNeighborsReq, GraphPageListReq, GraphQueryReq, GraphReindexPathReq,
+        GraphReindexPathResp, GraphResolveRefReq, GraphStatusReq,
+    };
+
+    match kind {
+        CMD_GRAPH_STATUS => {
+            let req: GraphStatusReq = decode_worker_json(body)?;
+            let root = validate_vault_root_dir(&req.vault_root)?;
+            let vault_id = srx_index::compute_vault_id(&root);
+            ensure_vault_scanned(idx, &root, &vault_id)?;
+            let resp = srx_index::graph_status(idx, &vault_id, true)
+                .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
+            encode_worker_json(&resp)
+        }
+        CMD_GRAPH_REINDEX_PATH => {
+            let req: GraphReindexPathReq = decode_worker_json(body)?;
+            if !srx_policy::is_safe_vault_rel_path(&req.rel_path) {
+                return Err((
+                    "invalid_path".to_owned(),
+                    format!("unsafe vault relative path: {}", req.rel_path),
+                ));
+            }
+            let root = validate_vault_root_dir(&req.vault_root)?;
+            let vault_id = srx_index::compute_vault_id(&root);
+            let target = root.join(&req.rel_path);
+            let exists = std::fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file());
+            let resp = if exists {
+                srx_index::index_vault_file(
+                    idx,
+                    &root,
+                    &vault_id,
+                    &req.rel_path,
+                    TrustRank::RepoUnverified,
+                )
+                .map_err(|e| ("index_error".to_owned(), e.to_string()))?
+            } else {
+                let removed = srx_index::remove_vault_file(idx, &vault_id, &req.rel_path)
+                    .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
+                let status = srx_index::graph_status(idx, &vault_id, true)
+                    .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
+                GraphReindexPathResp {
+                    vault_id,
+                    graph_rev: status.graph_rev,
+                    blocks_indexed: 0,
+                    links_indexed: 0,
+                    props_indexed: 0,
+                    removed,
+                }
+            };
+            encode_worker_json(&resp)
+        }
+        CMD_GRAPH_PAGE_LIST => {
+            let req: GraphPageListReq = decode_worker_json(body)?;
+            let root = validate_vault_root_dir(&req.vault_root)?;
+            let vault_id = srx_index::compute_vault_id(&root);
+            ensure_vault_scanned(idx, &root, &vault_id)?;
+            let resp = srx_index::graph_page_list(
+                idx,
+                &vault_id,
+                req.namespace_prefix.as_deref(),
+                req.cursor.as_deref(),
+                req.limit,
+            )
+            .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
+            encode_worker_json(&resp)
+        }
+        CMD_GRAPH_BACKLINKS => {
+            let req: GraphBacklinksReq = decode_worker_json(body)?;
+            let root = validate_vault_root_dir(&req.vault_root)?;
+            let vault_id = srx_index::compute_vault_id(&root);
+            ensure_vault_scanned(idx, &root, &vault_id)?;
+            let resp = srx_index::graph_backlinks(
+                idx,
+                &vault_id,
+                &req.target_slug,
+                req.include_unlinked,
+                req.limit,
+            )
+            .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
+            encode_worker_json(&resp)
+        }
+        CMD_GRAPH_RESOLVE_REF => {
+            let req: GraphResolveRefReq = decode_worker_json(body)?;
+            let root = validate_vault_root_dir(&req.vault_root)?;
+            let vault_id = srx_index::compute_vault_id(&root);
+            ensure_vault_scanned(idx, &root, &vault_id)?;
+            let resp = srx_index::graph_resolve_ref(idx, &vault_id, &req.ref_expr, req.max_depth)
+                .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
+            encode_worker_json(&resp)
+        }
+        CMD_GRAPH_QUERY => {
+            let req: GraphQueryReq = decode_worker_json(body)?;
+            let root = validate_vault_root_dir(&req.vault_root)?;
+            let vault_id = srx_index::compute_vault_id(&root);
+            ensure_vault_scanned(idx, &root, &vault_id)?;
+            let resp = srx_index::execute_flat_query(idx, &vault_id, &req.query_expr, req.limit)
+                .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
+            encode_worker_json(&resp)
+        }
+        CMD_GRAPH_NEIGHBORS => {
+            let req: GraphNeighborsReq = decode_worker_json(body)?;
+            let root = validate_vault_root_dir(&req.vault_root)?;
+            let vault_id = srx_index::compute_vault_id(&root);
+            ensure_vault_scanned(idx, &root, &vault_id)?;
+            let resp =
+                srx_index::graph_neighbors(idx, &vault_id, &req.center_slug, req.depth, req.limit)
+                    .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
+            encode_worker_json(&resp)
+        }
+        _ => Err((
+            "unsupported".to_owned(),
+            format!("unsupported srx-index serve opcode {kind:#06x}"),
+        )),
+    }
+}
+
+fn recv_worker_frame<R: Read>(
+    reader: &mut R,
+    tracker: &mut srx_proto::StreamSeqTracker,
+) -> Result<Option<srx_proto::RpcEnvelope>, String> {
+    use std::io::ErrorKind;
+
+    let mut hdr_buf = [0u8; srx_proto::FRAME_HEADER_LEN];
+    let mut filled = 0usize;
+    while filled < srx_proto::FRAME_HEADER_LEN {
+        match reader.read(&mut hdr_buf[filled..]) {
+            Ok(0) if filled == 0 => return Ok(None),
+            Ok(0) => return Err("truncated WorkerPipe frame header".to_owned()),
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(format!("read WorkerPipe frame header: {e}")),
+        }
+    }
+    let hdr = srx_proto::decode_worker_frame_header(&hdr_buf)
+        .map_err(|e| format!("decode_worker_frame_header: {e}"))?;
+    let total_len = srx_proto::FRAME_HEADER_LEN
+        .checked_add(hdr.payload_len as usize)
+        .ok_or_else(|| "WorkerPipe frame length overflow".to_owned())?;
+    let mut frame_buf = vec![0u8; total_len];
+    frame_buf[..srx_proto::FRAME_HEADER_LEN].copy_from_slice(&hdr_buf);
+    if hdr.payload_len > 0 {
+        reader
+            .read_exact(&mut frame_buf[srx_proto::FRAME_HEADER_LEN..])
+            .map_err(|e| format!("read WorkerPipe frame body: {e}"))?;
+    }
+    let (_hdr, env) = srx_proto::decode_worker_frame(&frame_buf, tracker)
+        .map_err(|e| format!("decode_worker_frame: {e}"))?;
+    Ok(Some(env))
+}
+
+fn run_serve(args: &[String]) -> Result<(), String> {
+    use std::io::Write;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    validate_flag_list(args, &["--db", "--idle-secs"], &[])?;
+    let db = parse_flag(args, "--db")?.ok_or_else(|| "missing --db <path>".to_owned())?;
+    let db_path = validate_cli_db_path(db)?;
+    let idle_secs = match parse_flag(args, "--idle-secs")? {
+        Some(raw) => raw
+            .parse::<u64>()
+            .map_err(|_| "invalid --idle-secs integer".to_owned())?
+            .max(1),
+        None => 300,
+    };
+
+    let idx = SqliteSearchIndex::open(&db_path, Arc::new(OfflineEmbedder::unavailable()))
+        .map_err(|e| e.to_string())?;
+
+    let (tx, rx) = mpsc::channel::<Result<Option<srx_proto::RpcEnvelope>, String>>();
+    std::thread::spawn(move || {
+        let stdin = std::io::stdin();
+        let mut reader = stdin.lock();
+        let mut tracker = srx_proto::StreamSeqTracker::new();
+        loop {
+            match recv_worker_frame(&mut reader, &mut tracker) {
+                Ok(Some(env)) => {
+                    if tx.send(Ok(Some(env))).is_err() {
+                        break;
+                    }
+                }
+                Ok(None) => {
+                    let _ = tx.send(Ok(None));
+                    break;
+                }
+                Err(err) => {
+                    let _ = tx.send(Err(err));
+                    break;
+                }
+            }
+        }
+    });
+
+    let stdout = std::io::stdout();
+    let mut writer = stdout.lock();
+    let mut next_tx_seq = 0u64;
+    let idle_timeout = Duration::from_secs(idle_secs);
+
+    loop {
+        let env = match rx.recv_timeout(idle_timeout) {
+            Ok(Ok(Some(env))) => env,
+            Ok(Ok(None))
+            | Err(mpsc::RecvTimeoutError::Timeout)
+            | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Ok(());
+            }
+            Ok(Err(err)) => return Err(err),
+        };
+
+        let (flags, body_bytes) = match handle_worker_envelope(&idx, env.kind, &env.body_bytes) {
+            Ok(bytes) => (srx_proto::FrameFlags::RESPONSE, bytes),
+            Err((code, message)) => {
+                let err_body = serde_json::to_vec(&srx_proto::RpcErrorPayload { code, message })
+                    .unwrap_or_else(|_| {
+                        b"{\"code\":\"encode_error\",\"message\":\"error\"}".to_vec()
+                    });
+                (
+                    srx_proto::FrameFlags::RESPONSE | srx_proto::FrameFlags::ERROR,
+                    err_body,
+                )
+            }
+        };
+
+        let resp_env = srx_proto::RpcEnvelope {
+            proto_version: srx_proto::ProtoVersion::CURRENT,
+            kind: env.kind,
+            ext_bytes: env.ext_bytes,
+            body_bytes,
+        };
+        let wire = srx_proto::encode_worker_frame(flags, next_tx_seq, &resp_env)
+            .map_err(|e| format!("encode_worker_frame: {e}"))?;
+        next_tx_seq = next_tx_seq.saturating_add(1);
+        if writer.write_all(&wire).is_err() || writer.flush().is_err() {
+            return Ok(());
+        }
+    }
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -693,5 +1004,141 @@ fn main() -> ExitCode {
             eprintln!("error: {msg}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use srx_proto::{
+        CMD_GRAPH_BACKLINKS, CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY,
+        CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS, GraphBacklinksReq,
+        GraphBacklinksResp, GraphNeighborsReq, GraphNeighborsResp, GraphPageListReq,
+        GraphPageListResp, GraphQueryReq, GraphQueryResp, GraphReindexPathReq,
+        GraphReindexPathResp, GraphResolveRefReq, GraphResolveRefResp, GraphStatusReq,
+        GraphStatusResp,
+    };
+
+    #[test]
+    fn worker_envelope_dispatches_all_graph_opcodes_on_marked_vault() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-index-serve-test-{}-{}",
+            std::process::id(),
+            now_ns()
+        ));
+        std::fs::create_dir_all(dir.join(".srx")).unwrap_or_else(|e| panic!("mkdir .srx: {e}"));
+        std::fs::create_dir_all(dir.join("pages")).unwrap_or_else(|e| panic!("mkdir pages: {e}"));
+        std::fs::create_dir_all(dir.join("journals"))
+            .unwrap_or_else(|e| panic!("mkdir journals: {e}"));
+        std::fs::write(dir.join(".srx/vault.toml"), "version = 1\n")
+            .unwrap_or_else(|e| panic!("write vault.toml: {e}"));
+        std::fs::write(
+            dir.join("pages/Alpha.md"),
+            "- Alpha overview #core\n  id:: 11111111-1111-1111-1111-111111111111\n",
+        )
+        .unwrap_or_else(|e| panic!("write Alpha.md: {e}"));
+        std::fs::write(
+            dir.join("journals/2026_12_26.md"),
+            "- TODO Ship [[Alpha]] #core\n",
+        )
+        .unwrap_or_else(|e| panic!("write journal: {e}"));
+
+        let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
+            .unwrap_or_else(|e| panic!("open index: {e}"));
+        let root_str = dir.to_string_lossy().into_owned();
+
+        let status_body = serde_json::to_vec(&GraphStatusReq {
+            vault_root: root_str.clone(),
+        })
+        .unwrap_or_default();
+        let status_out = handle_worker_envelope(&idx, CMD_GRAPH_STATUS, &status_body)
+            .unwrap_or_else(|e| panic!("status: {e:?}"));
+        let status: GraphStatusResp =
+            serde_json::from_slice(&status_out).unwrap_or_else(|e| panic!("decode status: {e}"));
+        assert_eq!(status.page_count, 2);
+        assert!(status.worker_active);
+
+        let list_body = serde_json::to_vec(&GraphPageListReq {
+            vault_root: root_str.clone(),
+            namespace_prefix: None,
+            cursor: None,
+            limit: 50,
+        })
+        .unwrap_or_default();
+        let list_out = handle_worker_envelope(&idx, CMD_GRAPH_PAGE_LIST, &list_body)
+            .unwrap_or_else(|e| panic!("page list: {e:?}"));
+        let list: GraphPageListResp =
+            serde_json::from_slice(&list_out).unwrap_or_else(|e| panic!("decode list: {e}"));
+        assert_eq!(list.pages.len(), 2);
+
+        let bl_body = serde_json::to_vec(&GraphBacklinksReq {
+            vault_root: root_str.clone(),
+            target_slug: "alpha".to_owned(),
+            include_unlinked: false,
+            cursor: None,
+            limit: 20,
+        })
+        .unwrap_or_default();
+        let bl_out = handle_worker_envelope(&idx, CMD_GRAPH_BACKLINKS, &bl_body)
+            .unwrap_or_else(|e| panic!("backlinks: {e:?}"));
+        let bl: GraphBacklinksResp =
+            serde_json::from_slice(&bl_out).unwrap_or_else(|e| panic!("decode bl: {e}"));
+        assert_eq!(bl.hits.len(), 1);
+
+        let res_body = serde_json::to_vec(&GraphResolveRefReq {
+            vault_root: root_str.clone(),
+            ref_expr: "((11111111-1111-1111-1111-111111111111))".to_owned(),
+            max_depth: 4,
+        })
+        .unwrap_or_default();
+        let res_out = handle_worker_envelope(&idx, CMD_GRAPH_RESOLVE_REF, &res_body)
+            .unwrap_or_else(|e| panic!("resolve ref: {e:?}"));
+        let resolved: GraphResolveRefResp =
+            serde_json::from_slice(&res_out).unwrap_or_else(|e| panic!("decode ref: {e}"));
+        assert!(resolved.target.is_some());
+
+        let q_body = serde_json::to_vec(&GraphQueryReq {
+            vault_root: root_str.clone(),
+            query_expr: "{{query (and (task TODO) (tag core))}}".to_owned(),
+            cursor: None,
+            limit: 50,
+        })
+        .unwrap_or_default();
+        let q_out = handle_worker_envelope(&idx, CMD_GRAPH_QUERY, &q_body)
+            .unwrap_or_else(|e| panic!("query: {e:?}"));
+        let q: GraphQueryResp =
+            serde_json::from_slice(&q_out).unwrap_or_else(|e| panic!("decode query: {e}"));
+        assert_eq!(q.rows.len(), 1);
+
+        let n_body = serde_json::to_vec(&GraphNeighborsReq {
+            vault_root: root_str.clone(),
+            center_slug: "2026_12_26".to_owned(),
+            depth: 1,
+            cursor: None,
+            limit: 20,
+        })
+        .unwrap_or_default();
+        let n_out = handle_worker_envelope(&idx, CMD_GRAPH_NEIGHBORS, &n_body)
+            .unwrap_or_else(|e| panic!("neighbors: {e:?}"));
+        let n: GraphNeighborsResp =
+            serde_json::from_slice(&n_out).unwrap_or_else(|e| panic!("decode neighbors: {e}"));
+        assert!(n.nodes.len() >= 2);
+
+        let reindex_body = serde_json::to_vec(&GraphReindexPathReq {
+            vault_root: root_str,
+            rel_path: "pages/Alpha.md".to_owned(),
+            expected_blake3: [0u8; 32],
+        })
+        .unwrap_or_default();
+        let reindex_out = handle_worker_envelope(&idx, CMD_GRAPH_REINDEX_PATH, &reindex_body)
+            .unwrap_or_else(|e| panic!("reindex: {e:?}"));
+        let reindex: GraphReindexPathResp =
+            serde_json::from_slice(&reindex_out).unwrap_or_else(|e| panic!("decode reindex: {e}"));
+        assert!(!reindex.removed);
+        assert_eq!(reindex.blocks_indexed, 1);
+
+        assert!(handle_worker_envelope(&idx, 0xFFFF, b"{}").is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

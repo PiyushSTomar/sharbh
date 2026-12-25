@@ -9,9 +9,11 @@ use srx_proto::rpc_kind::{
 };
 use srx_proto::{
     CMD_COLLAB_FOLLOW, CMD_COLLAB_JOIN, CMD_COLLAB_LEAVE, CMD_COLLAB_PEER_CURSORS,
-    CMD_COLLAB_VOICE_STATE, CMD_MCP_CALL, CMD_MCP_PROBE, CMD_PING, CMD_SESSION_LIST,
-    CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_WRITE, CMD_SHUTDOWN, CMD_USAGE_SUMMARY,
-    CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_STATUS,
+    CMD_COLLAB_VOICE_STATE, CMD_GRAPH_BACKLINKS, CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST,
+    CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS, CMD_MCP_CALL,
+    CMD_MCP_PROBE, CMD_PING, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE,
+    CMD_SESSION_WRITE, CMD_SHUTDOWN, CMD_USAGE_SUMMARY, CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE,
+    CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_STATUS,
 };
 use std::sync::Arc;
 #[cfg(any(unix, test))]
@@ -28,6 +30,8 @@ const GIT_LANE_PERMITS: u16 = 2;
 const PTY_LANE_PERMITS: u16 = 8;
 /// Concurrent quota and credential-pool status/action operations isolated from `Serial`.
 const QUOTA_LANE_PERMITS: u16 = 4;
+/// Concurrent lazy `srx-index serve` graph RPCs isolated from `Serial`.
+const INDEX_LANE_PERMITS: u16 = 2;
 
 /// The lane that admits one RPC kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +58,8 @@ pub(crate) enum Lane {
     Pty,
     /// Concurrent quota summaries and pool status/actions isolated from `Serial`.
     Quota,
+    /// Lazy `srx-index serve` File Graph RPCs isolated from `Serial`.
+    Index,
 }
 
 impl Lane {
@@ -80,6 +86,13 @@ impl Lane {
             CMD_USAGE_SUMMARY | CMD_QUOTA_SUMMARY | CMD_POOL_STATUS | CMD_POOL_ACTION => {
                 Self::Quota
             }
+            CMD_GRAPH_STATUS
+            | CMD_GRAPH_REINDEX_PATH
+            | CMD_GRAPH_PAGE_LIST
+            | CMD_GRAPH_BACKLINKS
+            | CMD_GRAPH_RESOLVE_REF
+            | CMD_GRAPH_QUERY
+            | CMD_GRAPH_NEIGHBORS => Self::Index,
             _ => Self::Serial,
         }
     }
@@ -95,6 +108,7 @@ pub(crate) struct RpcLanes {
     swarm: Arc<Semaphore>,
     pty: Arc<Semaphore>,
     quota: Arc<Semaphore>,
+    index: Arc<Semaphore>,
 }
 
 impl RpcLanes {
@@ -108,6 +122,7 @@ impl RpcLanes {
             swarm: Arc::new(Semaphore::new(1)),
             pty: Arc::new(Semaphore::new(usize::from(PTY_LANE_PERMITS))),
             quota: Arc::new(Semaphore::new(usize::from(QUOTA_LANE_PERMITS))),
+            index: Arc::new(Semaphore::new(usize::from(INDEX_LANE_PERMITS))),
         }
     }
 
@@ -121,6 +136,7 @@ impl RpcLanes {
             Lane::Swarm => &self.swarm,
             Lane::Pty => &self.pty,
             Lane::Quota => &self.quota,
+            Lane::Index => &self.index,
         }
     }
 
@@ -137,6 +153,7 @@ impl RpcLanes {
             (&self.git, GIT_LANE_PERMITS),
             (&self.pty, PTY_LANE_PERMITS),
             (&self.quota, QUOTA_LANE_PERMITS),
+            (&self.index, INDEX_LANE_PERMITS),
         ];
         let mut held = Vec::with_capacity(lanes.len());
         let _ = tokio::time::timeout(budget, async {
@@ -187,6 +204,14 @@ mod tests {
             (CMD_QUOTA_SUMMARY, Lane::Quota),
             (CMD_POOL_STATUS, Lane::Quota),
             (CMD_POOL_ACTION, Lane::Quota),
+            (CMD_GRAPH_STATUS, Lane::Index),
+            (CMD_GRAPH_REINDEX_PATH, Lane::Index),
+            (CMD_GRAPH_PAGE_LIST, Lane::Index),
+            (CMD_GRAPH_BACKLINKS, Lane::Index),
+            (CMD_GRAPH_RESOLVE_REF, Lane::Index),
+            (CMD_GRAPH_QUERY, Lane::Index),
+            (CMD_GRAPH_NEIGHBORS, Lane::Index),
+            (srx_proto::CMD_OUTLINER_PATCH_FILE, Lane::Serial),
             (srx_proto::CMD_WORKTREE_CREATE, Lane::Serial),
         ];
 

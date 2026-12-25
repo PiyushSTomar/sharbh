@@ -21,6 +21,7 @@ mod ide_cli;
 mod init;
 mod mcp;
 mod mesh;
+mod notes;
 mod open_cli;
 mod opencode_cli;
 mod orca_cli;
@@ -753,6 +754,16 @@ enum HostCommands {
     Import {
         #[command(subcommand)]
         action: Box<ImportAction>,
+    },
+    /// Open or append to the daily File Graph journal (`journals/YYYY_MM_DD.md`).
+    Journal {
+        #[command(subcommand)]
+        action: Box<notes::JournalAction>,
+    },
+    /// Inspect and query a marked File Graph vault via `srxd`.
+    Notes {
+        #[command(subcommand)]
+        action: Box<notes::NotesAction>,
     },
     /// Hidden pure-Rust loopback/fixture probe for `srx verify drill`.
     #[command(hide = true, name = "__drill-probe")]
@@ -2449,6 +2460,14 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     Ok(ExitCode::SUCCESS)
                 }
             },
+            HostCommands::Journal { action } => {
+                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                notes::cmd_journal(*action, use_json)
+            }
+            HostCommands::Notes { action } => {
+                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                notes::cmd_notes(*action, use_json)
+            }
             HostCommands::DrillProbe(args) => drill::run_drill_probe(*args),
         },
     }

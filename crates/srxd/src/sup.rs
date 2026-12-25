@@ -54,6 +54,9 @@ pub const WORKER_ID_MESH_NET: WorkerId =
 /// Deterministic `WorkerId` for disposable `srx-wasm` PTC workers (`design/ptc.md`).
 pub const WORKER_ID_WASM_PTC: WorkerId =
     WorkerId(uuid::Uuid::from_bytes(srx_proto::WORKER_ID_WASM_PTC_BYTES));
+/// Deterministic `WorkerId` for the lazy persistent `srx-index serve` graph worker.
+pub const WORKER_ID_INDEX: WorkerId =
+    WorkerId(uuid::Uuid::from_bytes(srx_proto::WORKER_ID_INDEX_BYTES));
 
 /// Maximum OS exit reap timeout in milliseconds after donor preemption `SIGKILL`.
 pub const MESH_PREEMPT_REAP_TIMEOUT_MS: u64 = 500;
