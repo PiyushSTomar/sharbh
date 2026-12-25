@@ -246,6 +246,17 @@ const VER_SURF_GATES: &[GateStep] = &[
     },
     GateStep {
         gate: "VER-SURF-76",
+        label: "srx-tui border morphing across F0-F4 and ASCII clamp",
+        args: &[
+            "test",
+            "-p",
+            "srx-tui",
+            "--lib",
+            "tui_morph_border_types_scale_from_plain_to_rounded_and_double_and_render",
+        ],
+    },
+    GateStep {
+        gate: "VER-SURF-76",
         label: "srx-ui DesktopShell morph slider, pressure, and a11y",
         args: &[
             "test",
