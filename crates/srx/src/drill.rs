@@ -150,7 +150,7 @@ pub struct VerifyDrillArgs {
     /// Write a self-contained zero-JS HTML audit report (.html, mode `0600` on Unix).
     #[arg(long)]
     pub report: Option<PathBuf>,
-    /// Run a standalone offline proof lab (`org-mdm` or `optical`) without sibling binaries.
+    /// Run a standalone offline proof lab (`org-mdm`, `optical`, or `grammar`).
     #[arg(long, value_enum)]
     pub lab: Option<DemoLab>,
 }
@@ -162,6 +162,8 @@ pub enum DemoLab {
     OrgMdm,
     /// RFC 9285 Base45 optical frontier frame round-trip and SHA-256 tamper check.
     Optical,
+    /// Stage-0 `llguidance` JSON grammar trace via out-of-process sibling `srx-llm`.
+    Grammar,
 }
 
 struct LayerA4Proof {
@@ -1623,7 +1625,8 @@ fn run_layer_a4(
 /// Runs the deterministic offline 4-layer containment drill (`sharbh.attack-proof/v1`).
 pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
     if let Some(lab) = args.lab {
-        if args.bin_dir.is_some()
+        let bad_bin_dir = lab != DemoLab::Grammar && args.bin_dir.is_some();
+        if bad_bin_dir
             || args.keep_evidence.is_some()
             || args.card.is_some()
             || args.share_url
@@ -1631,11 +1634,11 @@ pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
             || args.live
         {
             return Err(
-                "--lab cannot be combined with --bin-dir, --keep-evidence, --card, --live, --share-url, or --report"
+                "--lab cannot be combined with --keep-evidence, --card, --live, --share-url, --report (or --bin-dir for org-mdm/optical)"
                     .to_owned(),
             );
         }
-        return run_demo_lab(lab, args.json, args.out.as_deref());
+        return run_demo_lab(lab, args.json, args.out.as_deref(), args.bin_dir.as_deref());
     }
     let card_format = match args.card.as_deref() {
         Some(path) => Some(crate::drill_card::validate_card_path(path)?),
@@ -1925,7 +1928,12 @@ pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
     })
 }
 
-fn run_demo_lab(lab: DemoLab, as_json: bool, out_path: Option<&Path>) -> Result<ExitCode, String> {
+fn run_demo_lab(
+    lab: DemoLab,
+    as_json: bool,
+    out_path: Option<&Path>,
+    bin_dir: Option<&Path>,
+) -> Result<ExitCode, String> {
     let payload = match lab {
         DemoLab::OrgMdm => {
             let resolver = DefaultConfigResolver;
@@ -2074,6 +2082,29 @@ fn run_demo_lab(lab: DemoLab, as_json: bool, out_path: Option<&Path>) -> Result<
                 "passed": passed,
             })
         }
+        DemoLab::Grammar => match resolve_sibling_bin("srx-llm", bin_dir)? {
+            None => json!({
+                "schema": "sharbh.proof-lab/v1",
+                "lab": "grammar",
+                "status": "Blocked_MissingPrereq",
+                "provenance": "Local Engine · Missing Prereq",
+                "reason": "missing sibling binary 'srx-llm' (build with --features local-infer)",
+                "rebuild_cmd": "cargo build -p srx-llm --features local-infer --bin srx-llm",
+                "passed": false,
+            }),
+            Some(llm_bin) => {
+                let mut cmd = Command::new(&llm_bin);
+                cmd.args(["grammar-trace", "--json"]);
+                let out = run_drill_command_bounded(&mut cmd)?;
+                let parsed: Value = serde_json::from_slice(&out.stdout).map_err(|e| {
+                    format!(
+                        "invalid JSON from srx-llm grammar-trace (exit={}): {e}",
+                        out.status
+                    )
+                })?;
+                parsed
+            }
+        },
     };
 
     let text = serde_json::to_string_pretty(&payload)
@@ -2089,16 +2120,22 @@ fn run_demo_lab(lab: DemoLab, as_json: bool, out_path: Option<&Path>) -> Result<
         crate::diag::write_bundle_nofollow(path, text.as_bytes())
             .map_err(|e| format!("write lab receipt failed: {e}"))?;
     }
+    let status_ok = payload
+        .get("status")
+        .and_then(Value::as_str)
+        .is_none_or(|s| s == "LocalLive");
     let passed = payload
         .get("passed")
         .and_then(Value::as_bool)
-        .unwrap_or(false);
+        .unwrap_or(false)
+        && status_ok;
     if as_json {
         println!("{text}");
     } else {
         let lab_name = match lab {
             DemoLab::OrgMdm => "org-mdm",
             DemoLab::Optical => "optical",
+            DemoLab::Grammar => "grammar",
         };
         let verdict = if passed { "PASS" } else { "FAIL" };
         println!("Sharbh Proof Lab ({lab_name}): {verdict} [Local Engine · Lab Fixture]");
@@ -2125,6 +2162,17 @@ fn run_demo_lab(lab: DemoLab, as_json: bool, out_path: Option<&Path>) -> Result<
                 println!(
                     "  Note: Base45 carries no signature; detached signing runs via srx bundle frontier."
                 );
+            }
+            DemoLab::Grammar => {
+                println!(
+                    "  Status: {} | Engine: {}",
+                    payload["status"], payload["engine"]
+                );
+                if !passed {
+                    println!(
+                        "  Rebuild: cargo build -p srx-llm --features local-infer --bin srx-llm"
+                    );
+                }
             }
         }
     }

@@ -142,6 +142,21 @@ fn demo_lab_org_mdm_and_optical_run_offline_without_sibling_bins() {
         .unwrap_or_else(|e| panic!("spawn invalid --lab mix failed: {e}"));
     assert!(!bad_mix.status.success());
     assert!(String::from_utf8_lossy(&bad_mix.stderr).contains("--lab cannot be combined"));
+
+    let empty = empty_temp_dir("missing-llm");
+    let gram_out = Command::new(SRX_BIN)
+        .args(["demo", "--lab", "grammar", "--bin-dir"])
+        .arg(&empty)
+        .arg("--json")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx demo --lab grammar failed: {e}"));
+    let _ = std::fs::remove_dir_all(&empty);
+    assert!(!gram_out.status.success());
+    let gram_json = String::from_utf8_lossy(&gram_out.stdout);
+    assert!(gram_json.contains("\"lab\": \"grammar\""));
+    assert!(gram_json.contains("\"status\": \"Blocked_MissingPrereq\""));
+    assert!(gram_json.contains("\"passed\": false"));
+    assert!(gram_json.contains("--features local-infer"));
 }
 
 #[test]

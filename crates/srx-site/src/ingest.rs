@@ -277,6 +277,7 @@ pub struct SiteData {
     pub six_framework_tool_count: usize,
     pub scenarios: Vec<GameScenario>,
     pub contain_catalog: ContainCatalog,
+    pub grammar_traces: GrammarTraceCatalog,
     pub principles_docs: Vec<DocPage>,
     pub specs_docs: Vec<DocPage>,
     pub adr_docs: Vec<DocPage>,
@@ -498,6 +499,7 @@ pub fn ingest_repo(
 
     let scenarios = load_scenarios(root)?;
     let contain_catalog = load_contain_catalog(root)?;
+    let grammar_traces = load_grammar_traces(root)?;
     let principles_docs = scan_dir_md_docs(root, "principles", false, false)?;
     let specs_docs = scan_dir_md_docs(root, "specs", true, false)?;
     let adr_docs = scan_dir_md_docs(root, "adr", false, true)?;
@@ -545,6 +547,7 @@ pub fn ingest_repo(
         six_framework_tool_count,
         scenarios,
         contain_catalog,
+        grammar_traces,
         principles_docs,
         specs_docs,
         adr_docs,
@@ -2079,6 +2082,86 @@ fn parse_contain_step(val: &JsonValue, ctx: &str) -> Result<ContainStep, SiteErr
         resource_id,
         expected_verdict_label: parse_verdict_label(val, ctx)?,
         expected_policy_ids: parse_policy_ids(val, ctx)?,
+    })
+}
+
+#[derive(Debug, Clone)]
+pub struct GrammarTraceCase {
+    pub id: String,
+    pub title: String,
+    pub summary: String,
+    pub input: String,
+    pub expected_accepted: bool,
+    pub expected_accepted_bytes: usize,
+    pub verdict_label: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct GrammarTraceCatalog {
+    pub schema: String,
+    pub disclaimer: String,
+    pub json_schema: String,
+    pub whitespace_pattern: String,
+    pub cases: Vec<GrammarTraceCase>,
+}
+
+pub fn load_grammar_traces(root: &Path) -> Result<GrammarTraceCatalog, SiteError> {
+    let yaml_path = root.join("scenarios/grammar.yaml");
+    let raw = read_regular_utf8_capped(&yaml_path, MAX_SITE_TEXT_FILE_BYTES)?;
+    let val = srx_track::yaml::parse_yaml(&raw)
+        .map_err(|e| SiteError::InvalidManifest(format!("scenarios/grammar.yaml: {e}")))?;
+    let schema = req_contain_str(&val, "schema", "scenarios/grammar.yaml")?;
+    if schema != "sharbh.grammar-traces/v1" {
+        return Err(SiteError::InvalidManifest(format!(
+            "scenarios/grammar.yaml: unsupported schema '{schema}'."
+        )));
+    }
+    let disclaimer = req_contain_str(&val, "disclaimer", "scenarios/grammar.yaml")?;
+    let json_schema = req_contain_str(&val, "json_schema", "scenarios/grammar.yaml")?;
+    let whitespace_pattern = req_contain_str(&val, "whitespace_pattern", "scenarios/grammar.yaml")?;
+    let raw_cases = val.get("cases").and_then(|v| v.as_array()).ok_or_else(|| {
+        SiteError::InvalidManifest("scenarios/grammar.yaml: missing 'cases' array.".to_owned())
+    })?;
+    if raw_cases.len() < 3 {
+        return Err(SiteError::InvalidManifest(
+            "scenarios/grammar.yaml: expected at least 3 trace cases.".to_owned(),
+        ));
+    }
+    let mut cases = Vec::with_capacity(raw_cases.len());
+    for (idx, item) in raw_cases.iter().enumerate() {
+        let ctx = format!("scenarios/grammar.yaml cases[{idx}]");
+        let expected_accepted = match item.get("expected_accepted") {
+            Some(JsonValue::Bool(b)) => *b,
+            _ => {
+                return Err(SiteError::InvalidManifest(format!(
+                    "{ctx}: missing expected_accepted."
+                )));
+            }
+        };
+        let expected_accepted_bytes = match item.get("expected_accepted_bytes") {
+            Some(JsonValue::Int(n)) if *n >= 0 => *n as usize,
+            _ => {
+                return Err(SiteError::InvalidManifest(format!(
+                    "{ctx}: missing expected_accepted_bytes."
+                )));
+            }
+        };
+        cases.push(GrammarTraceCase {
+            id: req_contain_str(item, "id", &ctx)?,
+            title: req_contain_str(item, "title", &ctx)?,
+            summary: req_contain_str(item, "summary", &ctx)?,
+            input: req_contain_str(item, "input", &ctx)?,
+            expected_accepted,
+            expected_accepted_bytes,
+            verdict_label: req_contain_str(item, "verdict_label", &ctx)?,
+        });
+    }
+    Ok(GrammarTraceCatalog {
+        schema,
+        disclaimer,
+        json_schema,
+        whitespace_pattern,
+        cases,
     })
 }
 

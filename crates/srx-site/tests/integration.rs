@@ -4293,6 +4293,10 @@ fn island_studio_airlock_pins_content_addressed_sri_and_blocks_tampering() {
     assert!(studio_html.contains("id=\"opt-tamper\""));
     assert!(studio_html.contains("id=\"opt-decode\""));
     assert!(studio_html.contains("No Fake Browser LLM"));
+    assert!(studio_html.contains("Case 1: Valid Tool Call Accepted"));
+    assert!(studio_html.contains("Case 2: Malformed JSON Key Rejected at Byte 1"));
+    assert!(studio_html.contains("Case 3: Unbounded Whitespace Capped at 20 Chars"));
+    assert!(studio_html.contains("srx demo --lab grammar"));
     assert!(!studio_html.to_ascii_lowercase().contains("<noscript"));
 
     let headers =

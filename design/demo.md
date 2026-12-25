@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-25
 * **Version:** `0.0.1`
-* **Status:** Active (Phases 3-6 merged; Phases 7-9 in progress)
+* **Status:** Implemented (Phases 3-9 merged)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -262,5 +262,5 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 
 ### Phase 9 — Grammar Traces, `srx-llm grammar-trace`, and Trika Links
 
-17. [ ] Add `scenarios/grammar.yaml`, CI parity tests, and `srx-llm grammar-trace` invoked out-of-process by `srx demo --lab grammar`.
-18. [ ] Add thin `90/10` footer links to `https://sharbh.dev/learn/studio/` in `shulni.dev` and `prangri.dev` after live deploy.
+17. [x] Add `scenarios/grammar.yaml`, CI parity tests, and `srx-llm grammar-trace` invoked out-of-process by `srx demo --lab grammar`.
+18. [x] Add thin `90/10` footer links to `https://sharbh.dev/learn/studio/` in `shulni.dev` and `prangri.dev` after live deploy.
