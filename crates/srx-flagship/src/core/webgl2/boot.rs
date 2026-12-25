@@ -209,7 +209,7 @@ function stepFrame(ts){{
   raf=requestAnimationFrame(stepFrame);
 }}
 function gridCell(ev){{
-  const r=cv.getBoundingClientRect(),n=8;
+  const r=cv.getBoundingClientRect(),n=+(sc.dataset.grid||8);
   const x=(ev.clientX-r.left)/Math.max(1,r.width),y=(ev.clientY-r.top)/Math.max(1,r.height);
   const pad=0.14;if(x<pad||x>1-pad||y<pad||y>1-pad)return null;
   const c=Math.floor((x-pad)/(1-2*pad)*n),rw=Math.floor((y-pad)/(1-2*pad)*n);

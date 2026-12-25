@@ -139,6 +139,7 @@ mod tests {
         assert!(!boot.contains("new Function"));
         assert!(boot.contains("querySelector('script[data-game-id][data-wasm]')"));
         assert!(boot.contains("EXT_color_buffer_float"));
+        assert!(boot.contains("dataset.grid"));
         assert!(boot.contains("webglcontextlost"));
         assert!(boot.contains("RGBM RGBA8"));
         assert!(boot.len() < 24_576);
