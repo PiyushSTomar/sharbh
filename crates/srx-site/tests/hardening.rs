@@ -83,6 +83,7 @@ fn build_site_refuses_root_repo_bidi_and_symlink_out_dir() {
             attack_proof: None,
             arcade_dir: None,
             island_dir: None,
+            flagship_dir: None,
             pitch_media_dir: None,
             fonts_dir: None,
         };

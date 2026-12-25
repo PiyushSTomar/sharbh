@@ -10,6 +10,7 @@ use std::path::Path;
 pub const SITE_CSS: &str = include_str!("../assets/tokens.css");
 pub const NX_CSS: &str = include_str!("../assets/nx.css");
 pub const ARCADE_CSS: &str = include_str!("../assets/arcade.css");
+pub const FLAGSHIP_CSS: &str = include_str!("../assets/flagship.css");
 pub const PITCH_CSS: &str = include_str!("../assets/pitch.css");
 /// Hard raw byte ceiling per Cloudflare Pages pitch media file (`8 MiB`).
 pub const MAX_PITCH_MEDIA_FILE_BYTES: u64 = 8 * 1024 * 1024;
@@ -28,6 +29,70 @@ pub struct IslandAssets {
     pub boot_sri: String,
     pub wasm_gzip_bytes: usize,
     pub boot_js_gzip_bytes: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct FlagshipAssets {
+    pub wasm_rel: String,
+    pub boot_rel: String,
+    pub wasm_sri: String,
+    pub boot_sri: String,
+    pub wasm_gzip_bytes: usize,
+    pub boot_js_gzip_bytes: usize,
+}
+
+pub fn stage_flagship_assets(
+    flagship_dir: &Path,
+    out_dir: &Path,
+) -> Result<FlagshipAssets, SiteError> {
+    let wasm_src = flagship_dir.join("srx_flagship.wasm");
+    let boot_src = flagship_dir.join("boot.js");
+    if !wasm_src.is_file() || !boot_src.is_file() {
+        return Err(SiteError::InvalidManifest(format!(
+            "Flagship dir '{}' must contain srx_flagship.wasm and boot.js.",
+            flagship_dir.display()
+        )));
+    }
+    let wasm_bytes = read_regular_bytes_capped(&wasm_src, MAX_SITE_BINARY_FILE_BYTES)?;
+    let boot_bytes = read_regular_bytes_capped(&boot_src, MAX_SITE_BINARY_FILE_BYTES)?;
+    let wasm_gz = crate::verify::deterministic_gzip_len(&wasm_bytes)?;
+    if wasm_gz > crate::verify::FLAGSHIP_WASM_GZIP_HARD_CAP {
+        return Err(SiteError::BudgetExceeded(format!(
+            "srx_flagship.wasm gzip size {wasm_gz} B exceeds {} B cap.",
+            crate::verify::FLAGSHIP_WASM_GZIP_HARD_CAP
+        )));
+    }
+    let boot_gz = crate::verify::deterministic_gzip_len(&boot_bytes)?;
+    if boot_gz > crate::verify::FLAGSHIP_BOOT_JS_GZIP_HARD_CAP {
+        return Err(SiteError::BudgetExceeded(format!(
+            "boot.js gzip size {boot_gz} B exceeds {} B cap.",
+            crate::verify::FLAGSHIP_BOOT_JS_GZIP_HARD_CAP
+        )));
+    }
+    let css_gz = crate::verify::deterministic_gzip_len(FLAGSHIP_CSS.as_bytes())?;
+    if css_gz > crate::verify::FLAGSHIP_CSS_GZIP_HARD_CAP {
+        return Err(SiteError::BudgetExceeded(format!(
+            "flagship.css gzip size {css_gz} B exceeds {} B cap.",
+            crate::verify::FLAGSHIP_CSS_GZIP_HARD_CAP
+        )));
+    }
+    let wasm_h = sha256_hex12(&wasm_bytes);
+    let boot_h = sha256_hex12(&boot_bytes);
+    let wasm_name = format!("{wasm_h}-srx_flagship.wasm");
+    let boot_name = format!("{boot_h}-srx_flagship.js");
+    let dst_dir = out_dir.join("assets/flagship");
+    fs::create_dir_all(&dst_dir)?;
+    fs::write(dst_dir.join(&wasm_name), &wasm_bytes)?;
+    fs::write(dst_dir.join(&boot_name), &boot_bytes)?;
+    fs::write(out_dir.join("assets/flagship.css"), FLAGSHIP_CSS)?;
+    Ok(FlagshipAssets {
+        wasm_rel: format!("flagship/{wasm_name}"),
+        boot_rel: format!("flagship/{boot_name}"),
+        wasm_sri: sha256_sri(&wasm_bytes),
+        boot_sri: sha256_sri(&boot_bytes),
+        wasm_gzip_bytes: wasm_gz,
+        boot_js_gzip_bytes: boot_gz,
+    })
 }
 
 pub fn sha256_hex12(bytes: &[u8]) -> String {
@@ -402,7 +467,12 @@ pub fn prune_unreferenced_brand_assets(out_dir: &Path) -> Result<(), SiteError> 
 
     let mut scan_files = Vec::new();
     collect_html_files(out_dir, &mut scan_files)?;
-    for css_name in ["assets/site.css", "assets/studio.css", "assets/arcade.css"] {
+    for css_name in [
+        "assets/site.css",
+        "assets/studio.css",
+        "assets/arcade.css",
+        "assets/flagship.css",
+    ] {
         let css_path = out_dir.join(css_name);
         if css_path.is_file() {
             scan_files.push(css_path);

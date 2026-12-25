@@ -630,9 +630,110 @@ pub fn render_play_hub(
         href("/contain/"),
         href("/showcase/"),
     );
+    let flagship_callout = format!(
+        "<section class=\"card\" aria-label=\"Tier-2 Flagship Showcase\">\n\
+<div class=\"eyebrow\">{} TIER-2 WEBGL2 PBR &middot; ZERO ASSETS IN GIT</div>\n\
+<h2>Flagship Originals (Runner &amp; Match-3)</h2>\n\
+<p class=\"muted\">Clean-room 60 FPS WebGL2 PBR games with GPU-baked textures, PCF shadows, RGBM fallback, and SHA-256 SRI isolation.</p>\n\
+<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a></p>\n\
+</section>\n",
+        icon("zap"),
+        href("/learn/play/metro/"),
+        icon("arrow-right"),
+        href("/learn/play/vault/"),
+        icon("arrow-right"),
+    );
     format!(
-        "{}{studio_callout}",
+        "{}{studio_callout}{flagship_callout}",
         render_games_arcade(scenarios, href, games_base, &prefix)
+    )
+}
+
+pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: bool) -> String {
+    let (title, lead, genre_tag, start_lbl, controls_note, ma_l, mb_l, alt_slug, alt_lbl) = if slug
+        == "vault"
+    {
+        (
+            "Obsidian Vault",
+            "Refractive crystal Match-3 with containment seals, taint blockers, and full special combo chains.",
+            "Match-3 (8x8)",
+            "Ignite Vault",
+            "Drag or tap two adjacent gems. Clear seals and hit the vault score target.",
+            "Moves",
+            "Seals",
+            "metro",
+            "Switch to Metro Rail",
+        )
+    } else {
+        (
+            "Metro Rail",
+            "Rain-soaked 3-lane Endless Runner with 12-bone exo-courier rig, Verlet scarf, hoverboard, and magnet.",
+            "Endless Runner",
+            "Ignite Metro",
+            "Arrows/WASD or swipe lanes. Space jumps, Down rolls, B deploys Hoverboard.",
+            "Dist",
+            "Orbs",
+            "vault",
+            "Switch to Obsidian Vault",
+        )
+    };
+    let pills = if enabled {
+        "<span class=\"status-pill status-pill--accent\">WebGL2 PBR WASM</span> <span class=\"status-pill status-pill--info\">SHA-256 SRI</span>"
+    } else {
+        "<span class=\"status-pill status-pill--accent\">0 B JS Preview</span> <span class=\"status-pill status-pill--info\">Build with --flagship-dir</span>"
+    };
+    let body = if enabled {
+        format!(
+            "<div id=\"fs-root\" class=\"fs-root\">\n\
+<section class=\"fs-stage\" aria-label=\"{title} Flagship Stage\">\n\
+<div class=\"fs-canvas-wrap\"><canvas id=\"fs-canvas\" class=\"fs-canvas\" width=\"960\" height=\"540\"></canvas>\n\
+<div class=\"fs-result fs-result--win\" role=\"status\">STAGE CLEARED &mdash; Next Stage or Copy Share Card</div>\n\
+<div class=\"fs-result fs-result--over\" role=\"status\">RUN ENDED &mdash; Press R or Restart</div></div>\n\
+<div class=\"fs-hud\" aria-live=\"polite\"><div class=\"fs-metrics\">\
+<span>Score <strong id=\"fs-score\">0</strong></span>\
+<span><span id=\"fs-ma-l\">{ma_l}</span> <strong id=\"fs-ma\">0</strong></span>\
+<span><span id=\"fs-mb-l\">{mb_l}</span> <strong id=\"fs-mb\">0</strong></span>\
+</div><span class=\"status-pill status-pill--warn\">Daily Seed (UTC)</span></div>\n\
+<p id=\"fs-status\" class=\"fs-status\" aria-live=\"polite\">{controls_note}</p>\n\
+<div class=\"fs-controls\">\
+<button type=\"button\" id=\"fs-start\" class=\"btn btn-primary\">{start_lbl}</button>\
+<button type=\"button\" id=\"fs-mute\" class=\"btn\" aria-pressed=\"false\">Mute (M)</button>\
+<button type=\"button\" id=\"fs-cvd\" class=\"btn\" aria-pressed=\"false\">CVD-Safe</button>\
+<button type=\"button\" id=\"fs-restart\" class=\"btn\">Restart (R)</button>\
+<button type=\"button\" id=\"fs-next\" class=\"btn\">Next Stage</button>\
+<button type=\"button\" id=\"fs-share\" class=\"btn\">Copy Share Card</button>\
+</div></section>\n\
+<details class=\"fs-drawer\"><summary>Under the Hood &mdash; Live WebGL2 PBR Telemetry</summary>\n\
+<dl class=\"fs-telemetry\">\
+<div><dt>Instanced Draws</dt><dd id=\"fs-tel-draws\">&mdash;</dd></div>\
+<div><dt>Startup Bake</dt><dd id=\"fs-tel-bake\">&mdash;</dd></div>\
+<div><dt>Frame p90</dt><dd id=\"fs-tel-p90\">&mdash;</dd></div>\
+<div><dt>Active DPR</dt><dd id=\"fs-tel-dpr\">&mdash;</dd></div>\
+<div><dt>Shadow Map</dt><dd id=\"fs-tel-sh\">&mdash;</dd></div>\
+<div><dt>HDR Format</dt><dd id=\"fs-tel-fmt\">&mdash;</dd></div>\
+</dl>\n\
+<p class=\"muted\">Pure-Rust zero-dependency <code>srx-flagship</code> engine (<code>Apache-2.0</code>). Source: <a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">SharbhDev/sharbh</a>.</p>\n\
+</details></div>\n"
+        )
+    } else {
+        format!(
+            "<section class=\"card\"><p>{controls_note}</p><p class=\"muted\">Static zero-JS preview mode. Pass <code>--flagship-dir target/flagship</code> to <code>srx-site build</code> to enable the airlocked WebGL2 PBR runtime.</p></section>\n"
+        )
+    };
+    format!(
+        "<p class=\"breadcrumb\"><a href=\"{}\">Home</a> / <a href=\"{}\">Drills</a> / {title}</p>\n\
+<div class=\"eyebrow\">{} TIER-2 FLAGSHIP &middot; {genre_tag}</div>\n\
+<h1>{title}</h1>\n\
+<p class=\"lead\">{lead}</p>\n\
+<div class=\"game-meta\">{pills}</div>\n\
+{body}\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">All Drills</a> <a class=\"btn\" href=\"{}\">{alt_lbl} {}</a></p>\n",
+        href("/"),
+        href("/learn/play/"),
+        icon("zap"),
+        href("/learn/play/"),
+        href(&format!("/learn/play/{alt_slug}/")),
+        icon("arrow-right"),
     )
 }
 

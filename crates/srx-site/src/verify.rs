@@ -16,6 +16,9 @@ pub const ARCADE_WASM_GZIP_HARD_CAP: usize = 512_000;
 pub const ARCADE_BOOT_JS_GZIP_HARD_CAP: usize = 4_096;
 pub const ISLAND_WASM_GZIP_HARD_CAP: usize = 122_880;
 pub const ISLAND_BOOT_JS_GZIP_HARD_CAP: usize = 4_096;
+pub const FLAGSHIP_WASM_GZIP_HARD_CAP: usize = 512_000;
+pub const FLAGSHIP_BOOT_JS_GZIP_HARD_CAP: usize = 12_288;
+pub const FLAGSHIP_CSS_GZIP_HARD_CAP: usize = 16_384;
 pub const REPLAY_JS_GZIP_HARD_CAP: usize = 8_192;
 pub const GH_PAGES_MAX_BYTES: u64 = 25 * 1024 * 1024;
 pub const GH_PAGES_FULL_MAX_BYTES: u64 = 48 * 1024 * 1024;
@@ -30,6 +33,8 @@ pub struct VerifyStats {
     pub arcade_wasm_file_count: usize,
     pub arcade_wasm_gzip_bytes: usize,
     pub arcade_boot_js_gzip_bytes: usize,
+    pub flagship_js_file_count: usize,
+    pub flagship_wasm_file_count: usize,
     pub tools_page_gzip_bytes: usize,
     pub total_bytes: u64,
     pub broken_link_count: usize,
@@ -97,6 +102,31 @@ pub fn verify_site_full(
     replay_enabled: bool,
     island_enabled: bool,
 ) -> Result<VerifyStats, SiteError> {
+    verify_site_all(
+        repo_root,
+        out_dir,
+        target,
+        mode,
+        base_path,
+        arcade_enabled,
+        replay_enabled,
+        island_enabled,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn verify_site_all(
+    repo_root: &Path,
+    out_dir: &Path,
+    target: SiteTarget,
+    mode: BuildMode,
+    base_path: &str,
+    arcade_enabled: bool,
+    replay_enabled: bool,
+    island_enabled: bool,
+    flagship_enabled: bool,
+) -> Result<VerifyStats, SiteError> {
     let repo_js = count_repo_js_files(repo_root)?;
     if repo_js > 0 {
         return Err(SiteError::SecurityViolation(format!(
@@ -114,6 +144,8 @@ pub fn verify_site_full(
         replay_js,
         island_js_rels,
         island_wasm_rels,
+        flagship_js_rels,
+        flagship_wasm_rels,
         font_bytes,
         total_bytes,
         html_files,
@@ -207,6 +239,63 @@ pub fn verify_site_full(
         expected_island_wasm_sri = Some(sha256_sri(&wasm_bytes));
     }
 
+    let allow_flagship = target == SiteTarget::Website && flagship_enabled;
+    if !allow_flagship && (!flagship_js_rels.is_empty() || !flagship_wasm_rels.is_empty()) {
+        return Err(SiteError::SecurityViolation(format!(
+            "Target '{}' must not contain flagship assets (found {} .js, {} .wasm).",
+            target.as_str(),
+            flagship_js_rels.len(),
+            flagship_wasm_rels.len()
+        )));
+    }
+    let mut expected_flagship_boot_rel: Option<String> = None;
+    let mut expected_flagship_boot_sri: Option<String> = None;
+    let mut expected_flagship_wasm_rel: Option<String> = None;
+    let mut expected_flagship_wasm_sri: Option<String> = None;
+    if allow_flagship {
+        if flagship_js_rels.len() != 1 || flagship_wasm_rels.len() != 1 {
+            return Err(SiteError::SecurityViolation(format!(
+                "Flagship requires exactly 1 .js and 1 .wasm under assets/flagship/, found {} and {}.",
+                flagship_js_rels.len(),
+                flagship_wasm_rels.len()
+            )));
+        }
+        let boot_rel = &flagship_js_rels[0];
+        let wasm_rel = &flagship_wasm_rels[0];
+        let boot_bytes = fs::read(out_dir.join(boot_rel))?;
+        let wasm_bytes = fs::read(out_dir.join(wasm_rel))?;
+        let boot_name = boot_rel.strip_prefix("assets/flagship/").unwrap_or("");
+        let wasm_name = wasm_rel.strip_prefix("assets/flagship/").unwrap_or("");
+        let boot_h = crate::theme::sha256_hex12(&boot_bytes);
+        let wasm_h = crate::theme::sha256_hex12(&wasm_bytes);
+        if boot_name != format!("{boot_h}-srx_flagship.js") {
+            return Err(SiteError::SecurityViolation(format!(
+                "Flagship boot script '{boot_rel}' hash prefix does not match SHA-256 '{boot_h}'."
+            )));
+        }
+        if wasm_name != format!("{wasm_h}-srx_flagship.wasm") {
+            return Err(SiteError::SecurityViolation(format!(
+                "Flagship WASM '{wasm_rel}' hash prefix does not match SHA-256 '{wasm_h}'."
+            )));
+        }
+        let boot_gz = deterministic_gzip_len(&boot_bytes)?;
+        if boot_gz > FLAGSHIP_BOOT_JS_GZIP_HARD_CAP {
+            return Err(SiteError::BudgetExceeded(format!(
+                "{boot_rel} gzip size {boot_gz} B exceeds {FLAGSHIP_BOOT_JS_GZIP_HARD_CAP} B cap."
+            )));
+        }
+        let wasm_gz = deterministic_gzip_len(&wasm_bytes)?;
+        if wasm_gz > FLAGSHIP_WASM_GZIP_HARD_CAP {
+            return Err(SiteError::BudgetExceeded(format!(
+                "{wasm_rel} gzip size {wasm_gz} B exceeds {FLAGSHIP_WASM_GZIP_HARD_CAP} B cap."
+            )));
+        }
+        expected_flagship_boot_rel = Some(boot_rel.clone());
+        expected_flagship_boot_sri = Some(sha256_sri(&boot_bytes));
+        expected_flagship_wasm_rel = Some(wasm_rel.clone());
+        expected_flagship_wasm_sri = Some(sha256_sri(&wasm_bytes));
+    }
+
     let mut expected_replay_sri: Option<String> = None;
     if allow_replay {
         let replay_path = out_dir.join(crate::replay::REPLAY_JS_REL);
@@ -279,7 +368,13 @@ pub fn verify_site_full(
                 ));
             }
             let headers = fs::read_to_string(&headers_path)?;
-            verify_website_headers(&headers, allow_arcade, allow_replay, allow_island)?;
+            verify_website_headers_all(
+                &headers,
+                allow_arcade,
+                allow_replay,
+                allow_island,
+                allow_flagship,
+            )?;
         }
     }
 
@@ -289,6 +384,7 @@ pub fn verify_site_full(
         "assets/studio.css",
         "assets/pitch.css",
         "assets/arcade.css",
+        "assets/flagship.css",
     ] {
         let css_path = out_dir.join(css_name);
         if css_path.is_file() {
@@ -302,6 +398,14 @@ pub fn verify_site_full(
                 if gz_len > SITE_CSS_GZIP_HARD_CAP {
                     return Err(SiteError::BudgetExceeded(format!(
                         "{css_name} gzip size {gz_len} B exceeds {SITE_CSS_GZIP_HARD_CAP} B cap."
+                    )));
+                }
+            }
+            if css_name == "assets/flagship.css" {
+                let gz_len = deterministic_gzip_len(css.as_bytes())?;
+                if gz_len > FLAGSHIP_CSS_GZIP_HARD_CAP {
+                    return Err(SiteError::BudgetExceeded(format!(
+                        "{css_name} gzip size {gz_len} B exceeds {FLAGSHIP_CSS_GZIP_HARD_CAP} B cap."
                     )));
                 }
             }
@@ -385,6 +489,23 @@ pub fn verify_site_full(
                 expected_island_boot_sri.as_deref(),
                 expected_island_wasm_rel.as_deref(),
                 expected_island_wasm_sri.as_deref(),
+            )?;
+        } else if allow_flagship
+            && (rel_out == "learn/play/metro/index.html"
+                || rel_out == "learn/play/vault/index.html")
+        {
+            if lower.contains("<noscript") {
+                return Err(SiteError::SecurityViolation(format!(
+                    "{rel_out}: forbidden <noscript> tag detected."
+                )));
+            }
+            verify_flagship_script_tag(
+                &rel_out,
+                &html,
+                expected_flagship_boot_rel.as_deref(),
+                expected_flagship_boot_sri.as_deref(),
+                expected_flagship_wasm_rel.as_deref(),
+                expected_flagship_wasm_sri.as_deref(),
             )?;
         } else if lower.contains("<script") {
             return Err(SiteError::SecurityViolation(format!(
@@ -537,14 +658,24 @@ pub fn verify_site_full(
     };
 
     Ok(VerifyStats {
-        js_file_count: repo_js + non_arcade_js + arcade_js + replay_js + island_js_rels.len(),
-        wasm_file_count: non_arcade_wasm + arcade_wasm + island_wasm_rels.len(),
+        js_file_count: repo_js
+            + non_arcade_js
+            + arcade_js
+            + replay_js
+            + island_js_rels.len()
+            + flagship_js_rels.len(),
+        wasm_file_count: non_arcade_wasm
+            + arcade_wasm
+            + island_wasm_rels.len()
+            + flagship_wasm_rels.len(),
         non_arcade_js_file_count: repo_js + non_arcade_js,
         non_arcade_wasm_file_count: non_arcade_wasm,
         arcade_js_file_count: arcade_js,
         arcade_wasm_file_count: arcade_wasm,
         arcade_wasm_gzip_bytes: arcade_wasm_gzip,
         arcade_boot_js_gzip_bytes: arcade_boot_gzip,
+        flagship_js_file_count: flagship_js_rels.len(),
+        flagship_wasm_file_count: flagship_wasm_rels.len(),
         tools_page_gzip_bytes: tools_gzip,
         total_bytes,
         broken_link_count: broken,
@@ -605,11 +736,22 @@ fn is_arcade_route(rel_out: &str) -> bool {
     )
 }
 
+#[cfg(test)]
 fn verify_website_headers(
     headers: &str,
     allow_arcade: bool,
     allow_replay: bool,
     allow_island: bool,
+) -> Result<(), SiteError> {
+    verify_website_headers_all(headers, allow_arcade, allow_replay, allow_island, false)
+}
+
+fn verify_website_headers_all(
+    headers: &str,
+    allow_arcade: bool,
+    allow_replay: bool,
+    allow_island: bool,
+    allow_flagship: bool,
 ) -> Result<(), SiteError> {
     let mut sections: HashMap<String, String> = HashMap::new();
     let mut current_key = String::new();
@@ -725,6 +867,41 @@ fn verify_website_headers(
             "_headers '/assets/islands/*' must detach Cache-Control and set immutable.".to_owned(),
         ));
     }
+    let flagship_cache = sections.get("/assets/flagship/*").ok_or_else(|| {
+        SiteError::SecurityViolation("_headers missing '/assets/flagship/*' section.".to_owned())
+    })?;
+    if !flagship_cache.contains("! Cache-Control") || !flagship_cache.contains("immutable") {
+        return Err(SiteError::SecurityViolation(
+            "_headers '/assets/flagship/*' must detach Cache-Control and set immutable.".to_owned(),
+        ));
+    }
+    if allow_flagship {
+        for pat in ["/learn/play/metro/*", "/learn/play/vault/*"] {
+            let sec = sections.get(pat).ok_or_else(|| {
+                SiteError::SecurityViolation(format!("_headers missing '{pat}' section."))
+            })?;
+            for req in [
+                "! Content-Security-Policy",
+                "default-src 'none'",
+                "script-src 'self' 'wasm-unsafe-eval'",
+                "style-src 'self'",
+                "img-src 'self'",
+                "font-src 'self'",
+                "connect-src 'self'",
+                "worker-src 'none'",
+                "frame-ancestors 'none'",
+                "form-action 'none'",
+                "base-uri 'none'",
+                "object-src 'none'",
+            ] {
+                if !sec.contains(req) {
+                    return Err(SiteError::SecurityViolation(format!(
+                        "_headers '{pat}' missing '{req}'."
+                    )));
+                }
+            }
+        }
+    }
     if allow_replay {
         let rep = sections.get("/contain/replay/*").ok_or_else(|| {
             SiteError::SecurityViolation("_headers missing '/contain/replay/*' section.".to_owned())
@@ -801,6 +978,90 @@ fn verify_website_headers(
         return Err(SiteError::SecurityViolation(
             "_headers must not expose '/learn/studio/*' when island studio is disabled.".to_owned(),
         ));
+    }
+    Ok(())
+}
+
+fn verify_flagship_script_tag(
+    rel_out: &str,
+    html: &str,
+    boot_rel: Option<&str>,
+    boot_sri: Option<&str>,
+    wasm_rel: Option<&str>,
+    wasm_sri: Option<&str>,
+) -> Result<(), SiteError> {
+    let lower = html.to_ascii_lowercase();
+    if lower.matches("<script").count() != 1 {
+        return Err(SiteError::SecurityViolation(format!(
+            "{rel_out}: expected exactly 1 <script> tag."
+        )));
+    }
+    let Some(start) = lower.find("<script") else {
+        return Err(SiteError::SecurityViolation(format!(
+            "{rel_out}: missing <script> tag."
+        )));
+    };
+    let Some(open_end_rel) = html[start..].find('>') else {
+        return Err(SiteError::SecurityViolation(format!(
+            "{rel_out}: unclosed <script> tag."
+        )));
+    };
+    let tag = &html[start..start + open_end_rel + 1];
+    let after = &html[start + open_end_rel + 1..];
+    let Some(close_rel) = after.to_ascii_lowercase().find("</script>") else {
+        return Err(SiteError::SecurityViolation(format!(
+            "{rel_out}: missing </script> tag."
+        )));
+    };
+    if !after[..close_rel].trim().is_empty() {
+        return Err(SiteError::SecurityViolation(format!(
+            "{rel_out}: inline script body is forbidden."
+        )));
+    }
+    for req in ["type=\"module\"", "crossorigin=\"anonymous\""] {
+        if !tag.contains(req) {
+            return Err(SiteError::SecurityViolation(format!(
+                "{rel_out}: flagship script tag missing '{req}'."
+            )));
+        }
+    }
+    let want_gid = if rel_out.contains("/vault/") {
+        "data-game-id=\"2\""
+    } else {
+        "data-game-id=\"1\""
+    };
+    if !tag.contains(want_gid) {
+        return Err(SiteError::SecurityViolation(format!(
+            "{rel_out}: flagship script tag missing '{want_gid}'."
+        )));
+    }
+    if let Some(expected) = boot_rel
+        && !tag.contains(&format!("/{expected}"))
+    {
+        return Err(SiteError::SecurityViolation(format!(
+            "{rel_out}: flagship script src missing '/{expected}'."
+        )));
+    }
+    if let Some(expected) = boot_sri
+        && !tag.contains(&format!("integrity=\"{expected}\""))
+    {
+        return Err(SiteError::SecurityViolation(format!(
+            "{rel_out}: flagship boot SRI mismatch."
+        )));
+    }
+    if let Some(expected) = wasm_rel
+        && !tag.contains(&format!("/{expected}"))
+    {
+        return Err(SiteError::SecurityViolation(format!(
+            "{rel_out}: flagship script missing '/{expected}'."
+        )));
+    }
+    if let Some(expected) = wasm_sri
+        && !tag.contains(&format!("data-wasm-sri=\"{expected}\""))
+    {
+        return Err(SiteError::SecurityViolation(format!(
+            "{rel_out}: flagship WASM SRI mismatch."
+        )));
     }
     Ok(())
 }
@@ -1038,6 +1299,8 @@ struct WalkAcc {
     replay_js: usize,
     island_js_rels: Vec<String>,
     island_wasm_rels: Vec<String>,
+    flagship_js_rels: Vec<String>,
+    flagship_wasm_rels: Vec<String>,
     font_bytes: u64,
     total_bytes: u64,
     html_files: Vec<std::path::PathBuf>,
@@ -1118,6 +1381,7 @@ fn walk_out(root: &Path, dir: &Path, acc: &mut WalkAcc) -> Result<(), SiteError>
                 .replace('\\', "/");
             let in_arcade = rel.starts_with("assets/arcade/");
             let in_islands = rel.starts_with("assets/islands/");
+            let in_flagship = rel.starts_with("assets/flagship/");
             let in_fonts = rel.starts_with("assets/fonts/");
             let is_replay_js = rel == crate::replay::REPLAY_JS_REL;
             if in_fonts {
@@ -1140,6 +1404,8 @@ fn walk_out(root: &Path, dir: &Path, acc: &mut WalkAcc) -> Result<(), SiteError>
                         acc.arcade_js += 1;
                     } else if in_islands && rel.ends_with("-srx_island.js") {
                         acc.island_js_rels.push(rel);
+                    } else if in_flagship && rel.ends_with("-srx_flagship.js") {
+                        acc.flagship_js_rels.push(rel);
                     } else if is_replay_js {
                         acc.replay_js += 1;
                     } else {
@@ -1151,6 +1417,8 @@ fn walk_out(root: &Path, dir: &Path, acc: &mut WalkAcc) -> Result<(), SiteError>
                         acc.arcade_wasm += 1;
                     } else if in_islands && rel.ends_with("-srx_island.wasm") {
                         acc.island_wasm_rels.push(rel);
+                    } else if in_flagship && rel.ends_with("-srx_flagship.wasm") {
+                        acc.flagship_wasm_rels.push(rel);
                     } else {
                         acc.non_arcade_wasm += 1;
                     }
@@ -1693,7 +1961,7 @@ mod tests {
         let missing_islands = "/*\n  script-src 'none'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'none'; media-src 'self'\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n";
         assert!(verify_website_headers(missing_islands, false, false, false).is_err());
 
-        let valid = "/*\n  script-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'none'; font-src 'self'; media-src 'self'\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
+        let valid = "/*\n  script-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'none'; font-src 'self'; media-src 'self'\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
         assert!(verify_website_headers(valid, false, false, false).is_ok());
         assert!(verify_website_headers(valid, false, true, false).is_err());
         assert!(verify_website_headers(valid, false, false, true).is_err());

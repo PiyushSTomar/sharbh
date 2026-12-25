@@ -415,6 +415,9 @@ pub fn build_site_with_replay(
     if let Some(ref p) = opts.island_dir {
         crate::cli::validate_cli_path("--island-dir", p)?;
     }
+    if let Some(ref p) = opts.flagship_dir {
+        crate::cli::validate_cli_path("--flagship-dir", p)?;
+    }
     if let Some(ref p) = opts.pitch_media_dir {
         crate::cli::validate_cli_path("--pitch-media-dir", p)?;
     }
@@ -460,12 +463,23 @@ pub fn build_site_with_replay(
     } else {
         None
     };
+    let flagship_assets = if opts.target == crate::cli::SiteTarget::Website
+        && let Some(flagship_dir) = opts.flagship_dir.as_deref()
+    {
+        Some(crate::theme::stage_flagship_assets(
+            flagship_dir,
+            &opts.out,
+        )?)
+    } else {
+        None
+    };
     let asset_versions = compute_asset_versions(&opts.out.join("assets"))?;
     let resolver = UrlResolver::new(&opts.origin, &opts.base_path)
         .with_asset_versions(asset_versions)
         .with_arcade_integrity(arcade_integrity.clone())
         .with_replay_sri(replay_sri.clone())
-        .with_island_assets(island_assets.clone());
+        .with_island_assets(island_assets.clone())
+        .with_flagship_assets(flagship_assets.clone());
     let git_sha = resolve_git_sha(&opts.repo);
     let route_count = emit_site(
         &data,
@@ -476,7 +490,7 @@ pub fn build_site_with_replay(
         &opts.out,
     )?;
     prune_unreferenced_brand_assets(&opts.out)?;
-    let stats = crate::verify::verify_site_full(
+    let stats = crate::verify::verify_site_all(
         &opts.repo,
         &opts.out,
         opts.target,
@@ -485,6 +499,7 @@ pub fn build_site_with_replay(
         arcade_integrity.is_some(),
         replay_sri.is_some(),
         island_assets.is_some(),
+        flagship_assets.is_some(),
     )?;
 
     let scenario_round_count: usize = data.scenarios.iter().map(|s| s.rounds.len()).sum();
@@ -515,6 +530,10 @@ pub fn build_site_with_replay(
         arcade_boot_js_gzip_bytes: stats.arcade_boot_js_gzip_bytes,
         island_wasm_gzip_bytes: island_assets.as_ref().map(|a| a.wasm_gzip_bytes),
         island_boot_js_gzip_bytes: island_assets.as_ref().map(|a| a.boot_js_gzip_bytes),
+        flagship_js_file_count: stats.flagship_js_file_count,
+        flagship_wasm_file_count: stats.flagship_wasm_file_count,
+        flagship_wasm_gzip_bytes: flagship_assets.as_ref().map(|a| a.wasm_gzip_bytes),
+        flagship_boot_js_gzip_bytes: flagship_assets.as_ref().map(|a| a.boot_js_gzip_bytes),
         tools_page_gzip_bytes: stats.tools_page_gzip_bytes,
         total_bytes: stats.total_bytes,
         release_manifest_sha256: data.release_manifest.map(|m| m.manifest_sha256),
@@ -608,6 +627,7 @@ pub fn check_site_with_replay(
             attack_proof: opts.attack_proof.clone(),
             arcade_dir: opts.arcade_dir.clone(),
             island_dir: opts.island_dir.clone(),
+            flagship_dir: opts.flagship_dir.clone(),
             pitch_media_dir: opts.pitch_media_dir.clone(),
             fonts_dir: opts.fonts_dir.clone(),
         };

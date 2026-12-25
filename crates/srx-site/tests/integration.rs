@@ -59,6 +59,7 @@ fn live_repo_dual_target_check_passes() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -91,6 +92,7 @@ fn opencode_parity_website_routes_and_schemas_stay_zero_js() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -185,6 +187,7 @@ fn t3code_parity_website_routes_and_schema_stay_zero_js() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -257,6 +260,7 @@ fn website_build_is_deterministic_bit_for_bit() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -273,6 +277,7 @@ fn website_build_is_deterministic_bit_for_bit() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -349,6 +354,7 @@ fn release_manifest_activates_downloads_page() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -398,6 +404,7 @@ fn gh_pages_404_uses_rooted_base_path_assets() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -428,6 +435,7 @@ fn drill_score_banner_follows_round_cards_in_dom() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -482,6 +490,7 @@ fn both_targets_render_full_docs_games_and_obsidian_theme() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -499,6 +508,7 @@ fn both_targets_render_full_docs_games_and_obsidian_theme() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -589,6 +599,7 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -606,6 +617,7 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -920,6 +932,7 @@ fn full_mode_emits_handbooks_dossiers_llms_full_and_rss() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -937,6 +950,7 @@ fn full_mode_emits_handbooks_dossiers_llms_full_and_rss() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -954,6 +968,7 @@ fn full_mode_emits_handbooks_dossiers_llms_full_and_rss() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1219,6 +1234,7 @@ fn regression_security_chips_emails_and_intern_score_order() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1265,6 +1281,7 @@ fn arcade_airlock_allows_only_cedar_and_rejects_tampering() {
         attack_proof: None,
         arcade_dir: Some(stage.clone()),
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1381,6 +1398,7 @@ fn arcade_airlock_allows_only_cedar_and_rejects_tampering() {
         attack_proof: None,
         arcade_dir: Some(stage.clone()),
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1518,6 +1536,7 @@ fn learn_play_hub_links_trinity_arcades() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1598,6 +1617,7 @@ fn dual_targets_emit_gtm_guide_page() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1621,6 +1641,7 @@ fn dual_targets_emit_gtm_guide_page() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1649,6 +1670,7 @@ fn tool_pages_and_explorer_surface_six_framework_badges_and_gtm_callout() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1700,6 +1722,7 @@ fn tool_pages_and_explorer_surface_six_framework_badges_and_gtm_callout() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1746,6 +1769,7 @@ fn dual_targets_emit_business_guide_page() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1773,6 +1797,7 @@ fn dual_targets_emit_business_guide_page() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1805,6 +1830,7 @@ fn dual_targets_emit_platforms_guide_page() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1835,6 +1861,7 @@ fn dual_targets_emit_platforms_guide_page() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1898,6 +1925,7 @@ fn dual_targets_emit_extended_design_spec_guides() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1933,6 +1961,7 @@ fn dual_targets_emit_extended_design_spec_guides() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -1973,6 +2002,7 @@ fn dual_targets_surface_wallpapers_appropriately() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2025,6 +2055,7 @@ fn dual_targets_surface_wallpapers_appropriately() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2053,6 +2084,7 @@ fn bench_receipt_activates_benchmarks_and_labs_routes() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2092,6 +2124,7 @@ fn bench_receipt_activates_benchmarks_and_labs_routes() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2139,6 +2172,7 @@ fn attack_proof_renders_benchmarks_and_proof_guide() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2173,6 +2207,7 @@ fn attack_proof_renders_benchmarks_and_proof_guide() {
         attack_proof: Some(proof_path),
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2256,6 +2291,7 @@ fn dual_targets_emit_remaining_design_spec_guides() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2291,6 +2327,7 @@ fn dual_targets_emit_remaining_design_spec_guides() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2363,6 +2400,7 @@ fn dual_targets_emit_latest_five_design_guides() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2398,6 +2436,7 @@ fn dual_targets_emit_latest_five_design_guides() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2437,6 +2476,7 @@ fn website_headers_and_pitch_media_staging_guards() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2469,6 +2509,7 @@ fn website_headers_and_pitch_media_staging_guards() {
             attack_proof: None,
             arcade_dir: None,
             island_dir: None,
+            flagship_dir: None,
             pitch_media_dir: Some(bad_pptx_dir.clone()),
             fonts_dir: None,
         })
@@ -2495,6 +2536,7 @@ fn website_headers_and_pitch_media_staging_guards() {
             attack_proof: None,
             arcade_dir: None,
             island_dir: None,
+            flagship_dir: None,
             pitch_media_dir: Some(bad_name_dir.clone()),
             fonts_dir: None,
         })
@@ -2522,6 +2564,7 @@ fn website_headers_and_pitch_media_staging_guards() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: Some(good_dir.clone()),
         fonts_dir: None,
     })
@@ -2569,6 +2612,7 @@ fn search_directory_covers_all_corpora_with_zero_js_and_fits_gzip_cap() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2586,6 +2630,7 @@ fn search_directory_covers_all_corpora_with_zero_js_and_fits_gzip_cap() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2658,6 +2703,7 @@ fn dual_targets_emit_morph_and_voice_guides_and_deduplicate_icons() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2705,6 +2751,7 @@ fn dual_targets_emit_morph_and_voice_guides_and_deduplicate_icons() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2780,6 +2827,7 @@ fn dual_targets_emit_proof_showcase_testing_and_faq_guides() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2841,6 +2889,7 @@ fn dual_targets_emit_proof_showcase_testing_and_faq_guides() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -2920,6 +2969,7 @@ fn contain_routes_and_yaml_json_parity() {
             attack_proof: None,
             arcade_dir: None,
             island_dir: None,
+            flagship_dir: None,
             pitch_media_dir: None,
             fonts_dir: None,
         })
@@ -3094,6 +3144,7 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -3153,6 +3204,7 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -3218,6 +3270,7 @@ fn dual_targets_emit_brand_guide_and_dedicated_foundational_eyebrows() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -3250,6 +3303,7 @@ fn dual_targets_emit_brand_guide_and_dedicated_foundational_eyebrows() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -3286,6 +3340,7 @@ fn website_emits_orca_and_vscode_migration_guides_with_links_and_llms_txt() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -3349,6 +3404,7 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -3536,6 +3592,7 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -3581,6 +3638,7 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -3627,6 +3685,7 @@ fn contain_replay_opt_in_csp_sri_and_zero_js_isolation() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -3658,6 +3717,7 @@ fn contain_replay_opt_in_csp_sri_and_zero_js_isolation() {
             attack_proof: None,
             arcade_dir: None,
             island_dir: None,
+            flagship_dir: None,
             pitch_media_dir: None,
             fonts_dir: None,
         },
@@ -3685,6 +3745,7 @@ fn contain_replay_opt_in_csp_sri_and_zero_js_isolation() {
             attack_proof: None,
             arcade_dir: None,
             island_dir: None,
+            flagship_dir: None,
             pitch_media_dir: None,
             fonts_dir: None,
         },
@@ -3774,6 +3835,7 @@ fn standardized_nx_components_render_zero_js_on_both_targets() {
             attack_proof: None,
             arcade_dir: None,
             island_dir: None,
+            flagship_dir: None,
             pitch_media_dir: None,
             fonts_dir: None,
         })
@@ -3871,6 +3933,7 @@ fn dual_targets_emit_all_specs_adrs_features_and_principles() {
             attack_proof: None,
             arcade_dir: None,
             island_dir: None,
+            flagship_dir: None,
             pitch_media_dir: None,
             fonts_dir: None,
         })
@@ -4011,6 +4074,7 @@ fn ide_parity_page_builds_cleanly_for_both_targets() {
             attack_proof: None,
             arcade_dir: None,
             island_dir: None,
+            flagship_dir: None,
             pitch_media_dir: None,
             fonts_dir: None,
         })
@@ -4108,6 +4172,7 @@ fn antigravity_parity_pages_and_schemas_build_zero_js() {
             attack_proof: None,
             arcade_dir: None,
             island_dir: None,
+            flagship_dir: None,
             pitch_media_dir: None,
             fonts_dir: None,
         })
@@ -4186,6 +4251,7 @@ fn island_studio_airlock_pins_content_addressed_sri_and_blocks_tampering() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: Some(stage.clone()),
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -4257,6 +4323,7 @@ fn island_studio_airlock_pins_content_addressed_sri_and_blocks_tampering() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: Some(stage.clone()),
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -4439,6 +4506,7 @@ fn wave3_webfonts_woff1_csp_and_live_specimen_verify_cleanly() {
             attack_proof: None,
             arcade_dir: None,
             island_dir: None,
+            flagship_dir: None,
             pitch_media_dir: None,
             fonts_dir: Some(fonts_dir.clone()),
         })
@@ -4503,6 +4571,7 @@ fn sublime_editor_routes_redirect_and_drill_verify_cleanly() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -4555,6 +4624,7 @@ fn sublime_editor_routes_redirect_and_drill_verify_cleanly() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -4602,6 +4672,7 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -4720,6 +4791,7 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
             attack_proof: None,
             arcade_dir: None,
             island_dir: Some(stage.clone()),
+            flagship_dir: None,
             pitch_media_dir: None,
             fonts_dir: None,
         },
@@ -4790,6 +4862,7 @@ fn website_emits_zed_migration_hub_and_design_guide_zero_js() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -4888,6 +4961,7 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -4962,6 +5036,7 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
             attack_proof: None,
             arcade_dir: None,
             island_dir: None,
+            flagship_dir: None,
             pitch_media_dir: None,
             fonts_dir: None,
         },
@@ -5002,6 +5077,7 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
             attack_proof: None,
             arcade_dir: None,
             island_dir: None,
+            flagship_dir: None,
             pitch_media_dir: None,
             fonts_dir: None,
         },
@@ -5043,6 +5119,7 @@ fn website_parity_hubs_cover_all_parity_and_migration_routes_with_escaped_html()
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -5134,6 +5211,7 @@ fn dual_targets_emit_shell_opencode_and_unified_design_guides() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -5188,6 +5266,7 @@ fn dual_targets_emit_shell_opencode_and_unified_design_guides() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -5247,6 +5326,7 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -5283,6 +5363,7 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
         attack_proof: None,
         arcade_dir: None,
         island_dir: None,
+        flagship_dir: None,
         pitch_media_dir: None,
         fonts_dir: None,
     })
@@ -5310,4 +5391,114 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
     assert!(brand_html.contains("Emerald Obsidian &amp; Mint"));
     assert!(!brand_html.contains("Emerald Obsidian & Mint"));
     let _ = fs::remove_dir_all(&web_out);
+}
+
+#[test]
+fn flagship_airlock_pins_sri_and_blocks_tampering() {
+    use srx_site::cli::{Command, parse_args};
+    use srx_site::verify::verify_site_all;
+
+    let root = repo_root();
+    let stage = temp_dir("flagship-stage");
+    fs::create_dir_all(&stage).unwrap_or_else(|e| panic!("mkdir stage: {e}"));
+    fs::write(stage.join("boot.js"), b"export const ok=1;\n")
+        .unwrap_or_else(|e| panic!("write boot.js: {e}"));
+    fs::write(stage.join("srx_flagship.wasm"), b"\0asm\x01\0\0\0")
+        .unwrap_or_else(|e| panic!("write wasm: {e}"));
+
+    // CLI rejects --flagship-dir on gh-pages.
+    let cli_err = parse_args(&[
+        "build".to_owned(),
+        "--target".to_owned(),
+        "gh-pages".to_owned(),
+        "--out".to_owned(),
+        temp_dir("flagship-cli-err").to_string_lossy().into_owned(),
+        "--flagship-dir".to_owned(),
+        stage.to_string_lossy().into_owned(),
+    ]);
+    assert!(cli_err.is_err());
+    assert!(matches!(
+        parse_args(&[
+            "build".to_owned(),
+            "--target".to_owned(),
+            "website".to_owned(),
+            "--out".to_owned(),
+            temp_dir("flagship-cli-ok").to_string_lossy().into_owned(),
+            "--flagship-dir".to_owned(),
+            stage.to_string_lossy().into_owned(),
+        ]),
+        Ok(Command::Build { .. })
+    ));
+
+    let out = temp_dir("flagship-web");
+    let manifest = build_site(&BuildOptions {
+        target: SiteTarget::Website,
+        repo: root.clone(),
+        out: out.clone(),
+        origin: "https://sharbh.dev".to_owned(),
+        base_path: "/".to_owned(),
+        mode: BuildMode::Slim,
+        release_manifest: None,
+        bench_receipt: None,
+        attack_proof: None,
+        arcade_dir: None,
+        island_dir: None,
+        flagship_dir: Some(stage.clone()),
+        pitch_media_dir: None,
+        fonts_dir: None,
+    })
+    .unwrap_or_else(|e| panic!("flagship website build failed: {e}"));
+
+    assert_eq!(manifest.non_arcade_js_file_count, 0);
+    assert_eq!(manifest.non_arcade_wasm_file_count, 0);
+    assert_eq!(manifest.flagship_js_file_count, 1);
+    assert_eq!(manifest.flagship_wasm_file_count, 1);
+
+    let hub_html = fs::read_to_string(out.join("learn/play/index.html"))
+        .unwrap_or_else(|e| panic!("read hub: {e}"));
+    assert!(!hub_html.to_ascii_lowercase().contains("<script"));
+    assert!(hub_html.contains("/learn/play/metro/"));
+    assert!(hub_html.contains("/learn/play/vault/"));
+
+    let metro_html = fs::read_to_string(out.join("learn/play/metro/index.html"))
+        .unwrap_or_else(|e| panic!("read metro: {e}"));
+    assert!(metro_html.contains("integrity=\"sha256-"));
+    assert!(metro_html.contains("data-wasm-sri=\"sha256-"));
+    assert!(metro_html.contains("data-game-id=\"1\""));
+    assert!(!metro_html.contains("<noscript"));
+
+    let vault_html = fs::read_to_string(out.join("learn/play/vault/index.html"))
+        .unwrap_or_else(|e| panic!("read vault: {e}"));
+    assert!(vault_html.contains("integrity=\"sha256-"));
+    assert!(vault_html.contains("data-wasm-sri=\"sha256-"));
+    assert!(vault_html.contains("data-game-id=\"2\""));
+    assert!(!vault_html.contains("<noscript"));
+
+    // Single-byte tamper in flagship WASM must fail verification.
+    let fl_dir = out.join("assets/flagship");
+    for entry in fs::read_dir(&fl_dir).unwrap_or_else(|e| panic!("read dir: {e}")) {
+        let p = entry.unwrap_or_else(|e| panic!("entry: {e}")).path();
+        if p.extension().and_then(|s| s.to_str()) == Some("wasm") {
+            let mut b = fs::read(&p).unwrap_or_else(|e| panic!("read wasm: {e}"));
+            b[0] ^= 0xff;
+            fs::write(&p, b).unwrap_or_else(|e| panic!("tamper wasm: {e}"));
+        }
+    }
+    assert!(
+        verify_site_all(
+            &root,
+            &out,
+            SiteTarget::Website,
+            BuildMode::Slim,
+            "",
+            false,
+            false,
+            false,
+            true,
+        )
+        .is_err()
+    );
+
+    let _ = fs::remove_dir_all(&stage);
+    let _ = fs::remove_dir_all(&out);
 }
