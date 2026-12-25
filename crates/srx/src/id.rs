@@ -14,10 +14,145 @@ use srx_proto::{
 };
 use srx_store::{IdentityRootRow, IdentityStore};
 use std::fs::{self, OpenOptions};
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::Zeroizing;
+
+const MAX_DEVICE_LABEL_BYTES: usize = 128;
+const MAX_REVOKE_REASON_BYTES: usize = 256;
+
+fn is_unsafe_identity_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+}
+
+fn validate_id_state_dir(dir: &Path) -> Result<(), String> {
+    let raw = dir.to_string_lossy();
+    if raw.is_empty() {
+        return Err(ste_err(
+            "Invalid state directory",
+            "The state directory path is empty",
+            "Pass a non-empty --state-dir path",
+        ));
+    }
+    if raw.chars().any(is_unsafe_identity_char) {
+        return Err(ste_err(
+            "Invalid state directory",
+            "The path contains forbidden control or BiDi characters",
+            "Remove hidden or control characters from --state-dir",
+        ));
+    }
+    if dir.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(ste_err(
+            "Invalid state directory",
+            "Parent directory traversal ('..') is not allowed",
+            "Pass a canonical --state-dir path without '..'",
+        ));
+    }
+    match fs::symlink_metadata(dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(ste_err(
+                    "Unsafe state directory",
+                    "The state directory must be a real directory, not a symlink",
+                    "Use a direct non-symlink directory for --state-dir",
+                ));
+            }
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(ste_err(
+            "Cannot inspect state directory",
+            &format!("Metadata lookup failed with {e}"),
+            "Check permissions on the parent directory",
+        )),
+    }
+}
+
+fn validate_label(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ste_err(
+            "Invalid device label",
+            "The device label is empty",
+            "Pass a non-empty --label value",
+        ));
+    }
+    if trimmed.len() > MAX_DEVICE_LABEL_BYTES {
+        return Err(ste_err(
+            "Invalid device label",
+            &format!("The device label exceeds {MAX_DEVICE_LABEL_BYTES} bytes"),
+            "Shorten --label to 128 bytes or fewer",
+        ));
+    }
+    if trimmed.chars().any(is_unsafe_identity_char) {
+        return Err(ste_err(
+            "Invalid device label",
+            "The device label contains forbidden control or BiDi characters",
+            "Remove hidden or control characters from --label",
+        ));
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_reason(raw: Option<String>) -> Result<Option<String>, String> {
+    let Some(reason) = raw else {
+        return Ok(None);
+    };
+    if reason.len() > MAX_REVOKE_REASON_BYTES {
+        return Err(ste_err(
+            "Invalid revocation reason",
+            &format!("The reason exceeds {MAX_REVOKE_REASON_BYTES} bytes"),
+            "Shorten --reason to 256 bytes or fewer",
+        ));
+    }
+    if reason.chars().any(is_unsafe_identity_char) {
+        return Err(ste_err(
+            "Invalid revocation reason",
+            "The reason contains forbidden control or BiDi characters",
+            "Remove hidden or control characters from --reason",
+        ));
+    }
+    Ok(Some(reason))
+}
+
+fn ensure_identity_db_safe(db_path: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(db_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return Err(ste_err(
+                    "Unsafe identity database",
+                    "srx-identity.db must be a regular non-symlink file",
+                    "Remove the symlink or special file and re-run srx id init",
+                ));
+            }
+            Ok(true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(ste_err(
+            "Cannot inspect identity database",
+            &format!("Metadata lookup failed with {e}"),
+            "Check file permissions in the state directory",
+        )),
+    }
+}
+
+fn remove_regular_file_if_present(path: &Path) {
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && !meta.file_type().is_symlink()
+        && meta.is_file()
+    {
+        let _ = fs::remove_file(path);
+    }
+}
 
 /// Subcommands under `srx id`.
 #[derive(Debug, Subcommand)]
@@ -230,47 +365,168 @@ fn fill_random_32() -> Result<Zeroizing<[u8; 32]>, String> {
 }
 
 fn load_or_create_admin_key(state_dir: &Path) -> Result<SigningKey, String> {
+    validate_id_state_dir(state_dir)?;
     let path = admin_seed_path(state_dir);
-    if path.is_file() {
-        let bytes = fs::read(&path).map_err(|e| {
-            ste_err(
-                "Cannot read admin key",
-                &format!("Read failed with {e}"),
-                "Check file permissions on state directory",
-            )
-        })?;
-        let arr: [u8; 32] = bytes.as_slice().try_into().map_err(|_| {
-            ste_err(
-                "Admin key corrupt",
-                "The stored seed length is not 32 bytes",
-                "Run srx id unlink and initialize a new SrxId",
-            )
-        })?;
-        return Ok(SigningKey::from_bytes(&arr));
+    match fs::symlink_metadata(&path) {
+        Ok(pre) => {
+            if pre.file_type().is_symlink() || !pre.is_file() {
+                return Err(ste_err(
+                    "Unsafe admin key",
+                    ".identity-admin.seed must be a regular non-symlink file",
+                    "Run srx id unlink and initialize a new SrxId",
+                ));
+            }
+            if pre.len() != 32 {
+                return Err(ste_err(
+                    "Admin key corrupt",
+                    "The stored seed length is not 32 bytes",
+                    "Run srx id unlink and initialize a new SrxId",
+                ));
+            }
+            let mut opts = OpenOptions::new();
+            opts.read(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.custom_flags(
+                    crate::audit::unix_o_nofollow() | crate::audit::unix_o_nonblock(),
+                );
+            }
+            let file = opts.open(&path).map_err(|e| {
+                ste_err(
+                    "Cannot read admin key",
+                    &format!("Open failed with {e}"),
+                    "Check file permissions on state directory",
+                )
+            })?;
+            let post = file.metadata().map_err(|e| {
+                ste_err(
+                    "Cannot read admin key",
+                    &format!("Metadata check failed with {e}"),
+                    "Check file permissions on state directory",
+                )
+            })?;
+            if !post.is_file() || post.len() != 32 {
+                return Err(ste_err(
+                    "Admin key corrupt",
+                    "The stored seed metadata is invalid",
+                    "Run srx id unlink and initialize a new SrxId",
+                ));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if pre.dev() != post.dev() || pre.ino() != post.ino() {
+                    return Err(ste_err(
+                        "Unsafe admin key",
+                        "The admin seed changed during open",
+                        "Retry when no other process modifies the state directory",
+                    ));
+                }
+                if post.nlink() != 1 {
+                    return Err(ste_err(
+                        "Unsafe admin key",
+                        "The admin seed has multiple hard links",
+                        "Remove extra hard links or run srx id unlink",
+                    ));
+                }
+                if (post.mode() & 0o077) != 0 {
+                    return Err(ste_err(
+                        "Unsafe admin key permissions",
+                        "The admin seed is readable or writable by group or others",
+                        "Set file permissions to 0600 on .identity-admin.seed",
+                    ));
+                }
+            }
+            let mut bytes = Zeroizing::new(Vec::with_capacity(32));
+            file.take(33).read_to_end(&mut bytes).map_err(|e| {
+                ste_err(
+                    "Cannot read admin key",
+                    &format!("Read failed with {e}"),
+                    "Check file permissions on state directory",
+                )
+            })?;
+            if bytes.len() != 32 {
+                return Err(ste_err(
+                    "Admin key corrupt",
+                    "The stored seed length is not 32 bytes",
+                    "Run srx id unlink and initialize a new SrxId",
+                ));
+            }
+            let mut arr = Zeroizing::new([0u8; 32]);
+            arr.copy_from_slice(&bytes);
+            Ok(SigningKey::from_bytes(&arr))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let seed = fill_random_32()?;
+            let mut opts = OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600).custom_flags(
+                    crate::audit::unix_o_nofollow() | crate::audit::unix_o_nonblock(),
+                );
+            }
+            let mut file = opts.open(&path).map_err(|e| {
+                ste_err(
+                    "Cannot write admin key",
+                    &format!("File create failed with {e}"),
+                    "Verify write permission inside state directory",
+                )
+            })?;
+            let meta = file.metadata().map_err(|e| {
+                let _ = fs::remove_file(&path);
+                ste_err(
+                    "Cannot write admin key",
+                    &format!("Metadata check failed with {e}"),
+                    "Verify write permission inside state directory",
+                )
+            })?;
+            if !meta.is_file() {
+                let _ = fs::remove_file(&path);
+                return Err(ste_err(
+                    "Unsafe admin key",
+                    "Created target is not a regular file",
+                    "Remove the conflicting path inside state directory",
+                ));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if let Err(e) = file.set_permissions(fs::Permissions::from_mode(0o600)) {
+                    let _ = fs::remove_file(&path);
+                    return Err(ste_err(
+                        "Cannot protect admin key",
+                        &format!("Permission update failed with {e}"),
+                        "Check filesystem permissions inside state directory",
+                    ));
+                }
+            }
+            if let Err(e) = file.write_all(&seed[..]) {
+                let _ = fs::remove_file(&path);
+                return Err(ste_err(
+                    "Cannot write admin key",
+                    &format!("Write failed with {e}"),
+                    "Free disk space and retry",
+                ));
+            }
+            if let Err(e) = file.sync_all() {
+                let _ = fs::remove_file(&path);
+                return Err(ste_err(
+                    "Cannot sync admin key",
+                    &format!("Sync failed with {e}"),
+                    "Check disk health and retry",
+                ));
+            }
+            Ok(SigningKey::from_bytes(&seed))
+        }
+        Err(e) => Err(ste_err(
+            "Cannot inspect admin key",
+            &format!("Metadata lookup failed with {e}"),
+            "Check permissions on state directory",
+        )),
     }
-    let seed = fill_random_32()?;
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut file = opts.open(&path).map_err(|e| {
-        ste_err(
-            "Cannot write admin key",
-            &format!("File create failed with {e}"),
-            "Verify write permission inside state directory",
-        )
-    })?;
-    file.write_all(&seed[..]).map_err(|e| {
-        ste_err(
-            "Cannot write admin key",
-            &format!("Write failed with {e}"),
-            "Free disk space and retry",
-        )
-    })?;
-    Ok(SigningKey::from_bytes(&seed))
 }
 
 fn init_from_seed(
@@ -280,6 +536,8 @@ fn init_from_seed(
     json: bool,
     emit_kit: bool,
 ) -> Result<(), String> {
+    validate_id_state_dir(state_dir)?;
+    let clean_label = validate_label(label)?;
     fs::create_dir_all(state_dir).map_err(|e| {
         ste_err(
             "Cannot create state directory",
@@ -287,7 +545,9 @@ fn init_from_seed(
             "Pass a writable --state-dir path",
         )
     })?;
-    let store = IdentityStore::open(&identity_db(state_dir)).map_err(|e| e.to_string())?;
+    let db_path = identity_db(state_dir);
+    let _ = ensure_identity_db_safe(&db_path)?;
+    let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
     let root_seed = derive_root_ed25519_seed(master_seed);
     let root_sk = SigningKey::from_bytes(&root_seed);
     let rec_x25519 = derive_recovery_x25519_keypair(master_seed);
@@ -324,7 +584,7 @@ fn init_from_seed(
         SignerRole::OfflineRoot,
         serde_json::to_string(&DeviceAddPayload {
             node_id_hex: encode_hex(&node_id),
-            device_label: label.trim().to_owned(),
+            device_label: clean_label,
             surface_kind: SurfaceKind::DesktopGui,
             vault_mask: VAULT_MASK_ALL_V020,
             role: SignerRole::DeviceAdmin,
@@ -385,8 +645,9 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
         }
         IdAction::Status { state_dir, json } => {
             let dir = state_dir.unwrap_or(default_dir);
+            validate_id_state_dir(&dir)?;
             let db_path = identity_db(&dir);
-            if !db_path.is_file() {
+            if !ensure_identity_db_safe(&db_path)? {
                 if json {
                     println!(
                         "{}",
@@ -439,9 +700,13 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
         }
         IdAction::Unlink { state_dir, json } => {
             let dir = state_dir.unwrap_or(default_dir);
+            validate_id_state_dir(&dir)?;
             let db_path = identity_db(&dir);
-            let had_db = db_path.is_file();
-            IdentityStore::clear_unlink(&db_path).map_err(|e| e.to_string())?;
+            let had_db = ensure_identity_db_safe(&db_path)?;
+            if had_db {
+                IdentityStore::clear_unlink(&db_path).map_err(|e| e.to_string())?;
+            }
+            remove_regular_file_if_present(&admin_seed_path(&dir));
             if json {
                 println!("{}", serde_json::json!({ "unlinked": had_db }));
             } else {
@@ -452,8 +717,9 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
         IdAction::Device { action } => match action {
             IdDeviceAction::List { state_dir, json } => {
                 let dir = state_dir.unwrap_or(default_dir);
+                validate_id_state_dir(&dir)?;
                 let db_path = identity_db(&dir);
-                let devices: Vec<serde_json::Value> = if db_path.is_file() {
+                let devices: Vec<serde_json::Value> = if ensure_identity_db_safe(&db_path)? {
                     let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
                     let entries = store.list_id_log().map_err(|e| e.to_string())?;
                     let dag = merge_id_log_dag(&entries).map_err(|e| e.to_string())?;
@@ -537,7 +803,10 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
         IdAction::Recovery { action } => match action {
             IdRecoveryAction::Export { state_dir, json } => {
                 let dir = state_dir.unwrap_or(default_dir);
-                let store = IdentityStore::open(&identity_db(&dir)).map_err(|e| e.to_string())?;
+                validate_id_state_dir(&dir)?;
+                let db_path = identity_db(&dir);
+                let _ = ensure_identity_db_safe(&db_path)?;
+                let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
                 let root = store.root().map_err(|e| e.to_string())?.ok_or_else(|| {
                     ste_err(
                         "No local identity found",
@@ -597,8 +866,9 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                 ));
             }
             let dir = state_dir.unwrap_or(default_dir);
+            validate_id_state_dir(&dir)?;
             let db_path = identity_db(&dir);
-            if !db_path.is_file() {
+            if !ensure_identity_db_safe(&db_path)? {
                 return Err(ste_err(
                     "Identity not initialized",
                     "srx-identity.db does not exist",
@@ -625,7 +895,11 @@ fn add_device(
     node_id: [u8; 32],
     json: bool,
 ) -> Result<(), String> {
-    let store = IdentityStore::open(&identity_db(state_dir)).map_err(|e| e.to_string())?;
+    validate_id_state_dir(state_dir)?;
+    let clean_label = validate_label(label)?;
+    let db_path = identity_db(state_dir);
+    let _ = ensure_identity_db_safe(&db_path)?;
+    let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
     let entries = store.list_id_log().map_err(|e| e.to_string())?;
     let dag = merge_id_log_dag(&entries).map_err(|e| e.to_string())?;
     let admin_sk = load_or_create_admin_key(state_dir)?;
@@ -636,7 +910,7 @@ fn add_device(
     };
     let payload = DeviceAddPayload {
         node_id_hex: encode_hex(&node_id),
-        device_label: label.trim().to_owned(),
+        device_label: clean_label,
         surface_kind,
         vault_mask,
         role: SignerRole::Operational,
@@ -678,13 +952,17 @@ fn revoke_device(
     reason: Option<String>,
     json: bool,
 ) -> Result<(), String> {
-    let store = IdentityStore::open(&identity_db(state_dir)).map_err(|e| e.to_string())?;
+    validate_id_state_dir(state_dir)?;
+    let clean_reason = validate_reason(reason)?;
+    let db_path = identity_db(state_dir);
+    let _ = ensure_identity_db_safe(&db_path)?;
+    let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
     let entries = store.list_id_log().map_err(|e| e.to_string())?;
     let dag = merge_id_log_dag(&entries).map_err(|e| e.to_string())?;
     let admin_sk = load_or_create_admin_key(state_dir)?;
     let payload = DeviceRevokePayload {
         node_id_hex: encode_hex(&node_id),
-        reason,
+        reason: clean_reason,
     };
     let entry = sign_id_log_entry(
         &admin_sk,

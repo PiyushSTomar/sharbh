@@ -113,9 +113,12 @@ fn identity_cli_covers_cuj1_through_cuj4_and_doctor_identity()
     let sync = run_srx(&["id", "sync", "--state-dir", sa, "--json"])?;
     assert_eq!(sync["code"], serde_json::json!("ID_AIRGAP_BLOCKED"));
 
-    // CUJ 1 unlink.
+    // CUJ 1 unlink removes both srx-identity.db and .identity-admin.seed.
+    assert!(state_a.join(".identity-admin.seed").exists());
     let unlink = run_srx(&["id", "unlink", "--state-dir", sa, "--json"])?;
     assert_eq!(unlink["unlinked"], serde_json::json!(true));
+    assert!(!state_a.join("srx-identity.db").exists());
+    assert!(!state_a.join(".identity-admin.seed").exists());
     let inactive = run_srx(&["id", "status", "--state-dir", sa, "--json"])?;
     assert_eq!(inactive["active"], serde_json::json!(false));
 
@@ -142,5 +145,95 @@ fn identity_cli_covers_cuj1_through_cuj4_and_doctor_identity()
 
     let _ = fs::remove_dir_all(&state_a);
     let _ = fs::remove_dir_all(&state_b);
+    Ok(())
+}
+
+#[test]
+fn identity_cli_rejects_traversal_bad_labels_and_unsafe_files()
+-> Result<(), Box<dyn std::error::Error>> {
+    let base = temp_dir("hardening");
+    let state = base.join("state");
+    let state_str = state.to_str().ok_or("non-utf8 path")?;
+
+    // ParentDir traversal rejected.
+    let traversal = format!("{state_str}/../escape");
+    let out_trav = Command::new(SRX_BIN)
+        .args(["id", "status", "--state-dir", &traversal, "--json"])
+        .output()?;
+    assert!(!out_trav.status.success());
+
+    // Empty and BiDi labels rejected with ASD-STE100 error format.
+    for bad_label in ["   ", "Desk\u{202E}tv"] {
+        let out_lbl = Command::new(SRX_BIN)
+            .args([
+                "id",
+                "init",
+                "--label",
+                bad_label,
+                "--state-dir",
+                state_str,
+                "--json",
+            ])
+            .output()?;
+        assert!(!out_lbl.status.success());
+        let stderr = String::from_utf8_lossy(&out_lbl.stderr);
+        assert!(stderr.contains("What happened:"));
+    }
+
+    // Initialize valid state to test Unix permission and symlink rejection.
+    let _ = run_srx(&[
+        "id",
+        "init",
+        "--label",
+        "Desk",
+        "--state-dir",
+        state_str,
+        "--json",
+    ])?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        // World-readable admin seed rejected fail-closed.
+        let seed_path = state.join(".identity-admin.seed");
+        fs::set_permissions(&seed_path, fs::Permissions::from_mode(0o644))?;
+        let out_mode = Command::new(SRX_BIN)
+            .args([
+                "id",
+                "device",
+                "add",
+                "--label",
+                "Laptop",
+                "--node-id",
+                &"33".repeat(32),
+                "--state-dir",
+                state_str,
+                "--json",
+            ])
+            .output()?;
+        assert!(!out_mode.status.success());
+
+        // Symlinked state_dir rejected fail-closed.
+        let state_link = base.join("state-link");
+        symlink(&state, &state_link)?;
+        let link_str = state_link.to_str().ok_or("non-utf8 path")?;
+        let out_dir_link = Command::new(SRX_BIN)
+            .args(["id", "status", "--state-dir", link_str, "--json"])
+            .output()?;
+        assert!(!out_dir_link.status.success());
+
+        // Symlinked srx-identity.db rejected fail-closed.
+        let db_path = state.join("srx-identity.db");
+        let real_db = state.join("real.db");
+        fs::rename(&db_path, &real_db)?;
+        symlink(&real_db, &db_path)?;
+        let out_db_link = Command::new(SRX_BIN)
+            .args(["id", "status", "--state-dir", state_str, "--json"])
+            .output()?;
+        assert!(!out_db_link.status.success());
+    }
+
+    let _ = fs::remove_dir_all(&base);
     Ok(())
 }
