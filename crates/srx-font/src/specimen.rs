@@ -60,6 +60,10 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 <div class="row" style="font-weight:700;">Bold: AVATAR WAVE To Ty Va We Yo — 0123456789</div>
 <div class="row" style="font-weight:400;font-style:italic;">Italic: Clean-room Apache-2.0 typography for Sharbh ADE.</div>
 <div class="row" style="font-weight:700;font-style:italic;">Bold Italic: Deterministic SFNT checksums and zero OFL.</div>
+<div class="row" style="font-size:16px;font-weight:400;">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</div>
+<div class="row" style="font-size:16px;font-weight:700;">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</div>
+<div class="row" style="font-size:16px;font-weight:400;font-style:italic;">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</div>
+<div class="row" style="font-size:16px;font-weight:700;font-style:italic;">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</div>
 </section>
 
 <section>
@@ -70,7 +74,11 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 <div class="row mono" style="font-style:italic;">Italic Lowercase: AVATAR WAVE  MWmw HNhn  0123456789  a e f g k l r y</div>
 <div class="row mono" style="font-weight:700;">Bold Mono: fn audit(ok: bool) -&gt; usize { if ok { 1 } else { 0 } }  &#x2190;&#x2191;&#x2192;&#x2193;&#x2194;&#x2195; &#x2713; &#x27F3; &#x00A7;</div>
 <div class="row mono" style="font-weight:700;font-style:italic;">Bold Italic Mono: let gate = a &amp;&amp; b || c === d;  0123456789  i j l ; , :</div>
-<div class="row strict">Strict 1-Cell Mono: &#xE900; &#xE935; &#xE936; &#xF1617; &#xE702; &#xE0A0; main  &#x250C;&#x2500;&#x2500;&#x2500;&#x2510; &#x2502;OK&#x2502; &#x2514;&#x2500;&#x2500;&#x2500;&#x2518;</div>
+<div class="row mono" style="font-size:14px;font-weight:400;">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 !@#$%^&amp;*()_+-=[]{}|;:'&quot;,.&lt;&gt;/?~</div>
+<div class="row mono" style="font-size:14px;font-weight:700;">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 !@#$%^&amp;*()_+-=[]{}|;:'&quot;,.&lt;&gt;/?~</div>
+<div class="row mono" style="font-size:14px;font-weight:400;font-style:italic;">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 !@#$%^&amp;*()_+-=[]{}|;:'&quot;,.&lt;&gt;/?~</div>
+<div class="row mono" style="font-size:14px;font-weight:700;font-style:italic;">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 !@#$%^&amp;*()_+-=[]{}|;:'&quot;,.&lt;&gt;/?~</div>
+<div class="row strict">Strict 1-Cell Mono: &#xE900; &#xE935; &#xE936; &#xF1617; &#xE702; &#xE0A0; main  &#x250C;&#x2500;&#x2500;&#x2500;&#x2510; &#x2502; OK &#x2502; &#x2514;&#x2500;&#x2500;&#x2500;&#x2518;</div>
 <pre class="strict box">&#x250C;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2510;  &#x2554;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x2557;  &#x256D;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x256E;
 &#x2502;  OK  &#x2502;  &#x2551; PASS &#x2551;  &#x2502; LIVE &#x2502;
 &#x2514;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2518;  &#x255A;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x255D;  &#x2570;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x256F;</pre>

@@ -2155,24 +2155,24 @@ fn draw_extra_symbol(cp: u32, master: TypefaceMaster) -> GlyphOutline {
         0x00A7 => {
             o.add_stroke_arc_flat(
                 cx,
-                920.0,
-                220.0,
-                210.0,
-                0.4,
-                std::f64::consts::PI * 1.4,
-                s * 0.80,
-                12,
+                1135.0,
+                265.0,
+                250.0,
+                0.35,
+                std::f64::consts::PI * 1.42,
+                s * 0.78,
+                14,
             );
-            o.add_squircle_ring(cx, 620.0, 220.0, 220.0, v * 0.72, h * 0.68, 0.24);
+            o.add_squircle_ring(cx, 675.0, 275.0, 260.0, v * 0.72, h * 0.68, 0.24);
             o.add_stroke_arc_flat(
                 cx,
-                320.0,
-                220.0,
-                210.0,
-                std::f64::consts::PI + 0.4,
-                std::f64::consts::PI * 2.4,
-                s * 0.80,
-                12,
+                215.0,
+                265.0,
+                250.0,
+                std::f64::consts::PI + 0.35,
+                std::f64::consts::PI * 2.42,
+                s * 0.78,
+                14,
             );
         }
         0x00B7 => o.add_circle(cx, cy, s * 0.78, true),

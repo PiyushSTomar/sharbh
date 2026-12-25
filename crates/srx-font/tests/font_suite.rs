@@ -1596,4 +1596,17 @@ fn wave8_all_glyphs_and_styles_unification() {
             b.x_max
         );
     }
+
+    // 7. Full cap-height section sign § (U+00A7) spans >= 1400 UPEM vertically.
+    let sect = mono_lat
+        .iter()
+        .find(|g| g.codepoints.contains(&0x00A7))
+        .unwrap_or_else(|| panic!("missing U+00A7"));
+    let sb = sect.outline.bbox();
+    assert!(
+        sb.y_max >= 1350 && sb.y_min <= -20 && sb.y_max - sb.y_min >= 1400,
+        "expected U+00A7 full cap-height span (y_min <= -20, y_max >= 1350, height >= 1400), got [{}, {}]",
+        sb.y_min,
+        sb.y_max
+    );
 }
