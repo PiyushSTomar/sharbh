@@ -51,7 +51,14 @@ fn scan_help_documents_flags() {
         String::from_utf8_lossy(&out.stderr)
     );
     let help = String::from_utf8_lossy(&out.stdout);
-    for flag in ["--path", "--json", "--sarif", "--markdown", "--strict"] {
+    for flag in [
+        "--path",
+        "--json",
+        "--sarif",
+        "--markdown",
+        "--no-home-creds",
+        "--strict",
+    ] {
         assert!(help.contains(flag), "scan --help missing {flag}:\n{help}");
     }
 }
@@ -253,4 +260,98 @@ fn scan_markdown_emits_sanitized_summary_and_rejects_conflicting_flags() {
         "--markdown --strict must fail on critical/high exposures"
     );
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn scan_detects_ambient_home_creds_without_reading_or_leaking_home_path() {
+    let ws = temp_dir("home-ws");
+    let srx_dir = ws.join(".srx");
+    fs::create_dir_all(&srx_dir).unwrap_or_else(|e| panic!("mkdir .srx failed: {e}"));
+    fs::write(
+        srx_dir.join("policy.cedar"),
+        "permit(principal, action, resource);\n",
+    )
+    .unwrap_or_else(|e| panic!("write policy failed: {e}"));
+
+    let fake_home = temp_dir("fake-home");
+    let ssh_dir = fake_home.join(".ssh");
+    let aws_dir = fake_home.join(".aws");
+    fs::create_dir_all(&ssh_dir).unwrap_or_else(|e| panic!("mkdir .ssh failed: {e}"));
+    fs::create_dir_all(&aws_dir).unwrap_or_else(|e| panic!("mkdir .aws failed: {e}"));
+    let sentinel = "SRX_TEST_HOME_KEY_SENTINEL_777";
+    fs::write(ssh_dir.join("id_ed25519"), sentinel)
+        .unwrap_or_else(|e| panic!("write fake key failed: {e}"));
+    fs::write(aws_dir.join("credentials"), "[default]\n")
+        .unwrap_or_else(|e| panic!("write fake aws creds failed: {e}"));
+
+    let mut cmd = Command::new(SRX_BIN);
+    for key in PROVIDER_KEYS {
+        cmd.env_remove(key);
+    }
+    cmd.env("HOME", &fake_home);
+    #[cfg(windows)]
+    cmd.env("USERPROFILE", &fake_home);
+    let out = cmd
+        .args(["scan", "--path"])
+        .arg(&ws)
+        .arg("--json")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx scan with fake home failed: {e}"));
+    assert!(
+        out.status.success(),
+        "scan with fake home failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let fake_home_str = fake_home.to_string_lossy().to_string();
+    assert!(!stdout.contains(sentinel), "home secret leaked in stdout");
+    assert!(!stderr.contains(sentinel), "home secret leaked in stderr");
+    assert!(
+        !stdout.contains(&fake_home_str),
+        "raw home path leaked in stdout"
+    );
+    assert!(
+        !stderr.contains(&fake_home_str),
+        "raw home path leaked in stderr"
+    );
+    let parsed: serde_json::Value =
+        serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("invalid JSON: {e}\n{stdout}"));
+    let creds_finding = parsed["findings"]
+        .as_array()
+        .unwrap_or_else(|| panic!("missing findings array"))
+        .iter()
+        .find(|f| f["rule_id"].as_str() == Some("SRX-SCAN-CREDS-001"))
+        .unwrap_or_else(|| panic!("missing SRX-SCAN-CREDS-001 in {stdout}"));
+    let msg = creds_finding["message"].as_str().unwrap_or_default();
+    assert!(msg.contains("~/.ssh/id_ed25519"), "unexpected msg: {msg}");
+    assert!(msg.contains("~/.aws/credentials"), "unexpected msg: {msg}");
+
+    let mut opt_out = Command::new(SRX_BIN);
+    for key in PROVIDER_KEYS {
+        opt_out.env_remove(key);
+    }
+    opt_out.env("HOME", &fake_home);
+    #[cfg(windows)]
+    opt_out.env("USERPROFILE", &fake_home);
+    let opt_out = opt_out
+        .args(["scan", "--path"])
+        .arg(&ws)
+        .args(["--no-home-creds", "--json"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx scan --no-home-creds failed: {e}"));
+    assert!(opt_out.status.success());
+    let opt_parsed: serde_json::Value =
+        serde_json::from_slice(&opt_out.stdout).unwrap_or_else(|e| panic!("invalid JSON: {e}"));
+    let opt_findings = opt_parsed["findings"]
+        .as_array()
+        .unwrap_or_else(|| panic!("missing findings array"));
+    assert!(
+        !opt_findings
+            .iter()
+            .any(|f| f["rule_id"].as_str() == Some("SRX-SCAN-CREDS-001")),
+        "SRX-SCAN-CREDS-001 should be suppressed with --no-home-creds: {opt_findings:?}"
+    );
+    let _ = fs::remove_dir_all(&ws);
+    let _ = fs::remove_dir_all(&fake_home);
 }

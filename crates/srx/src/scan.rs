@@ -53,6 +53,24 @@ const AGENT_CONFIG_FILES: &[&str] = &[
 
 const UNPINNED_RUNNERS: &[&str] = &["npx", "uvx", "bunx", "pipx"];
 
+const HOME_CREDENTIAL_FILES: &[(&str, &str)] = &[
+    (".ssh/id_ed25519", "~/.ssh/id_ed25519"),
+    (".ssh/id_rsa", "~/.ssh/id_rsa"),
+    (".ssh/id_ecdsa", "~/.ssh/id_ecdsa"),
+    (".aws/credentials", "~/.aws/credentials"),
+    (".kube/config", "~/.kube/config"),
+    (".docker/config.json", "~/.docker/config.json"),
+    (".npmrc", "~/.npmrc"),
+    (".pypirc", "~/.pypirc"),
+    (".netrc", "~/.netrc"),
+    (".git-credentials", "~/.git-credentials"),
+    (".config/gh/hosts.yml", "~/.config/gh/hosts.yml"),
+    (
+        ".config/gcloud/application_default_credentials.json",
+        "~/.config/gcloud/application_default_credentials.json",
+    ),
+];
+
 const NEXT_STEPS: &[&str] = &[
     "srx init",
     "srx wrap --dry-run -- claude",
@@ -74,6 +92,9 @@ pub struct ScanArgs {
     /// Emit a sanitized GFM Markdown summary table for CI step summaries.
     #[arg(long, conflicts_with_all = ["json", "sarif"])]
     pub markdown: bool,
+    /// Skip metadata-only checks for ambient home-directory credential stores.
+    #[arg(long)]
+    pub no_home_creds: bool,
     /// Exit non-zero if any critical or high exposure is found.
     #[arg(long)]
     pub strict: bool,
@@ -325,10 +346,41 @@ fn has_workspace_srx_policy(root: &Path) -> bool {
         || is_regular_non_symlink(&srx_dir.join("config.toml"))
 }
 
+fn resolve_home_dir() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    let raw = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+    #[cfg(not(windows))]
+    let raw = std::env::var_os("HOME");
+    let raw = raw?;
+    if raw.is_empty() {
+        return None;
+    }
+    Some(std::path::PathBuf::from(raw))
+}
+
+pub fn collect_ambient_home_creds(home: Option<&Path>) -> Vec<&'static str> {
+    let Some(home) = home else {
+        return Vec::new();
+    };
+    if !fs::symlink_metadata(home)
+        .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_dir())
+    {
+        return Vec::new();
+    }
+    let mut hits = Vec::new();
+    for &(rel, label) in HOME_CREDENTIAL_FILES {
+        if is_regular_non_symlink(&home.join(rel)) {
+            hits.push(label);
+        }
+    }
+    hits
+}
+
 pub fn evaluate_exposure_scan(
     root: &Path,
     active_provider_keys: &[String],
     ambient_egress_keys: &[String],
+    ambient_home_creds: &[&'static str],
     host: &HostPosture,
 ) -> Result<ExposureScanReport, String> {
     let meta = fs::symlink_metadata(root)
@@ -380,6 +432,21 @@ pub fn evaluate_exposure_scan(
             ),
             target: Some("environment".to_owned()),
             remediation: "Verify proxy/update env vars before running agents offline; audit with srx doctor --airgap.",
+        });
+    }
+
+    if !ambient_home_creds.is_empty() {
+        findings.push(ScanFinding {
+            rule_id: "SRX-SCAN-CREDS-001",
+            severity: Severity::High,
+            category: "host_creds",
+            message: format!(
+                "{} ambient host credential store(s) reachable by unsandboxed agents: {} (metadata only; contents never read).",
+                ambient_home_creds.len(),
+                ambient_home_creds.join(", ")
+            ),
+            target: Some("home".to_owned()),
+            remediation: "Run agents inside srx wrap or srxd so OS sandboxing blocks home credential reads.",
         });
     }
 
@@ -650,15 +717,25 @@ pub fn cmd_scan(args: ScanArgs) -> ExitCode {
     };
     let active_provider_keys = collect_active_provider_keys();
     let ambient_egress_keys = collect_ambient_egress_keys();
+    let ambient_home_creds = if args.no_home_creds {
+        Vec::new()
+    } else {
+        collect_ambient_home_creds(resolve_home_dir().as_deref())
+    };
     let root = Path::new(&args.path);
-    let report =
-        match evaluate_exposure_scan(root, &active_provider_keys, &ambient_egress_keys, &host) {
-            Ok(r) => r,
-            Err(err) => {
-                eprintln!("ERROR: {err}");
-                return ExitCode::FAILURE;
-            }
-        };
+    let report = match evaluate_exposure_scan(
+        root,
+        &active_provider_keys,
+        &ambient_egress_keys,
+        &ambient_home_creds,
+        &host,
+    ) {
+        Ok(r) => r,
+        Err(err) => {
+            eprintln!("ERROR: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     if args.markdown {
         print!("{}", render_markdown_report(&report));
@@ -729,7 +806,7 @@ mod tests {
             "permit(principal, action, resource);\n",
         );
 
-        let report = evaluate_exposure_scan(&dir, &[], &[], &strict_host());
+        let report = evaluate_exposure_scan(&dir, &[], &[], &[], &strict_host());
         let report = match report {
             Ok(r) => r,
             Err(e) => panic!("scan failed: {e}"),
@@ -764,14 +841,17 @@ mod tests {
             egress_enforcement: EgressEnforcement::BestEffort,
             can_enforce_airgap_alone: false,
         };
-        let report = match evaluate_exposure_scan(&dir, &provider_keys, &egress_keys, &host) {
-            Ok(r) => r,
-            Err(e) => panic!("scan failed: {e}"),
-        };
+        let home_creds = vec!["~/.ssh/id_ed25519", "~/.aws/credentials"];
+        let report =
+            match evaluate_exposure_scan(&dir, &provider_keys, &egress_keys, &home_creds, &host) {
+                Ok(r) => r,
+                Err(e) => panic!("scan failed: {e}"),
+            };
         let ids: BTreeSet<&str> = report.findings.iter().map(|f| f.rule_id).collect();
         for expected in [
             "SRX-SCAN-ENV-001",
             "SRX-SCAN-ENV-002",
+            "SRX-SCAN-CREDS-001",
             "SRX-SCAN-REPO-001",
             "SRX-SCAN-MCP-001",
             "SRX-SCAN-MCP-002",
@@ -808,7 +888,7 @@ mod tests {
             "command = \"uvx\"\nOPENAI_API_KEY = \"TOML_SENTINEL_NEVER_SHOW\"\n",
         );
 
-        let report = match evaluate_exposure_scan(&dir, &[], &[], &strict_host()) {
+        let report = match evaluate_exposure_scan(&dir, &[], &[], &[], &strict_host()) {
             Ok(r) => r,
             Err(e) => panic!("scan failed: {e}"),
         };
@@ -832,9 +912,9 @@ mod tests {
         let link_root = dir.join("link-root");
         let _ = symlink(&dir, &link_root);
 
-        assert!(evaluate_exposure_scan(&link_root, &[], &[], &strict_host()).is_err());
+        assert!(evaluate_exposure_scan(&link_root, &[], &[], &[], &strict_host()).is_err());
 
-        let report = match evaluate_exposure_scan(&dir, &[], &[], &strict_host()) {
+        let report = match evaluate_exposure_scan(&dir, &[], &[], &[], &strict_host()) {
             Ok(r) => r,
             Err(e) => panic!("scan failed: {e}"),
         };
@@ -885,12 +965,16 @@ mod tests {
             ),
         );
 
-        let mut report =
-            match evaluate_exposure_scan(&dir, &["OPENAI_API_KEY".to_owned()], &[], &strict_host())
-            {
-                Ok(r) => r,
-                Err(e) => panic!("scan failed: {e}"),
-            };
+        let mut report = match evaluate_exposure_scan(
+            &dir,
+            &["OPENAI_API_KEY".to_owned()],
+            &[],
+            &[],
+            &strict_host(),
+        ) {
+            Ok(r) => r,
+            Err(e) => panic!("scan failed: {e}"),
+        };
         report.findings.push(ScanFinding {
             rule_id: "SRX-SCAN-TEST-MD",
             severity: Severity::Medium,
@@ -911,5 +995,49 @@ mod tests {
         assert!(!md.contains(dotenv_sentinel));
         assert!(!md.contains(mcp_sentinel));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn collect_ambient_home_creds_is_metadata_only_skips_symlinks_and_redacts_home() {
+        let home = temp_dir("fake-home");
+        let sentinel = "SENTINEL_SSH_PRIVATE_KEY_NEVER_READ_881";
+        let ssh_dir = home.join(".ssh");
+        let aws_dir = home.join(".aws");
+        let _ = fs::create_dir_all(&ssh_dir);
+        let _ = fs::create_dir_all(&aws_dir);
+        let key_path = ssh_dir.join("id_ed25519");
+        let _ = fs::write(&key_path, sentinel);
+        let _ = fs::write(aws_dir.join("credentials"), "[default]\n");
+        #[cfg(unix)]
+        {
+            let _ = std::os::unix::fs::symlink(&key_path, home.join(".npmrc"));
+            let link_home = temp_dir("fake-home-link");
+            let linked = link_home.join("home");
+            let _ = std::os::unix::fs::symlink(&home, &linked);
+            assert!(collect_ambient_home_creds(Some(&linked)).is_empty());
+            let _ = fs::remove_dir_all(&link_home);
+        }
+
+        let creds = collect_ambient_home_creds(Some(&home));
+        assert_eq!(creds, vec!["~/.ssh/id_ed25519", "~/.aws/credentials"]);
+
+        let ws = temp_dir("home-cred-ws");
+        let report = match evaluate_exposure_scan(&ws, &[], &[], &creds, &strict_host()) {
+            Ok(r) => r,
+            Err(e) => panic!("scan failed: {e}"),
+        };
+        let home_str = home.to_string_lossy().to_string();
+        let text = render_text_report(&report);
+        let json = serde_json::to_string_pretty(&report).unwrap_or_default();
+        let sarif = serde_json::to_string_pretty(&render_sarif_report(&report)).unwrap_or_default();
+        let md = render_markdown_report(&report);
+        for rendered in [&text, &json, &sarif, &md] {
+            assert!(rendered.contains("SRX-SCAN-CREDS-001"));
+            assert!(rendered.contains("~/.ssh/id_ed25519"));
+            assert!(!rendered.contains(sentinel));
+            assert!(!rendered.contains(&home_str));
+        }
+        let _ = fs::remove_dir_all(&home);
+        let _ = fs::remove_dir_all(&ws);
     }
 }

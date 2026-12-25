@@ -52,7 +52,7 @@ srx wrap --dry-run -- claude
 
 Add `--markdown` to `srx scan` to write a sanitized summary table to `$GITHUB_STEP_SUMMARY`.
 
-`srx scan` audits ambient key names, `.env` presence, unpinned `MCP` runners, and host sandbox posture offline. It never reads secret values. `srx init --dry-run` previews a tighten-only `.srx/policy.cedar` and `.srx/config.toml` baseline. Omit `--dry-run` to write both files and clear `SRX-SCAN-POLICY-001`. `srx wrap --dry-run -- claude` previews fail-closed OS confinement and ambient key removal for external agents (`Claude Code`, `Codex`, `OpenCode`) with zero editor lock-in.
+`srx scan` audits ambient key names, `.env` presence, ambient home credential stores, unpinned `MCP` runners, and host sandbox posture offline. It never reads secret values. `srx init --dry-run` previews a tighten-only `.srx/policy.cedar` and `.srx/config.toml` baseline. Omit `--dry-run` to write both files and clear `SRX-SCAN-POLICY-001`. `srx wrap --dry-run -- claude` previews fail-closed OS confinement and ambient key removal for external agents (`Claude Code`, `Codex`, `OpenCode`) with zero editor lock-in.
 
 ### Step 3 (Minutes 4–7): Run the Offline 4-Layer Containment Proof
 

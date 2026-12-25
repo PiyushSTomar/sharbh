@@ -145,6 +145,12 @@ fn wrap_live_strips_ambient_provider_keys_and_writes_receipt() {
             .any(|f| f["rule_id"].as_str() == Some("SRX-SCAN-ENV-001")),
         "confined child still saw ambient provider keys: {findings:?}"
     );
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f["rule_id"].as_str() == Some("SRX-SCAN-CREDS-001")),
+        "confined child still saw ambient home credentials: {findings:?}"
+    );
 
     let receipt: serde_json::Value = serde_json::from_str(&receipt_raw)
         .unwrap_or_else(|e| panic!("invalid receipt JSON: {e}\n{receipt_raw}"));
