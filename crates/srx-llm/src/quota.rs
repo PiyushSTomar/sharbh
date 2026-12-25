@@ -182,6 +182,28 @@ pub fn parse_quota_window_ms(raw: &str) -> Option<u64> {
     parse_duration_ms_capped(s, MAX_QUOTA_WINDOW_MS)
 }
 
+fn parse_quota_reset_at_ms(raw: &str, now_ns: i64) -> Option<u64> {
+    if raw.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return None;
+    }
+    let s = raw.trim();
+    if s.is_empty() || s.len() > MAX_HEADER_VALUE_BYTES || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let epoch_secs: u64 = s.parse().ok()?;
+    if epoch_secs == 0 {
+        return None;
+    }
+    let target_ms = i128::from(epoch_secs).saturating_mul(1_000);
+    let now_ms = i128::from(now_ns) / 1_000_000;
+    let delta = target_ms.saturating_sub(now_ms);
+    if delta <= 0 {
+        Some(0)
+    } else {
+        Some(delta.min(i128::from(MAX_QUOTA_WINDOW_MS)) as u64)
+    }
+}
+
 /// Parses `x-srx-limit-kind` strings into [`QuotaWindowKind`].
 pub fn parse_limit_kind(raw: &str) -> Option<QuotaWindowKind> {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -670,6 +692,12 @@ impl RateLimitHeaders {
                 } else {
                     fallbacks = fallbacks.saturating_add(1);
                 }
+            } else if name.eq_ignore_ascii_case("x-srx-quota-reset-at") {
+                if let Some(ms) = parse_quota_reset_at_ms(val, now_ns) {
+                    out.quota_reset_ms = Some(out.quota_reset_ms.map_or(ms, |p| p.max(ms)));
+                } else {
+                    fallbacks = fallbacks.saturating_add(1);
+                }
             } else if name.eq_ignore_ascii_case("x-srx-limit-kind") {
                 if let Some(kind) = parse_limit_kind(val) {
                     out.limit_kind = Some(kind);
@@ -734,6 +762,7 @@ fn is_recognized_rate_limit_header(name: &str) -> bool {
         || name.eq_ignore_ascii_case("anthropic-ratelimit-input-tokens-remaining")
         || name.eq_ignore_ascii_case("anthropic-ratelimit-input-tokens-reset")
         || name.eq_ignore_ascii_case("x-srx-quota-reset-ms")
+        || name.eq_ignore_ascii_case("x-srx-quota-reset-at")
         || name.eq_ignore_ascii_case("x-srx-limit-kind")
         || name.eq_ignore_ascii_case("ratelimit-reset")
 }

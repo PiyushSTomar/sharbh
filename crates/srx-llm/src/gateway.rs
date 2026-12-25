@@ -14,8 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 const MAX_SCALAR_HEADER_BYTES: usize = 128;
-const MAX_ROUTE_ATTESTATION_HEADER_BYTES: usize = 8_192;
-const MAX_ATTESTATION_HEADER_BYTES: usize = 8 * 1024;
+const MAX_ROUTE_ATTESTATION_HEADER_BYTES: usize = 8 * 1024;
 
 fn is_unsafe_header_value(raw: &str, max_bytes: usize) -> bool {
     raw.is_empty()
@@ -68,7 +67,7 @@ pub fn parse_gateway_response_headers(headers: &[(String, String)]) -> GatewayRe
     for (name, val) in headers {
         let key = name.trim().to_ascii_lowercase();
         let max_len = if key == HDR_SRX_ROUTE_ATTESTATION {
-            MAX_ATTESTATION_HEADER_BYTES
+            MAX_ROUTE_ATTESTATION_HEADER_BYTES
         } else {
             MAX_SCALAR_HEADER_BYTES
         };

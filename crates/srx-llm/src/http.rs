@@ -376,6 +376,7 @@ impl HyperLocalClient {
                 || lower == "retry-after-ms"
                 || lower == "x-retry-after-ms"
                 || lower == "x-srx-quota-reset-ms"
+                || lower == "x-srx-quota-reset-at"
                 || lower == "x-srx-limit-kind"
                 || lower == "ratelimit-reset"
                 || lower.starts_with("x-ratelimit-")
@@ -384,10 +385,8 @@ impl HyperLocalClient {
                 pairs.push((lower, v.to_owned()));
             }
         }
-        if !pairs.is_empty()
-            && let Ok(mut guard) = self.last_rate_limit_headers.lock()
-        {
-            *guard = Some(pairs);
+        if let Ok(mut guard) = self.last_rate_limit_headers.lock() {
+            *guard = (!pairs.is_empty()).then_some(pairs);
         }
     }
 

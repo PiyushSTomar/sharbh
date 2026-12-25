@@ -515,3 +515,192 @@ async fn hyper_client_captures_2xx_and_429_rate_limit_headers_into_quota_tracker
 
     let _ = server.await;
 }
+
+#[tokio::test]
+async fn hyper_client_and_quota_tracker_parse_gateway_x_srx_quota_reset_at_up_to_31d() {
+    use srx_llm::{
+        CacheRetention, EngineKind, GrammarConstraint, HyperLocalClient, LlmError, LlmRequest,
+        LlmTransport, MAX_QUOTA_WINDOW_MS, ModelIntent, RateLimitHeaders, quota_key,
+    };
+    use srx_proto::{IdempotencyKey, SessionId};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    // 1. Direct parser checks: 7d preserved, 90d clamped to 31d, past -> 0, invalid -> fallback.
+    let base_secs: u64 = 1_800_000_000;
+    let base_ns: i64 = (base_secs as i64) * 1_000_000_000;
+
+    let (rl_7d, fb_7d) = RateLimitHeaders::from_headers_with_fallbacks(
+        &[
+            ("x-srx-limit-kind".to_owned(), "rolling_7d".to_owned()),
+            (
+                "x-srx-quota-reset-at".to_owned(),
+                (base_secs + 7 * 86_400).to_string(),
+            ),
+        ],
+        base_ns,
+    );
+    assert_eq!(fb_7d, 0);
+    assert_eq!(rl_7d.limit_kind, Some(QuotaWindowKind::Rolling7d));
+    assert_eq!(rl_7d.quota_reset_ms, Some(7 * 86_400_000));
+
+    let (rl_90d, fb_90d) = RateLimitHeaders::from_headers_with_fallbacks(
+        &[(
+            "x-srx-quota-reset-at".to_owned(),
+            (base_secs + 90 * 86_400).to_string(),
+        )],
+        base_ns,
+    );
+    assert_eq!(fb_90d, 0);
+    assert_eq!(rl_90d.quota_reset_ms, Some(MAX_QUOTA_WINDOW_MS));
+
+    let (rl_past, fb_past) = RateLimitHeaders::from_headers_with_fallbacks(
+        &[(
+            "x-srx-quota-reset-at".to_owned(),
+            (base_secs - 10).to_string(),
+        )],
+        base_ns,
+    );
+    assert_eq!(fb_past, 0);
+    assert_eq!(rl_past.quota_reset_ms, Some(0));
+
+    for bad in ["not-a-timestamp", "0"] {
+        let (rl_bad, fb_bad) = RateLimitHeaders::from_headers_with_fallbacks(
+            &[("x-srx-quota-reset-at".to_owned(), bad.to_owned())],
+            base_ns,
+        );
+        assert_eq!(rl_bad.quota_reset_ms, None, "bad={bad}");
+        assert_eq!(fb_bad, 1, "bad={bad}");
+    }
+
+    // 2. Live mock gateway: 429 with ONLY X-Srx-Limit-Kind + X-Srx-Quota-Reset-At (no Retry-After).
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let reset_epoch_secs = now_secs + 7 * 86_400;
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind mock gateway: {e}"));
+    let addr = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("local_addr: {e}"));
+
+    let server = tokio::spawn(async move {
+        let mut buf = vec![0u8; 4096];
+        let Ok((mut s1, _)) = listener.accept().await else {
+            return;
+        };
+        let _ = s1.read(&mut buf).await;
+        let b1 = r#"{"error":"rolling_7d_exhausted"}"#;
+        let r1 = format!(
+            "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nx-srx-limit-kind: rolling_7d\r\nx-srx-quota-reset-at: {reset_epoch_secs}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b1}",
+            b1.len()
+        );
+        let _ = s1.write_all(r1.as_bytes()).await;
+
+        // Response 2: 200 OK with zero rate-limit headers must clear prior captured headers.
+        let Ok((mut s2, _)) = listener.accept().await else {
+            return;
+        };
+        let _ = s2.read(&mut buf).await;
+        let b2 = r#"{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#;
+        let r2 = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b2}",
+            b2.len()
+        );
+        let _ = s2.write_all(r2.as_bytes()).await;
+    });
+
+    let client = HyperLocalClient::new(
+        format!("http://{addr}"),
+        EngineKind::Proxy,
+        None,
+        None,
+        Some("srx_gw_test_tok".to_owned()),
+        0,
+    )
+    .unwrap_or_else(|e| panic!("client: {e}"));
+    let handle = AccountHandle("gw-reset-at".to_owned());
+    let key = quota_key("gateway", &handle);
+    let make_req = |n: u8| LlmRequest {
+        session: SessionId([n; 16]),
+        idempotency_key: IdempotencyKey([n; 16]),
+        prefix_hash: BlobDigest(ContentDigest([n; 32])),
+        model_id: "test-model".to_owned(),
+        intent: ModelIntent::Standard,
+        cache_retention: CacheRetention::Default,
+        grammar: GrammarConstraint::None,
+        max_output_tokens: 16,
+        messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
+        declassification_receipt_b64: Some("cmVjZWlwdA==".to_owned()),
+        upstream_host: Some("api.sharbh.dev".to_owned()),
+        upstream_scheme: None,
+        upstream_path: None,
+        wire_protocol: None,
+        trace_ctx: None,
+    };
+
+    let before_ns = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    )
+    .unwrap_or(i64::MAX);
+    let err = match client.complete(&handle, make_req(1)).await {
+        Err(e) => e,
+        Ok(_) => panic!("expected 429 QuotaWindowExhausted"),
+    };
+    let (window, reset_at_ns) = match err {
+        LlmError::QuotaWindowExhausted {
+            window,
+            reset_at_ns,
+        } => (window, reset_at_ns),
+        other => panic!("expected QuotaWindowExhausted, got {other:?}"),
+    };
+    assert_eq!(window, QuotaWindowKind::Rolling7d);
+    assert!(
+        reset_at_ns.saturating_sub(before_ns) >= 6 * 86_400 * 1_000_000_000,
+        "expected ~7d reset horizon, got delta={}ns",
+        reset_at_ns.saturating_sub(before_ns)
+    );
+
+    let captured = client
+        .take_last_rate_limit_headers()
+        .unwrap_or_else(|| panic!("expected captured x-srx-quota-reset-at headers"));
+    assert!(captured.iter().any(|(k, _)| k == "x-srx-quota-reset-at"));
+    let tracker = QuotaTracker::with_clock(QuotaPolicy::default(), Arc::new(move || base_ns));
+    let epoch_7d = (base_secs + 7 * 86_400).to_string();
+    tracker.record_headers_at(
+        &key,
+        &[
+            ("x-srx-limit-kind".to_owned(), "rolling_7d".to_owned()),
+            ("x-srx-quota-reset-at".to_owned(), epoch_7d),
+        ],
+        base_ns,
+    );
+    let snap = tracker
+        .snapshot(&key)
+        .unwrap_or_else(|| panic!("expected quota snapshot"));
+    assert_eq!(snap.source, QuotaSource::OfficialHeader);
+    assert_eq!(snap.limit_kind, Some(QuotaWindowKind::Rolling7d));
+    assert_eq!(
+        snap.quota_reset_at_ns,
+        Some(base_ns + (7i64 * 86_400_000) * 1_000_000)
+    );
+
+    // Response 2 with no rate-limit headers must clear any captured header state.
+    let (txt, _) = client
+        .complete(&handle, make_req(2))
+        .await
+        .unwrap_or_else(|e| panic!("call 2 ok: {e}"));
+    assert_eq!(txt, "ok");
+    assert!(
+        client.take_last_rate_limit_headers().is_none(),
+        "stale rate-limit headers must be cleared on responses without them"
+    );
+
+    let _ = server.await;
+}
