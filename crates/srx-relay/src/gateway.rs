@@ -56,6 +56,8 @@ const MAX_HTTP_QUERY_PARAMS: usize = 64;
 const MAX_HTTP_BODY_BYTES: usize = 1024 * 1024;
 const MAX_PLAN_MUTATE_BODY_BYTES: usize = 64 * 1024;
 const MAX_IDENTITY_BODY_BYTES: usize = 64 * 1024;
+const MAX_MAILBOX_HTTP_BODY_BYTES: usize = 160 * 1024;
+const MAX_MAILBOX_TTL_SECS: u64 = 86_400;
 const MAX_WS_FRAME_BYTES: usize = 256 * 1024;
 const MAX_WS_SESSION_ID_BYTES: usize = 128;
 
@@ -198,6 +200,72 @@ impl GatewayConfig {
     }
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MailboxDepositReq {
+    envelope_id_hex: String,
+    recipient_node_id_hex: String,
+    sender_node_id_hex: String,
+    ttl_secs: u64,
+    ciphertext_hex: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MailboxDrainReq {
+    recipient_node_id_hex: String,
+}
+
+fn encode_hex_lower(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn decode_hex_nibble(b: u8) -> Result<u8, &'static str> {
+    match b {
+        b'0'..=b'9' => Ok(b - b'0'),
+        b'a'..=b'f' => Ok(b - b'a' + 10),
+        b'A'..=b'F' => Ok(b - b'A' + 10),
+        _ => Err("invalid hex character"),
+    }
+}
+
+fn decode_hex_vec(raw: &str) -> Result<Vec<u8>, &'static str> {
+    let bytes = raw.as_bytes();
+    if bytes.is_empty() || !bytes.len().is_multiple_of(2) {
+        return Err("hex string must be non-empty with even length");
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    for [hi_b, lo_b] in bytes.as_chunks::<2>().0 {
+        let hi = decode_hex_nibble(*hi_b)?;
+        let lo = decode_hex_nibble(*lo_b)?;
+        out.push((hi << 4) | lo);
+    }
+    Ok(out)
+}
+
+fn decode_hex_fixed<const N: usize>(raw: &str) -> Result<[u8; N], &'static str> {
+    let decoded = decode_hex_vec(raw)?;
+    if decoded.len() != N {
+        return Err("hex field has unexpected byte length");
+    }
+    let mut out = [0u8; N];
+    out.copy_from_slice(&decoded);
+    Ok(out)
+}
+
+fn gateway_now_ns() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
 /// Serves authenticated REST, SSE, and RFC 6455 WebSocket routes until `shutdown`.
 pub async fn serve_gateway(
     config: GatewayConfig,
@@ -206,6 +274,7 @@ pub async fn serve_gateway(
 ) -> Result<(), RelayError> {
     config.validate()?;
     let shared = Arc::new(config);
+    let mailbox = Arc::new(Mutex::new(crate::push::BlindMailbox::new()));
     let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_GATEWAY_CONNS));
     loop {
         tokio::select! {
@@ -218,10 +287,11 @@ pub async fn serve_gateway(
                             continue;
                         };
                         let cfg = Arc::clone(&shared);
+                        let mb = Arc::clone(&mailbox);
                         let stop = Arc::clone(&shutdown);
                         tokio::spawn(async move {
                             let _permit = permit;
-                            let _ = handle_client(stream, cfg, stop).await;
+                            let _ = handle_client(stream, cfg, mb, stop).await;
                         });
                     }
                     Err(e) => return Err(RelayError::Io(format!("gateway accept failed: {e}"))),
@@ -436,6 +506,7 @@ async fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, HttpRe
 async fn handle_client(
     mut stream: TcpStream,
     config: Arc<GatewayConfig>,
+    mailbox: Arc<Mutex<crate::push::BlindMailbox>>,
     shutdown: Arc<Notify>,
 ) -> Result<(), RelayError> {
     let req = match tokio::time::timeout(HTTP_READ_TIMEOUT, read_http_request(&mut stream)).await {
@@ -700,6 +771,187 @@ async fn handle_client(
             origin.as_deref(),
         )
         .await;
+    }
+
+    if req.method == "POST" && req.path == "/api/v1/identity/mailbox/deposit" {
+        if req.body.len() > MAX_MAILBOX_HTTP_BODY_BYTES {
+            let err = serde_json::json!({ "error": "mailbox deposit payload exceeds 160 KiB cap" });
+            return write_json(
+                &mut stream,
+                413,
+                "Payload Too Large",
+                &err,
+                origin.as_deref(),
+            )
+            .await;
+        }
+        let deposit: MailboxDepositReq = match serde_json::from_slice(&req.body) {
+            Ok(v) => v,
+            Err(_) => {
+                let err = serde_json::json!({ "error": "invalid mailbox deposit payload" });
+                return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+            }
+        };
+        if deposit.ttl_secs == 0 || deposit.ttl_secs > MAX_MAILBOX_TTL_SECS {
+            let err = serde_json::json!({ "error": "ttl_secs must be between 1 and 86400" });
+            return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+        }
+        let envelope_id = match decode_hex_fixed::<16>(&deposit.envelope_id_hex) {
+            Ok(v) if v != [0u8; 16] => v,
+            _ => {
+                let err = serde_json::json!({ "error": "invalid envelope_id_hex" });
+                return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+            }
+        };
+        let recipient_node_id = match decode_hex_fixed::<32>(&deposit.recipient_node_id_hex) {
+            Ok(v) if v != [0u8; 32] => v,
+            _ => {
+                let err = serde_json::json!({ "error": "invalid recipient_node_id_hex" });
+                return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+            }
+        };
+        let sender_node_id = match decode_hex_fixed::<32>(&deposit.sender_node_id_hex) {
+            Ok(v) if v != [0u8; 32] => v,
+            _ => {
+                let err = serde_json::json!({ "error": "invalid sender_node_id_hex" });
+                return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+            }
+        };
+        let ciphertext = match decode_hex_vec(&deposit.ciphertext_hex) {
+            Ok(v)
+                if v.len() == crate::push::MAILBOX_PAD_SMALL_BYTES
+                    || v.len() == crate::push::MAILBOX_PAD_LARGE_BYTES =>
+            {
+                v
+            }
+            _ => {
+                let err = serde_json::json!({
+                    "error": "ciphertext_hex must decode to exactly 4096 or 65536 bytes"
+                });
+                return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+            }
+        };
+        let padded_bytes = ciphertext.len();
+        let now_ns = gateway_now_ns();
+        let ttl_ns = i64::try_from(deposit.ttl_secs)
+            .unwrap_or(MAX_MAILBOX_TTL_SECS as i64)
+            .saturating_mul(1_000_000_000);
+        let expires_ns = now_ns.saturating_add(ttl_ns);
+        let env = crate::push::BlindMailboxEnvelope {
+            envelope_id,
+            recipient_node_id,
+            sender_node_id,
+            expires_ns,
+            mls_ciphertext: ciphertext,
+        };
+        let outcome = {
+            let mut guard = mailbox
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.deposit(env, now_ns).map(|()| guard.pending_count())
+        };
+        return match outcome {
+            Ok(pending_total) => {
+                let body = serde_json::json!({
+                    "accepted": true,
+                    "envelope_id_hex": encode_hex_lower(&envelope_id),
+                    "padded_bytes": padded_bytes,
+                    "expires_ns": expires_ns,
+                    "pending_total": pending_total,
+                });
+                write_json(&mut stream, 200, "OK", &body, origin.as_deref()).await
+            }
+            Err(RelayError::NonceReplayed) => {
+                let err = serde_json::json!({ "error": "envelope_id already deposited" });
+                write_json(&mut stream, 409, "Conflict", &err, origin.as_deref()).await
+            }
+            Err(RelayError::BackpressureExceeded) => {
+                let err = serde_json::json!({ "error": "mailbox capacity exceeded" });
+                write_json(
+                    &mut stream,
+                    429,
+                    "Too Many Requests",
+                    &err,
+                    origin.as_deref(),
+                )
+                .await
+            }
+            Err(e) => {
+                let err = serde_json::json!({ "error": sanitize_gateway_error(&e.to_string()) });
+                write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await
+            }
+        };
+    }
+
+    if req.method == "POST" && req.path == "/api/v1/identity/mailbox/drain" {
+        if req.body.len() > MAX_IDENTITY_BODY_BYTES {
+            let err = serde_json::json!({ "error": "identity request payload exceeds 64 KiB cap" });
+            return write_json(
+                &mut stream,
+                413,
+                "Payload Too Large",
+                &err,
+                origin.as_deref(),
+            )
+            .await;
+        }
+        let drain: MailboxDrainReq = match serde_json::from_slice(&req.body) {
+            Ok(v) => v,
+            Err(_) => {
+                let err = serde_json::json!({ "error": "invalid mailbox drain payload" });
+                return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+            }
+        };
+        let recipient_node_id = match decode_hex_fixed::<32>(&drain.recipient_node_id_hex) {
+            Ok(v) if v != [0u8; 32] => v,
+            _ => {
+                let err = serde_json::json!({ "error": "invalid recipient_node_id_hex" });
+                return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+            }
+        };
+        let now_ns = gateway_now_ns();
+        let envelopes = {
+            let mut guard = mailbox
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.fetch_and_drain(recipient_node_id, now_ns)
+        };
+        let encoded: Vec<serde_json::Value> = envelopes
+            .into_iter()
+            .map(|env| {
+                serde_json::json!({
+                    "envelope_id_hex": encode_hex_lower(&env.envelope_id),
+                    "recipient_node_id_hex": encode_hex_lower(&env.recipient_node_id),
+                    "sender_node_id_hex": encode_hex_lower(&env.sender_node_id),
+                    "expires_ns": env.expires_ns,
+                    "ciphertext_hex": encode_hex_lower(&env.mls_ciphertext),
+                })
+            })
+            .collect();
+        let body = serde_json::json!({
+            "recipient_node_id_hex": encode_hex_lower(&recipient_node_id),
+            "envelopes": encoded,
+        });
+        return write_json(&mut stream, 200, "OK", &body, origin.as_deref()).await;
+    }
+
+    if req.method == "GET" && req.path == "/api/v1/identity/mailbox/status" {
+        let now_ns = gateway_now_ns();
+        let pending_envelopes = {
+            let mut guard = mailbox
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _ = guard.purge_expired(now_ns);
+            guard.pending_count()
+        };
+        let body = serde_json::json!({
+            "pending_envelopes": pending_envelopes,
+            "pad_buckets_bytes": [
+                crate::push::MAILBOX_PAD_SMALL_BYTES,
+                crate::push::MAILBOX_PAD_LARGE_BYTES,
+            ],
+        });
+        return write_json(&mut stream, 200, "OK", &body, origin.as_deref()).await;
     }
 
     if req.method == "POST"

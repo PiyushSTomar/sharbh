@@ -261,4 +261,234 @@ mod unix_identity_gateway_tests {
         let _ = std::fs::remove_dir_all(&work_dir);
         Ok(())
     }
+
+    fn hex_bytes(bytes: &[u8]) -> String {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut out = String::with_capacity(bytes.len() * 2);
+        for &b in bytes {
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0f) as usize] as char);
+        }
+        out
+    }
+
+    #[tokio::test]
+    async fn blind_mailbox_http_deposit_drain_replay_padding_and_auth()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let state_dir = short_temp_dir("mb")?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let port = listener.local_addr()?.port();
+        let token = "tok-mailbox-e2e";
+        let shutdown = Arc::new(Notify::new());
+        let cfg = GatewayConfig {
+            listen_addr: format!("127.0.0.1:{port}"),
+            state_dir: state_dir.clone(),
+            bearer_token: Some(token.to_owned()),
+            allow_lan: false,
+            allowed_origin: None,
+        };
+        let gw_task = tokio::spawn(serve_gateway(cfg, listener, Arc::clone(&shutdown)));
+
+        // 1. Unauthenticated requests fail closed with 401.
+        let (head, _) = http_get(port, "/api/v1/identity/mailbox/status", None).await?;
+        assert!(head.contains("401"), "{head}");
+        let raw_unauth_dep = "POST /api/v1/identity/mailbox/deposit HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}";
+        let (head, _) = http_raw(port, raw_unauth_dep).await?;
+        assert!(head.contains("401"), "{head}");
+        let raw_unauth_drain = "POST /api/v1/identity/mailbox/drain HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}";
+        let (head, _) = http_raw(port, raw_unauth_drain).await?;
+        assert!(head.contains("401"), "{head}");
+
+        let recipient = hex_bytes(&[0x22u8; 32]);
+        let sender = hex_bytes(&[0x11u8; 32]);
+        let env1_id = hex_bytes(&[0x01u8; 16]);
+        let env2_id = hex_bytes(&[0x02u8; 16]);
+        let small_padded = srx_relay::push::pad_mailbox_ciphertext(&[0xABu8; 128])?;
+        let large_padded = srx_relay::push::pad_mailbox_ciphertext(&[0xCDu8; 5_000])?;
+        let small_hex = hex_bytes(&small_padded);
+        let large_hex = hex_bytes(&large_padded);
+
+        // 2. Reject unpadded ciphertext, zero envelope_id, ttl_secs=0, and unknown field.
+        let (head, _) = http_post(
+            port,
+            "/api/v1/identity/mailbox/deposit",
+            token,
+            &json!({
+                "envelope_id_hex": env1_id,
+                "recipient_node_id_hex": recipient,
+                "sender_node_id_hex": sender,
+                "ttl_secs": 300,
+                "ciphertext_hex": hex_bytes(&[0xABu8; 128]),
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(head.contains("400"), "unpadded must fail 400: {head}");
+
+        let (head, _) = http_post(
+            port,
+            "/api/v1/identity/mailbox/deposit",
+            token,
+            &json!({
+                "envelope_id_hex": hex_bytes(&[0u8; 16]),
+                "recipient_node_id_hex": recipient,
+                "sender_node_id_hex": sender,
+                "ttl_secs": 300,
+                "ciphertext_hex": small_hex,
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(
+            head.contains("400"),
+            "zero envelope_id must fail 400: {head}"
+        );
+
+        let (head, _) = http_post(
+            port,
+            "/api/v1/identity/mailbox/deposit",
+            token,
+            &json!({
+                "envelope_id_hex": env1_id,
+                "recipient_node_id_hex": recipient,
+                "sender_node_id_hex": sender,
+                "ttl_secs": 0,
+                "ciphertext_hex": small_hex,
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(head.contains("400"), "ttl=0 must fail 400: {head}");
+
+        let (head, _) = http_post(
+            port,
+            "/api/v1/identity/mailbox/deposit",
+            token,
+            &json!({
+                "envelope_id_hex": env1_id,
+                "recipient_node_id_hex": recipient,
+                "sender_node_id_hex": sender,
+                "ttl_secs": 300,
+                "ciphertext_hex": small_hex,
+                "extra_field": true,
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(head.contains("400"), "unknown field must fail 400: {head}");
+
+        // 3. Oversized > 160 KiB deposit rejected with 413.
+        let oversized_body = "x".repeat(161 * 1024);
+        let (head, _) = http_post(
+            port,
+            "/api/v1/identity/mailbox/deposit",
+            token,
+            &oversized_body,
+        )
+        .await?;
+        assert!(
+            head.contains("413"),
+            "oversized deposit must fail 413: {head}"
+        );
+
+        // 4. Deposit 4 KiB and 64 KiB padded envelopes, then confirm 409 on replay.
+        let (head, body) = http_post(
+            port,
+            "/api/v1/identity/mailbox/deposit",
+            token,
+            &json!({
+                "envelope_id_hex": env1_id,
+                "recipient_node_id_hex": recipient,
+                "sender_node_id_hex": sender,
+                "ttl_secs": 300,
+                "ciphertext_hex": small_hex,
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let dep1: Value = serde_json::from_str(&body)?;
+        assert_eq!(dep1["accepted"], json!(true));
+        assert_eq!(
+            dep1["padded_bytes"],
+            json!(srx_relay::push::MAILBOX_PAD_SMALL_BYTES)
+        );
+
+        let (head, _) = http_post(
+            port,
+            "/api/v1/identity/mailbox/deposit",
+            token,
+            &json!({
+                "envelope_id_hex": env1_id,
+                "recipient_node_id_hex": recipient,
+                "sender_node_id_hex": sender,
+                "ttl_secs": 300,
+                "ciphertext_hex": small_hex,
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(head.contains("409"), "replay must fail 409: {head}");
+
+        let (head, body) = http_post(
+            port,
+            "/api/v1/identity/mailbox/deposit",
+            token,
+            &json!({
+                "envelope_id_hex": env2_id,
+                "recipient_node_id_hex": recipient,
+                "sender_node_id_hex": sender,
+                "ttl_secs": 300,
+                "ciphertext_hex": large_hex,
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let dep2: Value = serde_json::from_str(&body)?;
+        assert_eq!(
+            dep2["padded_bytes"],
+            json!(srx_relay::push::MAILBOX_PAD_LARGE_BYTES)
+        );
+
+        // 5. Status reports aggregate count only (no node IDs, no ciphertext).
+        let (head, body) = http_get(port, "/api/v1/identity/mailbox/status", Some(token)).await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let status: Value = serde_json::from_str(&body)?;
+        assert_eq!(status["pending_envelopes"], json!(2));
+        assert!(!body.contains(&recipient));
+        assert!(!body.contains(&sender));
+        assert!(!body.contains("abababab"));
+
+        // 6. Drain returns both exact padded envelopes once, then empty.
+        let (head, body) = http_post(
+            port,
+            "/api/v1/identity/mailbox/drain",
+            token,
+            &json!({ "recipient_node_id_hex": recipient }).to_string(),
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let drain1: Value = serde_json::from_str(&body)?;
+        let envs = drain1["envelopes"].as_array().ok_or("missing envelopes")?;
+        assert_eq!(envs.len(), 2);
+        assert_eq!(envs[0]["ciphertext_hex"], json!(small_hex));
+        assert_eq!(envs[1]["ciphertext_hex"], json!(large_hex));
+
+        let (head, body) = http_post(
+            port,
+            "/api/v1/identity/mailbox/drain",
+            token,
+            &json!({ "recipient_node_id_hex": recipient }).to_string(),
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let drain2: Value = serde_json::from_str(&body)?;
+        assert_eq!(drain2["envelopes"].as_array().map(Vec::len), Some(0));
+
+        shutdown.notify_waiters();
+        let _ = gw_task.await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+        Ok(())
+    }
 }
