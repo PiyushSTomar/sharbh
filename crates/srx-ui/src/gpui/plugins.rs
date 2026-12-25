@@ -21,6 +21,27 @@ pub fn validated_plugin_slots(slots: &[UiSlotTree]) -> Vec<&UiSlotTree> {
         .collect()
 }
 
+/// Computes a deterministic canonical capability-set SHA-256 digest over a plugin's sorted metadata.
+#[must_use]
+pub fn canonical_plugin_capability_digest(p: &srx_proto::PluginSummaryDto) -> String {
+    let canonical = serde_json::json!({
+        "bundle_cas_digest": p.bundle_cas_digest,
+        "license_spdx": p.license_spdx,
+        "plugin_id": p.plugin_id,
+        "scope": p.scope,
+        "source_uri": p.source_uri,
+        "trust_rank": format!("{:?}", p.trust_rank),
+    });
+    let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
+    sha2::Digest::update(&mut hasher, b"srx.plugin.capability_set.v1:");
+    sha2::Digest::update(&mut hasher, canonical.to_string().as_bytes());
+    let cap_hex: String = sha2::Digest::finalize(hasher)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("sha256:{cap_hex}")
+}
+
 /// Renders the live `srxd` installed plugins and validated `UiSlotTree` section inside the inspector.
 pub fn render_live_daemon_plugins_section(
     view: &SharbhDesktopView,
@@ -271,6 +292,7 @@ pub fn render_live_daemon_plugins_section(
                     {
                         let pid_app = p.plugin_id.clone();
                         let digest_app = p.bundle_cas_digest.clone();
+                        let cap_digest_app = canonical_plugin_capability_digest(p);
                         actions = actions.child(
                             div()
                                 .id(SharedString::from(format!("plug-app-{idx}")))
@@ -296,20 +318,11 @@ pub fn render_live_daemon_plugins_section(
                                             blake3::hash(root.to_string_lossy().as_bytes())
                                                 .to_hex()
                                                 .to_string();
-                                        let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
-                                        sha2::Digest::update(
-                                            &mut hasher,
-                                            format!("{pid_app}:{digest_app}").as_bytes(),
-                                        );
-                                        let cap_hex: String = sha2::Digest::finalize(hasher)
-                                            .iter()
-                                            .map(|b| format!("{b:02x}"))
-                                            .collect();
                                         let req = srx_proto::PluginApproveReq {
                                             repo_root_hash_hex,
                                             plugin_id: pid_app.clone(),
                                             bundle_cas_digest: digest_app.clone(),
-                                            capability_set_sha256: format!("sha256:{cap_hex}"),
+                                            capability_set_sha256: cap_digest_app.clone(),
                                             signer_key_pin: None,
                                             approval_surface: srx_proto::SurfaceKind::DesktopGui,
                                             approved_by: "operator".to_owned(),
@@ -566,6 +579,7 @@ pub fn render_live_daemon_plugins_section(
             for (node_idx, node) in slot.nodes.iter().enumerate() {
                 card = card.child(render_slot_node(
                     slot.plugin_id.as_str(),
+                    slot.slot_id.as_str(),
                     slot_idx,
                     node_idx,
                     node,
@@ -587,6 +601,7 @@ pub fn render_live_daemon_plugins_section(
 #[allow(clippy::too_many_arguments)]
 fn render_slot_node(
     plugin_id: &str,
+    slot_id: &str,
     slot_idx: usize,
     node_idx: usize,
     node: &UiSlotNode,
@@ -742,6 +757,7 @@ fn render_slot_node(
                     .into_any_element()
             } else {
                 let pid = plugin_id.to_owned();
+                let sid = slot_id.to_owned();
                 let aid = action_id.clone();
                 div()
                     .id(SharedString::from(format!(
@@ -758,12 +774,75 @@ fn render_slot_node(
                     .text_color(rgba8(accent))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.status_message = format!("Plugin action queued: {pid}::{aid}");
+                        let Some(dir) = this.shell.daemon_state_dir() else {
+                            this.status_message =
+                                format!("Plugin action failed: daemon disconnected ({pid}::{aid})");
+                            cx.notify();
+                            return;
+                        };
+                        let req = srx_proto::PluginUiSlotActionReq {
+                            plugin_id: pid.clone(),
+                            slot_id: sid.clone(),
+                            action_id: aid.clone(),
+                            payload_json: None,
+                        };
+                        match crate::daemon::UiDaemonBridge::new(dir).plugin_slot_action(&req) {
+                            Ok(resp) => {
+                                this.status_message = if resp.message.is_empty() {
+                                    format!(
+                                        "Plugin action {}::{} ({})",
+                                        resp.plugin_id,
+                                        resp.action_id,
+                                        if resp.accepted { "ok" } else { "rejected" }
+                                    )
+                                } else {
+                                    resp.message
+                                };
+                            }
+                            Err(e) => {
+                                this.status_message =
+                                    format!("Plugin action failed ({pid}::{aid}): {e}");
+                            }
+                        }
+                        this.refresh_daemon();
                         cx.notify();
                     }))
                     .child(label.clone())
                     .into_any_element()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_plugin_capability_digest_is_deterministic_and_sensitive_to_trust_and_scope() {
+        let mut p = srx_proto::PluginSummaryDto {
+            plugin_id: "acme/lint".to_owned(),
+            bundle_cas_digest: "blake3:11".to_owned(),
+            scope: "TrustedRepoHead".to_owned(),
+            state: PluginLifecycleState::PendingApproval,
+            trust_rank: srx_proto::TrustRank::OperatorSigned,
+            license_spdx: "Apache-2.0".to_owned(),
+            source_uri: "https://example.invalid/acme-lint".to_owned(),
+            tap_id: None,
+            crl_state: srx_proto::PluginCrlState::Fresh,
+        };
+        let d1 = canonical_plugin_capability_digest(&p);
+        let d2 = canonical_plugin_capability_digest(&p);
+        assert_eq!(d1, d2);
+        assert!(d1.starts_with("sha256:"));
+        assert_eq!(d1.len(), "sha256:".len() + 64);
+
+        p.scope = "UntrustedExternal".to_owned();
+        let d_scope = canonical_plugin_capability_digest(&p);
+        assert_ne!(d1, d_scope);
+
+        p.trust_rank = srx_proto::TrustRank::UntrustedExternal;
+        let d_trust = canonical_plugin_capability_digest(&p);
+        assert_ne!(d_scope, d_trust);
     }
 }

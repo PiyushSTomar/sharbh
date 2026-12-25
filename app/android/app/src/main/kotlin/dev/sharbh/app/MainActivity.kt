@@ -122,8 +122,10 @@ class MainActivity : FragmentActivity() {
                                     } else {
                                         false
                                     }
+                                    // Fail closed: do not fall back to unsigned approval.
                                     if (!signedOk) {
-                                        runCatching { client.decideApproval(approvalId, true) }
+                                        refreshSnapshot()
+                                        return@Thread
                                     }
                                     refreshSnapshot()
                                 }.start()

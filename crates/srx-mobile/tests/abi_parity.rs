@@ -677,3 +677,16 @@ fn native_identity_clients_use_serde_repr_wire_integers() {
         "GatewayAndThemeTest.kt missing Sovereign Identity unit test"
     );
 }
+
+#[test]
+fn android_main_activity_never_falls_back_to_unsigned_approval() {
+    let root = repo_root();
+    let main_activity = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/MainActivity.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read MainActivity.kt: {e}"));
+    assert!(
+        !main_activity.contains("decideApproval(approvalId, true)"),
+        "MainActivity.kt must fail closed and never send an unsigned approval"
+    );
+}

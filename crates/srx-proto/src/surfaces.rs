@@ -1083,6 +1083,64 @@ pub struct PluginCrlGossipIngestResp {
     pub plugins_revoked: u64,
 }
 
+/// Request payload for `PLUGIN_UI_SLOT_ACTION` (`0x0F0D`): dispatch a slot `ActionButton` click.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginUiSlotActionReq {
+    pub plugin_id: String,
+    pub slot_id: String,
+    pub action_id: String,
+    #[serde(default)]
+    pub payload_json: Option<String>,
+}
+
+/// Response payload for `PLUGIN_UI_SLOT_ACTION` (`0x0F0D`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginUiSlotActionResp {
+    pub plugin_id: String,
+    pub slot_id: String,
+    pub action_id: String,
+    pub accepted: bool,
+    pub message: String,
+}
+
+#[cfg(test)]
+mod plugin_slot_action_tests {
+    use super::*;
+    use alloc::string::ToString;
+
+    #[test]
+    fn plugin_ui_slot_action_roundtrips_and_denies_unknown_fields() {
+        let req = PluginUiSlotActionReq {
+            plugin_id: "acme/lint".to_string(),
+            slot_id: "main".to_string(),
+            action_id: "refresh".to_string(),
+            payload_json: Some("{}".to_string()),
+        };
+        let json = serde_json::to_string(&req).unwrap_or_default();
+        let dec: PluginUiSlotActionReq = serde_json::from_str(&json).unwrap_or_else(|e| {
+            panic!("decode PluginUiSlotActionReq failed: {e}");
+        });
+        assert_eq!(dec, req);
+        let extra = r#"{"plugin_id":"acme/lint","slot_id":"main","action_id":"refresh","extra":1}"#;
+        assert!(serde_json::from_str::<PluginUiSlotActionReq>(extra).is_err());
+
+        let resp = PluginUiSlotActionResp {
+            plugin_id: "acme/lint".to_string(),
+            slot_id: "main".to_string(),
+            action_id: "refresh".to_string(),
+            accepted: true,
+            message: "ok".to_string(),
+        };
+        let r_json = serde_json::to_string(&resp).unwrap_or_default();
+        let r_dec: PluginUiSlotActionResp = serde_json::from_str(&r_json).unwrap_or_else(|e| {
+            panic!("decode PluginUiSlotActionResp failed: {e}");
+        });
+        assert_eq!(r_dec, resp);
+    }
+}
+
 /// Maximum encoded plaintext byte length for `PushEventKind::Plugin` (`4`) inside a `2,600 B` box.
 pub const MAX_PLUGIN_PUSH_PAYLOAD_BYTES: usize = 2_048;
 /// Maximum capability summary buckets carried inside [`PluginPushApprovalCard`].

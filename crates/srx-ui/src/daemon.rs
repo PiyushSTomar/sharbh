@@ -509,6 +509,34 @@ impl UiDaemonBridge {
         ))
     }
 
+    /// Dispatches an interactive plugin UI slot action over `srxd` IPC (`0x0F0D`).
+    #[cfg(unix)]
+    pub fn plugin_slot_action(
+        &self,
+        req: &srx_proto::PluginUiSlotActionReq,
+    ) -> Result<srx_proto::PluginUiSlotActionResp, SurfaceError> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
+            .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
+        let body = serde_json::to_vec(req).map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let bytes = client
+            .call_raw(rpc_kind::PLUGIN_UI_SLOT_ACTION, body)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        serde_json::from_slice(&bytes)
+            .map_err(|e| SurfaceError::Platform(format!("invalid PLUGIN_UI_SLOT_ACTION JSON: {e}")))
+    }
+
+    /// Returns a platform error when Unix IPC is unavailable.
+    #[cfg(not(unix))]
+    pub fn plugin_slot_action(
+        &self,
+        _req: &srx_proto::PluginUiSlotActionReq,
+    ) -> Result<srx_proto::PluginUiSlotActionResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "daemon IPC unavailable on this platform".to_owned(),
+        ))
+    }
+
     /// Searches verified marketplace snapshots or display shards over `srxd` IPC (`0x0F81`).
     #[cfg(unix)]
     pub fn search_marketplace(

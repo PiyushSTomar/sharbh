@@ -78,7 +78,8 @@ use srx_proto::{
     WorktreeStatusReq, decode_ext_tlv, rpc_kind,
 };
 pub use srx_proto::{
-    AuditExportReq, AuditExportResp, AuditExportRowDto, AuditTableSummaryDto, CMD_APPROVAL_DECIDE,
+    AuditExportReq, AuditExportResp, AuditExportRowDto, AuditTableSummaryDto, BgTaskRollupEntry,
+    BgTaskRollupKind, BgTasksSummaryReq, BgTasksSummaryResp, CMD_APPROVAL_DECIDE,
     CMD_APPROVAL_DECIDE_SIGNED, CMD_APPROVAL_LIST, CMD_AUDIT_EXPORT, CMD_AUTH_PROVIDER,
     CMD_BG_TASKS_SUMMARY, CMD_BROWSER_ACT, CMD_BROWSER_ADD_TO_CHAT, CMD_BROWSER_LOGS,
     CMD_BROWSER_NAVIGATE, CMD_BROWSER_OPEN, CMD_BROWSER_SNAPSHOT, CMD_CHAT_COMPACT,
@@ -2873,6 +2874,15 @@ impl DaemonRuntime {
                 let req: srx_proto::PluginCrlGossipIngestReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_plugin_crl_gossip_ingest(&req)?)
             }
+            rpc_kind::PLUGIN_UI_SLOT_ACTION => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::PLUGIN_UI_SLOT_ACTION,
+                    ));
+                }
+                let req: srx_proto::PluginUiSlotActionReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_plugin_ui_slot_action(&req)?)
+            }
             rpc_kind::MARKET_SEARCH => {
                 if plane == SocketPlane::Worker {
                     return Err(DaemonError::UnauthorizedPlane(rpc_kind::MARKET_SEARCH));
@@ -3976,7 +3986,11 @@ impl DaemonRuntime {
                 if plane == SocketPlane::Worker {
                     return Err(DaemonError::UnauthorizedPlane(CMD_BG_TASKS_SUMMARY));
                 }
-                let req: srx_proto::BgTasksSummaryReq = decode_json(&env.body_bytes)?;
+                let req: srx_proto::BgTasksSummaryReq = if env.body_bytes.is_empty() {
+                    srx_proto::BgTasksSummaryReq::default()
+                } else {
+                    decode_json(&env.body_bytes)?
+                };
                 encode_json(&self.handle_bg_tasks_summary(&req)?)
             }
             CMD_WEBVIEW_HEALTH => {
@@ -3989,7 +4003,11 @@ impl DaemonRuntime {
                 if plane == SocketPlane::Worker {
                     return Err(DaemonError::UnauthorizedPlane(CMD_WEBVIEW_RESTART));
                 }
-                let req: srx_proto::WebviewRestartReq = decode_json(&env.body_bytes)?;
+                let req: srx_proto::WebviewRestartReq = if env.body_bytes.is_empty() {
+                    srx_proto::WebviewRestartReq::default()
+                } else {
+                    decode_json(&env.body_bytes)?
+                };
                 encode_json(&self.handle_webview_restart(&req)?)
             }
             CMD_LEASE_REQUEST => {
@@ -6438,6 +6456,46 @@ impl DaemonRuntime {
             settings_skipped,
             blocked_security_keys,
             keybindings_imported,
+        })
+    }
+
+    /// Dispatches an interactive plugin UI slot action (`PLUGIN_UI_SLOT_ACTION`, `0x0F0D`).
+    pub fn handle_plugin_ui_slot_action(
+        &self,
+        req: &srx_proto::PluginUiSlotActionReq,
+    ) -> Result<srx_proto::PluginUiSlotActionResp, DaemonError> {
+        Self::validate_rpc_plugin_id(&req.plugin_id)?;
+        Self::validate_rpc_plugin_text("slot_id", &req.slot_id, 128)?;
+        Self::validate_rpc_plugin_text("action_id", &req.action_id, 128)?;
+        let active = {
+            let kernel = self
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Store("kernel lock poisoned".to_owned()))?;
+            let rec = kernel
+                .get_plugin_installed(&req.plugin_id)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            rec.is_some_and(|r| r.state == srx_proto::PluginLifecycleState::Active)
+        };
+        if !active {
+            return Err(DaemonError::BadRequest(format!(
+                "plugin `{}` is not active; slot action denied",
+                req.plugin_id
+            )));
+        }
+        let payload = serde_json::json!({
+            "plugin_id": req.plugin_id,
+            "slot_id": req.slot_id,
+            "action_id": req.action_id,
+        })
+        .to_string();
+        self.record_t3_audit("operator", "plugin_ui_slot_action", &payload);
+        Ok(srx_proto::PluginUiSlotActionResp {
+            plugin_id: req.plugin_id.clone(),
+            slot_id: req.slot_id.clone(),
+            action_id: req.action_id.clone(),
+            accepted: true,
+            message: format!("Dispatched {}::{}", req.plugin_id, req.action_id),
         })
     }
 
@@ -9537,6 +9595,48 @@ mod editor_broker_tests {
             .unwrap_or_else(|e| panic!("write big settings.json: {e}"));
         let err = rt.handle_ide_import_vscode();
         assert!(matches!(err, Err(DaemonError::BadRequest(_))));
+
+        drop(rt);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn stage0_plugin_slot_action_enforces_plane_and_fail_closed() {
+        let root = std::env::temp_dir().join(format!(
+            "srxd-stage0-slot-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let state = root.join("state");
+        let ws = root.join("ws");
+        std::fs::create_dir_all(&ws).unwrap_or_else(|e| panic!("mkdir ws: {e}"));
+
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state, ws))
+            .unwrap_or_else(|e| panic!("open daemon: {e}"));
+
+        let env = RpcEnvelope {
+            proto_version: DAEMON_PROTO_VERSION,
+            kind: rpc_kind::PLUGIN_UI_SLOT_ACTION,
+            body_bytes: Vec::new(),
+            ext_bytes: Vec::new(),
+        };
+        assert!(matches!(
+            rt.handle_rpc(SocketPlane::Worker, &env),
+            Err(DaemonError::UnauthorizedPlane(k)) if k == rpc_kind::PLUGIN_UI_SLOT_ACTION
+        ));
+
+        assert!(matches!(
+            rt.handle_plugin_ui_slot_action(&srx_proto::PluginUiSlotActionReq {
+                plugin_id: "acme/missing".to_owned(),
+                slot_id: "main".to_owned(),
+                action_id: "run".to_owned(),
+                payload_json: None,
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
 
         drop(rt);
         let _ = std::fs::remove_dir_all(&root);
