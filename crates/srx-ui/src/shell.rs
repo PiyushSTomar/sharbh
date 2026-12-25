@@ -104,6 +104,7 @@ pub struct DesktopShell {
     cvd_safe: bool,
     kiosk_tv: bool,
     font_profile: ResolvedFontProfile,
+    font_profile_epoch: u64,
     daemon_proto: ProtoVersion,
     daemon_client: Option<DesktopDaemonClient>,
     live_state: DesktopLiveState,
@@ -210,6 +211,7 @@ impl DesktopShell {
             cvd_safe: false,
             kiosk_tv,
             font_profile: ResolvedFontProfile::default(),
+            font_profile_epoch: 0,
             daemon_proto: ProtoVersion::CURRENT,
             daemon_client: None,
             live_state: DesktopLiveState::default(),
@@ -412,6 +414,13 @@ impl DesktopShell {
             ),
             pinned_startup: false,
         });
+        if resolved.effective != self.font_profile.effective
+            || resolved.mono_family != self.font_profile.mono_family
+            || resolved.ui_family != self.font_profile.ui_family
+            || resolved.sidecar_fonts.len() != self.font_profile.sidecar_fonts.len()
+        {
+            self.font_profile_epoch = self.font_profile_epoch.wrapping_add(1);
+        }
         self.font_profile = resolved;
         &self.font_profile
     }
@@ -434,6 +443,12 @@ impl DesktopShell {
     #[must_use]
     pub const fn font_profile(&self) -> &ResolvedFontProfile {
         &self.font_profile
+    }
+
+    /// Returns the monotonic generation bumped when resolved font profile metrics change.
+    #[must_use]
+    pub const fn font_profile_epoch(&self) -> u64 {
+        self.font_profile_epoch
     }
 
     /// Resolves the active 4-tier pacing mode for this shell (`prangri/design/renderer.md` Section 4).
@@ -1660,5 +1675,32 @@ mod sublime_shell_tests {
             DesktopShell::format_quota_pill_label(&empty),
             ("Quota: ready".to_owned(), false)
         );
+    }
+
+    #[test]
+    fn font_profile_epoch_increments_on_profile_change() {
+        let theme_id = match ThemeId::from_slug("sharbh-dark") {
+            Some(id) => id,
+            None => panic!("expected sharbh-dark theme"),
+        };
+        let mut shell =
+            DesktopShell::new(Box::new(HeadlessDesktopBackend::default()), false, theme_id);
+        assert_eq!(shell.font_profile_epoch(), 0);
+        // Same effective fallback (missing sidecar dirs) keeps epoch unchanged.
+        let _ = shell.apply_font_profile("system-native", &[]);
+        assert_eq!(shell.font_profile_epoch(), 0);
+        // Switching to a custom profile with distinct mono family bumps epoch.
+        let _ = shell.apply_font_profile("JetBrains Mono", &[]);
+        let after_change = shell.font_profile_epoch();
+        // Either sidecar unavailable keeps SystemNative fallback (epoch 0), or changes effective/mono (epoch >= 1).
+        if shell.font_profile().effective != crate::fonts::DesktopFontProfile::SystemNative {
+            assert_eq!(after_change, 1);
+        } else {
+            assert_eq!(after_change, 0);
+        }
+        // Directly verify real profile mutation increments epoch.
+        shell.font_profile.mono_family = "SentinelMono";
+        let _ = shell.apply_font_profile("system-native", &[]);
+        assert_eq!(shell.font_profile_epoch(), after_change.wrapping_add(1));
     }
 }

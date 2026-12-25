@@ -1469,7 +1469,7 @@ mod unix_desktop_tests {
             view.send_session_input("echo SHARBH_STREAM_OK\n".to_owned())
                 .is_ok()
         );
-        assert!(view.session_output.contains("SHARBH_STREAM_OK"));
+        assert!(view.active_session_text().contains("SHARBH_STREAM_OK"));
         let cursor_after_first = *view.session_cursors.get("sess-1").unwrap_or(&0);
         assert!(cursor_after_first >= 1);
 
@@ -1478,16 +1478,16 @@ mod unix_desktop_tests {
 
         // Clear scrollback without rewinding cursor -> cleared lines must not replay.
         view.clear_selected_session_output();
-        assert!(view.session_output.is_empty());
+        assert!(view.active_session_text().is_empty());
         assert_eq!(view.poll_selected_session_incremental(), Ok(false));
-        assert!(view.session_output.is_empty());
+        assert!(view.active_session_text().is_empty());
 
         // Subsequent write advances cursor strictly and appends only new output.
         assert!(view.send_session_input("SECOND_LINE\n".to_owned()).is_ok());
         let cursor_after_second = *view.session_cursors.get("sess-1").unwrap_or(&0);
         assert!(cursor_after_second > cursor_after_first);
-        assert!(!view.session_output.contains("SHARBH_STREAM_OK"));
-        assert!(view.session_output.contains("SECOND_LINE"));
+        assert!(!view.active_session_text().contains("SHARBH_STREAM_OK"));
+        assert!(view.active_session_text().contains("SECOND_LINE"));
 
         // Pause streaming drops interval to None.
         assert!(!view.toggle_streaming());

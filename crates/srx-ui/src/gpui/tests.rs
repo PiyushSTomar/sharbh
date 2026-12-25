@@ -2711,3 +2711,37 @@ fn workspace_zed_config_strips_theme_and_density_keys_inv_surf_02() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn single_scrollback_active_session_text_and_eviction() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    assert!(view.active_session_text().is_empty());
+
+    let mut s1 = TerminalScreen::new(80, 24);
+    s1.feed("hello wave3\r\n");
+    let mut s2 = TerminalScreen::new(80, 24);
+    s2.feed("stale session\r\n");
+    view.terminal_emulators.insert("s-1".to_owned(), s1);
+    view.terminal_emulators.insert("s-2".to_owned(), s2);
+    view.session_cursors.insert("s-1".to_owned(), 10);
+    view.session_cursors.insert("s-2".to_owned(), 20);
+    view.last_term_dims.insert("s-1".to_owned(), (80, 24));
+    view.last_term_dims.insert("s-2".to_owned(), (80, 24));
+    view.selected_session = Some("s-1".to_owned());
+
+    assert!(view.active_session_text().contains("hello wave3"));
+
+    // Clear empties active_session_text without dropping cursor.
+    view.clear_selected_session_output();
+    assert!(view.active_session_text().is_empty());
+    assert_eq!(view.session_cursors.get("s-1").copied(), Some(10));
+
+    // Evicting removed sessions clears dead entries and clears stale selected_session.
+    let live: BTreeSet<String> = ["s-2".to_owned()].into_iter().collect();
+    view.evict_removed_sessions(&live);
+    assert!(view.selected_session.is_none());
+    assert!(!view.terminal_emulators.contains_key("s-1"));
+    assert!(!view.session_cursors.contains_key("s-1"));
+    assert!(!view.last_term_dims.contains_key("s-1"));
+    assert!(view.terminal_emulators.contains_key("s-2"));
+}

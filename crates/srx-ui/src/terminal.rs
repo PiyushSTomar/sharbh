@@ -27,8 +27,8 @@ pub const DEFAULT_TERM_ROWS: usize = 28;
 pub const MAX_TERM_COLS: usize = 400;
 /// Maximum allowed terminal height aligned with `srxd::pty_mgr`.
 pub const MAX_TERM_ROWS: usize = 200;
-/// Maximum scrollback history lines retained per terminal pane.
-pub const MAX_TERM_SCROLLBACK_LINES: usize = 10_000;
+/// Maximum scrollback history lines retained per terminal pane (`design/workbench.md` Wave 3).
+pub const MAX_TERM_SCROLLBACK_LINES: usize = 2_000;
 /// Maximum UTF-8 bytes retained for OSC window titles.
 pub const MAX_OSC_TITLE_BYTES: usize = 128;
 /// Retained for public API compatibility with previous parser constants.
@@ -671,6 +671,25 @@ impl TerminalScreen {
             .collect()
     }
 
+    /// Returns a plain-text snapshot of visible rows with trailing blank lines removed.
+    pub fn plain_text_snapshot(&self) -> String {
+        let mut lines: Vec<String> = self
+            .visible_rows(self.rows)
+            .into_iter()
+            .map(|row| {
+                let mut line = String::new();
+                for span in row.spans {
+                    line.push_str(&span.text);
+                }
+                line.trim_end().to_owned()
+            })
+            .collect();
+        while lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+        lines.join("\n")
+    }
+
     /// Extracts plain UTF-8 text between two 0-based viewport `(row, col)` coordinates.
     pub fn extract_selection(&self, a: (usize, usize), b: (usize, usize)) -> String {
         let (start, end) = if a <= b { (a, b) } else { (b, a) };
@@ -1058,5 +1077,19 @@ mod tests {
             TerminalColor::Ansi16(2).to_fg_rgba8(ansi),
             ansi.palette16[2]
         );
+    }
+
+    #[test]
+    fn scrollback_cap_is_2000_and_plain_text_snapshot_clears() {
+        assert_eq!(MAX_TERM_SCROLLBACK_LINES, 2_000);
+        let mut term = TerminalScreen::new(40, 6);
+        for i in 0..2_500 {
+            term.feed(&format!("line-{i}\r\n"));
+        }
+        assert!(term.scrollback_len() <= MAX_TERM_SCROLLBACK_LINES);
+        assert!(term.plain_text_snapshot().contains("line-2499"));
+        term.clear();
+        assert_eq!(term.scrollback_len(), 0);
+        assert!(term.plain_text_snapshot().is_empty());
     }
 }

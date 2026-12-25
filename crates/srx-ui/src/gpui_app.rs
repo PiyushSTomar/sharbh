@@ -40,7 +40,7 @@ use gpui::{App, TitlebarOptions, WindowBounds, WindowOptions, size};
 use gpui::{
     AsyncApp, Bounds, ClipboardItem, Context, FocusHandle, KeyDownEvent, MouseButton,
     MouseMoveEvent, MouseUpEvent, Pixels, PowerMode, Rgba, ScrollHandle, ScrollStrategy,
-    SharedString, Subscription, ThermalState, UniformListScrollHandle, WeakEntity, Window,
+    SharedString, Subscription, Task, ThermalState, UniformListScrollHandle, WeakEntity, Window,
     WindowBackgroundAppearance, canvas, div, prelude::*, px, relative,
 };
 use sha2::{Digest, Sha256};
@@ -68,9 +68,11 @@ use srx_proto::{
 };
 #[cfg(feature = "gpui-native")]
 use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 /// Maximum buffered UTF-8 scrollback per PTY session (128 KiB).
@@ -379,9 +381,7 @@ pub struct SharbhDesktopView {
     pub selected_worktree: Option<String>,
     pub selected_run: Option<String>,
     pub selected_session: Option<String>,
-    pub session_output: String,
     pub session_cursors: BTreeMap<String, u64>,
-    pub session_scrollbacks: BTreeMap<String, String>,
     pub terminal_emulators: BTreeMap<String, TerminalScreen>,
     pub terminal_drawer_open: bool,
     pub terminal_drawer_expanded: bool,
@@ -430,6 +430,12 @@ pub struct SharbhDesktopView {
     term_scroll_accum_px: f32,
     last_term_dims: BTreeMap<String, (u16, u16)>,
     pub last_term_bounds: Option<Bounds<Pixels>>,
+    last_term_bounds_cell: Rc<Cell<Option<Bounds<Pixels>>>>,
+    last_term_metrics_cell: Rc<Cell<(f32, f32)>>,
+    term_render_cache: Rc<RefCell<crate::gpui::pty::TerminalRenderCache>>,
+    pending_term_resize_seq: u64,
+    pending_term_resize_dims: Option<(String, u16, u16)>,
+    term_resize_task: Option<Task<()>>,
     pub rail_scroll: ScrollHandle,
     pub code_scroll: UniformListScrollHandle,
     pub inspector_scroll: ScrollHandle,
@@ -724,9 +730,7 @@ impl SharbhDesktopView {
             selected_worktree,
             selected_run,
             selected_session,
-            session_output: String::new(),
             session_cursors: BTreeMap::new(),
-            session_scrollbacks: BTreeMap::new(),
             terminal_emulators: BTreeMap::new(),
             terminal_drawer_open: false,
             terminal_drawer_expanded: false,
@@ -779,6 +783,15 @@ impl SharbhDesktopView {
             term_scroll_accum_px: 0.0,
             last_term_dims: BTreeMap::new(),
             last_term_bounds: None,
+            last_term_bounds_cell: Rc::new(Cell::new(None)),
+            last_term_metrics_cell: Rc::new(Cell::new((
+                crate::gpui::tokens::TERM_CELL_W_APPROX,
+                crate::gpui::tokens::TERM_LINE_H,
+            ))),
+            term_render_cache: Rc::new(RefCell::new(crate::gpui::pty::TerminalRenderCache::new())),
+            pending_term_resize_seq: 0,
+            pending_term_resize_dims: None,
+            term_resize_task: None,
             rail_scroll: ScrollHandle::new(),
             code_scroll: UniformListScrollHandle::new(),
             inspector_scroll: ScrollHandle::new(),
@@ -1486,6 +1499,22 @@ impl SharbhDesktopView {
                 }
                 if self.selected_run.is_none() {
                     self.selected_run = state.runs.first().map(|r| r.id.clone());
+                }
+                if state.connected {
+                    let live_ids: BTreeSet<String> =
+                        state.sessions.iter().map(|s| s.session_id.clone()).collect();
+                    if self
+                        .selected_session
+                        .as_ref()
+                        .is_some_and(|id| !live_ids.contains(id))
+                    {
+                        self.selected_session = None;
+                        self.term_selection = None;
+                    }
+                    self.terminal_emulators
+                        .retain(|id, _| live_ids.contains(id));
+                    self.session_cursors.retain(|id, _| live_ids.contains(id));
+                    self.last_term_dims.retain(|id, _| live_ids.contains(id));
                 }
                 if self.selected_session.is_none() {
                     self.selected_session = state.sessions.first().map(|s| s.session_id.clone());
@@ -2545,12 +2574,6 @@ impl SharbhDesktopView {
             .insert(session_id.clone(), resp.next_seq);
         let mut changed = false;
         if !resp.data_utf8.is_empty() {
-            let entry = self
-                .session_scrollbacks
-                .entry(session_id.clone())
-                .or_default();
-            append_bounded_utf8(entry, &resp.data_utf8, MAX_TERMINAL_SCROLLBACK_BYTES);
-            self.session_output = entry.clone();
             self.terminal_emulators
                 .entry(session_id.clone())
                 .or_insert_with(|| TerminalScreen::new(DEFAULT_TERM_COLS, DEFAULT_TERM_ROWS))
@@ -2614,20 +2637,51 @@ impl SharbhDesktopView {
             .dispatch_live_action(DesktopLiveAction::KillSession(SessionKillReq {
                 session_id: session_id.clone(),
             }))?;
+        self.terminal_emulators.remove(&session_id);
+        self.session_cursors.remove(&session_id);
+        self.last_term_dims.remove(&session_id);
+        if self.selected_session.as_deref() == Some(session_id.as_str()) {
+            self.selected_session = None;
+            self.term_selection = None;
+        }
         self.status_message = format!("Killed session {session_id}.");
         self.refresh_daemon();
         Ok(())
     }
 
+    /// Returns a plain-text snapshot of the active PTY session directly from [`TerminalScreen`].
+    #[must_use]
+    pub fn active_session_text(&self) -> String {
+        self.selected_session
+            .as_deref()
+            .and_then(|sid| self.terminal_emulators.get(sid))
+            .map(TerminalScreen::plain_text_snapshot)
+            .unwrap_or_default()
+    }
+
+    /// Evicts emulator, cursor, and dimension state for sessions absent from `live_ids`.
+    pub fn evict_removed_sessions(&mut self, live_ids: &BTreeSet<String>) {
+        if self
+            .selected_session
+            .as_ref()
+            .is_some_and(|id| !live_ids.contains(id))
+        {
+            self.selected_session = None;
+            self.term_selection = None;
+        }
+        self.terminal_emulators
+            .retain(|id, _| live_ids.contains(id));
+        self.session_cursors.retain(|id, _| live_ids.contains(id));
+        self.last_term_dims.retain(|id, _| live_ids.contains(id));
+    }
+
     /// Clears the visible scrollback buffer without rewinding the incremental sequence cursor.
     pub fn clear_selected_session_output(&mut self) {
-        if let Some(sid) = &self.selected_session {
-            self.session_scrollbacks.remove(sid);
-            if let Some(term) = self.terminal_emulators.get_mut(sid) {
-                term.clear();
-            }
+        if let Some(sid) = &self.selected_session
+            && let Some(term) = self.terminal_emulators.get_mut(sid)
+        {
+            term.clear();
         }
-        self.session_output.clear();
         self.status_message = "Cleared terminal output.".to_owned();
     }
 
@@ -2668,11 +2722,6 @@ impl SharbhDesktopView {
 
     /// Selects a session and focuses the live terminal pane (read-only on TV kiosks).
     pub fn select_session_and_focus(&mut self, sid: String) {
-        self.session_output = self
-            .session_scrollbacks
-            .get(&sid)
-            .cloned()
-            .unwrap_or_default();
         self.selected_session = Some(sid);
         self.term_selection = None;
         if !self.shell.is_kiosk_tv() {
@@ -5309,15 +5358,104 @@ impl SharbhDesktopView {
         Ok(())
     }
 
+    pub(crate) fn term_render_cache_handle(
+        &self,
+    ) -> Rc<RefCell<crate::gpui::pty::TerminalRenderCache>> {
+        Rc::clone(&self.term_render_cache)
+    }
+
+    pub(crate) fn term_bounds_cell(&self) -> Rc<Cell<Option<Bounds<Pixels>>>> {
+        Rc::clone(&self.last_term_bounds_cell)
+    }
+
+    pub(crate) fn term_metrics_cell(&self) -> Rc<Cell<(f32, f32)>> {
+        Rc::clone(&self.last_term_metrics_cell)
+    }
+
+    pub(crate) fn recorded_term_dims(&self, sid: &str) -> Option<(u16, u16)> {
+        self.last_term_dims.get(sid).copied()
+    }
+
+    /// Schedules a debounced async PTY resize outside GPUI prepaint (`design/workbench.md` Wave 3).
+    pub fn schedule_debounced_term_resize(
+        &mut self,
+        cols: u16,
+        rows: u16,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
+        let c = cols.clamp(MIN_TERM_COLS as u16, MAX_TERM_COLS as u16);
+        let r = rows.clamp(MIN_TERM_ROWS as u16, MAX_TERM_ROWS as u16);
+        let Some(sid) = self.selected_session.clone() else {
+            return;
+        };
+        if self.last_term_dims.get(&sid).copied() == Some((c, r))
+            || self.pending_term_resize_dims.as_ref() == Some(&(sid.clone(), c, r))
+        {
+            return;
+        }
+        self.pending_term_resize_seq = self.pending_term_resize_seq.wrapping_add(1);
+        let seq = self.pending_term_resize_seq;
+        self.pending_term_resize_dims = Some((sid.clone(), c, r));
+        let debounce_ms = crate::gpui::pty::TERM_RESIZE_DEBOUNCE_MS;
+        self.term_resize_task = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor()
+                .timer(Duration::from_millis(debounce_ms))
+                .await;
+            let Ok(dispatch_target) = this.update(cx, |view, cx| {
+                if view.pending_term_resize_seq != seq || view.shell.is_kiosk_tv() {
+                    return None;
+                }
+                view.pending_term_resize_dims = None;
+                if view.last_term_dims.get(&sid).copied() == Some((c, r)) {
+                    return None;
+                }
+                view.last_term_dims.insert(sid.clone(), (c, r));
+                view.terminal_emulators
+                    .entry(sid.clone())
+                    .or_insert_with(|| TerminalScreen::new(usize::from(c), usize::from(r)))
+                    .resize(usize::from(c), usize::from(r));
+                view.mark_region_dirty(PartRegion::TerminalDock);
+                cx.notify();
+                if view.shell.live_state().connected {
+                    view.shell
+                        .daemon_state_dir()
+                        .map(|state_dir| (state_dir, sid.clone(), c, r))
+                } else {
+                    None
+                }
+            }) else {
+                return;
+            };
+            if let Some((state_dir, sid, c, r)) = dispatch_target {
+                let _ = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let _ = DesktopDaemonClient::new(state_dir).execute(
+                            DesktopLiveAction::ResizeSession(SessionResizeReq {
+                                session_id: sid,
+                                cols: c,
+                                rows: r,
+                            }),
+                        );
+                    })
+                    .await;
+            }
+        }));
+    }
+
     /// Converts window pixel coordinates into `(row, col)` inside the terminal viewport.
     pub fn pixel_to_term_cell(&self, pos: gpui::Point<Pixels>) -> Option<(usize, usize)> {
-        let bounds = self.last_term_bounds?;
+        let bounds = self.last_term_bounds_cell.get().or(self.last_term_bounds)?;
+        let (cell_w, line_h) = self.last_term_metrics_cell.get();
         let x: f32 = (pos.x - bounds.origin.x).into();
         let y: f32 = (pos.y - bounds.origin.y).into();
         let (pad_x, pad_y, _, _) =
             crate::gpui::tokens::pty_padding_insets_px(self.effective_density_metrics());
-        let col = ((x - pad_x).max(0.0) / crate::gpui::tokens::TERM_CELL_W_APPROX).floor() as usize;
-        let row = ((y - pad_y).max(0.0) / crate::gpui::tokens::TERM_LINE_H).floor() as usize;
+        let col = ((x - pad_x).max(0.0) / cell_w.max(4.0)).floor() as usize;
+        let row = ((y - pad_y).max(0.0) / line_h.max(8.0)).floor() as usize;
         let sid = self.selected_session.as_deref()?;
         let term = self.terminal_emulators.get(sid)?;
         Some((
@@ -5531,16 +5669,6 @@ impl SharbhDesktopView {
                             for (sid, after_seq, resp) in batch {
                                 view.session_cursors.insert(sid.clone(), resp.next_seq);
                                 if !resp.data_utf8.is_empty() {
-                                    let entry =
-                                        view.session_scrollbacks.entry(sid.clone()).or_default();
-                                    append_bounded_utf8(
-                                        entry,
-                                        &resp.data_utf8,
-                                        MAX_TERMINAL_SCROLLBACK_BYTES,
-                                    );
-                                    if view.selected_session.as_deref() == Some(sid.as_str()) {
-                                        view.session_output = entry.clone();
-                                    }
                                     view.terminal_emulators
                                         .entry(sid)
                                         .or_insert_with(|| {

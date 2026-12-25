@@ -1,4 +1,8 @@
 //! GPU-rendered monospace terminal pane powered by `alacritty_terminal` and `AnsiTokens`.
+//!
+//! Paints visible rows through a single batched GPUI [`Element`] (`TerminalGridElement`)
+//! with cached `ShapedLine` runs, merged background quads, real `TextSystem` cell metrics,
+//! `font_profile_epoch` cache invalidation, and debounced off-prepaint async `SIGWINCH` resize.
 
 use crate::gpui::assets::icon;
 use crate::gpui::tokens::{
@@ -7,22 +11,545 @@ use crate::gpui::tokens::{
     rgba8, zone1_accent_border,
 };
 use crate::gpui_app::{BottomDrawerTab, InputTarget, SharbhDesktopView};
-use crate::terminal::{MAX_TERM_COLS, MAX_TERM_ROWS, MIN_TERM_COLS, MIN_TERM_ROWS, TerminalScreen};
-use gpui::{
-    ClipboardItem, Context, FontStyle, FontWeight, HighlightStyle, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, ScrollDelta, ScrollEvent,
-    SharedString, StatefulInteractiveElement, Styled, StyledText, UnderlineStyle, canvas, div,
-    prelude::FluentBuilder, px,
+use crate::terminal::{
+    MAX_TERM_COLS, MAX_TERM_ROWS, MIN_TERM_COLS, MIN_TERM_ROWS, TerminalRenderRow, TerminalScreen,
+    TerminalSpan,
 };
-use std::ops::Range;
+use gpui::{
+    App, Bounds, ClipboardItem, Context, Element, ElementId, Entity, Font, FontStyle, FontWeight,
+    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton,
+    MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, ScrollDelta, ScrollEvent, ShapedLine,
+    SharedString, StatefulInteractiveElement, Style, Styled, TextAlign, TextRun, UnderlineStyle,
+    Window, div, fill, font, point, prelude::FluentBuilder, px, relative, size,
+};
+use srx_icons::theme::{AnsiTokens, Rgba8, ThemeId};
+use std::cell::{Cell, RefCell};
+use std::panic::Location;
 use std::path::Path;
+use std::rc::Rc;
 
-/// Renders the live interactive terminal pane with `StyledText` rows, selection, and resize.
+/// Inner padding around the terminal cell grid in pixels.
+pub const TERM_PAD_PX: f32 = 8.0;
+/// Debounce interval for async `CMD_SESSION_RESIZE` updates (`50–75 ms` per Wave 3).
+pub const TERM_RESIZE_DEBOUNCE_MS: u64 = 60;
+
+/// Cache key scoping shaped terminal rows and merged background quads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalCacheKey {
+    pub session_id: String,
+    pub font_profile_epoch: u64,
+    pub theme_id: ThemeId,
+    pub cvd_safe: bool,
+    pub is_focused: bool,
+    pub sel_norm: Option<((usize, usize), (usize, usize))>,
+    pub cols: usize,
+    pub rows: usize,
+    pub generation: u64,
+}
+
+/// Cached shaped glyphs and merged background quads for a single terminal row.
+pub struct CachedTermRow {
+    pub shaped: Option<ShapedLine>,
+    pub bg_quads: Vec<(usize, usize, Rgba8)>,
+}
+
+/// Frame-reused terminal shaping and font-metric cache invalidated by `font_profile_epoch`.
+#[derive(Default)]
+pub struct TerminalRenderCache {
+    metrics_key: Option<(SharedString, u64)>,
+    metrics: (f32, f32),
+    row_key: Option<TerminalCacheKey>,
+    rows: Vec<CachedTermRow>,
+    hits: u64,
+    misses: u64,
+    last_epoch: u64,
+}
+
+impl TerminalRenderCache {
+    /// Creates an empty terminal render cache.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Returns the number of row-cache hits observed.
+    #[must_use]
+    pub const fn cache_hits(&self) -> u64 {
+        self.hits
+    }
+
+    /// Returns the number of row-cache misses observed.
+    #[must_use]
+    pub const fn cache_misses(&self) -> u64 {
+        self.misses
+    }
+
+    /// Returns the most recent `font_profile_epoch` recorded by this cache.
+    #[must_use]
+    pub const fn last_font_profile_epoch(&self) -> u64 {
+        self.last_epoch
+    }
+
+    /// Returns the number of cached rows currently retained.
+    #[must_use]
+    pub fn row_count(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// Clears cached metrics and shaped rows when `font_profile_epoch` advances.
+    pub fn invalidate_if_epoch_changed(&mut self, epoch: u64) -> bool {
+        if self.last_epoch != epoch {
+            self.last_epoch = epoch;
+            self.metrics_key = None;
+            self.row_key = None;
+            self.rows.clear();
+            return true;
+        }
+        false
+    }
+
+    /// Returns `true` when the cache already holds shaped rows for `key`.
+    #[must_use]
+    pub fn has_key(&self, key: &TerminalCacheKey) -> bool {
+        self.row_key.as_ref() == Some(key)
+    }
+
+    /// Returns cached `(cell_w, line_h)` metrics when `(mono_family, epoch)` matches.
+    #[must_use]
+    pub fn cached_metrics(&self, mono: &SharedString, epoch: u64) -> Option<(f32, f32)> {
+        match &self.metrics_key {
+            Some((fam, cached_epoch)) if fam == mono && *cached_epoch == epoch => {
+                Some(self.metrics)
+            }
+            _ => None,
+        }
+    }
+
+    /// Stores measured `(cell_w, line_h)` metrics for `(mono_family, epoch)`.
+    pub fn store_metrics(&mut self, mono: SharedString, epoch: u64, metrics: (f32, f32)) {
+        self.last_epoch = epoch;
+        self.metrics_key = Some((mono, epoch));
+        self.metrics = metrics;
+    }
+
+    /// Stores shaped rows for `key`.
+    pub fn set_rows(&mut self, key: TerminalCacheKey, rows: Vec<CachedTermRow>) {
+        self.last_epoch = key.font_profile_epoch;
+        self.row_key = Some(key);
+        self.rows = rows;
+    }
+
+    /// Records a cache hit without mutating stored rows.
+    pub fn record_hit(&mut self) {
+        self.hits = self.hits.saturating_add(1);
+    }
+
+    /// Records a cache miss.
+    pub fn record_miss(&mut self) {
+        self.misses = self.misses.saturating_add(1);
+    }
+}
+
+/// Merges contiguous `(col, Rgba8)` background entries into `(col_start, col_len, Rgba8)` quads.
+#[must_use]
+pub fn coalesce_bg_quads(cells: &[(usize, Rgba8)]) -> Vec<(usize, usize, Rgba8)> {
+    let mut quads: Vec<(usize, usize, Rgba8)> = Vec::new();
+    for &(col, color) in cells {
+        if let Some(last) = quads.last_mut()
+            && last.2 == color
+            && last.0.saturating_add(last.1) == col
+        {
+            last.1 = last.1.saturating_add(1);
+            continue;
+        }
+        quads.push((col, 1, color));
+    }
+    quads
+}
+
+fn scale_alpha(color: Rgba8, factor: f32) -> Rgba8 {
+    let a = (f32::from(color.a) * factor).round().clamp(0.0, 255.0) as u8;
+    Rgba8 { a, ..color }
+}
+
+fn is_col_selected(
+    row_idx: usize,
+    col: usize,
+    sel_norm: Option<((usize, usize), (usize, usize))>,
+) -> bool {
+    sel_norm.is_some_and(|((r0, c0), (r1, c1))| {
+        row_idx >= r0 && row_idx <= r1 && (row_idx > r0 || col >= c0) && (row_idx < r1 || col <= c1)
+    })
+}
+
+fn resolve_span_colors(
+    span: &TerminalSpan,
+    ansi: &AnsiTokens,
+    is_focused: bool,
+    in_sel: bool,
+) -> (Rgba8, Rgba8) {
+    let (raw_fg, raw_bg) = if span.inverse {
+        (
+            span.bg.to_bg_rgba8_with_ansi(ansi),
+            span.fg.to_fg_rgba8(ansi),
+        )
+    } else {
+        (
+            span.fg.to_fg_rgba8(ansi),
+            span.bg.to_bg_rgba8_with_ansi(ansi),
+        )
+    };
+    if span.is_cursor {
+        if is_focused {
+            (ansi.cursor_fg, ansi.cursor_bg)
+        } else {
+            (raw_fg, ansi.selection_bg)
+        }
+    } else if in_sel {
+        (ansi.terminal_fg, ansi.selection_bg)
+    } else {
+        (raw_fg, raw_bg)
+    }
+}
+
+struct RowRunBuilder<'a> {
+    ansi: &'a AnsiTokens,
+    is_focused: bool,
+    base_font: &'a Font,
+    runs: Vec<TextRun>,
+    bg_cells: Vec<(usize, Rgba8)>,
+}
+
+impl<'a> RowRunBuilder<'a> {
+    fn new(ansi: &'a AnsiTokens, is_focused: bool, base_font: &'a Font) -> Self {
+        Self {
+            ansi,
+            is_focused,
+            base_font,
+            runs: Vec::new(),
+            bg_cells: Vec::new(),
+        }
+    }
+
+    fn push_segment(
+        &mut self,
+        span: &TerminalSpan,
+        byte_len: usize,
+        col_start: usize,
+        col_count: usize,
+        in_sel: bool,
+    ) {
+        if byte_len == 0 {
+            return;
+        }
+        let (raw_fg, bg) = resolve_span_colors(span, self.ansi, self.is_focused, in_sel);
+        let fg = if span.dim {
+            scale_alpha(raw_fg, 0.55)
+        } else {
+            raw_fg
+        };
+        if bg != self.ansi.terminal_bg || span.is_cursor || in_sel {
+            for offset in 0..col_count {
+                self.bg_cells.push((col_start.saturating_add(offset), bg));
+            }
+        }
+        let mut run_font = self.base_font.clone();
+        if span.bold {
+            run_font.weight = FontWeight::BOLD;
+        }
+        if span.italic {
+            run_font.style = FontStyle::Italic;
+        }
+        let underline = span.underline.then(|| UnderlineStyle {
+            thickness: px(1.0),
+            color: Some(hsla8(fg)),
+            wavy: false,
+        });
+        self.runs.push(TextRun {
+            len: byte_len,
+            font: run_font,
+            color: hsla8(fg),
+            background_color: None,
+            underline,
+            strikethrough: None,
+        });
+    }
+}
+
+fn build_row_runs_and_bg(
+    row: &TerminalRenderRow,
+    row_idx: usize,
+    ansi: &AnsiTokens,
+    is_focused: bool,
+    sel_norm: Option<((usize, usize), (usize, usize))>,
+    base_font: &Font,
+) -> (String, Vec<TextRun>, Vec<(usize, usize, Rgba8)>) {
+    let mut line_text = String::new();
+    let mut builder = RowRunBuilder::new(ansi, is_focused, base_font);
+    let mut col_cursor = 0usize;
+    let boundary_row = sel_norm.is_some_and(|((r0, _), (r1, _))| row_idx == r0 || row_idx == r1);
+
+    for span in &row.spans {
+        if span.text.is_empty() {
+            continue;
+        }
+        if !boundary_row {
+            let span_cols = span.text.chars().count();
+            let in_sel = is_col_selected(row_idx, col_cursor, sel_norm);
+            line_text.push_str(&span.text);
+            builder.push_segment(span, span.text.len(), col_cursor, span_cols, in_sel);
+            col_cursor = col_cursor.saturating_add(span_cols);
+            continue;
+        }
+
+        // Split only on selection boundary rows so partial-span highlights stay cell-exact.
+        let mut seg_start_col = col_cursor;
+        let mut seg_bytes = 0usize;
+        let mut seg_cols = 0usize;
+        let mut seg_sel: Option<bool> = None;
+        for ch in span.text.chars() {
+            let in_sel = is_col_selected(row_idx, col_cursor, sel_norm);
+            if let Some(prev_sel) = seg_sel
+                && prev_sel != in_sel
+            {
+                builder.push_segment(span, seg_bytes, seg_start_col, seg_cols, prev_sel);
+                seg_start_col = col_cursor;
+                seg_bytes = 0;
+                seg_cols = 0;
+            }
+            seg_sel = Some(in_sel);
+            line_text.push(ch);
+            seg_bytes = seg_bytes.saturating_add(ch.len_utf8());
+            seg_cols = seg_cols.saturating_add(1);
+            col_cursor = col_cursor.saturating_add(1);
+        }
+        if let Some(final_sel) = seg_sel {
+            builder.push_segment(span, seg_bytes, seg_start_col, seg_cols, final_sel);
+        }
+    }
+
+    let bg_quads = coalesce_bg_quads(&builder.bg_cells);
+    (line_text, builder.runs, bg_quads)
+}
+
+struct TerminalGridElement {
+    id: ElementId,
+    cache: Rc<RefCell<TerminalRenderCache>>,
+    bounds_cell: Rc<Cell<Option<Bounds<Pixels>>>>,
+    metrics_cell: Rc<Cell<(f32, f32)>>,
+    entity: Entity<SharbhDesktopView>,
+    kiosk: bool,
+    mono_family: SharedString,
+    key: TerminalCacheKey,
+    current_dims: Option<(u16, u16)>,
+    pending_rows: Option<Vec<TerminalRenderRow>>,
+    pad_x: f32,
+    pad_y: f32,
+    inset_w: f32,
+    inset_h: f32,
+}
+
+struct TerminalGridPrepaint {
+    cell_w: f32,
+    line_h: f32,
+}
+
+impl Element for TerminalGridElement {
+    type RequestLayoutState = ();
+    type PrepaintState = TerminalGridPrepaint;
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn source_location(&self) -> Option<&'static Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let style = Style {
+            size: size(relative(1.0).into(), relative(1.0).into()),
+            ..Style::default()
+        };
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        let base_font = font(self.mono_family.clone());
+        let epoch = self.key.font_profile_epoch;
+
+        let (cell_w, line_h) = {
+            let mut cache = self.cache.borrow_mut();
+            cache.invalidate_if_epoch_changed(epoch);
+            if let Some(cached) = cache.cached_metrics(&self.mono_family, epoch) {
+                cached
+            } else {
+                let probe_run = TextRun {
+                    len: 1,
+                    font: base_font.clone(),
+                    color: hsla8(Rgba8 {
+                        r: 255,
+                        g: 255,
+                        b: 255,
+                        a: 255,
+                    }),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let sample = window.text_system().shape_line(
+                    SharedString::from("M"),
+                    px(TERM_FONT_PX),
+                    &[probe_run],
+                    None,
+                );
+                let measured_w: f32 = sample.width.into();
+                let cell_w = if measured_w >= 4.0 && measured_w.is_finite() {
+                    measured_w
+                } else {
+                    TERM_CELL_W_APPROX
+                };
+                let ascent: f32 = sample.ascent.into();
+                let descent: f32 = sample.descent.into();
+                let line_h = (ascent + descent).ceil().max(TERM_LINE_H);
+                cache.store_metrics(self.mono_family.clone(), epoch, (cell_w, line_h));
+                (cell_w, line_h)
+            }
+        };
+
+        self.bounds_cell.set(Some(bounds));
+        self.metrics_cell.set((cell_w, line_h));
+
+        let w: f32 = bounds.size.width.into();
+        let h: f32 = bounds.size.height.into();
+        let target_cols = ((w - self.inset_w).max(0.0) / cell_w)
+            .floor()
+            .clamp(MIN_TERM_COLS as f32, MAX_TERM_COLS as f32) as u16;
+        let target_rows = ((h - self.inset_h).max(0.0) / line_h)
+            .floor()
+            .clamp(MIN_TERM_ROWS as f32, MAX_TERM_ROWS as f32) as u16;
+        if !self.kiosk && self.current_dims != Some((target_cols, target_rows)) {
+            let entity = self.entity.clone();
+            window.defer(cx, move |_window, cx| {
+                entity.update(cx, |this, cx| {
+                    this.schedule_debounced_term_resize(target_cols, target_rows, cx);
+                });
+            });
+        }
+
+        let cache_hit = {
+            let mut cache = self.cache.borrow_mut();
+            if cache.has_key(&self.key) {
+                cache.record_hit();
+                true
+            } else {
+                cache.record_miss();
+                false
+            }
+        };
+        if !cache_hit && let Some(raw_rows) = self.pending_rows.take() {
+            let spec = srx_icons::theme::spec_for(self.key.theme_id, self.key.cvd_safe);
+            let ansi = spec.ansi();
+            let mut cached_rows = Vec::with_capacity(raw_rows.len());
+            for (row_idx, row) in raw_rows.iter().enumerate() {
+                if row.spans.is_empty() {
+                    cached_rows.push(CachedTermRow {
+                        shaped: None,
+                        bg_quads: Vec::new(),
+                    });
+                    continue;
+                }
+                let (line_text, runs, bg_quads) = build_row_runs_and_bg(
+                    row,
+                    row_idx,
+                    ansi,
+                    self.key.is_focused,
+                    self.key.sel_norm,
+                    &base_font,
+                );
+                let shaped = (!line_text.is_empty() && !runs.is_empty()).then(|| {
+                    window.text_system().shape_line(
+                        SharedString::from(line_text),
+                        px(TERM_FONT_PX),
+                        &runs,
+                        None,
+                    )
+                });
+                cached_rows.push(CachedTermRow { shaped, bg_quads });
+            }
+            self.cache.borrow_mut().set_rows(self.key.clone(), cached_rows);
+        }
+
+        TerminalGridPrepaint { cell_w, line_h }
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let spec = srx_icons::theme::spec_for(self.key.theme_id, self.key.cvd_safe);
+        let ansi = spec.ansi();
+        window.paint_quad(fill(bounds, rgba8(ansi.terminal_bg)));
+
+        let origin_x = bounds.origin.x + px(self.pad_x);
+        let origin_y = bounds.origin.y + px(self.pad_y);
+        let cache = self.cache.borrow();
+        let line_h = prepaint.line_h;
+        let cell_w = prepaint.cell_w;
+
+        for (row_idx, row) in cache.rows.iter().enumerate() {
+            let y = origin_y + px((row_idx as f32) * line_h);
+            for &(col_start, col_len, color) in &row.bg_quads {
+                let q_bounds = Bounds {
+                    origin: point(origin_x + px((col_start as f32) * cell_w), y),
+                    size: size(px((col_len as f32) * cell_w), px(line_h)),
+                };
+                window.paint_quad(fill(q_bounds, hsla8(color)));
+            }
+        }
+        for (row_idx, row) in cache.rows.iter().enumerate() {
+            if let Some(shaped) = &row.shaped {
+                let y = origin_y + px((row_idx as f32) * line_h);
+                let _ = shaped.paint(
+                    point(origin_x, y),
+                    px(line_h),
+                    TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
+            }
+        }
+    }
+}
+
+/// Renders the live interactive terminal pane via one batched GPUI [`Element`].
 pub fn render_terminal_pane(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
     let theme_id = view.shell.theme_id();
+    let cvd_safe = view.shell.is_cvd_safe();
     let spec = view.shell.active_theme();
     let chrome = spec.chrome();
     let ansi = spec.ansi();
@@ -36,6 +563,7 @@ pub fn render_terminal_pane(
     let sessions = &view.shell.live_state().sessions;
     let selected = view.selected_session.clone();
     let mono = resolve_mono_font(view.shell.font_profile());
+    let font_profile_epoch = view.shell.font_profile_epoch();
 
     let mut tabs = div().flex().flex_row().items_center().gap_1();
     for (idx, sess) in sessions.iter().enumerate() {
@@ -218,159 +746,87 @@ pub fn render_terminal_pane(
     let sel_norm = view
         .term_selection
         .map(|(a, b)| if a <= b { (a, b) } else { (b, a) });
-    let mut rows_el = div().flex().flex_col().flex_1().min_h_0().w_full();
 
-    if let Some(sid) = &view.selected_session {
+    let grid_body = if let Some(sid) = &view.selected_session {
         if let Some(term) = view.terminal_emulators.get(sid) {
-            let visible = term.visible_rows(rows);
-            for (row_idx, row) in visible.into_iter().enumerate() {
-                if row.spans.is_empty() {
-                    rows_el = rows_el.child(div().h(px(TERM_LINE_H)).child(" "));
-                    continue;
-                }
-                let mut line_text = String::new();
-                let mut highlights: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
-                let mut col_cursor = 0usize;
-                for span in row.spans {
-                    let start = line_text.len();
-                    let span_chars = span.text.chars().count();
-                    line_text.push_str(&span.text);
-                    let end = line_text.len();
-
-                    let (raw_fg, raw_bg) = if span.inverse {
-                        (
-                            span.bg.to_bg_rgba8_with_ansi(ansi),
-                            span.fg.to_fg_rgba8(ansi),
-                        )
-                    } else {
-                        (
-                            span.fg.to_fg_rgba8(ansi),
-                            span.bg.to_bg_rgba8_with_ansi(ansi),
-                        )
-                    };
-                    let in_sel = sel_norm.is_some_and(|((r0, c0), (r1, c1))| {
-                        row_idx >= r0
-                            && row_idx <= r1
-                            && (row_idx > r0 || col_cursor >= c0)
-                            && (row_idx < r1 || col_cursor <= c1)
-                    });
-                    let (fg, bg) = if span.is_cursor {
-                        if is_focused {
-                            (ansi.cursor_fg, ansi.cursor_bg)
-                        } else {
-                            (raw_fg, ansi.selection_bg)
-                        }
-                    } else if in_sel {
-                        (ansi.terminal_fg, ansi.selection_bg)
-                    } else {
-                        (raw_fg, raw_bg)
-                    };
-                    let mut hs = HighlightStyle {
-                        color: Some(hsla8(fg)),
-                        ..HighlightStyle::default()
-                    };
-                    if bg != ansi.terminal_bg || span.is_cursor || in_sel {
-                        hs.background_color = Some(hsla8(bg));
-                    }
-                    if span.bold {
-                        hs.font_weight = Some(FontWeight::BOLD);
-                    }
-                    if span.italic {
-                        hs.font_style = Some(FontStyle::Italic);
-                    }
-                    if span.dim {
-                        hs.fade_out = Some(0.45);
-                    }
-                    if span.underline {
-                        hs.underline = Some(UnderlineStyle {
-                            thickness: px(1.0),
-                            color: Some(hsla8(fg)),
-                            wavy: false,
-                        });
-                    }
-                    highlights.push((start..end, hs));
-                    col_cursor = col_cursor.saturating_add(span_chars);
-                }
-                rows_el = rows_el.child(
-                    div()
-                        .h(px(TERM_LINE_H))
-                        .child(StyledText::new(line_text).with_highlights(highlights)),
-                );
-            }
+            let key = TerminalCacheKey {
+                session_id: sid.clone(),
+                font_profile_epoch,
+                theme_id,
+                cvd_safe,
+                is_focused,
+                sel_norm,
+                cols: term.cols(),
+                rows: term.rows(),
+                generation: term.generation(),
+            };
+            let pending_rows = if view.term_render_cache_handle().borrow().has_key(&key) {
+                None
+            } else {
+                Some(term.visible_rows(term.rows()))
+            };
+            let (pad_x, pad_y, inset_w, inset_h) =
+                pty_padding_insets_px(view.effective_density_metrics());
+            div().flex_1().min_h_0().min_w_0().size_full().child(
+                TerminalGridElement {
+                    id: ElementId::Name(SharedString::from(format!("pty-grid-{sid}"))),
+                    cache: view.term_render_cache_handle(),
+                    bounds_cell: view.term_bounds_cell(),
+                    metrics_cell: view.term_metrics_cell(),
+                    entity: cx.entity().clone(),
+                    kiosk,
+                    mono_family: mono.clone(),
+                    key,
+                    current_dims: view.recorded_term_dims(sid),
+                    pending_rows,
+                    pad_x,
+                    pad_y,
+                    inset_w,
+                    inset_h,
+                },
+            )
         } else {
-            rows_el = rows_el.child(
-                div()
-                    .text_xs()
-                    .text_color(rgba8(chrome.fg_muted))
-                    .child("Shell connected. Type a command..."),
-            );
+            div()
+                .p_2()
+                .text_xs()
+                .text_color(rgba8(chrome.fg_muted))
+                .child("Shell connected. Type a command...")
         }
     } else {
-        rows_el = rows_el.child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .flex_1()
-                .gap_3()
-                .child(icon("terminal", 24.0, chrome.fg_muted))
-                .child(div().text_xs().text_color(rgba8(chrome.fg_muted)).child(
-                    if view.shell.live_state().connected {
-                        "No active shell session"
-                    } else {
-                        "Daemon offline - start srxd or press Cmd+K"
-                    },
-                ))
-                .when(!kiosk && view.shell.live_state().connected, |el| {
-                    el.child(
-                        div()
-                            .id("pty-empty-spawn")
-                            .px_3()
-                            .py_2()
-                            .rounded(px(card_r.min(10.0)))
-                            .bg(rgba8(chrome.accent_primary))
-                            .text_xs()
-                            .text_color(rgba8(chrome.accent_on_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.new_terminal_and_focus();
-                                cx.notify();
-                            }))
-                            .child("Start Interactive Shell"),
-                    )
-                }),
-        );
-    }
-
-    let entity = cx.entity().clone();
-    let dm = view.effective_density_metrics();
-    let (pad_x, pad_y, inset_w, inset_h) = pty_padding_insets_px(dm);
-    let bounds_probe = canvas(
-        move |bounds, _, cx| {
-            let w: f32 = bounds.size.width.into();
-            let h: f32 = bounds.size.height.into();
-            let target_cols = ((w - inset_w) / TERM_CELL_W_APPROX)
-                .floor()
-                .clamp(MIN_TERM_COLS as f32, MAX_TERM_COLS as f32)
-                as u16;
-            let target_rows = ((h - inset_h) / TERM_LINE_H)
-                .floor()
-                .clamp(MIN_TERM_ROWS as f32, MAX_TERM_ROWS as f32)
-                as u16;
-            entity.update(cx, |this, _| {
-                this.last_term_bounds = Some(bounds);
-                if this.selected_session.is_some()
-                    && !this.shell.is_kiosk_tv()
-                    && this.last_term_bounds_resize_needed(target_cols, target_rows)
-                {
-                    let _ = this.resize_selected_session(target_cols, target_rows);
-                }
-            });
-        },
-        |_, _, _, _| {},
-    )
-    .size_full();
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .flex_1()
+            .gap_3()
+            .child(icon("terminal", 24.0, chrome.fg_muted))
+            .child(div().text_xs().text_color(rgba8(chrome.fg_muted)).child(
+                if view.shell.live_state().connected {
+                    "No active shell session"
+                } else {
+                    "Daemon offline - start srxd or press Cmd+K"
+                },
+            ))
+            .when(!kiosk && view.shell.live_state().connected, |el| {
+                el.child(
+                    div()
+                        .id("pty-empty-spawn")
+                        .px_3()
+                        .py_2()
+                        .rounded(px(card_r.min(10.0)))
+                        .bg(rgba8(chrome.accent_primary))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_on_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.new_terminal_and_focus();
+                            cx.notify();
+                        }))
+                        .child("Start Interactive Shell"),
+                )
+            })
+    };
 
     let viewport = div()
         .id("pty-live-viewport")
@@ -380,16 +836,15 @@ pub fn render_terminal_pane(
         .flex_1()
         .min_h_0()
         .min_w_0()
-        .px(px(pad_x))
-        .py(px(pad_y))
         .bg(rgba8(ansi.terminal_bg))
         .font_family(mono)
         .text_size(px(TERM_FONT_PX))
         .text_color(rgba8(ansi.terminal_fg))
         .cursor_text()
         .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+            let (_, line_h) = this.term_metrics_cell().get();
             let dy_px: f32 = match ev.delta {
-                ScrollDelta::Lines(p) => p.y * TERM_LINE_H * 3.0,
+                ScrollDelta::Lines(p) => p.y * line_h * 3.0,
                 ScrollDelta::Pixels(p) => p.y.into(),
             };
             this.scroll_active_terminal_px(dy_px);
@@ -446,8 +901,7 @@ pub fn render_terminal_pane(
                 }
             }),
         )
-        .child(div().absolute().inset_0().child(bounds_probe))
-        .child(rows_el)
+        .child(grid_body)
         .when(scroll_offset > 0, |el| {
             el.child(
                 div()
@@ -854,4 +1308,60 @@ pub fn render_terminal_pane(
         .child(drawer_bar)
         .child(header)
         .child(viewport)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coalesce_bg_quads_merges_adjacent_matching_runs() {
+        let red = Rgba8 {
+            r: 200,
+            g: 10,
+            b: 10,
+            a: 255,
+        };
+        let blue = Rgba8 {
+            r: 10,
+            g: 10,
+            b: 200,
+            a: 255,
+        };
+        let quads = coalesce_bg_quads(&[(2, red), (3, red), (4, red), (5, blue), (8, blue)]);
+        assert_eq!(quads, vec![(2, 3, red), (5, 1, blue), (8, 1, blue)]);
+    }
+
+    #[test]
+    fn terminal_render_cache_invalidates_on_font_profile_epoch_change() {
+        let mut cache = TerminalRenderCache::new();
+        let fam = SharedString::from("Menlo");
+        cache.store_metrics(fam.clone(), 0, (7.5, 18.0));
+        let key0 = TerminalCacheKey {
+            session_id: "s1".to_owned(),
+            font_profile_epoch: 0,
+            theme_id: ThemeId::SharbhDark,
+            cvd_safe: false,
+            is_focused: true,
+            sel_norm: None,
+            cols: 80,
+            rows: 24,
+            generation: 1,
+        };
+        cache.set_rows(
+            key0.clone(),
+            vec![CachedTermRow {
+                shaped: None,
+                bg_quads: Vec::new(),
+            }],
+        );
+        assert!(cache.has_key(&key0));
+        assert_eq!(cache.cached_metrics(&fam, 0), Some((7.5, 18.0)));
+        assert!(!cache.invalidate_if_epoch_changed(0));
+        assert!(cache.invalidate_if_epoch_changed(1));
+        assert_eq!(cache.last_font_profile_epoch(), 1);
+        assert_eq!(cache.row_count(), 0);
+        assert!(!cache.has_key(&key0));
+        assert_eq!(cache.cached_metrics(&fam, 0), None);
+    }
 }
