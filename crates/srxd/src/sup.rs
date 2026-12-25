@@ -51,6 +51,9 @@ pub const WORKER_ID_BLOB_BT: WorkerId =
 /// Deterministic `WorkerId` for persistent `srx-mesh` network worker (`design/mesh.md`).
 pub const WORKER_ID_MESH_NET: WorkerId =
     WorkerId(uuid::Uuid::from_bytes(srx_proto::WORKER_ID_MESH_NET_BYTES));
+/// Deterministic `WorkerId` for disposable `srx-wasm` PTC workers (`design/ptc.md`).
+pub const WORKER_ID_WASM_PTC: WorkerId =
+    WorkerId(uuid::Uuid::from_bytes(srx_proto::WORKER_ID_WASM_PTC_BYTES));
 
 /// Maximum OS exit reap timeout in milliseconds after donor preemption `SIGKILL`.
 pub const MESH_PREEMPT_REAP_TIMEOUT_MS: u64 = 500;

@@ -3524,6 +3524,13 @@ fn cmd_doctor(
                 "message": { "text": "Embedded Cedar schema failed validation." }
             }));
         }
+        if report.ptc_wasm_available && !report.ptc_self_test_ok {
+            results.push(serde_json::json!({
+                "ruleId": "SRX-DOCTOR-PTC",
+                "level": "warning",
+                "message": { "text": "srx-wasm --self-test failed." }
+            }));
+        }
         let doc = serde_json::json!({
             "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
             "version": "2.1.0",
@@ -3606,6 +3613,10 @@ fn cmd_doctor(
     println!("  egress_enforcement: {:?}", report.egress_enforcement);
     println!("  airgap_alone:       {}", report.can_enforce_airgap_alone);
     println!("  cedar_schema_valid: {}", report.cedar_schema_valid);
+    println!(
+        "  ptc:                wasm_available={} self_test_ok={} jail_plan_ok={}",
+        report.ptc_wasm_available, report.ptc_self_test_ok, report.ptc_jail_plan_ok
+    );
     println!(
         "  plugins:            installed={} active={} quarantined={} revoked={} stale_crl={} safe_mode={}",
         plugin_summary.installed,

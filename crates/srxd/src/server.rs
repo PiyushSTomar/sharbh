@@ -8,6 +8,10 @@ use crate::sup::{
 use crate::{DaemonError, DaemonRuntime};
 use serde::{Deserialize, Serialize};
 use srx_kernel::WorkerId;
+use srx_proto::ptc::{
+    CMD_MCP_SEARCH, CMD_PTC_CANCEL, CMD_PTC_RESUME, CMD_PTC_RUN, CMD_PTC_STATUS, McpSearchReq,
+    PtcCancelReq, PtcRunReq, PtcStatusReq,
+};
 use srx_proto::rpc_kind::{
     CMD_AUDIT_ENVELOPE, CMD_BUILD_STATE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LLM_CANCEL,
     CMD_LLM_DOCTOR_LOCAL, CMD_LLM_INFER, CMD_LLM_MODEL_IMPORT, CMD_LLM_POOL_HYDRATE,
@@ -928,6 +932,209 @@ fn dispatch_inbound(
                     &serde_json::json!({ "poll_interval_ms": poll_interval_ms }),
                 )
                 .await;
+            }
+            CMD_PTC_RUN => {
+                if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "unauthorized_plane",
+                        "CMD_PTC_RUN requires Worker or Admin plane",
+                    )
+                    .await;
+                    return;
+                }
+                let Ok((req, rest)): Result<(PtcRunReq, &[u8]), _> =
+                    postcard::take_from_bytes(&env.body_bytes)
+                else {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "bad_request",
+                        "invalid PtcRunReq postcard payload",
+                    )
+                    .await;
+                    return;
+                };
+                if !rest.is_empty() {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "bad_request",
+                        "trailing bytes in PtcRunReq",
+                    )
+                    .await;
+                    return;
+                }
+                match runtime.run_ptc_request(req, plane).await {
+                    Ok(rep) => send_postcard(&out_tx, proto_ver, env.kind, orig_req_id, &rep).await,
+                    Err(e) => {
+                        send_err(
+                            &out_tx,
+                            proto_ver,
+                            env.kind,
+                            orig_req_id,
+                            "ptc_error",
+                            &e.to_string(),
+                        )
+                        .await;
+                    }
+                }
+            }
+            CMD_PTC_RESUME => {
+                send_err(
+                    &out_tx,
+                    proto_ver,
+                    env.kind,
+                    orig_req_id,
+                    "unsupported",
+                    "CMD_PTC_RESUME is reserved for v0.2.0 and unsupported in 0G",
+                )
+                .await;
+            }
+            CMD_PTC_CANCEL => {
+                if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "unauthorized_plane",
+                        "CMD_PTC_CANCEL requires Worker or Admin plane",
+                    )
+                    .await;
+                    return;
+                }
+                let Ok((req, rest)): Result<(PtcCancelReq, &[u8]), _> =
+                    postcard::take_from_bytes(&env.body_bytes)
+                else {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "bad_request",
+                        "invalid PtcCancelReq postcard payload",
+                    )
+                    .await;
+                    return;
+                };
+                if !rest.is_empty() {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "bad_request",
+                        "trailing bytes in PtcCancelReq",
+                    )
+                    .await;
+                    return;
+                }
+                let cancelled = runtime.ptc_supervisor().cancel_run(req, "client_cancel");
+                send_postcard(&out_tx, proto_ver, env.kind, orig_req_id, &cancelled).await;
+            }
+            CMD_PTC_STATUS => {
+                if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "unauthorized_plane",
+                        "CMD_PTC_STATUS requires Worker or Admin plane",
+                    )
+                    .await;
+                    return;
+                }
+                let Ok((req, rest)): Result<(PtcStatusReq, &[u8]), _> =
+                    postcard::take_from_bytes(&env.body_bytes)
+                else {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "bad_request",
+                        "invalid PtcStatusReq postcard payload",
+                    )
+                    .await;
+                    return;
+                };
+                if !rest.is_empty() {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "bad_request",
+                        "trailing bytes in PtcStatusReq",
+                    )
+                    .await;
+                    return;
+                }
+                let rep = runtime.ptc_supervisor().status(req);
+                send_postcard(&out_tx, proto_ver, env.kind, orig_req_id, &rep).await;
+            }
+            CMD_MCP_SEARCH => {
+                if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "unauthorized_plane",
+                        "CMD_MCP_SEARCH requires Worker or Admin plane",
+                    )
+                    .await;
+                    return;
+                }
+                let Ok((req, rest)): Result<(McpSearchReq, &[u8]), _> =
+                    postcard::take_from_bytes(&env.body_bytes)
+                else {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "bad_request",
+                        "invalid McpSearchReq postcard payload",
+                    )
+                    .await;
+                    return;
+                };
+                if !rest.is_empty() {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "bad_request",
+                        "trailing bytes in McpSearchReq",
+                    )
+                    .await;
+                    return;
+                }
+                match runtime.handle_mcp_search(req, None) {
+                    Ok(rep) => send_postcard(&out_tx, proto_ver, env.kind, orig_req_id, &rep).await,
+                    Err(e) => {
+                        send_err(
+                            &out_tx,
+                            proto_ver,
+                            env.kind,
+                            orig_req_id,
+                            "mcp_search_error",
+                            &e.to_string(),
+                        )
+                        .await;
+                    }
+                }
             }
             CMD_LLM_INFER => {
                 if plane != SocketPlane::Worker {
@@ -2715,6 +2922,27 @@ fn encode_opt_req_id(req_id: Option<u64>) -> Vec<u8> {
         .unwrap_or_default(),
         None => Vec::new(),
     }
+}
+
+async fn send_postcard<T: Serialize>(
+    tx: &mpsc::Sender<OutboundFrame>,
+    proto_ver: ProtoVersion,
+    kind: u16,
+    req_id: Option<u64>,
+    val: &T,
+) {
+    let body_bytes = postcard::to_allocvec(val).unwrap_or_default();
+    let _ = tx
+        .send(OutboundFrame {
+            flags: FrameFlags::RESPONSE,
+            env: RpcEnvelope {
+                proto_version: proto_ver,
+                kind,
+                body_bytes,
+                ext_bytes: encode_opt_req_id(req_id),
+            },
+        })
+        .await;
 }
 
 async fn send_json<T: Serialize>(

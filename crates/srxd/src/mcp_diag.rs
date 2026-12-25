@@ -104,6 +104,7 @@ struct CachedToolMeta {
     schema_digest: ContentDigest,
     tool_fingerprint: ContentDigest,
     action_risk: ActionRisk,
+    schema_json: String,
 }
 
 /// Explicit per-session grant pinned to binary digest, schema digest, and tool fingerprint.
@@ -601,6 +602,7 @@ fn extract_tools(
                 schema_digest,
                 tool_fingerprint,
                 action_risk,
+                schema_json: schema_raw,
             },
         );
     }
@@ -1141,6 +1143,65 @@ impl DaemonRuntime {
                 .collect()
         };
         Ok(McpGrantsListResp { grants })
+    }
+
+    /// Returns compact `.d.ts` stubs for `CMD_MCP_SEARCH` (`0x0339`).
+    pub fn handle_mcp_search(
+        &self,
+        req: srx_proto::McpSearchReq,
+        scope: Option<&srx_proto::McpScopePolicy>,
+    ) -> Result<srx_proto::McpSearchRep, DaemonError> {
+        req.validate().map_err(DaemonError::BadRequest)?;
+        let q = req.query.trim().to_ascii_lowercase();
+        let max = req.max_results as usize;
+        let mut stubs = Vec::new();
+
+        let guard = self
+            .mcp_state
+            .lock()
+            .map_err(|_| DaemonError::Io("mcp state mutex poisoned".to_owned()))?;
+        for (server_id, diag) in &guard.servers {
+            if let Some(s) = scope
+                && !s.allows_server(server_id)
+            {
+                continue;
+            }
+            for tool in &diag.tools {
+                if stubs.len() >= max {
+                    break;
+                }
+                if !q.is_empty()
+                    && !server_id.to_ascii_lowercase().contains(&q)
+                    && !tool.name.to_ascii_lowercase().contains(&q)
+                    && !tool.description.to_ascii_lowercase().contains(&q)
+                {
+                    continue;
+                }
+                let Some(meta) = diag.tool_meta.get(&tool.name) else {
+                    continue;
+                };
+                let pinned_readonly =
+                    scope.is_some_and(|s| s.allows_plan_readonly_tool(server_id, &tool.name));
+                let entry = srx_mcp::McpToolEntry {
+                    stub: srx_mcp::ToolStub {
+                        name: tool.name.clone(),
+                        summary_stub: tool.description.clone(),
+                        schema_digest: meta.schema_digest,
+                    },
+                    schema_json: meta.schema_json.clone(),
+                    action_risk: meta.action_risk,
+                };
+                let dts_signature = srx_mcp::format_tool_dts(server_id, &entry, pinned_readonly);
+                stubs.push(srx_proto::McpSearchStub {
+                    server_id: server_id.clone(),
+                    tool_name: tool.name.clone(),
+                    dts_signature,
+                    pinned_readonly,
+                    schema_digest: meta.schema_digest,
+                });
+            }
+        }
+        Ok(srx_proto::McpSearchRep { stubs })
     }
 
     /// Invokes one pinned MCP stdio tool after grant, outbound-secret, Cedar, and live anti-rug-pull checks.

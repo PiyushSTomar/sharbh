@@ -13,6 +13,7 @@ pub mod mesh;
 pub mod opencode;
 pub mod orchestration;
 pub mod proximity;
+pub mod ptc;
 pub mod pty_mgr;
 mod rpc_lanes;
 pub mod server;
@@ -741,25 +742,6 @@ pub fn baseline_policy_bundle_sha256() -> String {
     sha256_hex_lower(&bytes)
 }
 
-fn redact_json_value(value: &mut serde_json::Value, matcher: &LinearSecretMatcher) {
-    match value {
-        serde_json::Value::String(s) => {
-            *s = matcher.redact(s).0;
-        }
-        serde_json::Value::Array(items) => {
-            for item in items {
-                redact_json_value(item, matcher);
-            }
-        }
-        serde_json::Value::Object(map) => {
-            for val in map.values_mut() {
-                redact_json_value(val, matcher);
-            }
-        }
-        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {}
-    }
-}
-
 fn strip_jsonc_comments_and_trailing_commas(input: &str) -> String {
     let mut no_comments = String::with_capacity(input.len());
     let chars: Vec<char> = input.chars().collect();
@@ -1104,6 +1086,7 @@ pub struct DaemonRuntime {
     pub blob: blob::BlobRuntime,
     proximity: Mutex<proximity::ProximitySupervisor>,
     mesh_sup: Mutex<mesh::MeshSupervisor>,
+    pub(crate) ptc: Arc<ptc::PtcSupervisor>,
     pub(crate) ag_settings: Mutex<srx_proto::AntigravitySettingsDto>,
     pub(crate) delta_state: Mutex<delta::DeltaDaemonState>,
     wait_broker: Mutex<WaitHandleBroker>,
@@ -1474,6 +1457,7 @@ impl DaemonRuntime {
             blob,
             proximity: Mutex::new(proximity::ProximitySupervisor::new()),
             mesh_sup: Mutex::new(mesh_sup),
+            ptc: Arc::new(ptc::PtcSupervisor::new(srx_kernel::PtcConfig::default())),
             ag_settings: Mutex::new(ag_settings),
             wait_broker: Mutex::new(WaitHandleBroker::new()),
             org_quorum_roots: Mutex::new(org_quorum_roots),
@@ -2057,6 +2041,7 @@ impl DaemonRuntime {
             | CapFlags::PROXIMITY_V1.bits()
             | CapFlags::MORPH_FIDELITY_V1.bits()
             | CapFlags::IDENTITY_V1.bits()
+            | CapFlags::PTC_V1.bits()
             | CapFlags::QUOTA_POOL_V1.bits(),
     );
 
@@ -2420,6 +2405,7 @@ impl DaemonRuntime {
             CMD_PAIR_REVOKE => {
                 let req: PairRevokeReq = decode_json(&env.body_bytes)?;
                 self.orch.pair_revoke(&req)?;
+                self.on_crl_revoke();
                 Ok((b"{\"revoked\":true}".to_vec(), false))
             }
             CMD_PAIR_APPROVE => {
@@ -3880,7 +3866,9 @@ impl DaemonRuntime {
                     return Err(DaemonError::UnauthorizedPlane(CMD_ID_DEVICE_REVOKE));
                 }
                 let req: srx_proto::IdDeviceRevokeReq = decode_json(&env.body_bytes)?;
-                encode_json(&self.handle_id_device_revoke(req)?)
+                let resp = self.handle_id_device_revoke(req)?;
+                self.on_crl_revoke();
+                encode_json(&resp)
             }
             CMD_ID_LINK_TV => {
                 if plane == SocketPlane::Worker {
@@ -7810,7 +7798,7 @@ impl DaemonRuntime {
         let mut row_dtos = Vec::with_capacity(report.rows.len());
         for row in report.rows {
             let mut record = row.record;
-            redact_json_value(&mut record, &matcher);
+            let _ = srx_policy::redact_json_leaves_in_place(&matcher, &mut record);
             let record_json =
                 serde_json::to_string(&record).map_err(|e| DaemonError::Io(e.to_string()))?;
             row_dtos.push(AuditExportRowDto {
@@ -8013,6 +8001,60 @@ impl DaemonRuntime {
     /// Returns a clone of the shared `AuditStore` handle for supervision tests.
     pub fn audit_store_arc(&self) -> Arc<Mutex<AuditStore>> {
         Arc::clone(&self.audit_db)
+    }
+
+    /// Cancels all active disposable `srx-wasm` PTC workers on CRL or device revocation.
+    pub fn on_crl_revoke(&self) {
+        let _ = self.ptc.cancel_all("crl_revoked");
+    }
+
+    /// Returns the shared [`ptc::PtcSupervisor`] handle.
+    pub fn ptc_supervisor(&self) -> Arc<ptc::PtcSupervisor> {
+        Arc::clone(&self.ptc)
+    }
+
+    /// Runs a live `ptc-js/v1` or `CodemodePlan` execution inside a confined `srx-wasm` worker.
+    pub async fn run_ptc_request(
+        &self,
+        req: srx_proto::PtcRunReq,
+        plane: SocketPlane,
+    ) -> Result<srx_proto::PtcRunRep, DaemonError> {
+        let session_hex = req
+            .session_id
+            .0
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        let ctx = ptc::PtcRunCtx {
+            workspace_root: &self.config.workspace_root,
+            state_dir: &self.config.state_dir,
+            policy_engine: &self.policy,
+            axes: self.axes,
+            agent_mode: srx_proto::AgentMode::Build,
+            mcp_scope: None,
+            audit_db: &self.audit_db,
+            mcp_caller: |srv: &str, tool: &str, args: &serde_json::Value| {
+                let args_str = serde_json::to_string(args).map_err(|e| e.to_string())?;
+                let mcp_req = srx_proto::McpCallReq {
+                    session_id: session_hex.clone(),
+                    server_id: srv.to_owned(),
+                    tool_name: tool.to_owned(),
+                    arguments_json: Some(args_str),
+                    agent_mode: Some("Build".to_owned()),
+                    action_risk: Some(srx_proto::ActionRisk::ReadOnly),
+                    tainted_by_untrusted_read: false,
+                    action_consumes_tainted_input: false,
+                    human_approved: false,
+                    expected_schema_digest_hex: None,
+                };
+                let resp = self
+                    .handle_mcp_call(mcp_req, plane)
+                    .map_err(|e| e.to_string())?;
+                serde_json::from_str::<serde_json::Value>(&resp.result_json)
+                    .map_err(|e| e.to_string())
+            },
+        };
+        self.ptc.run_ptc(req, ctx).await
     }
 
     fn append_llm_audit_envelope(

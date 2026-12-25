@@ -132,6 +132,7 @@ pub const V01_CLI_BINS: &[&str] = &[
     "srx-agent",
     "srx-oracle",
     "srx-lint",
+    "srx-wasm",
     "srx",
 ];
 
@@ -160,6 +161,7 @@ pub const PASS3_CLI_CRATES: &[&str] = &[
     "srx-agent",
     "srx-oracle",
     "srx-lint",
+    "srx-wasm",
     "srx",
 ];
 

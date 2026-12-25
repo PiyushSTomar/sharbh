@@ -222,6 +222,12 @@ pub struct DoctorReport {
     pub windows_job_objects: bool,
     pub cedar_schema_valid: bool,
     pub kdf_min_memory_kib: u32,
+    #[serde(default)]
+    pub ptc_wasm_available: bool,
+    #[serde(default)]
+    pub ptc_self_test_ok: bool,
+    #[serde(default)]
+    pub ptc_jail_plan_ok: bool,
     pub notes: Vec<String>,
 }
 

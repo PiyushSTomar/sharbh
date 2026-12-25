@@ -86,6 +86,28 @@ impl LocalSandboxProvider {
     /// Runs non-destructive host diagnostics for `srx doctor`.
     pub fn doctor_report(&self) -> DoctorReport {
         let caps = self.probe_capabilities();
+        let mut notes = self.probe.notes.clone();
+        let wasm_bin = locate_srx_wasm_bin();
+        let ptc_wasm_available = wasm_bin.is_some();
+        let ptc_self_test_ok = wasm_bin.is_some_and(|bin| {
+            std::process::Command::new(bin)
+                .arg("--self-test")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        });
+        let ptc_jail_plan_ok = self.probe.has_seatbelt
+            || self.probe.landlock_abi.is_some()
+            || self.probe.has_bwrap
+            || self.probe.windows_job_objects;
+        if !ptc_wasm_available {
+            notes
+                .push("srx-wasm binary not found; PTC execute_code degrades to ptc=off".to_owned());
+        } else if !ptc_self_test_ok {
+            notes.push("srx-wasm --self-test failed".to_owned());
+        }
         DoctorReport {
             os: self.probe.os.clone(),
             arch: self.probe.arch.clone(),
@@ -103,9 +125,36 @@ impl LocalSandboxProvider {
             windows_job_objects: self.probe.windows_job_objects,
             cedar_schema_valid: srx_policy::CedarPolicyEngine::new([0u8; 32]).is_ok(),
             kdf_min_memory_kib: MIN_KDF_MEMORY_KIB,
-            notes: self.probe.notes.clone(),
+            ptc_wasm_available,
+            ptc_self_test_ok,
+            ptc_jail_plan_ok,
+            notes,
         }
     }
+}
+
+fn locate_srx_wasm_bin() -> Option<std::path::PathBuf> {
+    let exe_name = if cfg!(windows) {
+        "srx-wasm.exe"
+    } else {
+        "srx-wasm"
+    };
+    if let Ok(cur) = std::env::current_exe()
+        && let Some(dir) = cur.parent()
+    {
+        let sibling = dir.join(exe_name);
+        if sibling.is_file() {
+            return Some(sibling);
+        }
+    }
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(exe_name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
 }
 
 impl SandboxProvider for LocalSandboxProvider {

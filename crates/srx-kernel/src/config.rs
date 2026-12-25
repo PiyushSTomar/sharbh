@@ -1729,7 +1729,215 @@ fn apply_mesh_layer(
     Ok(())
 }
 
+/// Default daemon-wide concurrent `srx-wasm` PTC worker ceiling.
+pub const DEFAULT_PTC_MAX_WORKERS: u32 = 4;
+/// Hard ceiling on daemon-wide concurrent `srx-wasm` PTC workers.
+pub const HARD_MAX_PTC_WORKERS: u32 = 8;
+
+/// Tighten-only `[ptc]` configuration (`design/ptc.md` RD-5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcConfig {
+    pub schema_version: u32,
+    pub enabled: bool,
+    pub max_workers: u32,
+    pub limits: srx_proto::PtcScriptLimits,
+}
+
+impl Default for PtcConfig {
+    fn default() -> Self {
+        Self {
+            schema_version: 1,
+            enabled: true,
+            max_workers: DEFAULT_PTC_MAX_WORKERS,
+            limits: srx_proto::PtcScriptLimits::default(),
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PartialPtcLimits {
+    max_vm_ops: Option<u64>,
+    max_heap_bytes: Option<u64>,
+    max_bindings: Option<u32>,
+    vm_cpu_timeout_ms: Option<u64>,
+    per_host_call_timeout_ms: Option<u64>,
+    total_wall_timeout_ms: Option<u64>,
+    max_host_calls: Option<u32>,
+    max_parallel_fanout: Option<u32>,
+    max_output_bytes: Option<u32>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PartialPtcConfig {
+    schema_version: Option<u32>,
+    enabled: Option<bool>,
+    max_workers: Option<u32>,
+    limits: Option<PartialPtcLimits>,
+}
+
+fn apply_ptc_layer(
+    cfg: &mut PtcConfig,
+    raw_json: &str,
+    mode: LayerMode,
+) -> Result<(), KernelError> {
+    let parsed: PartialPtcConfig = serde_json::from_str(raw_json)
+        .map_err(|e| KernelError::ConfigWeakenDenied(format!("malformed ptc config layer: {e}")))?;
+    if parsed.schema_version.unwrap_or(1) != 1 {
+        return Err(KernelError::ConfigWeakenDenied(
+            "unsupported ptc schema_version".into(),
+        ));
+    }
+    if let Some(w) = parsed.max_workers
+        && (w == 0 || w > HARD_MAX_PTC_WORKERS)
+    {
+        return Err(KernelError::ConfigWeakenDenied(format!(
+            "ptc.max_workers out of bounds (1..={HARD_MAX_PTC_WORKERS})"
+        )));
+    }
+
+    // Validate candidate limits against hard bounds first.
+    let mut cand = cfg.limits;
+    if let Some(ref l) = parsed.limits {
+        if let Some(v) = l.max_vm_ops {
+            cand.max_vm_ops = v;
+        }
+        if let Some(v) = l.max_heap_bytes {
+            cand.max_heap_bytes = v;
+        }
+        if let Some(v) = l.max_bindings {
+            cand.max_bindings = v;
+        }
+        if let Some(v) = l.vm_cpu_timeout_ms {
+            cand.vm_cpu_timeout_ms = v;
+        }
+        if let Some(v) = l.per_host_call_timeout_ms {
+            cand.per_host_call_timeout_ms = v;
+        }
+        if let Some(v) = l.total_wall_timeout_ms {
+            cand.total_wall_timeout_ms = v;
+        }
+        if let Some(v) = l.max_host_calls {
+            cand.max_host_calls = v;
+        }
+        if let Some(v) = l.max_parallel_fanout {
+            cand.max_parallel_fanout = v;
+        }
+        if let Some(v) = l.max_output_bytes {
+            cand.max_output_bytes = v;
+        }
+    }
+    cand.validate()
+        .map_err(|e| KernelError::ConfigWeakenDenied(e.to_string()))?;
+
+    match mode {
+        LayerMode::Unrestricted => {
+            if let Some(enabled) = parsed.enabled {
+                cfg.enabled = enabled;
+            }
+            if let Some(w) = parsed.max_workers {
+                cfg.max_workers = w;
+            }
+            cfg.limits = cand;
+        }
+        LayerMode::TrustedRepoTightenOnly | LayerMode::OrgMdmTightenOnly => {
+            if let Some(enabled) = parsed.enabled {
+                if !cfg.enabled && enabled {
+                    return Err(KernelError::ConfigWeakenDenied("ptc.enabled".into()));
+                }
+                cfg.enabled = cfg.enabled && enabled;
+            }
+            if let Some(w) = parsed.max_workers {
+                if w > cfg.max_workers {
+                    return Err(KernelError::ConfigWeakenDenied("ptc.max_workers".into()));
+                }
+                cfg.max_workers = w;
+            }
+            if let Some(ref l) = parsed.limits {
+                check_tighten_u64("ptc.limits.max_vm_ops", cfg.limits.max_vm_ops, l.max_vm_ops)?;
+                check_tighten_u64(
+                    "ptc.limits.max_heap_bytes",
+                    cfg.limits.max_heap_bytes,
+                    l.max_heap_bytes,
+                )?;
+                check_tighten_u64(
+                    "ptc.limits.max_bindings",
+                    u64::from(cfg.limits.max_bindings),
+                    l.max_bindings.map(u64::from),
+                )?;
+                check_tighten_u64(
+                    "ptc.limits.vm_cpu_timeout_ms",
+                    cfg.limits.vm_cpu_timeout_ms,
+                    l.vm_cpu_timeout_ms,
+                )?;
+                check_tighten_u64(
+                    "ptc.limits.per_host_call_timeout_ms",
+                    cfg.limits.per_host_call_timeout_ms,
+                    l.per_host_call_timeout_ms,
+                )?;
+                check_tighten_u64(
+                    "ptc.limits.total_wall_timeout_ms",
+                    cfg.limits.total_wall_timeout_ms,
+                    l.total_wall_timeout_ms,
+                )?;
+                check_tighten_u64(
+                    "ptc.limits.max_host_calls",
+                    u64::from(cfg.limits.max_host_calls),
+                    l.max_host_calls.map(u64::from),
+                )?;
+                check_tighten_u64(
+                    "ptc.limits.max_parallel_fanout",
+                    u64::from(cfg.limits.max_parallel_fanout),
+                    l.max_parallel_fanout.map(u64::from),
+                )?;
+                check_tighten_u64(
+                    "ptc.limits.max_output_bytes",
+                    u64::from(cfg.limits.max_output_bytes),
+                    l.max_output_bytes.map(u64::from),
+                )?;
+            }
+            cfg.limits = cfg.limits.clamp(&cand);
+        }
+    }
+    Ok(())
+}
+
+fn check_tighten_u64(field: &str, current: u64, next: Option<u64>) -> Result<(), KernelError> {
+    if let Some(v) = next
+        && v > current
+    {
+        return Err(KernelError::ConfigWeakenDenied(field.to_owned()));
+    }
+    Ok(())
+}
+
 impl DefaultConfigResolver {
+    /// Resolves `[ptc]` settings with tighten-only enforcement across repo and MDM layers.
+    pub fn resolve_ptc_config(
+        user_global_jcs: Option<&str>,
+        trusted_repo_head_jcs: Option<&str>,
+        repo_trusted: bool,
+        cli_jcs: Option<&str>,
+        org_mdm_jcs: Option<&str>,
+    ) -> Result<PtcConfig, KernelError> {
+        let mut cfg = PtcConfig::default();
+        if let Some(raw) = user_global_jcs {
+            apply_ptc_layer(&mut cfg, raw, LayerMode::Unrestricted)?;
+        }
+        if repo_trusted && let Some(raw) = trusted_repo_head_jcs {
+            apply_ptc_layer(&mut cfg, raw, LayerMode::TrustedRepoTightenOnly)?;
+        }
+        if let Some(raw) = cli_jcs {
+            apply_ptc_layer(&mut cfg, raw, LayerMode::Unrestricted)?;
+        }
+        if let Some(raw) = org_mdm_jcs {
+            apply_ptc_layer(&mut cfg, raw, LayerMode::OrgMdmTightenOnly)?;
+        }
+        Ok(cfg)
+    }
+
     /// Resolves `[mesh]` settings with tighten-only enforcement for untrusted/repo and MDM layers.
     pub fn resolve_mesh_config(
         user_global_jcs: Option<&str>,
@@ -3201,6 +3409,71 @@ gw-evil = "{pk2}"
             .map_err(|e| KernelError::ConfigWeakenDenied(e.to_string()))?;
         assert!(!legacy.gateway.require_attestation);
         assert!(legacy.gateway.trusted_gateway_keys.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn ptc_config_defaults_and_tighten_only_layers() -> Result<(), KernelError> {
+        let def = PtcConfig::default();
+        assert!(def.enabled);
+        assert_eq!(def.max_workers, DEFAULT_PTC_MAX_WORKERS);
+        assert!(def.limits.validate().is_ok());
+
+        // Repo layer can tighten (disable / lower workers / lower host calls).
+        let tightened = DefaultConfigResolver::resolve_ptc_config(
+            None,
+            Some(r#"{"enabled":false,"max_workers":2,"limits":{"max_host_calls":8}}"#),
+            true,
+            None,
+            None,
+        )?;
+        assert!(!tightened.enabled);
+        assert_eq!(tightened.max_workers, 2);
+        assert_eq!(tightened.limits.max_host_calls, 8);
+
+        // OrgMdm cannot re-enable once disabled or widen limits.
+        let err_enable = DefaultConfigResolver::resolve_ptc_config(
+            Some(r#"{"enabled":false}"#),
+            None,
+            false,
+            None,
+            Some(r#"{"enabled":true}"#),
+        );
+        assert!(matches!(
+            err_enable,
+            Err(KernelError::ConfigWeakenDenied(_))
+        ));
+
+        let err_workers = DefaultConfigResolver::resolve_ptc_config(
+            None,
+            Some(r#"{"max_workers":6}"#),
+            true,
+            None,
+            None,
+        );
+        assert!(matches!(
+            err_workers,
+            Err(KernelError::ConfigWeakenDenied(_))
+        ));
+
+        let err_calls = DefaultConfigResolver::resolve_ptc_config(
+            None,
+            None,
+            false,
+            None,
+            Some(r#"{"limits":{"max_host_calls":64}}"#),
+        );
+        assert!(matches!(err_calls, Err(KernelError::ConfigWeakenDenied(_))));
+
+        // Hard ceiling rejects max_workers > 8 even in UserGlobal.
+        let err_cap = DefaultConfigResolver::resolve_ptc_config(
+            Some(r#"{"max_workers":9}"#),
+            None,
+            false,
+            None,
+            None,
+        );
+        assert!(matches!(err_cap, Err(KernelError::ConfigWeakenDenied(_))));
         Ok(())
     }
 }
