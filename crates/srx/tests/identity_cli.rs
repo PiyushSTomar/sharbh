@@ -237,3 +237,189 @@ fn identity_cli_rejects_traversal_bad_labels_and_unsafe_files()
     let _ = fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn identity_cli_via_daemon_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+    use std::path::Path;
+    use std::process::Child;
+    use std::time::Duration;
+
+    struct ChildGuard(Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let tag = (SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0))
+        % 100_000;
+    let state_dir = std::env::temp_dir().join(format!("sc-{tag}"));
+    let work_dir = std::env::temp_dir().join(format!("cw-{tag}"));
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&work_dir);
+    let _ = fs::create_dir_all(&state_dir);
+    let _ = fs::create_dir_all(&work_dir);
+    let sdir = state_dir.to_str().ok_or("non-utf8 state_dir")?;
+
+    // --via-daemon fails with 3-part ASD-STE100 error when srxd is absent.
+    let fail_out = Command::new(SRX_BIN)
+        .args([
+            "id",
+            "status",
+            "--via-daemon",
+            "--state-dir",
+            sdir,
+            "--json",
+        ])
+        .output()?;
+    assert!(!fail_out.status.success());
+    let stderr = String::from_utf8_lossy(&fail_out.stderr);
+    assert!(stderr.contains("What happened:"));
+    assert!(stderr.contains("Why:"));
+    assert!(stderr.contains("Fix:"));
+
+    let srxd_bin = Path::new(SRX_BIN).with_file_name(srx_sys::platform_bin_name("srxd"));
+    assert!(
+        srxd_bin.is_file(),
+        "expected sibling srxd binary at {}",
+        srxd_bin.display()
+    );
+    let child = Command::new(&srxd_bin)
+        .arg("--state-dir")
+        .arg(&state_dir)
+        .arg("--workspace")
+        .arg(&work_dir)
+        .spawn()?;
+    let _guard = ChildGuard(child);
+
+    let sock = state_dir.join("client.sock");
+    for _ in 0..80 {
+        if sock.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(sock.exists(), "srxd client.sock did not appear");
+
+    let init = run_srx(&[
+        "id",
+        "init",
+        "--label",
+        "DaemonDesk",
+        "--via-daemon",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    let srx_id = init["srx_id"].as_str().ok_or("missing srx_id")?;
+    let kit = init["recovery_kit"]
+        .as_str()
+        .ok_or("missing recovery_kit")?;
+    assert!(srx_id.starts_with("srx:id:"));
+    assert!(kit.starts_with("SRX-RK1-"));
+
+    let status = run_srx(&[
+        "id",
+        "status",
+        "--via-daemon",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(status["active"], serde_json::json!(true));
+    assert_eq!(status["srx_id"], serde_json::json!(srx_id));
+
+    let laptop_hex = "44".repeat(32);
+    let added = run_srx(&[
+        "id",
+        "device",
+        "add",
+        "--label",
+        "DaemonLaptop",
+        "--surface",
+        "desktop",
+        "--node-id",
+        &laptop_hex,
+        "--via-daemon",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(added["vault_mask"], serde_json::json!(3));
+    assert_eq!(added["read_only"], serde_json::json!(false));
+
+    let tv = run_srx(&[
+        "id",
+        "link-tv",
+        "EFGH-5678",
+        "--label",
+        "Lobby TV",
+        "--via-daemon",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(tv["vault_mask"], serde_json::json!(1));
+    assert_eq!(tv["read_only"], serde_json::json!(true));
+
+    let list = run_srx(&[
+        "id",
+        "device",
+        "list",
+        "--via-daemon",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(list.as_array().map(Vec::len), Some(3));
+
+    let rev = run_srx(&[
+        "id",
+        "device",
+        "revoke",
+        "--node-id",
+        &laptop_hex,
+        "--reason",
+        "upgrade",
+        "--via-daemon",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(rev["rotated_epochs"].as_array().map(Vec::len), Some(2));
+
+    let rec = run_srx(&[
+        "id",
+        "recovery",
+        "export",
+        "--via-daemon",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(rec["key_prefix"], serde_json::json!("SRX-RK1-"));
+    assert!(!rec.to_string().contains(kit));
+
+    let sync = run_srx(&["id", "sync", "--via-daemon", "--state-dir", sdir, "--json"])?;
+    assert_eq!(sync["code"], serde_json::json!("ID_AIRGAP_BLOCKED"));
+
+    let unlink = run_srx(&[
+        "id",
+        "unlink",
+        "--via-daemon",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(unlink["unlinked"], serde_json::json!(true));
+
+    drop(_guard);
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&work_dir);
+    Ok(())
+}

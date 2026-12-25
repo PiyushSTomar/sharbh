@@ -10,7 +10,12 @@ use srx_collab::{
     format_srx_id, merge_id_log_dag, sign_bind_intent, sign_id_log_entry, verify_bind_intent,
 };
 use srx_proto::{
-    IdLogKind, SignerRole, SurfaceKind, VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultId,
+    CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV,
+    CMD_ID_RECOVERY_EXPORT, CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_SYNC, CMD_PING,
+    IdDeviceAddReq, IdDeviceAddResp, IdDeviceListResp, IdDeviceRevokeReq, IdDeviceRevokeResp,
+    IdInitReq, IdInitResp, IdLinkTvReq, IdLinkTvResp, IdLogKind, IdRecoveryExportResp,
+    IdStatusResp, IdUnlinkResp, IdVaultSyncReq, IdVaultSyncResp, SignerRole, SocketPlane,
+    SurfaceKind, VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultId,
 };
 use srx_store::{IdentityRootRow, IdentityStore};
 use std::fs::{self, OpenOptions};
@@ -164,6 +169,10 @@ pub enum IdAction {
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
+        #[arg(long)]
         json: bool,
     },
     /// Show local SrxId status, device count, and vault epochs.
@@ -171,12 +180,20 @@ pub enum IdAction {
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
+        #[arg(long)]
         json: bool,
     },
     /// Detach the host from the local SrxId without deleting kernel or audit databases.
     Unlink {
         #[arg(long)]
         state_dir: Option<PathBuf>,
+        #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
         #[arg(long)]
         json: bool,
     },
@@ -193,6 +210,10 @@ pub enum IdAction {
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
+        #[arg(long)]
         json: bool,
     },
     /// Export or import the offline SRX-RK1- Recovery Kit.
@@ -207,6 +228,10 @@ pub enum IdAction {
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
+        #[arg(long)]
         json: bool,
     },
 }
@@ -218,6 +243,10 @@ pub enum IdDeviceAction {
     List {
         #[arg(long)]
         state_dir: Option<PathBuf>,
+        #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
         #[arg(long)]
         json: bool,
     },
@@ -232,6 +261,10 @@ pub enum IdDeviceAction {
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
+        #[arg(long)]
         json: bool,
     },
     /// Revoke a device and rotate affected vault epochs.
@@ -242,6 +275,10 @@ pub enum IdDeviceAction {
         reason: Option<String>,
         #[arg(long)]
         state_dir: Option<PathBuf>,
+        #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
         #[arg(long)]
         json: bool,
     },
@@ -254,6 +291,10 @@ pub enum IdRecoveryAction {
     Export {
         #[arg(long)]
         state_dir: Option<PathBuf>,
+        #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
         #[arg(long)]
         json: bool,
     },
@@ -631,21 +672,144 @@ fn init_from_seed(
     Ok(())
 }
 
-/// Dispatches `srx id <subcommand>` using local `srx-identity.db` state.
+fn daemon_is_live(state_dir: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        let sock = state_dir.join("client.sock");
+        sock.exists()
+            && crate::client::rpc_call_empty::<serde_json::Value>(
+                state_dir,
+                SocketPlane::Client,
+                CMD_PING,
+            )
+            .is_ok()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = state_dir;
+        false
+    }
+}
+
+fn should_use_daemon(state_dir: &Path, via_daemon: bool, offline: bool) -> Result<bool, String> {
+    if offline {
+        return Ok(false);
+    }
+    if via_daemon {
+        if daemon_is_live(state_dir) {
+            return Ok(true);
+        }
+        return Err(ste_err(
+            "Daemon IPC is unreachable",
+            "srxd did not respond on client.sock in the state directory",
+            "Start srxd or remove --via-daemon to use offline mode",
+        ));
+    }
+    Ok(daemon_is_live(state_dir))
+}
+
+fn map_daemon_err(err: String) -> String {
+    ste_err(
+        "Daemon identity RPC failed",
+        &err,
+        "Check srxd status and retry the command",
+    )
+}
+
+/// Dispatches `srx id <subcommand>` over live `srxd` UDS IPC or local `srx-identity.db`.
 pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
     match action {
         IdAction::Init {
             label,
             state_dir,
+            via_daemon,
+            offline,
             json,
         } => {
             let dir = state_dir.unwrap_or(default_dir);
+            validate_id_state_dir(&dir)?;
+            if should_use_daemon(&dir, via_daemon, offline)? {
+                let req = IdInitReq {
+                    device_label: label,
+                    export_recovery_kit: true,
+                    source_trust_rank: 4,
+                };
+                let resp: IdInitResp =
+                    crate::client::rpc_call(&dir, SocketPlane::Client, CMD_ID_INIT, &req)
+                        .map_err(map_daemon_err)?;
+                if json {
+                    let doc = serde_json::json!({
+                        "srx_id": resp.srx_id,
+                        "node_id": resp.node_id_hex,
+                        "recovery_kit": resp.recovery_kit,
+                        "vault_0_epoch": 1,
+                        "vault_1_epoch": 1,
+                    });
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?
+                    );
+                } else {
+                    println!("srx_id:        {}", resp.srx_id);
+                    println!("node_id:       {}", resp.node_id_hex);
+                    if let Some(kit) = resp.recovery_kit {
+                        println!("recovery_kit:  {kit}");
+                        println!("Store this SRX-RK1- kit offline. Lost kits cannot be recovered.");
+                    }
+                }
+                return Ok(());
+            }
             let master_seed = fill_random_32()?;
             init_from_seed(&dir, &label, &master_seed, json, true)
         }
-        IdAction::Status { state_dir, json } => {
+        IdAction::Status {
+            state_dir,
+            via_daemon,
+            offline,
+            json,
+        } => {
             let dir = state_dir.unwrap_or(default_dir);
             validate_id_state_dir(&dir)?;
+            if should_use_daemon(&dir, via_daemon, offline)? {
+                let resp: IdStatusResp =
+                    crate::client::rpc_call_empty(&dir, SocketPlane::Client, CMD_ID_STATUS)
+                        .map_err(map_daemon_err)?;
+                let v0 = resp
+                    .vault_epochs
+                    .iter()
+                    .find(|v| v.vault_id == VaultId::AppearanceWallboard)
+                    .map(|v| v.current_epoch);
+                let v1 = resp
+                    .vault_epochs
+                    .iter()
+                    .find(|v| v.vault_id == VaultId::Workspace)
+                    .map(|v| v.current_epoch);
+                if json {
+                    let doc = serde_json::json!({
+                        "active": resp.active,
+                        "srx_id": resp.srx_id,
+                        "devices": resp.device_count,
+                        "revoked": resp.revoked_count,
+                        "vault_0_epoch": v0,
+                        "vault_1_epoch": v1,
+                    });
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?
+                    );
+                } else {
+                    println!(
+                        "identity: {}",
+                        resp.srx_id.unwrap_or_else(|| "inactive".to_owned())
+                    );
+                    println!(
+                        "devices:  {} (revoked: {})",
+                        resp.device_count, resp.revoked_count
+                    );
+                    println!("vaults:   v0={v0:?} v1={v1:?}");
+                }
+                return Ok(());
+            }
             let db_path = identity_db(&dir);
             if !ensure_identity_db_safe(&db_path)? {
                 if json {
@@ -698,9 +862,25 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
             }
             Ok(())
         }
-        IdAction::Unlink { state_dir, json } => {
+        IdAction::Unlink {
+            state_dir,
+            via_daemon,
+            offline,
+            json,
+        } => {
             let dir = state_dir.unwrap_or(default_dir);
             validate_id_state_dir(&dir)?;
+            if should_use_daemon(&dir, via_daemon, offline)? {
+                let resp: IdUnlinkResp =
+                    crate::client::rpc_call_empty(&dir, SocketPlane::Client, CMD_ID_UNLINK)
+                        .map_err(map_daemon_err)?;
+                if json {
+                    println!("{}", serde_json::json!({ "unlinked": resp.unlinked }));
+                } else {
+                    println!("unlinked: {}", resp.unlinked);
+                }
+                return Ok(());
+            }
             let db_path = identity_db(&dir);
             let had_db = ensure_identity_db_safe(&db_path)?;
             if had_db {
@@ -715,29 +895,56 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
             Ok(())
         }
         IdAction::Device { action } => match action {
-            IdDeviceAction::List { state_dir, json } => {
+            IdDeviceAction::List {
+                state_dir,
+                via_daemon,
+                offline,
+                json,
+            } => {
                 let dir = state_dir.unwrap_or(default_dir);
                 validate_id_state_dir(&dir)?;
-                let db_path = identity_db(&dir);
-                let devices: Vec<serde_json::Value> = if ensure_identity_db_safe(&db_path)? {
-                    let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
-                    let entries = store.list_id_log().map_err(|e| e.to_string())?;
-                    let dag = merge_id_log_dag(&entries).map_err(|e| e.to_string())?;
-                    dag.devices
-                        .into_values()
-                        .map(|d| {
-                            serde_json::json!({
-                                "node_id": encode_hex(&d.node_id),
-                                "label": d.device_label,
-                                "surface": format!("{:?}", d.surface_kind),
-                                "vault_mask": d.vault_mask,
-                                "revoked": d.revoked,
+                let devices: Vec<serde_json::Value> =
+                    if should_use_daemon(&dir, via_daemon, offline)? {
+                        let resp: IdDeviceListResp = crate::client::rpc_call_empty(
+                            &dir,
+                            SocketPlane::Client,
+                            CMD_ID_DEVICE_LIST,
+                        )
+                        .map_err(map_daemon_err)?;
+                        resp.devices
+                            .into_iter()
+                            .map(|d| {
+                                serde_json::json!({
+                                    "node_id": d.node_id_hex,
+                                    "label": d.device_label,
+                                    "surface": format!("{:?}", d.surface_kind),
+                                    "vault_mask": d.vault_mask,
+                                    "revoked": d.revoked,
+                                })
                             })
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                };
+                            .collect()
+                    } else {
+                        let db_path = identity_db(&dir);
+                        if ensure_identity_db_safe(&db_path)? {
+                            let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
+                            let entries = store.list_id_log().map_err(|e| e.to_string())?;
+                            let dag = merge_id_log_dag(&entries).map_err(|e| e.to_string())?;
+                            dag.devices
+                                .into_values()
+                                .map(|d| {
+                                    serde_json::json!({
+                                        "node_id": encode_hex(&d.node_id),
+                                        "label": d.device_label,
+                                        "surface": format!("{:?}", d.surface_kind),
+                                        "vault_mask": d.vault_mask,
+                                        "revoked": d.revoked,
+                                    })
+                                })
+                                .collect()
+                        } else {
+                            Vec::new()
+                        }
+                    };
                 if json {
                     println!(
                         "{}",
@@ -758,21 +965,96 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                 surface,
                 node_id,
                 state_dir,
+                via_daemon,
+                offline,
                 json,
             } => {
                 let dir = state_dir.unwrap_or(default_dir);
                 let surface_kind = parse_surface(&surface)?;
                 let node_bytes = decode_hex_32(&node_id)?;
+                validate_id_state_dir(&dir)?;
+                if should_use_daemon(&dir, via_daemon, offline)? {
+                    let req = IdDeviceAddReq {
+                        node_id_hex: encode_hex(&node_bytes),
+                        device_label: label,
+                        surface_kind,
+                        vault_mask: None,
+                    };
+                    let resp: IdDeviceAddResp =
+                        crate::client::rpc_call(&dir, SocketPlane::Client, CMD_ID_DEVICE_ADD, &req)
+                            .map_err(map_daemon_err)?;
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&serde_json::json!({
+                                "entry_hash": resp.entry_hash_hex,
+                                "node_id": resp.device.node_id_hex,
+                                "label": resp.device.device_label,
+                                "surface": format!("{:?}", resp.device.surface_kind),
+                                "vault_mask": resp.device.vault_mask,
+                                "read_only": resp.device.surface_kind == SurfaceKind::TvKiosk,
+                            }))
+                            .map_err(|e| e.to_string())?
+                        );
+                    } else {
+                        println!(
+                            "added device {} ({:?}, vault_mask={})",
+                            resp.device.device_label,
+                            resp.device.surface_kind,
+                            resp.device.vault_mask
+                        );
+                    }
+                    return Ok(());
+                }
                 add_device(&dir, &label, surface_kind, node_bytes, json)
             }
             IdDeviceAction::Revoke {
                 node_id,
                 reason,
                 state_dir,
+                via_daemon,
+                offline,
                 json,
             } => {
                 let dir = state_dir.unwrap_or(default_dir);
                 let node_bytes = decode_hex_32(&node_id)?;
+                validate_id_state_dir(&dir)?;
+                if should_use_daemon(&dir, via_daemon, offline)? {
+                    let req = IdDeviceRevokeReq {
+                        node_id_hex: encode_hex(&node_bytes),
+                        reason,
+                    };
+                    let resp: IdDeviceRevokeResp = crate::client::rpc_call(
+                        &dir,
+                        SocketPlane::Client,
+                        CMD_ID_DEVICE_REVOKE,
+                        &req,
+                    )
+                    .map_err(map_daemon_err)?;
+                    let rotated: Vec<(u8, u64)> = resp
+                        .rotated_vaults
+                        .iter()
+                        .map(|v| (v.vault_id as u8, v.current_epoch))
+                        .collect();
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&serde_json::json!({
+                                "revoked_node_id": resp.revoked_node_id_hex,
+                                "entry_hash": resp.entry_hash_hex,
+                                "rotated_epochs": rotated,
+                            }))
+                            .map_err(|e| e.to_string())?
+                        );
+                    } else {
+                        println!(
+                            "revoked {} (rotated {} vaults)",
+                            resp.revoked_node_id_hex,
+                            rotated.len()
+                        );
+                    }
+                    return Ok(());
+                }
                 revoke_device(&dir, node_bytes, reason, json)
             }
         },
@@ -780,6 +1062,8 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
             code,
             label,
             state_dir,
+            via_daemon,
+            offline,
             json,
         } => {
             let trimmed = code.trim();
@@ -797,13 +1081,76 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                 ));
             }
             let dir = state_dir.unwrap_or(default_dir);
+            validate_id_state_dir(&dir)?;
+            if should_use_daemon(&dir, via_daemon, offline)? {
+                let req = IdLinkTvReq {
+                    pairing_code: trimmed.to_owned(),
+                    device_label: label.clone(),
+                    tv_node_id_hex: None,
+                };
+                let resp: IdLinkTvResp =
+                    crate::client::rpc_call(&dir, SocketPlane::Client, CMD_ID_LINK_TV, &req)
+                        .map_err(map_daemon_err)?;
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "entry_hash": resp.entry_hash_hex,
+                            "node_id": resp.tv_node_id_hex,
+                            "label": label.trim(),
+                            "surface": "TvKiosk",
+                            "vault_mask": resp.vault_mask,
+                            "read_only": resp.read_only,
+                        }))
+                        .map_err(|e| e.to_string())?
+                    );
+                } else {
+                    println!(
+                        "added device {} (TvKiosk, vault_mask={})",
+                        label.trim(),
+                        resp.vault_mask
+                    );
+                }
+                return Ok(());
+            }
             let tv_node = *blake3::hash(trimmed.as_bytes()).as_bytes();
             add_device(&dir, &label, SurfaceKind::TvKiosk, tv_node, json)
         }
         IdAction::Recovery { action } => match action {
-            IdRecoveryAction::Export { state_dir, json } => {
+            IdRecoveryAction::Export {
+                state_dir,
+                via_daemon,
+                offline,
+                json,
+            } => {
                 let dir = state_dir.unwrap_or(default_dir);
                 validate_id_state_dir(&dir)?;
+                if should_use_daemon(&dir, via_daemon, offline)? {
+                    let resp: IdRecoveryExportResp = crate::client::rpc_call_empty(
+                        &dir,
+                        SocketPlane::Client,
+                        CMD_ID_RECOVERY_EXPORT,
+                    )
+                    .map_err(map_daemon_err)?;
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&serde_json::json!({
+                                "srx_id": resp.srx_id,
+                                "key_prefix": resp.key_prefix,
+                                "pk_rec_x25519": resp.pk_rec_x25519_hex,
+                                "warning": resp.warning,
+                            }))
+                            .map_err(|e| e.to_string())?
+                        );
+                    } else {
+                        println!("srx_id:        {}", resp.srx_id);
+                        println!("key_prefix:    {}", resp.key_prefix);
+                        println!("pk_rec_x25519: {}", resp.pk_rec_x25519_hex);
+                        println!("warning:       {}", resp.warning);
+                    }
+                    return Ok(());
+                }
                 let db_path = identity_db(&dir);
                 let _ = ensure_identity_db_safe(&db_path)?;
                 let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
@@ -854,6 +1201,8 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
         IdAction::Sync {
             vault,
             state_dir,
+            via_daemon,
+            offline,
             json,
         } => {
             if let Some(v) = vault
@@ -867,6 +1216,42 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
             }
             let dir = state_dir.unwrap_or(default_dir);
             validate_id_state_dir(&dir)?;
+            if should_use_daemon(&dir, via_daemon, offline)? {
+                let vault_id = vault.and_then(VaultId::from_wire);
+                let req = IdVaultSyncReq {
+                    vault_id,
+                    actor_surface: Some(SurfaceKind::Cli),
+                    write_intent: false,
+                };
+                let resp: IdVaultSyncResp =
+                    crate::client::rpc_call(&dir, SocketPlane::Client, CMD_ID_VAULT_SYNC, &req)
+                        .map_err(map_daemon_err)?;
+                if json {
+                    if resp.ok {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&serde_json::json!({
+                                "ok": true,
+                                "synced_vaults": resp.synced_vaults,
+                            }))
+                            .map_err(|e| e.to_string())?
+                        );
+                    } else {
+                        let code = resp
+                            .failure_code
+                            .map_or("ID_AIRGAP_BLOCKED", |c| c.as_code());
+                        println!("{}", serde_json::json!({ "ok": false, "code": code }));
+                    }
+                } else if resp.ok {
+                    println!("sync: ok ({} vaults)", resp.synced_vaults.len());
+                } else {
+                    let code = resp
+                        .failure_code
+                        .map_or("ID_AIRGAP_BLOCKED", |c| c.as_code());
+                    println!("sync: blocked ({code})");
+                }
+                return Ok(());
+            }
             let db_path = identity_db(&dir);
             if !ensure_identity_db_safe(&db_path)? {
                 return Err(ste_err(

@@ -25,10 +25,10 @@ use srx_proto::{
     decode_worker_frame_header, encode_frame, encode_handshake_msg, encode_worker_frame,
 };
 use srx_proto::{
-    DoctorLocalResponse, EXT_TAG_REQ_ID, ErrorPayload, ExtTlvEntry, FrameFlags, LlmEngineMode,
-    LlmInferChunk, LlmInferRequest, LlmStatusResponse, ProtoVersion, ResetQuarantineRequest,
-    RollbackRequest, RpcEnvelope, SocketPlane, SwarmEventSubscribeRequest, decode_ext_tlv,
-    encode_ext_tlv,
+    DoctorLocalResponse, EXT_TAG_IDENTITY_CTX, EXT_TAG_REQ_ID, ErrorPayload, ExtTlvEntry,
+    FrameFlags, LlmEngineMode, LlmInferChunk, LlmInferRequest, LlmStatusResponse, ProtoVersion,
+    ResetQuarantineRequest, RollbackRequest, RpcEnvelope, SocketPlane, SwarmEventSubscribeRequest,
+    decode_ext_tlv, encode_ext_tlv,
 };
 use std::collections::HashMap;
 #[cfg(unix)]
@@ -1367,6 +1367,21 @@ async fn run_sync_rpc(
     shutdown_notify: &Arc<Notify>,
 ) {
     let kind = env.kind;
+    if matches!(plane, SocketPlane::Client | SocketPlane::Admin)
+        && let Err(err) =
+            crate::identity::validate_identity_ctx_tlv(&runtime.config.state_dir, &env.ext_bytes)
+    {
+        send_err(
+            out_tx,
+            proto_ver,
+            kind,
+            orig_req_id,
+            "bad_request",
+            &err.to_string(),
+        )
+        .await;
+        return;
+    }
     let Ok(permit) = Arc::clone(runtime.rpc_lanes.semaphore(Lane::for_kind(kind)))
         .acquire_owned()
         .await
@@ -2684,7 +2699,7 @@ fn extract_req_id(ext_bytes: &[u8]) -> Option<u64> {
     if ext_bytes.is_empty() {
         return None;
     }
-    let entries = decode_ext_tlv(ext_bytes, &[EXT_TAG_REQ_ID]).ok()?;
+    let entries = decode_ext_tlv(ext_bytes, &[EXT_TAG_REQ_ID, EXT_TAG_IDENTITY_CTX]).ok()?;
     let entry = entries.into_iter().find(|e| e.tag == EXT_TAG_REQ_ID)?;
     let arr: [u8; 8] = entry.value.as_slice().try_into().ok()?;
     Some(u64::from_le_bytes(arr))

@@ -13,11 +13,12 @@ use srx_collab::{
 use srx_kernel::{AuditCategory, AuditLedger, AuditOutboxEntry, OutboxSeq};
 use srx_policy::{IdentityPolicyContext, PolicyContext, PolicyRequest, PolicyVerdict};
 use srx_proto::{
-    ActionRisk, AdeSpanEvent, AgentMode, EgressTier, IdDeviceAddReq, IdDeviceAddResp,
-    IdDeviceListResp, IdDeviceRecord, IdDeviceRevokeReq, IdDeviceRevokeResp, IdInitReq, IdInitResp,
-    IdLinkTvReq, IdLinkTvResp, IdLogKind, IdRecoveryExportResp, IdStatusResp, IdUnlinkResp,
-    IdVaultSyncReq, IdVaultSyncResp, IdentityFailureCode, SessionId, SignerRole, SpanBucket,
-    SurfaceKind, TrustRank, VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultEpochSummary, VaultId,
+    ActionRisk, AdeSpanEvent, AgentMode, EXT_TAG_IDENTITY_CTX, EXT_TAG_REQ_ID, EgressTier,
+    IdDeviceAddReq, IdDeviceAddResp, IdDeviceListResp, IdDeviceRecord, IdDeviceRevokeReq,
+    IdDeviceRevokeResp, IdInitReq, IdInitResp, IdLinkTvReq, IdLinkTvResp, IdLogKind,
+    IdRecoveryExportResp, IdStatusResp, IdUnlinkResp, IdVaultSyncReq, IdVaultSyncResp,
+    IdentityCtxTlv, IdentityFailureCode, SessionId, SignerRole, SpanBucket, SurfaceKind, TrustRank,
+    VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultEpochSummary, VaultId, decode_ext_tlv,
 };
 use srx_store::{IdentityRootRow, IdentityStore};
 use srx_sys::{OsClock, SystemClock};
@@ -206,6 +207,57 @@ pub fn identity_is_active(state_dir: &Path) -> bool {
         .ok()
         .and_then(|s| s.root().ok().flatten())
         .is_some()
+}
+
+/// Validates an optional `EXT_TAG_IDENTITY_CTX` TLV carried in `env.ext_bytes`.
+pub fn validate_identity_ctx_tlv(state_dir: &Path, ext_bytes: &[u8]) -> Result<(), DaemonError> {
+    if ext_bytes.is_empty() {
+        return Ok(());
+    }
+    let entries = decode_ext_tlv(ext_bytes, &[EXT_TAG_REQ_ID, EXT_TAG_IDENTITY_CTX])
+        .map_err(|e| DaemonError::BadRequest(format!("invalid extension TLV: {e}")))?;
+    let Some(entry) = entries.into_iter().find(|e| e.tag == EXT_TAG_IDENTITY_CTX) else {
+        return Ok(());
+    };
+    let ctx = IdentityCtxTlv::from_tlv_entry(&entry)
+        .map_err(|e| DaemonError::BadRequest(format!("invalid identity context TLV: {e}")))?;
+    let path = identity_db_path(state_dir);
+    if !path.is_file() {
+        return Err(DaemonError::BadRequest(
+            "identity context supplied while local SrxId is inactive".to_owned(),
+        ));
+    }
+    let store = IdentityStore::open(&path).map_err(|e| DaemonError::Store(e.to_string()))?;
+    let Some(root) = store
+        .root()
+        .map_err(|e| DaemonError::Store(e.to_string()))?
+    else {
+        return Err(DaemonError::BadRequest(
+            "identity context supplied while local SrxId is inactive".to_owned(),
+        ));
+    };
+    if ctx.srx_id != root.srx_id {
+        return Err(DaemonError::BadRequest(
+            "identity context SrxId mismatch".to_owned(),
+        ));
+    }
+    let mut min_epoch: Option<u64> = None;
+    for vault_id in [VaultId::AppearanceWallboard, VaultId::Workspace] {
+        if let Some(row) = store
+            .vault_epoch(vault_id)
+            .map_err(|e| DaemonError::Store(e.to_string()))?
+        {
+            min_epoch = Some(min_epoch.map_or(row.current_epoch, |m| m.min(row.current_epoch)));
+        }
+    }
+    if let Some(local_min) = min_epoch
+        && ctx.vault_epoch < local_min
+    {
+        return Err(DaemonError::BadRequest(
+            "stale vault epoch in identity context".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// Returns `true` when `node_id` is revoked in the local `IdLog` causal DAG.

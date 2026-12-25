@@ -312,3 +312,248 @@ fn identity_rpcs_reject_bad_labels_reasons_and_unsafe_files()
     let _ = fs::remove_dir_all(&workspace);
     Ok(())
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn live_uds_identity_rpc_roundtrip_and_identity_ctx_guard()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_proto::{
+        CMD_SHUTDOWN, FrameFlags, IdentityCtxTlv, KIND_CLIENT_HELLO, KIND_READY, KIND_SERVER_HELLO,
+        LocalRpcClient, Ready, ServerHello, StreamSeqTracker, encode_ext_tlv, read_wire_frame,
+        write_wire_frame,
+    };
+    use srxd::server::serve_daemon;
+    use std::os::unix::net::UnixStream;
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tokio::sync::Notify;
+
+    let short_id = &uuid::Uuid::now_v7().simple().to_string()[..8];
+    let state_dir = std::env::temp_dir().join(format!("si-{short_id}"));
+    let workspace = std::env::temp_dir().join(format!("sw-{short_id}"));
+    let _ = fs::create_dir_all(&state_dir);
+    let _ = fs::create_dir_all(&workspace);
+    let rt = Arc::new(DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?);
+    let client_sock = rt.client_sock.clone();
+    let admin_sock = rt.admin_sock.clone();
+    let shutdown = Arc::new(Notify::new());
+    let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
+
+    for _ in 0..80 {
+        if server_task.is_finished() {
+            let res = server_task.await?;
+            res?;
+            return Err("serve_daemon exited before creating sockets".into());
+        }
+        if client_sock.exists() && admin_sock.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let rt_check = Arc::clone(&rt);
+    let client_sock_t = client_sock.clone();
+    let join_res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let mut client = LocalRpcClient::connect(&client_sock_t, SocketPlane::Client)
+            .map_err(|e| format!("connect: {e}"))?;
+
+        let init_bytes = client
+            .call_raw(
+                CMD_ID_INIT,
+                serde_json::to_vec(&IdInitReq {
+                    device_label: "LiveHost".to_owned(),
+                    export_recovery_kit: true,
+                    source_trust_rank: 4,
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| format!("init: {e}"))?;
+        let init: IdInitResp = serde_json::from_slice(&init_bytes).map_err(|e| e.to_string())?;
+        assert!(init.srx_id.starts_with("srx:id:"));
+        assert!(
+            init.recovery_kit
+                .as_deref()
+                .is_some_and(|k| k.starts_with("SRX-RK1-"))
+        );
+
+        let status_bytes = client
+            .call_raw(CMD_ID_STATUS, Vec::new())
+            .map_err(|e| format!("status: {e}"))?;
+        let status: IdStatusResp =
+            serde_json::from_slice(&status_bytes).map_err(|e| e.to_string())?;
+        assert!(status.active);
+        assert_eq!(status.device_count, 1);
+
+        let laptop_hex = "33".repeat(32);
+        let _ = client
+            .call_raw(
+                CMD_ID_DEVICE_ADD,
+                serde_json::to_vec(&IdDeviceAddReq {
+                    node_id_hex: laptop_hex.clone(),
+                    device_label: "Laptop".to_owned(),
+                    surface_kind: SurfaceKind::DesktopGui,
+                    vault_mask: None,
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| format!("add: {e}"))?;
+
+        let tv_bytes = client
+            .call_raw(
+                CMD_ID_LINK_TV,
+                serde_json::to_vec(&IdLinkTvReq {
+                    pairing_code: "WXYZ-6789".to_owned(),
+                    device_label: "Studio TV".to_owned(),
+                    tv_node_id_hex: None,
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| format!("link_tv: {e}"))?;
+        let tv: IdLinkTvResp = serde_json::from_slice(&tv_bytes).map_err(|e| e.to_string())?;
+        assert_eq!(tv.vault_mask, VAULT_MASK_DISPLAY);
+        assert!(tv.read_only);
+
+        let list_bytes = client
+            .call_raw(CMD_ID_DEVICE_LIST, Vec::new())
+            .map_err(|e| format!("list: {e}"))?;
+        let list: IdDeviceListResp =
+            serde_json::from_slice(&list_bytes).map_err(|e| e.to_string())?;
+        assert_eq!(list.devices.len(), 3);
+
+        let rev_bytes = client
+            .call_raw(
+                CMD_ID_DEVICE_REVOKE,
+                serde_json::to_vec(&IdDeviceRevokeReq {
+                    node_id_hex: laptop_hex,
+                    reason: Some("rotated".to_owned()),
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| format!("revoke: {e}"))?;
+        let rev: IdDeviceRevokeResp =
+            serde_json::from_slice(&rev_bytes).map_err(|e| e.to_string())?;
+        assert_eq!(rev.rotated_vaults.len(), 2);
+        assert!(should_drop_revoked_identity_peer(&rt_check, &[0x33u8; 32]));
+
+        let rec_bytes = client
+            .call_raw(CMD_ID_RECOVERY_EXPORT, Vec::new())
+            .map_err(|e| format!("recovery_export: {e}"))?;
+        let rec: IdRecoveryExportResp =
+            serde_json::from_slice(&rec_bytes).map_err(|e| e.to_string())?;
+        assert_eq!(rec.key_prefix, "SRX-RK1-");
+
+        let sync_bytes = client
+            .call_raw(
+                CMD_ID_VAULT_SYNC,
+                serde_json::to_vec(&IdVaultSyncReq {
+                    vault_id: None,
+                    actor_surface: Some(SurfaceKind::DesktopGui),
+                    write_intent: false,
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| format!("vault_sync: {e}"))?;
+        let sync: IdVaultSyncResp =
+            serde_json::from_slice(&sync_bytes).map_err(|e| e.to_string())?;
+        assert_eq!(sync.failure_code, Some(IdentityFailureCode::AirgapBlocked));
+
+        // Send a raw frame carrying a mismatched EXT_TAG_IDENTITY_CTX over the live UDS socket.
+        let mut raw_stream =
+            UnixStream::connect(&client_sock_t).map_err(|e| format!("raw connect: {e}"))?;
+        let mut recv_seq = StreamSeqTracker::new();
+        let hello = ClientHello {
+            min_ver: DAEMON_PROTO_VERSION,
+            max_ver: DAEMON_PROTO_VERSION,
+            plane: SocketPlane::Client,
+            client_nonce: [0x22; 32],
+            client_caps: CapFlags::IDENTITY_V1.bits(),
+            auth: HandshakeAuth::OsPeerCredOnly,
+        };
+        let hello_env = RpcEnvelope {
+            proto_version: DAEMON_PROTO_VERSION,
+            kind: KIND_CLIENT_HELLO,
+            body_bytes: postcard::to_allocvec(&hello).map_err(|e| e.to_string())?,
+            ext_bytes: Vec::new(),
+        };
+        write_wire_frame(
+            &mut raw_stream,
+            SocketPlane::Client,
+            FrameFlags::empty(),
+            0,
+            &hello_env,
+            true,
+        )
+        .map_err(|e| e.to_string())?;
+        let (_, sh_env) =
+            read_wire_frame(&mut raw_stream, true, &mut recv_seq).map_err(|e| e.to_string())?;
+        assert_eq!(sh_env.kind, KIND_SERVER_HELLO);
+        let sh: ServerHello =
+            postcard::from_bytes(&sh_env.body_bytes).map_err(|e| e.to_string())?;
+        let ready = Ready {
+            negotiated: sh.negotiated,
+            reconnect_mac: None,
+        };
+        let ready_env = RpcEnvelope {
+            proto_version: sh.negotiated,
+            kind: KIND_READY,
+            body_bytes: postcard::to_allocvec(&ready).map_err(|e| e.to_string())?,
+            ext_bytes: Vec::new(),
+        };
+        write_wire_frame(
+            &mut raw_stream,
+            SocketPlane::Client,
+            FrameFlags::empty(),
+            1,
+            &ready_env,
+            true,
+        )
+        .map_err(|e| e.to_string())?;
+
+        let bad_ctx = IdentityCtxTlv {
+            srx_id: [0xFF; 32],
+            vault_epoch: 1,
+        };
+        let ext_bytes = encode_ext_tlv(&[bad_ctx.to_tlv_entry()]).map_err(|e| e.to_string())?;
+        let bad_env = RpcEnvelope {
+            proto_version: sh.negotiated,
+            kind: CMD_ID_STATUS,
+            body_bytes: Vec::new(),
+            ext_bytes,
+        };
+        write_wire_frame(
+            &mut raw_stream,
+            SocketPlane::Client,
+            FrameFlags::empty(),
+            2,
+            &bad_env,
+            false,
+        )
+        .map_err(|e| e.to_string())?;
+        let (resp_hdr, resp_env) =
+            read_wire_frame(&mut raw_stream, false, &mut recv_seq).map_err(|e| e.to_string())?;
+        assert!(resp_hdr.flags.contains(FrameFlags::ERROR));
+        let err_text = String::from_utf8_lossy(&resp_env.body_bytes);
+        assert!(err_text.contains("identity context SrxId mismatch"));
+
+        // Unlink and confirm inactive.
+        let unlink_bytes = client
+            .call_raw(CMD_ID_UNLINK, Vec::new())
+            .map_err(|e| format!("unlink: {e}"))?;
+        let unlink: IdUnlinkResp =
+            serde_json::from_slice(&unlink_bytes).map_err(|e| e.to_string())?;
+        assert!(unlink.unlinked);
+        let _ = client.call_raw(CMD_SHUTDOWN, Vec::new());
+        Ok(())
+    })
+    .await;
+
+    shutdown.notify_waiters();
+    let _ = server_task.await;
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&workspace);
+    join_res.map_err(|e| format!("spawn_blocking join: {e}"))??;
+    Ok(())
+}

@@ -1503,6 +1503,11 @@ impl DaemonRuntime {
         } else {
             node_id = sha256_bytes(&pubkey);
         }
+        if crate::server::should_drop_revoked_identity_peer(self, &node_id) {
+            return Err(DaemonError::BadRequest(
+                "peer node is revoked in IdLog".to_owned(),
+            ));
+        }
         let device_id_bytes = parse_uuid16(&ticket.id, "device_id")?;
         let spki_opt = if pubkey.len() == 65 {
             Some(pubkey.as_slice())
