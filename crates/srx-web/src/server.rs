@@ -16,14 +16,15 @@ use crate::daemon::{
     get_daemon_settings, grant_daemon_mcp_tool, handoff_daemon_thread, import_daemon_chat,
     interrupt_daemon_chat, kill_daemon_session, kill_daemon_subagent,
     list_daemon_chat_sessions_with_archived, list_daemon_customizations, list_daemon_diff_comments,
-    list_daemon_gates, list_daemon_machines, list_daemon_marketplace_shards, list_daemon_pairs,
-    list_daemon_plan_items, list_daemon_plugin_slots, list_daemon_plugins, list_daemon_schedules,
-    list_daemon_subagents, list_daemon_thread_checkpoints, list_daemon_thread_queue,
-    list_daemon_threads, manage_daemon_machine, message_daemon_subagent, move_daemon_chat,
-    mutate_daemon_plan, push_daemon_thread_queue, push_daemon_worktree, query_daemon_mcp_grants,
-    query_daemon_mcp_status, query_daemon_mesh_banner, query_daemon_snapshot,
-    query_daemon_swarm_events, read_daemon_session, remove_daemon_plugin, remove_daemon_worktree,
-    resolve_daemon_diff_comment, resolve_daemon_gate, revert_daemon_chat,
+    list_daemon_gates, list_daemon_identity_devices, list_daemon_machines,
+    list_daemon_marketplace_shards, list_daemon_pairs, list_daemon_plan_items,
+    list_daemon_plugin_slots, list_daemon_plugins, list_daemon_schedules, list_daemon_subagents,
+    list_daemon_thread_checkpoints, list_daemon_thread_queue, list_daemon_threads,
+    manage_daemon_machine, message_daemon_subagent, move_daemon_chat, mutate_daemon_plan,
+    push_daemon_thread_queue, push_daemon_worktree, query_daemon_identity_status,
+    query_daemon_mcp_grants, query_daemon_mcp_status, query_daemon_mesh_banner,
+    query_daemon_snapshot, query_daemon_swarm_events, read_daemon_session, remove_daemon_plugin,
+    remove_daemon_worktree, resolve_daemon_diff_comment, resolve_daemon_gate, revert_daemon_chat,
     revert_daemon_thread_checkpoint, revoke_daemon_mcp_tool, revoke_daemon_pair,
     revoke_daemon_plugin, rewind_daemon_delta, run_daemon_mcp_probe, run_daemon_relay_probe,
     run_daemon_schedule_now, run_daemon_verify_self_test, sanitize_terminal_output,
@@ -4913,6 +4914,72 @@ fn dispatch(
             };
             match query_daemon_mesh_banner(sd, cfg.egress) {
                 Ok(banner) => HttpResponse::json(200, json!(banner)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("GET", "/api/v1/daemon/identity") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let active = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+                .is_some();
+            if !active {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::json(200, json!(srx_kit::IdentityStatusView::inactive()));
+            };
+            match query_daemon_identity_status(sd, cfg.egress) {
+                Ok(view) => HttpResponse::json(200, json!(view)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("GET", "/api/v1/daemon/identity/devices") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role == "KioskViewer" || session.role == "Kiosk" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_identity_devices",
+                    &session.role,
+                    "kiosk",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "TV kiosk sessions cannot list identity devices.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::json(
+                    200,
+                    json!(srx_proto::IdDeviceListResp {
+                        srx_id: None,
+                        devices: Vec::new(),
+                    }),
+                );
+            };
+            match list_daemon_identity_devices(sd) {
+                Ok(list) => HttpResponse::json(200, json!(list)),
                 Err(err) => HttpResponse::err_json(&err),
             }
         }

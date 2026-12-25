@@ -15,8 +15,8 @@ use srx_icons::theme::{Rgba8, ThemeId, ThemePolarity, spec_for};
 use srx_icons::{FileTint, OpticalSize, resolve_file_icon};
 use srx_kit::tv::{TV_OVERSCAN_PERCENT, TvFocusProfile, TvSanitizedView, canonical_wallboard_grid};
 use srx_kit::{
-    AirgapSurfaceView, DiffHunkRisk, MeshBannerState, ProximitySurfaceView, classify_hunk_risk,
-    format_ambient_usage_badge,
+    AirgapSurfaceView, DiffHunkRisk, IdentityStatusView, MeshBannerState, ProximitySurfaceView,
+    classify_hunk_risk, format_ambient_usage_badge,
 };
 use srx_policy::PolicyDecision;
 use srx_proto::{
@@ -1075,6 +1075,27 @@ pub fn render_mesh_status_badge_html(egress: EgressTier, banner: &MeshBannerStat
     format!("<span class=\"badge {cls}\">{}</span>", html_escape(&label))
 }
 
+/// Renders a read-only Sharbh Identity badge (`ID:<N>D` or `ID:LOCAL-ONLY`, zero `<script>`/`style=`).
+pub fn render_identity_status_badge_html(egress: EgressTier, view: &IdentityStatusView) -> String {
+    if !view.active {
+        return String::new();
+    }
+    let effective = if egress == EgressTier::AirgapLocal {
+        view.with_airgap_override()
+    } else {
+        view.clone()
+    };
+    let Some(label) = effective.badge_label() else {
+        return String::new();
+    };
+    let cls = if effective.is_airgap_paused() {
+        "badge-warn"
+    } else {
+        "badge-info"
+    };
+    format!("<span class=\"badge {cls}\">{}</span>", html_escape(&label))
+}
+
 /// Renders a read-only compute-mesh disclosure card (zero `<form>`, zero `<script>`).
 pub fn render_mesh_status_card_html(egress: EgressTier, banner: &MeshBannerState) -> String {
     if egress == EgressTier::AirgapLocal || (!banner.enabled && banner.hold_reason.is_none()) {
@@ -1170,6 +1191,7 @@ fn page_shell_with_posture(
         airgap,
         proximity,
         &MeshBannerState::disabled(),
+        &IdentityStatusView::inactive(),
         body,
     )
 }
@@ -1180,10 +1202,12 @@ fn page_shell_with_mesh_posture(
     airgap: &AirgapSurfaceView,
     proximity: &ProximitySurfaceView,
     mesh: &MeshBannerState,
+    identity: &IdentityStatusView,
     body: &str,
 ) -> String {
     let mut posture_badges = render_posture_badges_html(egress, airgap, proximity);
     posture_badges.push_str(&render_mesh_status_badge_html(egress, mesh));
+    posture_badges.push_str(&render_identity_status_badge_html(egress, identity));
     let fams = family_radios();
     let brand_icon = render_icon_use("sharbh-mark", OpticalSize::Size16, "");
     let market_icon = render_icon_use("layers", OpticalSize::Size16, "");
@@ -2907,6 +2931,7 @@ pub fn render_workspace_page(view: &WorkspaceView<'_>) -> String {
         &view.daemon.airgap_view,
         &view.daemon.proximity_view,
         &view.daemon.mesh_banner,
+        &view.daemon.identity_view,
         &body,
     )
 }
@@ -3107,6 +3132,10 @@ pub fn render_tv_wallboard(view: &TvWallboardView<'_>) -> String {
     posture_badges.push_str(&render_mesh_status_badge_html(
         view.egress,
         &view.daemon.mesh_banner,
+    ));
+    posture_badges.push_str(&render_identity_status_badge_html(
+        view.egress,
+        &view.daemon.identity_view,
     ));
     let fams = family_radios();
     format!(
@@ -5802,6 +5831,71 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(html.contains("<span class=\"badge badge-bad\">[HIGH]</span>"));
         assert!(!html.contains("<script"));
         assert!(!html.contains("style=\""));
+    }
+
+    #[test]
+    fn identity_badge_renders_on_workspace_and_tv_wallboard_with_airgap_override() {
+        let lan_airgap =
+            AirgapSurfaceView::from_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Partial);
+        let id_status = srx_proto::IdStatusResp {
+            active: true,
+            srx_id: Some("srx:id:abcdef0123456789".to_owned()),
+            egress_tier: EgressTier::LanVpnMesh,
+            device_count: 3,
+            revoked_count: 0,
+            vault_epochs: Vec::new(),
+        };
+        let identity_view =
+            IdentityStatusView::from_status_resp(&id_status, Some(EgressTier::LanVpnMesh));
+
+        let lan_badge = render_identity_status_badge_html(EgressTier::LanVpnMesh, &identity_view);
+        assert!(lan_badge.contains("badge-info"));
+        assert!(lan_badge.contains("ID:3D"));
+        assert!(!lan_badge.contains("SRX-RK1-"));
+
+        let airgap_badge =
+            render_identity_status_badge_html(EgressTier::AirgapLocal, &identity_view);
+        assert!(airgap_badge.contains("badge-warn"));
+        assert!(airgap_badge.contains("ID:LOCAL-ONLY"));
+        assert!(!airgap_badge.contains("style=\""));
+
+        let daemon = DaemonSnapshot {
+            connected: true,
+            status_message: "live".to_owned(),
+            airgap_view: lan_airgap,
+            identity_view,
+            ..DaemonSnapshot::default()
+        };
+        let board = WorkspacePlanBoard::default();
+        let ws_html = page_shell_with_mesh_posture(
+            "Workspace",
+            EgressTier::LanVpnMesh,
+            &daemon.airgap_view,
+            &daemon.proximity_view,
+            &daemon.mesh_banner,
+            &daemon.identity_view,
+            "<p>ok</p>",
+        );
+        assert!(ws_html.contains("ID:3D"));
+        assert!(!ws_html.contains("<script"));
+        assert!(!ws_html.contains("SRX-RK1-"));
+
+        let tv_html = render_tv_wallboard(&TvWallboardView {
+            egress: EgressTier::LanVpnMesh,
+            workspace_label: "sharbh",
+            active_sessions: 1,
+            plan_board: &board,
+            daemon: &daemon,
+            disconnected_secs: 0,
+            refresh_secs: None,
+            focus_tile: 1,
+            oled_minute_tick: 0,
+        });
+        assert!(tv_html.contains("ID:3D"));
+        assert!(!tv_html.contains("<form"));
+        assert!(!tv_html.contains("<script"));
+        assert!(!tv_html.contains("style=\""));
+        assert!(!tv_html.contains("SRX-RK1-"));
     }
 }
 

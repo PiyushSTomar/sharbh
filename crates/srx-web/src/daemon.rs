@@ -5,7 +5,8 @@
 use crate::error::WebError;
 use serde::Serialize;
 use srx_kit::{
-    AirgapSurfaceView, MeshBannerState, MeshPeerBadge, MeshUiIntent, ProximitySurfaceView,
+    AirgapSurfaceView, IdentityStatusView, MeshBannerState, MeshPeerBadge, MeshUiIntent,
+    ProximitySurfaceView,
 };
 use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
@@ -18,25 +19,25 @@ use srx_proto::{
     ChatSessionMoveReq, ChatSessionRecord, ChatSessionUpdateReq, CustomizationEntryDto,
     CustomizationListResp, DiffCommentAddReq, DiffCommentListReq, DiffCommentRecord,
     DiffCommentResolveReq, DiffCommentResolveResp, EgressTier, GateRecord, GateResolveReq,
-    GateResolveResp, HoldReason, IndexStatusResp, LearnApplyReq, LearnApplyResp, LearnDraftReq,
-    LearnDraftResp, LiveSessionInfo, LoopStartRequest, LoopStartResponse, MachineManageReq,
-    MachineRecord, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq,
-    McpGrantsListResp, McpProbeReq, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
-    MeshTrustTier, PairApproveReq, PairCreateReq, PairRevokeReq, PairedDeviceRecord,
-    PendingApprovalRecord, PinSyncReq, PinSyncResp, PlanGetResponse, PlanListResponse,
-    PlanMutationOp, PlanMutationResponse, RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord,
-    RunUpdateReq, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord, ScheduleToggleReq,
-    SessionForkReq, SessionForkResp, SessionKillReq, SessionReadReq, SessionReadResp,
-    SessionSpawnReq, SessionWriteReq, SubagentDto, SubagentKillReq, SubagentKillResp,
-    SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq, SwarmEventSubscribeRequest,
-    SwarmPushEvent, ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq,
-    ThreadCheckpointRecord, ThreadCheckpointRevertReq, ThreadCheckpointRevertResp, ThreadCreateReq,
-    ThreadHandoffReq, ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq, ThreadQueuePushReq,
-    ThreadRecord, ThreadSwitchModelReq, UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp,
-    VoiceSessionReq, VoiceSessionResp, WorkDispatchRequest, WorkDispatchResponse,
-    WorktreeCardUpdateReq, WorktreeCommitReq, WorktreeCommitResp, WorktreeCreateReq,
-    WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq, WorktreePrDraftResp, WorktreePushReq,
-    WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
+    GateResolveResp, HoldReason, IdDeviceListResp, IdStatusResp, IndexStatusResp, LearnApplyReq,
+    LearnApplyResp, LearnDraftReq, LearnDraftResp, LiveSessionInfo, LoopStartRequest,
+    LoopStartResponse, MachineManageReq, MachineRecord, McpCallReq, McpCallResp, McpGrantDto,
+    McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeReq, McpProbeResp, McpRevokeReq,
+    McpRevokeResp, McpStatusResp, MeshTrustTier, PairApproveReq, PairCreateReq, PairRevokeReq,
+    PairedDeviceRecord, PendingApprovalRecord, PinSyncReq, PinSyncResp, PlanGetResponse,
+    PlanListResponse, PlanMutationOp, PlanMutationResponse, RelayProbeResp, RelayStatusResp,
+    RunCreateReq, RunRecord, RunUpdateReq, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord,
+    ScheduleToggleReq, SessionForkReq, SessionForkResp, SessionKillReq, SessionReadReq,
+    SessionReadResp, SessionSpawnReq, SessionWriteReq, SubagentDto, SubagentKillReq,
+    SubagentKillResp, SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq,
+    SwarmEventSubscribeRequest, SwarmPushEvent, ThreadArchiveReq, ThreadCheckpointCreateReq,
+    ThreadCheckpointListReq, ThreadCheckpointRecord, ThreadCheckpointRevertReq,
+    ThreadCheckpointRevertResp, ThreadCreateReq, ThreadHandoffReq, ThreadHandoffResp,
+    ThreadQueueItem, ThreadQueueListReq, ThreadQueuePushReq, ThreadRecord, ThreadSwitchModelReq,
+    UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp, VoiceSessionReq, VoiceSessionResp,
+    WorkDispatchRequest, WorkDispatchResponse, WorktreeCardUpdateReq, WorktreeCommitReq,
+    WorktreeCommitResp, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq,
+    WorktreePrDraftResp, WorktreePushReq, WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
 };
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -418,6 +419,7 @@ pub struct DaemonSnapshot {
     pub airgap_view: AirgapSurfaceView,
     pub proximity_view: ProximitySurfaceView,
     pub mesh_banner: MeshBannerState,
+    pub identity_view: IdentityStatusView,
 }
 
 fn is_forbidden_web_glob(glob: &str) -> bool {
@@ -999,29 +1001,30 @@ mod unix {
         BrowserSnapshotReq, CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_BROWSER_ACT,
         CMD_BROWSER_ADD_TO_CHAT, CMD_BROWSER_LOGS, CMD_BROWSER_NAVIGATE, CMD_BROWSER_OPEN,
         CMD_BROWSER_SNAPSHOT, CMD_CUSTOMIZATION_LIST, CMD_GATE_LIST, CMD_GATE_RESOLVE,
-        CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MCP_CALL, CMD_MCP_GRANT,
-        CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_PAIR_APPROVE,
-        CMD_PAIR_CREATE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PING, CMD_RELAY_PROBE,
-        CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE,
-        CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE,
-        CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN,
-        CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL,
-        CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_THREAD_ARCHIVE,
-        CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
-        CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
-        CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
-        CMD_VERIFY_STATUS, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
-        CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE,
-        CMD_WORKTREE_UPDATE_CARD, ChatCompactReq, ChatCompactResp, ChatInboxCancelReq,
-        ChatPromptReq, ChatPromptResp, ChatRevertReq, ChatRevertResp, ChatSessionCreateReq,
-        ChatSessionDetailResp, ChatSessionExportResp, ChatSessionIdReq, ChatSessionListReq,
-        ChatSessionMoveReq, ChatSessionRecord, ChatSessionUpdateReq, CustomizationListResp,
-        DiffCommentAddReq, DiffCommentListReq, DiffCommentRecord, DiffCommentResolveReq,
-        DiffCommentResolveResp, GateListReq, GateRecord, GateResolveReq, GateResolveResp,
-        IndexStatusResp, LearnApplyReq, LearnApplyResp, LearnDraftReq, LearnDraftResp,
-        LiveSessionInfo, LocalRpcClient, MachineManageReq, MachineRecord, McpCallReq, McpCallResp,
-        McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeReq, McpProbeResp,
-        McpRevokeReq, McpRevokeResp, McpStatusResp, PairApproveReq, PairCreateReq, PairRevokeReq,
+        CMD_ID_DEVICE_LIST, CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
+        CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
+        CMD_MCP_STATUS, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_LIST, CMD_PAIR_REVOKE,
+        CMD_PING, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
+        CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
+        CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST,
+        CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
+        CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
+        CMD_SUBAGENT_SPAWN, CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE,
+        CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE,
+        CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH,
+        CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS,
+        CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
+        CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD,
+        ChatCompactReq, ChatCompactResp, ChatInboxCancelReq, ChatPromptReq, ChatPromptResp,
+        ChatRevertReq, ChatRevertResp, ChatSessionCreateReq, ChatSessionDetailResp,
+        ChatSessionExportResp, ChatSessionIdReq, ChatSessionListReq, ChatSessionMoveReq,
+        ChatSessionRecord, ChatSessionUpdateReq, CustomizationListResp, DiffCommentAddReq,
+        DiffCommentListReq, DiffCommentRecord, DiffCommentResolveReq, DiffCommentResolveResp,
+        GateListReq, GateRecord, GateResolveReq, GateResolveResp, IndexStatusResp, LearnApplyReq,
+        LearnApplyResp, LearnDraftReq, LearnDraftResp, LiveSessionInfo, LocalRpcClient,
+        MachineManageReq, MachineRecord, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq,
+        McpGrantsListReq, McpGrantsListResp, McpProbeReq, McpProbeResp, McpRevokeReq,
+        McpRevokeResp, McpStatusResp, PairApproveReq, PairCreateReq, PairRevokeReq,
         PairedDeviceRecord, PendingApprovalRecord, PinSyncReq, PinSyncResp, PlanGetRequest,
         PlanGetResponse, PlanListResponse, PlanMutationOp, PlanMutationResponse, RelayProbeResp,
         RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq, ScheduleCreateReq, ScheduleIdReq,
@@ -1409,6 +1412,11 @@ mod unix {
                 _ => super::MeshBannerState::disabled(),
             }
         };
+        let identity_view = call_json::<super::IdStatusResp>(&mut client, CMD_ID_STATUS, &[])
+            .map(|status| {
+                super::IdentityStatusView::from_status_resp(&status, Some(effective_egress))
+            })
+            .unwrap_or_else(|_| super::IdentityStatusView::inactive());
         DaemonSnapshot {
             connected: true,
             status_message: "Connected to srxd (client.sock)".to_owned(),
@@ -1451,6 +1459,7 @@ mod unix {
             airgap_view,
             proximity_view,
             mesh_banner,
+            identity_view,
         }
     }
 
@@ -1708,6 +1717,30 @@ mod unix {
         let peers_val: serde_json::Value =
             call_json(&mut peers_client, rpc_kind::CMD_MESH_LIST_PEERS, &[])?;
         Ok(parse_mesh_banner_from_json(&status, &peers_val))
+    }
+
+    pub fn query_identity_status(
+        state_dir: &Path,
+        egress: super::EgressTier,
+    ) -> Result<super::IdentityStatusView, WebError> {
+        let mut client = connect(state_dir)?;
+        let status: super::IdStatusResp = call_json(&mut client, CMD_ID_STATUS, &[])?;
+        Ok(super::IdentityStatusView::from_status_resp(
+            &status,
+            Some(egress),
+        ))
+    }
+
+    pub fn list_identity_devices(state_dir: &Path) -> Result<super::IdDeviceListResp, WebError> {
+        let mut client = connect(state_dir)?;
+        let mut resp: super::IdDeviceListResp = call_json(&mut client, CMD_ID_DEVICE_LIST, &[])?;
+        let matcher = LinearSecretMatcher::new();
+        resp.devices.truncate(MAX_DAEMON_ITEMS);
+        for dev in &mut resp.devices {
+            let (scrubbed, _) = matcher.redact(&dev.device_label);
+            dev.device_label = sanitize_inline_label(&scrubbed, MAX_ID_BYTES);
+        }
+        Ok(resp)
     }
 
     pub fn dispatch_mesh_intent(
@@ -3301,6 +3334,38 @@ pub fn query_daemon_mesh_banner(
     {
         let _ = state_dir;
         Ok(MeshBannerState::disabled())
+    }
+}
+
+/// Queries live Sharbh Identity status from `srxd`, applying `AirgapLocal` override.
+pub fn query_daemon_identity_status(
+    state_dir: &Path,
+    egress: EgressTier,
+) -> Result<IdentityStatusView, WebError> {
+    #[cfg(unix)]
+    {
+        unix::query_identity_status(state_dir, egress)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, egress);
+        Ok(IdentityStatusView::inactive())
+    }
+}
+
+/// Lists sanitized paired/revoked devices for an Operator or Observer session.
+pub fn list_daemon_identity_devices(state_dir: &Path) -> Result<IdDeviceListResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::list_identity_devices(state_dir)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = state_dir;
+        Ok(IdDeviceListResp {
+            srx_id: None,
+            devices: Vec::new(),
+        })
     }
 }
 
