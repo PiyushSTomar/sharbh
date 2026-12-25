@@ -282,7 +282,7 @@ fn gqa_verify_speculative_batch_accepts_target_matches_rolls_back_kv_on_reject_a
     assert_eq!(kv_rej.valid_len(), 4);
 
     // Case D: Speculative batch exceeding KV slot capacity fails closed without mutating KV.
-    let mut kv_cap = KvSlot::new(1, HEADS_KV, HEAD_DIM, 4, DType::F32, device);
+    let mut kv_cap = KvSlot::new(1, HEADS_KV, HEAD_DIM, 4, DType::F32, device.clone());
     model.forward_prefill_chunk(&mut kv_cap, &[2, 3], 0)?;
     let resp_d =
         model.verify_speculative_batch(&mut kv_cap, anchor, &ok_req, &tok_sha, &[0, 0, 0])?;
@@ -290,5 +290,43 @@ fn gqa_verify_speculative_batch_accepts_target_matches_rolls_back_kv_on_reject_a
     assert_eq!(resp_d.accepted_count, 0);
     assert_eq!(resp_d.bonus_token, None);
     assert_eq!(kv_cap.valid_len(), 2);
+
+    // Case E: Out-of-vocab anchor or draft tokens fail closed pre-forward without mutating KV,
+    // and greedy verification matches exact greedy tokens via batched on-device argmax.
+    let mut kv_oov = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
+    model.forward_prefill_chunk(&mut kv_oov, &[2, 3], 0)?;
+    let oov_draft_req = SpecDraftBatchReq {
+        draft_tokens: vec![t0, VOCAB as u32, t2],
+        ..ok_req.clone()
+    };
+    for (anc, r) in [(VOCAB as u32, &ok_req), (anchor, &oov_draft_req)] {
+        let ra = model.verify_speculative_batch(&mut kv_oov, anc, r, &tok_sha, &[0, 0, 0])?;
+        assert_eq!(ra.hold_reason, Some(HoldReason::PolicyDenied));
+        assert_eq!(ra.accepted_count, 0);
+        assert_eq!(ra.bonus_token, None);
+        assert_eq!(kv_oov.valid_len(), 2);
+
+        let rg = model.verify_speculative_batch_greedy(&mut kv_oov, anc, r, &tok_sha)?;
+        assert_eq!(rg.hold_reason, Some(HoldReason::PolicyDenied));
+        assert_eq!(rg.accepted_count, 0);
+        assert_eq!(rg.bonus_token, None);
+        assert_eq!(kv_oov.valid_len(), 2);
+    }
+
+    let greedy_ok =
+        model.verify_speculative_batch_greedy(&mut kv_oov, anchor, &ok_req, &tok_sha)?;
+    assert_eq!(greedy_ok.hold_reason, None);
+    assert_eq!(greedy_ok.accepted_count, 3);
+    assert_eq!(greedy_ok.bonus_token, Some(t3));
+    assert_eq!(kv_oov.valid_len(), 6);
+
+    let mut kv_greedy_rej = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device);
+    model.forward_prefill_chunk(&mut kv_greedy_rej, &[2, 3], 0)?;
+    let greedy_rej =
+        model.verify_speculative_batch_greedy(&mut kv_greedy_rej, anchor, &rej_req, &tok_sha)?;
+    assert_eq!(greedy_rej.hold_reason, None);
+    assert_eq!(greedy_rej.accepted_count, 1);
+    assert_eq!(greedy_rej.bonus_token, Some(t1));
+    assert_eq!(kv_greedy_rej.valid_len(), 4);
     Ok(())
 }

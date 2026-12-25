@@ -1049,6 +1049,7 @@ impl LlmTransport for HyperLocalClient {
             let mut seq = 0u64;
             let mut last_usage: Option<LlmUsage> = None;
             let mut sent_done = false;
+            let mut bedrock_saw_stop = false;
             let mut total_read = 0u64;
             let mut pending_event: Option<String> = None;
             let stream_gw_meta = gw_meta;
@@ -1138,6 +1139,7 @@ impl LlmTransport for HyperLocalClient {
                         &mut seq,
                         &mut last_usage,
                         &mut sent_done,
+                        &mut bedrock_saw_stop,
                         &stream_gw_meta,
                         &tx,
                     )
@@ -1175,6 +1177,7 @@ impl LlmTransport for HyperLocalClient {
                         &mut seq,
                         &mut last_usage,
                         &mut sent_done,
+                        &mut bedrock_saw_stop,
                         &stream_gw_meta,
                         &tx,
                     )
@@ -1300,6 +1303,7 @@ async fn process_stream_line(
     seq: &mut u64,
     last_usage: &mut Option<LlmUsage>,
     sent_done: &mut bool,
+    bedrock_saw_stop: &mut bool,
     gw_meta: &srx_proto::GatewayResponseMeta,
     tx: &mpsc::Sender<Result<StreamChunk, LlmError>>,
 ) -> bool {
@@ -1367,8 +1371,42 @@ async fn process_stream_line(
             if let Some(u) = delta.usage {
                 let acc = last_usage.get_or_insert_with(zero_usage);
                 crate::sse::merge_stream_usage(acc, &u);
+                if proto == crate::sse::WireProtocol::AwsBedrockConverse && *bedrock_saw_stop {
+                    if !*sent_done {
+                        let final_usage = finalize_gateway_usage(last_usage.take(), gw_meta);
+                        let _ = tx
+                            .send(Ok(StreamChunk {
+                                seq: *seq,
+                                text_delta: delta.text_delta,
+                                done: true,
+                                usage: final_usage,
+                            }))
+                            .await;
+                        *sent_done = true;
+                    }
+                    return false;
+                }
             }
             if delta.done {
+                if proto == crate::sse::WireProtocol::AwsBedrockConverse && last_usage.is_none() {
+                    if !delta.text_delta.is_empty() {
+                        if tx
+                            .send(Ok(StreamChunk {
+                                seq: *seq,
+                                text_delta: delta.text_delta,
+                                done: false,
+                                usage: None,
+                            }))
+                            .await
+                            .is_err()
+                        {
+                            return false;
+                        }
+                        *seq = seq.saturating_add(1);
+                    }
+                    *bedrock_saw_stop = true;
+                    return true;
+                }
                 if !*sent_done {
                     let final_usage = finalize_gateway_usage(last_usage.take(), gw_meta);
                     let _ = tx

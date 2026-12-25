@@ -800,3 +800,117 @@ async fn hyper_local_client_auto_detects_gemini_bedrock_proxy_and_pins_llama_slo
         );
     }
 }
+
+#[tokio::test]
+async fn bedrock_stream_captures_trailing_metadata_after_message_stop() {
+    use srx_llm::sse::WireProtocol;
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr: {e}"))
+        .port();
+
+    let server = tokio::spawn(async move {
+        let hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+
+        // Stream 1: real AWS Bedrock ConverseStream order (`messageStop` before `metadata`).
+        let (mut s1, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept s1: {e}"));
+        let mut buf = [0u8; 4096];
+        let _ = s1.read(&mut buf).await;
+        let _ = s1.write_all(hdr.as_bytes()).await;
+        let ev1 = "data: {\"contentBlockDelta\":{\"delta\":{\"text\":\"Hello \"}}}\n\n";
+        let ev2 = "data: {\"contentBlockDelta\":{\"delta\":{\"text\":\"Bedrock\"}}}\n\n";
+        let ev3 = "data: {\"messageStop\":{\"stopReason\":\"end_turn\"}}\n\n";
+        let ev4 = "data: {\"metadata\":{\"usage\":{\"inputTokens\":120,\"outputTokens\":9,\"cacheReadInputTokens\":500,\"cacheWriteInputTokens\":40}}}\n\n";
+        let _ = s1.write_all(chunk(ev1).as_bytes()).await;
+        let _ = s1.write_all(chunk(ev2).as_bytes()).await;
+        let _ = s1.write_all(chunk(ev3).as_bytes()).await;
+        let _ = s1.write_all(chunk(ev4).as_bytes()).await;
+        let _ = s1.write_all(b"0\r\n\r\n").await;
+
+        // Stream 2: EOF after `messageStop` with no trailing `metadata` frame.
+        let (mut s2, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept s2: {e}"));
+        let _ = s2.read(&mut buf).await;
+        let _ = s2.write_all(hdr.as_bytes()).await;
+        let ev5 = "data: {\"contentBlockDelta\":{\"delta\":{\"text\":\"NoMeta\"}}}\n\n";
+        let _ = s2.write_all(chunk(ev5).as_bytes()).await;
+        let _ = s2.write_all(chunk(ev3).as_bytes()).await;
+        let _ = s2.write_all(b"0\r\n\r\n").await;
+    });
+
+    let proxy = HyperLocalClient::new(
+        format!("http://127.0.0.1:{port}"),
+        EngineKind::Proxy,
+        None,
+        None,
+        None,
+        0,
+    )
+    .unwrap_or_else(|e| panic!("proxy: {e}"));
+
+    let mut req = sample_req("anthropic.claude-sonnet-4");
+    req.wire_protocol = Some(WireProtocol::AwsBedrockConverse);
+    req.upstream_host = Some("bedrock-runtime.us-east-1.amazonaws.com".to_owned());
+    req.declassification_receipt_b64 = Some("receipt-ok".to_owned());
+
+    let mut rx1 = proxy
+        .stream(
+            &AccountHandle("acct-br1".to_owned()),
+            req.clone(),
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("stream 1: {e}"));
+    let mut text1 = String::new();
+    let mut done1 = false;
+    let mut usage1 = None;
+    while let Some(item) = rx1.recv().await {
+        let c = item.unwrap_or_else(|e| panic!("chunk 1: {e}"));
+        text1.push_str(&c.text_delta);
+        if c.done {
+            done1 = true;
+            usage1 = c.usage;
+        }
+    }
+    assert!(done1);
+    assert_eq!(text1, "Hello Bedrock");
+    let u1 = usage1.unwrap_or_else(|| panic!("expected trailing bedrock metadata usage"));
+    assert_eq!(u1.input_tokens, 120);
+    assert_eq!(u1.output_tokens, 9);
+    assert_eq!(u1.cached_input_tokens, 500);
+    assert_eq!(u1.cache_creation_input_tokens, 40);
+
+    let mut rx2 = proxy
+        .stream(
+            &AccountHandle("acct-br2".to_owned()),
+            req,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("stream 2: {e}"));
+    let mut text2 = String::new();
+    let mut done2 = false;
+    let mut usage2 = None;
+    while let Some(item) = rx2.recv().await {
+        let c = item.unwrap_or_else(|e| panic!("chunk 2: {e}"));
+        text2.push_str(&c.text_delta);
+        if c.done {
+            done2 = true;
+            usage2 = c.usage;
+        }
+    }
+    assert!(done2);
+    assert_eq!(text2, "NoMeta");
+    assert!(usage2.is_none());
+
+    server.await.unwrap_or_else(|e| panic!("server join: {e}"));
+}

@@ -602,6 +602,14 @@ impl GqaModel {
 
         let prefix_len = req.prefix_len as usize;
         let k = req.draft_tokens.len();
+        let vocab = self.vocab_size();
+        if vocab == 0
+            || k > usize::from(u16::MAX)
+            || (anchor_token as usize) >= vocab
+            || req.draft_tokens.iter().any(|&t| (t as usize) >= vocab)
+        {
+            return Ok(deny());
+        }
         let max_ctx = kv.max_tokens().min(self.max_rope_len);
         if prefix_len
             .checked_add(k + 1)
@@ -696,6 +704,14 @@ impl GqaModel {
 
         let prefix_len = req.prefix_len as usize;
         let k = req.draft_tokens.len();
+        let vocab = self.vocab_size();
+        if vocab == 0
+            || k > usize::from(u16::MAX)
+            || (anchor_token as usize) >= vocab
+            || req.draft_tokens.iter().any(|&t| (t as usize) >= vocab)
+        {
+            return Ok(deny());
+        }
         let max_ctx = kv.max_tokens().min(self.max_rope_len);
         if prefix_len
             .checked_add(k + 1)
@@ -713,7 +729,15 @@ impl GqaModel {
             candle_core::bail!("unexpected logits row count {rows} for batch len {}", k + 1);
         }
 
+        let argmax_ids: Option<Vec<u32>> = logits_2d
+            .argmax(candle_core::D::Minus1)
+            .and_then(|t| t.to_vec1::<u32>())
+            .ok()
+            .filter(|v| v.len() == rows);
         let row_argmax = |row_idx: usize| -> candle_core::Result<u32> {
+            if let Some(ref ids) = argmax_ids {
+                return Ok(ids[row_idx]);
+            }
             let row = logits_2d.get(row_idx)?.to_vec1::<f32>()?;
             let (idx, _) = row
                 .iter()
