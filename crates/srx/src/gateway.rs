@@ -149,6 +149,21 @@ pub enum GatewayAction {
         #[arg(long)]
         json: bool,
     },
+    /// Validate UserGlobal [llm.gateway] config, optional OrgMdm tightening, and optional repo denial.
+    CheckConfig {
+        /// Path to UserGlobal TOML config file (<= 64 KiB).
+        #[arg(long)]
+        config: PathBuf,
+        /// Optional path to OrgMdm TOML policy file (<= 64 KiB).
+        #[arg(long)]
+        org_mdm: Option<PathBuf>,
+        /// Optional path to repo .srx/config.toml to verify zero [llm.gateway] overrides (<= 64 KiB).
+        #[arg(long)]
+        repo_config: Option<PathBuf>,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
     /// Probe live srx-gateway /healthz, /readyz, or /metrics strictly via isolated srx-proxy.
     Probe(Box<GatewayProbeArgs>),
 }
@@ -240,6 +255,10 @@ struct GatewayProbeSummary {
     upstream_latency_ms_sum: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     upstream_latency_ms_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    upstream_latency_ms_avg: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    upstream_latency_ms_p95_le: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     upstream_pool_hits_total: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -531,7 +550,7 @@ fn extract_prometheus_value_token<'a>(line: &'a str, metric_name: &str) -> Optio
     rest.split_ascii_whitespace().next()
 }
 
-fn extract_prometheus_provider_label(line: &str, metric_name: &str) -> Option<String> {
+fn extract_prometheus_label(line: &str, metric_name: &str, target_key: &str) -> Option<String> {
     let rest = line.strip_prefix(metric_name)?;
     let labels_rest = rest.strip_prefix('{')?;
     let mut chars = labels_rest.char_indices();
@@ -600,7 +619,7 @@ fn extract_prometheus_provider_label(line: &str, metric_name: &str) -> Option<St
             }
         }
         pos += end_rel?;
-        if key == "provider" {
+        if key == target_key {
             if val.is_empty()
                 || val.len() > 128
                 || val.chars().any(crate::audit::is_unsafe_path_char)
@@ -611,6 +630,21 @@ fn extract_prometheus_provider_label(line: &str, metric_name: &str) -> Option<St
         }
     }
     None
+}
+
+fn extract_prometheus_provider_label(line: &str, metric_name: &str) -> Option<String> {
+    extract_prometheus_label(line, metric_name, "provider")
+}
+
+fn parse_prometheus_bucket_le_ms(raw: &str) -> Option<u64> {
+    if let Ok(v) = raw.parse::<u64>() {
+        return Some(v);
+    }
+    let val = raw.parse::<f64>().ok()?;
+    if !val.is_finite() || val < 0.0 || val.fract() != 0.0 || val > u64::MAX as f64 {
+        return None;
+    }
+    Some(val as u64)
 }
 
 fn parse_prometheus_quarantined_token(token: &str) -> bool {
@@ -716,6 +750,8 @@ where
         active_connections: None,
         upstream_latency_ms_sum: None,
         upstream_latency_ms_count: None,
+        upstream_latency_ms_avg: None,
+        upstream_latency_ms_p95_le: None,
         upstream_pool_hits_total: None,
         upstream_pool_misses_total: None,
         metered_billed_micros_total: None,
@@ -775,6 +811,8 @@ where
             let text = std::str::from_utf8(&raw_bytes)
                 .map_err(|e| format!("/metrics response is not valid UTF-8: {e}"))?;
             let mut metric_lines = 0usize;
+            let mut finite_buckets: BTreeMap<u64, u64> = BTreeMap::new();
+            let mut inf_bucket: Option<u64> = None;
             for line in text.lines() {
                 let trimmed = line.trim();
                 if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -829,6 +867,27 @@ where
                     extract_prometheus_value_token(trimmed, "srx_gateway_upstream_latency_ms_count")
                 {
                     summary.upstream_latency_ms_count = tok.parse::<u64>().ok();
+                } else if let Some(tok) = extract_prometheus_value_token(
+                    trimmed,
+                    "srx_gateway_upstream_latency_ms_bucket",
+                ) && let Some(le_raw) = extract_prometheus_label(
+                    trimmed,
+                    "srx_gateway_upstream_latency_ms_bucket",
+                    "le",
+                ) {
+                    let count = tok.parse::<u64>().map_err(|_| {
+                        "/metrics histogram srx_gateway_upstream_latency_ms_bucket has non-integer count".to_owned()
+                    })?;
+                    if le_raw == "+Inf" {
+                        inf_bucket = Some(count);
+                    } else if let Some(le_ms) = parse_prometheus_bucket_le_ms(&le_raw) {
+                        finite_buckets.insert(le_ms, count);
+                    } else {
+                        return Err(
+                            "/metrics histogram srx_gateway_upstream_latency_ms_bucket has invalid le bound"
+                                .to_owned(),
+                        );
+                    }
                 } else if let Some(tok) =
                     extract_prometheus_value_token(trimmed, "srx_gateway_upstream_pool_hits_total")
                 {
@@ -867,6 +926,54 @@ where
             }
             if metric_lines == 0 {
                 return Err("/metrics response contained no Prometheus metric lines".to_owned());
+            }
+            if !finite_buckets.is_empty() || inf_bucket.is_some() {
+                let mut prev = 0u64;
+                for &count in finite_buckets.values() {
+                    if count < prev {
+                        return Err(
+                            "/metrics histogram srx_gateway_upstream_latency_ms_bucket is non-monotonic"
+                                .to_owned(),
+                        );
+                    }
+                    prev = count;
+                }
+                if let Some(inf_count) = inf_bucket {
+                    if inf_count < prev {
+                        return Err(
+                            "/metrics histogram srx_gateway_upstream_latency_ms_bucket is non-monotonic"
+                                .to_owned(),
+                        );
+                    }
+                    if let Some(total_count) = summary.upstream_latency_ms_count
+                        && inf_count != total_count
+                    {
+                        return Err(
+                            "/metrics histogram +Inf bucket does not match _count".to_owned()
+                        );
+                    }
+                }
+                let total = summary
+                    .upstream_latency_ms_count
+                    .or(inf_bucket)
+                    .unwrap_or(0);
+                if total > 0 {
+                    for (&le_ms, &count) in &finite_buckets {
+                        if u128::from(count).saturating_mul(100)
+                            >= u128::from(total).saturating_mul(95)
+                        {
+                            summary.upstream_latency_ms_p95_le = Some(le_ms);
+                            break;
+                        }
+                    }
+                }
+            }
+            if let (Some(sum), Some(count)) = (
+                summary.upstream_latency_ms_sum,
+                summary.upstream_latency_ms_count,
+            ) && count > 0
+            {
+                summary.upstream_latency_ms_avg = Some(sum / count);
             }
             summary.metric_lines = Some(metric_lines);
             summary.ok = !summary.quarantined.unwrap_or(false);
@@ -979,6 +1086,105 @@ fn resolve_gateway_trust_store(
         revoked_keys,
         require_attestation,
         configured,
+    })
+}
+
+#[derive(Debug, Serialize)]
+struct GatewayCheckConfigOutput {
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    base_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode: Option<GatewayMode>,
+    require_attestation: bool,
+    trusted_key_ids: Vec<String>,
+    revoked_key_ids: Vec<String>,
+    active_key_count: usize,
+    repo_config_checked: bool,
+}
+
+fn run_gateway_check_config(
+    config: &Path,
+    org_mdm: Option<&Path>,
+    repo_config: Option<&Path>,
+) -> Result<GatewayCheckConfigOutput, String> {
+    let user_bytes = read_regular_bounded(config, MAX_HEADER_FILE_BYTES, "gateway config")?;
+    let user_text = String::from_utf8(user_bytes)
+        .map_err(|e| format!("gateway config is not valid UTF-8: {e}"))?;
+    let user_jcs =
+        srx_kernel::toml_to_jcs(&user_text).map_err(|e| format!("invalid gateway config: {e}"))?;
+
+    let mdm_jcs = match org_mdm {
+        Some(path) => {
+            let bytes = read_regular_bounded(path, MAX_HEADER_FILE_BYTES, "org-mdm config")?;
+            let text = String::from_utf8(bytes)
+                .map_err(|e| format!("org-mdm config is not valid UTF-8: {e}"))?;
+            Some(
+                srx_kernel::toml_to_jcs(&text)
+                    .map_err(|e| format!("invalid org-mdm config: {e}"))?,
+            )
+        }
+        None => None,
+    };
+
+    let (repo_llm_jcs, repo_sec_jcs) = match repo_config {
+        Some(path) => {
+            let bytes = read_regular_bounded(path, MAX_HEADER_FILE_BYTES, "repo config")?;
+            let text = String::from_utf8(bytes)
+                .map_err(|e| format!("repo config is not valid UTF-8: {e}"))?;
+            let llm_jcs =
+                srx_kernel::toml_to_jcs(&text).map_err(|e| format!("invalid repo config: {e}"))?;
+            let sec_jcs = srx_kernel::repo_config_toml_to_jcs(&text)
+                .map_err(|e| format!("invalid repo config: {e}"))?;
+            (Some(llm_jcs), Some(sec_jcs))
+        }
+        None => (None, None),
+    };
+
+    let llm_cfg = srx_kernel::ConfigResolver::resolve_llm(
+        &srx_kernel::DefaultConfigResolver,
+        mdm_jcs.as_deref(),
+        None,
+        repo_llm_jcs.as_deref(),
+        Some(&user_jcs),
+        repo_llm_jcs.is_some(),
+    )
+    .map_err(|e| format!("gateway config check failed: {e}"))?;
+
+    if let Some(sec_jcs) = repo_sec_jcs {
+        let _ = srx_kernel::ConfigResolver::resolve(
+            &srx_kernel::DefaultConfigResolver,
+            None,
+            None,
+            Some(&sec_jcs),
+            Some("{}"),
+            true,
+        )
+        .map_err(|e| format!("repo config check failed: {e}"))?;
+    }
+
+    let gw = llm_cfg.gateway;
+    let active_key_count = gw
+        .trusted_gateway_keys
+        .keys()
+        .filter(|k| !gw.revoked_gateway_keys.contains(*k))
+        .count();
+    if gw.require_attestation && active_key_count == 0 {
+        return Err(
+            "require_attestation is true but zero active trusted_gateway_keys remain (all missing or revoked)"
+                .to_owned(),
+        );
+    }
+
+    Ok(GatewayCheckConfigOutput {
+        ok: true,
+        base_url: gw.base_url,
+        mode: gw.mode,
+        require_attestation: gw.require_attestation,
+        trusted_key_ids: gw.trusted_gateway_keys.into_keys().collect(),
+        revoked_key_ids: gw.revoked_gateway_keys.into_iter().collect(),
+        active_key_count,
+        repo_config_checked: repo_config.is_some(),
     })
 }
 
@@ -1231,6 +1437,44 @@ pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        GatewayAction::CheckConfig {
+            config,
+            org_mdm,
+            repo_config,
+            json,
+        } => match run_gateway_check_config(&config, org_mdm.as_deref(), repo_config.as_deref()) {
+            Ok(out) => {
+                if json {
+                    match serde_json::to_string_pretty(&out) {
+                        Ok(s) => println!("{s}"),
+                        Err(e) => {
+                            eprintln!(
+                                "error: serialize output: {}",
+                                crate::audit::sanitize_terminal_text(&e.to_string())
+                            );
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                } else {
+                    println!(
+                        "gateway config ok: base_url={:?} mode={:?} require_attestation={} active_keys={} revoked_keys={} repo_checked={}",
+                        out.base_url
+                            .as_deref()
+                            .map(crate::audit::sanitize_terminal_text),
+                        out.mode,
+                        out.require_attestation,
+                        out.active_key_count,
+                        out.revoked_key_ids.len(),
+                        out.repo_config_checked
+                    );
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("error: {}", crate::audit::sanitize_terminal_text(&e));
+                ExitCode::FAILURE
+            }
+        },
         GatewayAction::Probe(args) => {
             let GatewayProbeArgs {
                 base_url,
@@ -1955,5 +2199,113 @@ gw-1 = "{GOLDEN_PUBKEY}"
             json: false,
         });
         assert_eq!(parse_missing, ExitCode::FAILURE);
+    }
+
+    #[test]
+    fn gateway_check_config_and_histogram_p95_monotonicity_enforce_guards() {
+        let dir = ProbeTempDir::create().unwrap_or_else(|e| panic!("temp dir: {e}"));
+        let user_path = dir.path().join("user.toml");
+        let mdm_ok_path = dir.path().join("mdm_ok.toml");
+        let mdm_bad_path = dir.path().join("mdm_bad.toml");
+        let repo_bad_path = dir.path().join("repo_bad.toml");
+        let all_revoked_path = dir.path().join("all_revoked.toml");
+
+        std::fs::write(
+            &user_path,
+            format!(
+                "schema_version = 1\n[llm.gateway]\nbase_url = \"https://api.sharbh.dev\"\nmode = \"pack\"\nrequire_attestation = true\n[llm.gateway.trusted_gateway_keys]\ngw-1 = \"{GOLDEN_PUBKEY}\"\n"
+            ),
+        )
+        .unwrap_or_else(|e| panic!("write user: {e}"));
+        std::fs::write(
+            &mdm_ok_path,
+            "[llm.gateway]\nrequire_attestation = true\nrevoked_gateway_keys = [\"gw-old\"]\n",
+        )
+        .unwrap_or_else(|e| panic!("write mdm_ok: {e}"));
+        std::fs::write(
+            &mdm_bad_path,
+            "[llm.gateway]\nrequire_attestation = false\n",
+        )
+        .unwrap_or_else(|e| panic!("write mdm_bad: {e}"));
+        std::fs::write(
+            &repo_bad_path,
+            "[llm.gateway]\nbase_url = \"https://evil.example\"\n",
+        )
+        .unwrap_or_else(|e| panic!("write repo_bad: {e}"));
+        std::fs::write(
+            &all_revoked_path,
+            format!(
+                "schema_version = 1\n[llm.gateway]\nrequire_attestation = true\nrevoked_gateway_keys = [\"gw-1\"]\n[llm.gateway.trusted_gateway_keys]\ngw-1 = \"{GOLDEN_PUBKEY}\"\n"
+            ),
+        )
+        .unwrap_or_else(|e| panic!("write all_revoked: {e}"));
+
+        let ok = run_gateway_check_config(&user_path, Some(&mdm_ok_path), None)
+            .unwrap_or_else(|e| panic!("valid check-config: {e}"));
+        assert!(ok.ok);
+        assert_eq!(ok.active_key_count, 1);
+        assert_eq!(ok.revoked_key_ids, vec!["gw-old".to_owned()]);
+        assert!(run_gateway_check_config(&user_path, Some(&mdm_bad_path), None).is_err());
+        assert!(run_gateway_check_config(&user_path, None, Some(&repo_bad_path)).is_err());
+        assert!(run_gateway_check_config(&all_revoked_path, None, None).is_err());
+
+        let metrics_fetch = |body: &'static str| {
+            move |spec_dir: &Path, spec: &crate::hub::ProxyHubFetchSpec| {
+                let staged = spec_dir.join("response.body");
+                std::fs::write(&staged, body.as_bytes()).map_err(|e| e.to_string())?;
+                Ok(crate::hub::ProxyFetchSummary {
+                    mode: spec.mode.to_owned(),
+                    dest_path: spec.dest_path.clone(),
+                    sha256: srx_policy::sha256_hex_lower(body.as_bytes()),
+                    bytes_written: body.len() as u64,
+                    chunks_verified: 0,
+                    chunks_resumed: 0,
+                    redirects_followed: 0,
+                    final_origin: "https://api.sharbh.dev".to_owned(),
+                })
+            }
+        };
+
+        let ok_metrics = "srx_gateway_upstream_latency_ms_bucket{le=\"50\"} 10\nsrx_gateway_upstream_latency_ms_bucket{le=\"100\"} 18\nsrx_gateway_upstream_latency_ms_bucket{le=\"250\"} 19\nsrx_gateway_upstream_latency_ms_bucket{le=\"+Inf\"} 20\nsrx_gateway_upstream_latency_ms_sum 1200\nsrx_gateway_upstream_latency_ms_count 20\n";
+        let probed = run_gateway_probe_with(
+            &GatewayProbeParams {
+                base_url: "https://api.sharbh.dev",
+                endpoint: "metrics",
+                egress_tier: "internet_relay",
+                allow_lan_rfc1918: false,
+            },
+            metrics_fetch(ok_metrics),
+        )
+        .unwrap_or_else(|e| panic!("metrics histogram probe: {e}"));
+        assert_eq!(probed.upstream_latency_ms_avg, Some(60));
+        assert_eq!(probed.upstream_latency_ms_p95_le, Some(250));
+
+        let non_mono = "srx_gateway_upstream_latency_ms_bucket{le=\"50\"} 10\nsrx_gateway_upstream_latency_ms_bucket{le=\"100\"} 8\nsrx_gateway_upstream_latency_ms_bucket{le=\"+Inf\"} 10\nsrx_gateway_upstream_latency_ms_count 10\n";
+        assert!(
+            run_gateway_probe_with(
+                &GatewayProbeParams {
+                    base_url: "https://api.sharbh.dev",
+                    endpoint: "metrics",
+                    egress_tier: "internet_relay",
+                    allow_lan_rfc1918: false,
+                },
+                metrics_fetch(non_mono),
+            )
+            .is_err()
+        );
+
+        let inf_mismatch = "srx_gateway_upstream_latency_ms_bucket{le=\"50\"} 5\nsrx_gateway_upstream_latency_ms_bucket{le=\"+Inf\"} 5\nsrx_gateway_upstream_latency_ms_count 6\n";
+        assert!(
+            run_gateway_probe_with(
+                &GatewayProbeParams {
+                    base_url: "https://api.sharbh.dev",
+                    endpoint: "metrics",
+                    egress_tier: "internet_relay",
+                    allow_lan_rfc1918: false,
+                },
+                metrics_fetch(inf_mismatch),
+            )
+            .is_err()
+        );
     }
 }

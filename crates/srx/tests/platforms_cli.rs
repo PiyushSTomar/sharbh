@@ -1747,3 +1747,112 @@ fn srx_hub_diff_and_gateway_probe_all_cli_enforce_guards() -> TestResult {
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn srx_gateway_config_pinning_and_check_config_cli_enforce_guards() -> TestResult {
+    let dir = std::env::temp_dir().join(format!("srx-platforms-wave-u-{}", Uuid::now_v7()));
+    std::fs::create_dir_all(&dir)?;
+    let cfg_path = dir.join("user.toml");
+    let repo_bad_path = dir.join("repo_bad.toml");
+    let mdm_bad_path = dir.join("mdm_bad.toml");
+
+    std::fs::write(
+        &cfg_path,
+        format!(
+            "schema_version = 1\n[llm.gateway]\nbase_url = \"https://api.sharbh.dev\"\nmode = \"pack\"\nrequire_attestation = true\n[llm.gateway.trusted_gateway_keys]\ngw-1 = \"{GATEWAY_GOLDEN_PUBKEY}\"\n"
+        ),
+    )?;
+    std::fs::write(
+        &repo_bad_path,
+        "[llm.gateway]\nbase_url = \"https://evil.example\"\n",
+    )?;
+    std::fs::write(
+        &mdm_bad_path,
+        "[llm.gateway]\nrequire_attestation = false\n",
+    )?;
+
+    // 1. check-config --config --json succeeds with 1 active key.
+    let ok_cfg = srx_bin()
+        .args(["gateway", "check-config", "--config"])
+        .arg(&cfg_path)
+        .arg("--json")
+        .output()?;
+    assert!(
+        ok_cfg.status.success(),
+        "check-config failed: {}",
+        String::from_utf8_lossy(&ok_cfg.stderr)
+    );
+    let parsed_cfg: Value = serde_json::from_slice(&ok_cfg.stdout)?;
+    assert_eq!(parsed_cfg.get("ok").and_then(Value::as_bool), Some(true));
+    assert_eq!(
+        parsed_cfg.get("active_key_count").and_then(Value::as_u64),
+        Some(1)
+    );
+    assert_eq!(
+        parsed_cfg
+            .get("require_attestation")
+            .and_then(Value::as_bool),
+        Some(true)
+    );
+
+    // 2. check-config rejects repo [llm.gateway] override.
+    let bad_repo = srx_bin()
+        .args(["gateway", "check-config", "--config"])
+        .arg(&cfg_path)
+        .arg("--repo-config")
+        .arg(&repo_bad_path)
+        .output()?;
+    assert!(!bad_repo.status.success());
+
+    // 3. check-config rejects OrgMdm weakening require_attestation.
+    let bad_mdm = srx_bin()
+        .args(["gateway", "check-config", "--config"])
+        .arg(&cfg_path)
+        .arg("--org-mdm")
+        .arg(&mdm_bad_path)
+        .output()?;
+    assert!(!bad_mdm.status.success());
+
+    // 4. verify-attestation --config succeeds on golden wire vector.
+    let ok_att = srx_bin()
+        .args(["gateway", "verify-attestation", "--config"])
+        .arg(&cfg_path)
+        .args([
+            "--header",
+            GATEWAY_GOLDEN_HEADER,
+            "--request-id",
+            "req_0194",
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        ok_att.status.success(),
+        "verify-attestation --config failed: {}",
+        String::from_utf8_lossy(&ok_att.stderr)
+    );
+    let parsed_att: Value = serde_json::from_slice(&ok_att.stdout)?;
+    assert_eq!(parsed_att.get("ok").and_then(Value::as_bool), Some(true));
+    assert_eq!(
+        parsed_att.get("key_id").and_then(Value::as_str),
+        Some("gw-1")
+    );
+
+    // 5. verify-attestation --config --revoked-key gw-1 fails closed.
+    let rev_att = srx_bin()
+        .args(["gateway", "verify-attestation", "--config"])
+        .arg(&cfg_path)
+        .args(["--revoked-key", "gw-1", "--header", GATEWAY_GOLDEN_HEADER])
+        .output()?;
+    assert!(!rev_att.status.success());
+
+    // 6. parse-headers --config with missing attestation header fails closed.
+    let missing_att = srx_bin()
+        .args(["gateway", "parse-headers", "--config"])
+        .arg(&cfg_path)
+        .args(["--header", "x-srx-upstream-provider: together"])
+        .output()?;
+    assert!(!missing_att.status.success());
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
