@@ -1,14 +1,17 @@
 //! Operator CLI commands for `SEAM-03` quorum policy, sticky freeze, and `SEAM-01` advisory CAS import.
 
 use clap::{Subcommand, ValueEnum};
-use ed25519_dalek::SigningKey;
+use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use srx_kernel::{
+    ConfigResolver, DefaultConfigResolver, MAX_ORG_MDM_POLICY_BYTES, MDM_SIGNATURE_DOMAIN,
+};
 use srx_policy::{
-    MAX_ORG_MDM_V2_CEDAR_BYTES, OrgLeaseState, OrgQuorumTrustRoot, evaluate_org_lease,
-    inspect_cedar_policies, sign_org_freeze_clear_v1, sign_org_freeze_v1, sign_org_mdm_v2,
-    sign_org_quorum_rotate_v1, sign_pricing_rate_card_v1, sign_spend_lease_v1,
+    CedarPolicyEngine, MAX_ORG_MDM_V2_CEDAR_BYTES, OrgLeaseState, OrgQuorumTrustRoot,
+    evaluate_org_lease, inspect_cedar_policies, sign_org_freeze_clear_v1, sign_org_freeze_v1,
+    sign_org_mdm_v2, sign_org_quorum_rotate_v1, sign_pricing_rate_card_v1, sign_spend_lease_v1,
     validate_org_quorum_trust_root, verify_org_freeze_clear_v1, verify_org_freeze_v1,
     verify_org_mdm_v2, verify_org_quorum_rotate_v1, verify_pricing_rate_card_v1,
     verify_spend_lease_v1,
@@ -884,7 +887,39 @@ fn parse_key_specs(
     Ok(out)
 }
 
-fn write_json_atomic_0600<T: Serialize>(out: &Path, value: &T) -> Result<(), String> {
+/// Maximum accepted byte length for `state_dir/org-overlays.json` (`1 MiB`).
+const MAX_ORG_OVERLAYS_FILE_BYTES: u64 = 1024 * 1024;
+/// Maximum number of `org_scope` entries stored in `org-overlays.json`.
+const MAX_ORG_QUORUM_ROOTS_ENTRIES: usize = 64;
+/// Persisted verified `OrgMdm` v2 forbid-only overlays filename.
+const ORG_OVERLAYS_FILE: &str = "org-overlays.json";
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OrgOverlaysFile {
+    schema_ver: u32,
+    overlays: BTreeMap<String, String>,
+}
+
+/// Arguments for `srx policy import`.
+#[derive(Debug)]
+pub struct PolicyImportArgs {
+    pub bundle: Option<PathBuf>,
+    pub roots: Option<PathBuf>,
+    pub min_epoch: u64,
+    pub check_smt: bool,
+    pub cvc5_bin: Option<PathBuf>,
+    pub cvc5_sha256: Option<String>,
+    pub cvc5_timeout_ms: Option<u64>,
+    pub via_daemon: bool,
+    pub org_mdm: Option<PathBuf>,
+    pub org_mdm_sig: Option<PathBuf>,
+    pub verifying_key_hex: Option<String>,
+    pub state_dir: Option<PathBuf>,
+    pub json: bool,
+}
+
+fn write_bytes_atomic_0600(out: &Path, bytes: &[u8]) -> Result<(), String> {
     validate_path_clean(out, "output file")?;
     match fs::symlink_metadata(out) {
         Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
@@ -903,8 +938,6 @@ fn write_json_atomic_0600<T: Serialize>(out: &Path, value: &T) -> Result<(), Str
         .unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)
         .map_err(|e| format!("cannot create parent dir '{}': {e}", parent.display()))?;
-    let bytes =
-        serde_json::to_vec_pretty(value).map_err(|e| format!("serialize output JSON: {e}"))?;
     let tmp = parent.join(format!(".org-{}.tmp", Uuid::now_v7()));
     let write_res = (|| -> Result<(), String> {
         let mut file = fs::OpenOptions::new()
@@ -912,7 +945,7 @@ fn write_json_atomic_0600<T: Serialize>(out: &Path, value: &T) -> Result<(), Str
             .create_new(true)
             .open(&tmp)
             .map_err(|e| format!("create temp file '{}': {e}", tmp.display()))?;
-        file.write_all(&bytes)
+        file.write_all(bytes)
             .map_err(|e| format!("write temp file: {e}"))?;
         file.sync_all()
             .map_err(|e| format!("sync temp file: {e}"))?;
@@ -929,6 +962,12 @@ fn write_json_atomic_0600<T: Serialize>(out: &Path, value: &T) -> Result<(), Str
         let _ = fs::remove_file(&tmp);
     }
     write_res
+}
+
+fn write_json_atomic_0600<T: Serialize>(out: &Path, value: &T) -> Result<(), String> {
+    let bytes =
+        serde_json::to_vec_pretty(value).map_err(|e| format!("serialize output JSON: {e}"))?;
+    write_bytes_atomic_0600(out, &bytes)
 }
 
 pub(crate) fn load_quorum_roots_file(
@@ -1638,4 +1677,436 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
             }
         }
     }
+}
+
+fn validate_forbid_overlay(scope: &str, payload: &str) -> Result<usize, String> {
+    if payload.trim().is_empty() {
+        return Err(format!("org overlay for '{scope}' is empty"));
+    }
+    if payload.len() > MAX_ORG_MDM_V2_CEDAR_BYTES {
+        return Err(format!(
+            "org overlay for '{scope}' exceeds {MAX_ORG_MDM_V2_CEDAR_BYTES} byte limit"
+        ));
+    }
+    let metas = inspect_cedar_policies(payload)
+        .map_err(|e| format!("invalid Cedar overlay for '{scope}': {e}"))?;
+    if metas.is_empty() {
+        return Err(format!(
+            "org overlay for '{scope}' contains zero Cedar statements"
+        ));
+    }
+    for meta in &metas {
+        if !meta.is_forbid {
+            return Err(format!(
+                "org overlay for '{scope}' rejects non-forbid statement '{}'",
+                meta.id
+            ));
+        }
+    }
+    Ok(metas.len())
+}
+
+fn load_existing_overlays(state_dir: &Path) -> Result<BTreeMap<String, String>, String> {
+    let path = state_dir.join(ORG_OVERLAYS_FILE);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(format!(
+                "org-overlays.json '{}' must be a regular non-symlink file",
+                path.display()
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(format!("cannot stat '{}': {e}", path.display())),
+    }
+    let (file, _) = open_regular_nofollow(&path, "org-overlays.json", MAX_ORG_OVERLAYS_FILE_BYTES)?;
+    let mut raw = Vec::new();
+    file.take(MAX_ORG_OVERLAYS_FILE_BYTES + 1)
+        .read_to_end(&mut raw)
+        .map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
+    if raw.len() as u64 > MAX_ORG_OVERLAYS_FILE_BYTES {
+        return Err(format!(
+            "org-overlays.json '{}' exceeds {MAX_ORG_OVERLAYS_FILE_BYTES} byte limit",
+            path.display()
+        ));
+    }
+    let disk: OrgOverlaysFile =
+        serde_json::from_slice(&raw).map_err(|e| format!("invalid org-overlays.json: {e}"))?;
+    if disk.schema_ver != 1 {
+        return Err(format!(
+            "unsupported org-overlays schema_ver {}",
+            disk.schema_ver
+        ));
+    }
+    if disk.overlays.len() > MAX_ORG_QUORUM_ROOTS_ENTRIES {
+        return Err(format!(
+            "org-overlays.json exceeds {MAX_ORG_QUORUM_ROOTS_ENTRIES} entries"
+        ));
+    }
+    for (scope, payload) in &disk.overlays {
+        validate_forbid_overlay(scope, payload)?;
+    }
+    Ok(disk.overlays)
+}
+
+fn decode_sig_64_bytes(sig_raw: &[u8]) -> Result<[u8; 64], String> {
+    if sig_raw.len() == 64 {
+        return sig_raw
+            .try_into()
+            .map_err(|_| "invalid 64-byte signature buffer".to_owned());
+    }
+    let sig_text = std::str::from_utf8(sig_raw)
+        .map_err(|_| "--org-mdm-sig must be 64 raw bytes or 128 hex chars".to_owned())?
+        .trim();
+    if sig_text.len() != 128 || !sig_text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("--org-mdm-sig must be 64 raw bytes or 128 hex chars".to_owned());
+    }
+    let mut out = [0u8; 64];
+    for (idx, byte) in out.iter_mut().enumerate() {
+        let pair = &sig_text[idx * 2..idx * 2 + 2];
+        *byte =
+            u8::from_str_radix(pair, 16).map_err(|_| "invalid hex in --org-mdm-sig".to_owned())?;
+    }
+    Ok(out)
+}
+
+/// Executes `srx policy import` for signed `OrgMdm` v2 quorum bundles or signed `OrgMdm` v1 files.
+pub fn cmd_policy_import(args: PolicyImportArgs) -> Result<(), String> {
+    let has_v2 = args.bundle.is_some();
+    let has_v1 = args.org_mdm.is_some();
+    if has_v2 == has_v1 {
+        return Err("Specify exactly one of --bundle <path> or --org-mdm <path>.".to_owned());
+    }
+
+    if let Some(bundle_path) = args.bundle {
+        if args.org_mdm_sig.is_some() || args.verifying_key_hex.is_some() {
+            return Err(
+                "--org-mdm-sig and --verifying-key-hex are only valid with --org-mdm.".to_owned(),
+            );
+        }
+        let roots_path = args
+            .roots
+            .ok_or_else(|| "--roots is required with --bundle.".to_owned())?;
+        if !args.check_smt
+            && (args.cvc5_bin.is_some()
+                || args.cvc5_sha256.is_some()
+                || args.cvc5_timeout_ms.is_some())
+        {
+            return Err(
+                "--cvc5-bin, --cvc5-sha256, and --cvc5-timeout-ms require --check-smt.".to_owned(),
+            );
+        }
+        if args.cvc5_bin.is_some() != args.cvc5_sha256.is_some() {
+            return Err("Pass both --cvc5-bin and --cvc5-sha256 together.".to_owned());
+        }
+
+        let root_map = load_quorum_roots_file(&roots_path)?;
+        let env: OrgMdmEnvelopeV2 = read_envelope_json(&bundle_path, "OrgMdmEnvelopeV2")?;
+        let now_ns = now_wall_ns();
+        if env.not_after_ns <= now_ns {
+            return Err(format!(
+                "import rejected: bundle expired (not_after_ns={} <= now_ns={now_ns})",
+                env.not_after_ns
+            ));
+        }
+        let root = root_map
+            .get(&env.org_scope)
+            .ok_or_else(|| format!("no pinned root for '{}'", env.org_scope))?;
+
+        let (smt2_sha256, formal_disposition, policy_count) = if args.check_smt {
+            let pin = match (args.cvc5_bin, args.cvc5_sha256) {
+                (Some(binary_path), Some(expected_sha256_hex)) => Some(srx_verify::Cvc5BinaryPin {
+                    binary_path,
+                    expected_sha256_hex,
+                }),
+                _ => None,
+            };
+            let has_pin = pin.is_some();
+            let cfg = srx_verify::Cvc5RunnerConfig {
+                pin,
+                timeout_ms: args
+                    .cvc5_timeout_ms
+                    .unwrap_or(srx_verify::DEFAULT_CVC5_TIMEOUT_MS),
+                extra_args: if has_pin {
+                    Vec::new()
+                } else {
+                    vec!["--lang".to_owned(), "smt2".to_owned()]
+                },
+            };
+            let outcome = srx_verify::verify_org_mdm_v2_overlay_formal(
+                &env,
+                root,
+                args.min_epoch,
+                &cfg,
+                srx_proto::ChangeId([0u8; 16]),
+                srx_proto::Oid {
+                    algo: srx_proto::RepoHashAlgo::Sha1,
+                    bytes: [0u8; 32],
+                },
+                srx_proto::Sha384Digest([0u8; 48]),
+                "2026-01-01T00:00:00Z",
+                now_ns.max(1),
+            )
+            .map_err(|e| format!("formal overlay verification failed: {e}"))?;
+            let disp = outcome.formal.report.disposition;
+            if disp == srx_proto::Disposition::Block {
+                return Err(format!(
+                    "formal overlay verification blocked: {}",
+                    outcome.formal.report.envelope.summary
+                ));
+            }
+            if has_pin && disp != srx_proto::Disposition::ShipEligible {
+                return Err(format!(
+                    "formal overlay pinned cvc5 did not prove unsat ({disp:?}): {}",
+                    outcome.formal.report.envelope.summary
+                ));
+            }
+            (
+                Some(hex_lower(&outcome.formal.smt2_sha256)),
+                Some(format!("{disp:?}")),
+                outcome.overlay_policy_count,
+            )
+        } else {
+            verify_org_mdm_v2(&env, root, args.min_epoch)
+                .map_err(|e| format!("verify OrgMdmEnvelopeV2 failed: {e}"))?;
+            let count = validate_forbid_overlay(&env.org_scope, &env.cedar_payload)?;
+            (None, None, count)
+        };
+        let overlay_sha256 = hex_lower(&Sha256::digest(env.cedar_payload.as_bytes()));
+        let dir = resolve_state_dir(args.state_dir)?;
+
+        if args.via_daemon {
+            let resp = send_admin_org_rpc(&dir, srx_proto::CMD_ORG_MDM_RELOAD, &env)?;
+            if args.json {
+                let mut obj = serde_json::json!({
+                    "ok": true,
+                    "mode": "org-mdm-v2",
+                    "applied": "daemon",
+                    "org_scope": env.org_scope,
+                    "signer_set_epoch": resp.signer_set_epoch,
+                    "policy_epoch": resp.active_policy_epoch,
+                    "frozen": resp.frozen,
+                    "overlay_policy_count": policy_count,
+                    "overlay_sha256": overlay_sha256,
+                });
+                if let Some(m) = obj.as_object_mut() {
+                    if let Some(sha) = smt2_sha256 {
+                        m.insert("smt2_sha256".to_owned(), serde_json::Value::String(sha));
+                    }
+                    if let Some(disp) = formal_disposition {
+                        m.insert(
+                            "formal_disposition".to_owned(),
+                            serde_json::Value::String(disp),
+                        );
+                    }
+                }
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&obj)
+                        .map_err(|e| format!("serialize import report: {e}"))?
+                );
+            } else {
+                println!(
+                    "imported mode=org-mdm-v2 applied=daemon org_scope={} policy_epoch={} signer_set_epoch={} frozen={} overlay_sha256={overlay_sha256}",
+                    env.org_scope, resp.active_policy_epoch, resp.signer_set_epoch, resp.frozen
+                );
+            }
+            return Ok(());
+        }
+
+        fs::create_dir_all(&dir)
+            .map_err(|e| format!("cannot create state_dir '{}': {e}", dir.display()))?;
+        let db_path = dir.join("srx-kernel.db");
+        let store = KernelStore::open(&db_path)
+            .map_err(|e| format!("open kernel_db '{}': {e}", db_path.display()))?;
+        let existing = store
+            .get_org_policy_state(&env.org_scope)
+            .map_err(|e| format!("read org_policy_state: {e}"))?;
+        let effective_min_epoch = args
+            .min_epoch
+            .max(existing.as_ref().map_or(0, |r| r.policy_epoch));
+        if env.policy_epoch < effective_min_epoch {
+            return Err(format!(
+                "policy_epoch rollback rejected: {} < {effective_min_epoch}",
+                env.policy_epoch
+            ));
+        }
+        if let Some(ref cur) = existing
+            && env.signer_set_epoch < cur.signer_set_epoch
+        {
+            return Err(format!(
+                "signer_set_epoch rollback rejected: {} < {}",
+                env.signer_set_epoch, cur.signer_set_epoch
+            ));
+        }
+
+        let mut overlays = load_existing_overlays(&dir)?;
+        overlays.insert(env.org_scope.clone(), env.cedar_payload.clone());
+        if overlays.len() > MAX_ORG_QUORUM_ROOTS_ENTRIES {
+            return Err(format!(
+                "org-overlays.json exceeds {MAX_ORG_QUORUM_ROOTS_ENTRIES} entries"
+            ));
+        }
+        let overlay_vec: Vec<String> = overlays.values().cloned().collect();
+        CedarPolicyEngine::with_forbid_overlays([0u8; 32], &overlay_vec)
+            .map_err(|e| format!("compiled forbid overlay rejected: {e}"))?;
+        let overlays_file = OrgOverlaysFile {
+            schema_ver: 1,
+            overlays,
+        };
+        let encoded_len = serde_json::to_vec(&overlays_file)
+            .map_err(|e| format!("serialize org-overlays.json: {e}"))?
+            .len() as u64;
+        if encoded_len > MAX_ORG_OVERLAYS_FILE_BYTES {
+            return Err(format!(
+                "org-overlays.json exceeds {MAX_ORG_OVERLAYS_FILE_BYTES} byte limit"
+            ));
+        }
+        let overlays_path = dir.join(ORG_OVERLAYS_FILE);
+        write_json_atomic_0600(&overlays_path, &overlays_file)?;
+
+        let next_row = OrgPolicyStateRow {
+            org_scope: env.org_scope.clone(),
+            signer_set_epoch: env.signer_set_epoch,
+            policy_epoch: env.policy_epoch,
+            not_after_ns: env.not_after_ns,
+            max_wall_ns: env.max_wall_ns,
+            elapsed_wall_ns: existing.as_ref().map_or(0, |r| r.elapsed_wall_ns),
+            freeze_active: existing.as_ref().is_some_and(|r| r.freeze_active),
+            freeze_epoch: existing.as_ref().map_or(0, |r| r.freeze_epoch),
+            updated_ns: now_ns,
+        };
+        store
+            .upsert_org_policy_state(&next_row)
+            .map_err(|e| format!("persist org_policy_state: {e}"))?;
+
+        if args.json {
+            let mut obj = serde_json::json!({
+                "ok": true,
+                "mode": "org-mdm-v2",
+                "applied": "offline",
+                "org_scope": env.org_scope,
+                "signer_set_epoch": env.signer_set_epoch,
+                "policy_epoch": env.policy_epoch,
+                "freeze_active": next_row.freeze_active,
+                "freeze_epoch": next_row.freeze_epoch,
+                "overlay_policy_count": policy_count,
+                "overlay_sha256": overlay_sha256,
+                "overlays_path": overlays_path.display().to_string(),
+            });
+            if let Some(m) = obj.as_object_mut() {
+                if let Some(sha) = smt2_sha256 {
+                    m.insert("smt2_sha256".to_owned(), serde_json::Value::String(sha));
+                }
+                if let Some(disp) = formal_disposition {
+                    m.insert(
+                        "formal_disposition".to_owned(),
+                        serde_json::Value::String(disp),
+                    );
+                }
+            }
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&obj)
+                    .map_err(|e| format!("serialize import report: {e}"))?
+            );
+        } else {
+            println!(
+                "imported mode=org-mdm-v2 applied=offline org_scope={} policy_epoch={} signer_set_epoch={} overlay_sha256={overlay_sha256} path={}",
+                env.org_scope,
+                env.policy_epoch,
+                env.signer_set_epoch,
+                overlays_path.display()
+            );
+        }
+        return Ok(());
+    }
+
+    // Mode B: signed OrgMdm v1 policy.
+    if args.roots.is_some()
+        || args.min_epoch > 0
+        || args.check_smt
+        || args.cvc5_bin.is_some()
+        || args.cvc5_sha256.is_some()
+        || args.cvc5_timeout_ms.is_some()
+        || args.via_daemon
+    {
+        return Err(
+            "--roots, --min-epoch, --check-smt, --cvc5-*, and --via-daemon are only valid with --bundle."
+                .to_owned(),
+        );
+    }
+    let org_mdm_path = args
+        .org_mdm
+        .ok_or_else(|| "missing required --org-mdm".to_owned())?;
+    let sig_path = args
+        .org_mdm_sig
+        .ok_or_else(|| "--org-mdm-sig is required with --org-mdm.".to_owned())?;
+    let vk_hex = args
+        .verifying_key_hex
+        .ok_or_else(|| "--verifying-key-hex is required with --org-mdm.".to_owned())?;
+
+    let raw = crate::audit::read_bounded_nofollow(
+        &org_mdm_path,
+        MAX_ORG_MDM_POLICY_BYTES as u64,
+        false,
+        "--org-mdm",
+    )?;
+    let src = std::str::from_utf8(&raw)
+        .map_err(|e| format!("OrgMdm policy {} is not UTF-8: {e}", org_mdm_path.display()))?;
+    let axes = DefaultConfigResolver
+        .resolve(Some(src), None, None, None, false)
+        .map_err(|e| format!("OrgMdm validation failed: {e}"))?;
+    let sig_raw = crate::audit::read_bounded_nofollow(&sig_path, 256, false, "--org-mdm-sig")?;
+    let sig_bytes = decode_sig_64_bytes(&sig_raw)?;
+    let vk_bytes = decode_hex_lower_32(&vk_hex, "--verifying-key-hex")?;
+    if vk_bytes.iter().all(|&b| b == 0) {
+        return Err("--verifying-key-hex must not be all zeros".to_owned());
+    }
+    let vk = VerifyingKey::from_bytes(&vk_bytes)
+        .map_err(|e| format!("invalid Ed25519 verifying key: {e}"))?;
+    let sig = Signature::from_bytes(&sig_bytes);
+    let mut msg = Vec::with_capacity(MDM_SIGNATURE_DOMAIN.len() + raw.len());
+    msg.extend_from_slice(MDM_SIGNATURE_DOMAIN);
+    msg.extend_from_slice(&raw);
+    vk.verify_strict(&msg, &sig)
+        .map_err(|e| format!("OrgMdm Ed25519 signature verification failed: {e}"))?;
+
+    let sha256 = hex_lower(&Sha256::digest(&raw));
+    let dir = resolve_state_dir(args.state_dir)?;
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("cannot create state_dir '{}': {e}", dir.display()))?;
+    let dest_policy = dir.join("org-mdm.json");
+    let dest_sig = dir.join("org-mdm.sig");
+    write_bytes_atomic_0600(&dest_policy, &raw)?;
+    write_bytes_atomic_0600(&dest_sig, &sig_raw)?;
+
+    if args.json {
+        let obj = serde_json::json!({
+            "ok": true,
+            "mode": "org-mdm-v1",
+            "applied": "offline",
+            "sha256": sha256,
+            "signature_verified": true,
+            "autonomy": format!("{:?}", axes.autonomy),
+            "sandbox": format!("{:?}", axes.sandbox),
+            "egress": format!("{:?}", axes.egress),
+            "org_mdm_path": dest_policy.display().to_string(),
+            "org_mdm_sig_path": dest_sig.display().to_string(),
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&obj)
+                .map_err(|e| format!("serialize import report: {e}"))?
+        );
+    } else {
+        println!(
+            "imported mode=org-mdm-v1 applied=offline sha256={sha256} autonomy={:?} sandbox={:?} egress={:?} path={}",
+            axes.autonomy,
+            axes.sandbox,
+            axes.egress,
+            dest_policy.display()
+        );
+    }
+    Ok(())
 }

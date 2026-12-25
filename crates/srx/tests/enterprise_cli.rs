@@ -3267,3 +3267,347 @@ fn audit_roi_applies_signed_pricing_rate_card_per_model_and_fails_closed() -> Te
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn policy_import_verifies_v2_quorum_v1_signed_preserves_freeze_and_fails_closed() -> TestResult {
+    use srx_store::{KernelStore, OrgPolicyStateRow};
+
+    let base = std::env::temp_dir().join(format!("srx-policy-import-{}", Uuid::now_v7()));
+    let state_dir = base.join("state");
+    std::fs::create_dir_all(&state_dir)?;
+
+    // Generate 2 org quorum keys (k1, k2) and pinned roots.
+    let k1_seed = base.join("k1.seed");
+    let k2_seed = base.join("k2.seed");
+    let kg1 = srx_bin()
+        .args(["policy", "keygen", "--out"])
+        .arg(&k1_seed)
+        .arg("--json")
+        .output()?;
+    let kg2 = srx_bin()
+        .args(["policy", "keygen", "--out"])
+        .arg(&k2_seed)
+        .arg("--json")
+        .output()?;
+    assert!(kg1.status.success() && kg2.status.success());
+    let vk1 = serde_json::from_slice::<Value>(&kg1.stdout)?["verifying_key_hex"]
+        .as_str()
+        .ok_or("missing vk1")?
+        .to_owned();
+    let vk2 = serde_json::from_slice::<Value>(&kg2.stdout)?["verifying_key_hex"]
+        .as_str()
+        .ok_or("missing vk2")?
+        .to_owned();
+    let roots_path = base.join("roots.json");
+    std::fs::write(
+        &roots_path,
+        serde_json::to_vec(&serde_json::json!({
+            "schema_ver": 1,
+            "roots": {
+                "acme": {
+                    "signer_set_epoch": 1,
+                    "keys": { "k1": vk1, "k2": vk2 }
+                }
+            }
+        }))?,
+    )?;
+
+    let cedar_path = base.join("forbid.cedar");
+    let cedar_src = "@id(\"org-forbid-force-push\")\nforbid (principal, action == Srx::Action::\"ForcePush\", resource) when { principal is Srx::Agent };\n";
+    std::fs::write(&cedar_path, cedar_src)?;
+    let permit_path = base.join("permit.cedar");
+    std::fs::write(
+        &permit_path,
+        "@id(\"org-bad-permit\")\npermit (principal, action == Srx::Action::\"ForcePush\", resource);\n",
+    )?;
+
+    let now_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos() as i64;
+    let future_ns = now_ns.saturating_add(3_600_000_000_000).to_string();
+    let past_ns = now_ns.saturating_sub(1_000_000_000).to_string();
+    let k1_arg = format!("k1={}", k1_seed.display());
+    let k2_arg = format!("k2={}", k2_seed.display());
+
+    let sign_reload = |epoch: &str,
+                       not_after: &str,
+                       cedar: &std::path::Path,
+                       out: &std::path::Path|
+     -> TestResult {
+        let status = srx_bin()
+            .args([
+                "org",
+                "sign-reload",
+                "--org-scope",
+                "acme",
+                "--signer-set-epoch",
+                "1",
+                "--policy-epoch",
+                epoch,
+                "--not-after-ns",
+                not_after,
+                "--max-wall-ns",
+                "3600000000000",
+                "--cedar-file",
+            ])
+            .arg(cedar)
+            .args(["--key", &k1_arg, "--key", &k2_arg, "--out"])
+            .arg(out)
+            .output()?;
+        assert!(
+            status.status.success(),
+            "sign-reload failed: {}",
+            String::from_utf8_lossy(&status.stderr)
+        );
+        Ok(())
+    };
+
+    // 1. Mode A: OrgMdm v2 offline import with --check-smt.
+    let v2_ep3 = base.join("reload-ep3.json");
+    sign_reload("3", &future_ns, &cedar_path, &v2_ep3)?;
+    let imp3 = srx_bin()
+        .args(["policy", "import", "--bundle"])
+        .arg(&v2_ep3)
+        .arg("--roots")
+        .arg(&roots_path)
+        .args(["--state-dir"])
+        .arg(&state_dir)
+        .args(["--check-smt", "--json"])
+        .output()?;
+    assert!(
+        imp3.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&imp3.stderr)
+    );
+    let imp3_json: Value = serde_json::from_slice(&imp3.stdout)?;
+    assert_eq!(imp3_json["ok"], true);
+    assert_eq!(imp3_json["mode"], "org-mdm-v2");
+    assert_eq!(imp3_json["applied"], "offline");
+    assert_eq!(imp3_json["policy_epoch"], 3);
+    assert_eq!(imp3_json["smt2_sha256"].as_str().map(str::len), Some(64));
+
+    let overlays_disk: Value =
+        serde_json::from_slice(&std::fs::read(state_dir.join("org-overlays.json"))?)?;
+    assert_eq!(overlays_disk["schema_ver"], 1);
+    assert_eq!(overlays_disk["overlays"]["acme"], cedar_src);
+
+    let st_out = srx_bin()
+        .args(["org", "status", "--state-dir"])
+        .arg(&state_dir)
+        .arg("--json")
+        .output()?;
+    assert!(st_out.status.success());
+    let st_json: Value = serde_json::from_slice(&st_out.stdout)?;
+    assert_eq!(st_json["states"][0]["policy_epoch"], 3);
+
+    // 2. Rollback fails closed.
+    let v2_ep2 = base.join("reload-ep2.json");
+    sign_reload("2", &future_ns, &cedar_path, &v2_ep2)?;
+    assert!(
+        !srx_bin()
+            .args(["policy", "import", "--bundle"])
+            .arg(&v2_ep2)
+            .arg("--roots")
+            .arg(&roots_path)
+            .arg("--state-dir")
+            .arg(&state_dir)
+            .output()?
+            .status
+            .success()
+    );
+
+    // 3. Sticky freeze survives higher-epoch import.
+    {
+        let store = KernelStore::open(&state_dir.join("srx-kernel.db"))?;
+        let cur = store
+            .get_org_policy_state("acme")?
+            .ok_or("missing acme org_policy_state")?;
+        store.upsert_org_policy_state(&OrgPolicyStateRow {
+            freeze_active: true,
+            freeze_epoch: 4,
+            ..cur
+        })?;
+    }
+    let v2_ep5 = base.join("reload-ep5.json");
+    sign_reload("5", &future_ns, &cedar_path, &v2_ep5)?;
+    let imp5 = srx_bin()
+        .args(["policy", "import", "--bundle"])
+        .arg(&v2_ep5)
+        .arg("--roots")
+        .arg(&roots_path)
+        .arg("--state-dir")
+        .arg(&state_dir)
+        .arg("--json")
+        .output()?;
+    assert!(imp5.status.success());
+    let imp5_json: Value = serde_json::from_slice(&imp5.stdout)?;
+    assert_eq!(imp5_json["policy_epoch"], 5);
+    assert_eq!(imp5_json["freeze_active"], true);
+    assert_eq!(imp5_json["freeze_epoch"], 4);
+
+    // 4. Expired bundle and permit overlay fail closed.
+    let v2_expired = base.join("reload-expired.json");
+    sign_reload("6", &past_ns, &cedar_path, &v2_expired)?;
+    assert!(
+        !srx_bin()
+            .args(["policy", "import", "--bundle"])
+            .arg(&v2_expired)
+            .arg("--roots")
+            .arg(&roots_path)
+            .arg("--state-dir")
+            .arg(&state_dir)
+            .output()?
+            .status
+            .success()
+    );
+    let load_sk =
+        |path: &std::path::Path| -> Result<ed25519_dalek::SigningKey, Box<dyn std::error::Error>> {
+            let hex = std::fs::read_to_string(path)?;
+            let hex = hex.trim();
+            let mut seed = [0u8; 32];
+            for (i, b) in seed.iter_mut().enumerate() {
+                *b = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16)?;
+            }
+            Ok(ed25519_dalek::SigningKey::from_bytes(&seed))
+        };
+    let mut permit_env: srx_proto::OrgMdmEnvelopeV2 =
+        serde_json::from_slice(&std::fs::read(&v2_ep5)?)?;
+    permit_env.policy_epoch = 6;
+    permit_env.cedar_payload = std::fs::read_to_string(&permit_path)?;
+    permit_env.signatures = vec![
+        srx_policy::sign_org_mdm_v2(&permit_env, "k1", &load_sk(&k1_seed)?),
+        srx_policy::sign_org_mdm_v2(&permit_env, "k2", &load_sk(&k2_seed)?),
+    ];
+    let v2_permit = base.join("reload-permit.json");
+    std::fs::write(&v2_permit, serde_json::to_vec(&permit_env)?)?;
+    assert!(
+        !srx_bin()
+            .args(["policy", "import", "--bundle"])
+            .arg(&v2_permit)
+            .arg("--roots")
+            .arg(&roots_path)
+            .arg("--state-dir")
+            .arg(&state_dir)
+            .output()?
+            .status
+            .success()
+    );
+    assert!(
+        !srx_bin()
+            .args(["policy", "import", "--bundle"])
+            .arg(&v2_permit)
+            .arg("--roots")
+            .arg(&roots_path)
+            .arg("--state-dir")
+            .arg(&state_dir)
+            .arg("--check-smt")
+            .output()?
+            .status
+            .success()
+    );
+
+    // 5. Symlinked org-overlays.json destination fails closed on Unix.
+    #[cfg(unix)]
+    {
+        let sym_state = base.join("sym-state");
+        std::fs::create_dir_all(&sym_state)?;
+        let target = base.join("outside.json");
+        std::fs::write(&target, "{}")?;
+        std::os::unix::fs::symlink(&target, sym_state.join("org-overlays.json"))?;
+        assert!(
+            !srx_bin()
+                .args(["policy", "import", "--bundle"])
+                .arg(&v2_ep5)
+                .arg("--roots")
+                .arg(&roots_path)
+                .arg("--state-dir")
+                .arg(&sym_state)
+                .output()?
+                .status
+                .success()
+        );
+    }
+
+    // 6. Mode B: signed OrgMdm v1 policy import (exact byte preservation + negatives).
+    let v1_path = base.join("org-mdm.json");
+    let v1_bytes = b"{\n  \"autonomy\": \"Manual\",\n  \"sandbox\": \"Tier1MicroVm\",\n  \"egress\": \"AirgapLocal\"\n}\n";
+    std::fs::write(&v1_path, v1_bytes)?;
+    let v1_sig = base.join("org-mdm.sig");
+    let s1 = srx_bin()
+        .args(["policy", "sign", "--org-mdm"])
+        .arg(&v1_path)
+        .args(["--signing-key"])
+        .arg(&k1_seed)
+        .args(["--out"])
+        .arg(&v1_sig)
+        .output()?;
+    assert!(s1.status.success());
+
+    let v1_state = base.join("v1-state");
+    let imp_v1 = srx_bin()
+        .args(["policy", "import", "--org-mdm"])
+        .arg(&v1_path)
+        .args(["--org-mdm-sig"])
+        .arg(&v1_sig)
+        .args(["--verifying-key-hex", &vk1, "--state-dir"])
+        .arg(&v1_state)
+        .arg("--json")
+        .output()?;
+    assert!(
+        imp_v1.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&imp_v1.stderr)
+    );
+    let imp_v1_json: Value = serde_json::from_slice(&imp_v1.stdout)?;
+    assert_eq!(imp_v1_json["ok"], true);
+    assert_eq!(imp_v1_json["mode"], "org-mdm-v1");
+    assert_eq!(imp_v1_json["signature_verified"], true);
+    assert_eq!(std::fs::read(v1_state.join("org-mdm.json"))?, v1_bytes);
+    assert_eq!(
+        std::fs::read(v1_state.join("org-mdm.sig"))?,
+        std::fs::read(&v1_sig)?
+    );
+
+    // Wrong verifying key fails closed.
+    assert!(
+        !srx_bin()
+            .args(["policy", "import", "--org-mdm"])
+            .arg(&v1_path)
+            .args(["--org-mdm-sig"])
+            .arg(&v1_sig)
+            .args(["--verifying-key-hex", &vk2, "--state-dir"])
+            .arg(&v1_state)
+            .output()?
+            .status
+            .success()
+    );
+    // Missing --org-mdm-sig fails closed.
+    assert!(
+        !srx_bin()
+            .args(["policy", "import", "--org-mdm"])
+            .arg(&v1_path)
+            .args(["--verifying-key-hex", &vk1, "--state-dir"])
+            .arg(&v1_state)
+            .output()?
+            .status
+            .success()
+    );
+    // Mixing --bundle and --org-mdm fails closed.
+    assert!(
+        !srx_bin()
+            .args(["policy", "import", "--bundle"])
+            .arg(&v2_ep5)
+            .args(["--roots"])
+            .arg(&roots_path)
+            .args(["--org-mdm"])
+            .arg(&v1_path)
+            .args(["--state-dir"])
+            .arg(&v1_state)
+            .output()?
+            .status
+            .success()
+    );
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}

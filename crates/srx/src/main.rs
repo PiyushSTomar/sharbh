@@ -1112,6 +1112,48 @@ enum PolicyAction {
         #[arg(long)]
         json: bool,
     },
+    /// Import a verified signed org policy bundle (OrgMdm v2 quorum or OrgMdm v1 signed policy).
+    Import {
+        /// Path to a signed OrgMdmEnvelopeV2 JSON bundle (requires --roots).
+        #[arg(long)]
+        bundle: Option<PathBuf>,
+        /// Path to pinned org-quorum-roots.json (required with --bundle).
+        #[arg(long)]
+        roots: Option<PathBuf>,
+        /// Minimum monotonic policy_epoch required for --bundle.
+        #[arg(long, default_value_t = 0)]
+        min_epoch: u64,
+        /// Run formal Cedar overlay checks (cedar-policy-symcc / optional pinned cvc5) before import.
+        #[arg(long)]
+        check_smt: bool,
+        /// Optional path to a SHA-256 pinned cvc5 binary (used with --check-smt).
+        #[arg(long)]
+        cvc5_bin: Option<PathBuf>,
+        /// Expected lowercase 64-hex SHA-256 digest of --cvc5-bin.
+        #[arg(long)]
+        cvc5_sha256: Option<String>,
+        /// Optional timeout in milliseconds for --cvc5-bin.
+        #[arg(long)]
+        cvc5_timeout_ms: Option<u64>,
+        /// Forward verified --bundle to running srxd over admin.sock (CMD_ORG_MDM_RELOAD).
+        #[arg(long)]
+        via_daemon: bool,
+        /// Path to a tighten-only OrgMdm v1 JSON policy (requires --org-mdm-sig and --verifying-key-hex).
+        #[arg(long)]
+        org_mdm: Option<PathBuf>,
+        /// Path to detached Ed25519 signature for --org-mdm (64 raw bytes or 128 hex chars).
+        #[arg(long)]
+        org_mdm_sig: Option<PathBuf>,
+        /// Pinned 64-hex Ed25519 verifying key paired with --org-mdm-sig.
+        #[arg(long)]
+        verifying_key_hex: Option<String>,
+        /// Optional Sharbh state directory for offline staging or daemon admin.sock.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -3989,6 +4031,35 @@ fn cmd_policy(action: PolicyAction, theme_ctx: &CliThemeContext) -> Result<(), S
             force,
             json,
         } => cmd_policy_keygen(out, verifying_key_out, force, json),
+        PolicyAction::Import {
+            bundle,
+            roots,
+            min_epoch,
+            check_smt,
+            cvc5_bin,
+            cvc5_sha256,
+            cvc5_timeout_ms,
+            via_daemon,
+            org_mdm,
+            org_mdm_sig,
+            verifying_key_hex,
+            state_dir,
+            json,
+        } => org::cmd_policy_import(org::PolicyImportArgs {
+            bundle,
+            roots,
+            min_epoch,
+            check_smt,
+            cvc5_bin,
+            cvc5_sha256,
+            cvc5_timeout_ms,
+            via_daemon,
+            org_mdm,
+            org_mdm_sig,
+            verifying_key_hex,
+            state_dir,
+            json,
+        }),
     }
 }
 
