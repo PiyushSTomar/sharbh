@@ -594,8 +594,20 @@ impl LlmRouter {
         req: LlmRequest,
         author_family: Option<&str>,
     ) -> Result<RouteOutcome<String>, LlmError> {
+        self.route_complete_bulk(req, author_family, false).await
+    }
+
+    /// Routes a complete response, enforcing `BillingClass::QuotaPack` bulk-wave denial when `is_bulk_wave` is true.
+    pub async fn route_complete_bulk(
+        &self,
+        req: LlmRequest,
+        author_family: Option<&str>,
+        is_bulk_wave: bool,
+    ) -> Result<RouteOutcome<String>, LlmError> {
         let cancel = CancelToken::new();
-        let outcome = self.route_inner(req, author_family, false, cancel).await?;
+        let outcome = self
+            .route_inner(req, author_family, false, cancel, is_bulk_wave)
+            .await?;
         let text = match outcome.value {
             RouteResult::Complete(t, _) => t,
             RouteResult::Stream(_, _) => {
@@ -621,7 +633,21 @@ impl LlmRouter {
         author_family: Option<&str>,
         cancel: CancelToken,
     ) -> Result<RouteOutcome<Vec<StreamChunk>>, LlmError> {
-        let outcome = self.route_inner(req, author_family, true, cancel).await?;
+        self.route_stream_bulk(req, author_family, cancel, false)
+            .await
+    }
+
+    /// Routes a stream response, enforcing `BillingClass::QuotaPack` bulk-wave denial when `is_bulk_wave` is true.
+    pub async fn route_stream_bulk(
+        &self,
+        req: LlmRequest,
+        author_family: Option<&str>,
+        cancel: CancelToken,
+        is_bulk_wave: bool,
+    ) -> Result<RouteOutcome<Vec<StreamChunk>>, LlmError> {
+        let outcome = self
+            .route_inner(req, author_family, true, cancel, is_bulk_wave)
+            .await?;
         let chunks = match outcome.value {
             RouteResult::Stream(c, _) => c,
             RouteResult::Complete(_, _) => {
@@ -646,6 +672,7 @@ impl LlmRouter {
         author_family: Option<&str>,
         is_stream: bool,
         cancel: CancelToken,
+        is_bulk_wave: bool,
     ) -> Result<RouteOutcome<RouteResult>, LlmError> {
         if cancel.is_cancelled() {
             return Err(LlmError::StreamCancelled);
@@ -712,6 +739,12 @@ impl LlmRouter {
                     BillingClass::MeteredPayg | BillingClass::ByokDirect
                 )
             {
+                continue;
+            }
+            if let Err(err) =
+                crate::check_pack_bulk_admission(candidate.billing_class, is_bulk_wave)
+            {
+                set_root_error(&mut last_root_error, err);
                 continue;
             }
             if has_dynamic_aggregator_suffix(&candidate.model_id)

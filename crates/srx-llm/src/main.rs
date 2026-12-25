@@ -2549,6 +2549,7 @@ mod serve_impl {
         };
         let started = std::time::Instant::now();
         let mut last_usage: Option<srx_llm::LlmUsage> = None;
+        let mut last_gateway_meta: Option<srx_proto::GatewayResponseMeta> = None;
         let is_local_pipe = matches!(&transport, SupervisedTransport::LocalPipe);
         let resolved_prefix_hash = req
             .prefix_hash
@@ -2677,6 +2678,7 @@ mod serve_impl {
                         }
                     }
                 }
+                last_gateway_meta = transport_client.last_gateway_meta();
             }
             SupervisedTransport::LocalPipe => {
                 let worker_req = WorkerInferReq {
@@ -2896,6 +2898,7 @@ mod serve_impl {
             kv_quant.as_deref(),
             kv_cache_bytes,
             last_usage.as_ref(),
+            last_gateway_meta.as_ref(),
             elapsed_ms,
             now_ns(),
         );
@@ -2967,12 +2970,13 @@ mod serve_impl {
         kv_quant: Option<&str>,
         kv_cache_bytes: Option<u64>,
         last_usage: Option<&srx_llm::LlmUsage>,
+        gateway_meta: Option<&srx_proto::GatewayResponseMeta>,
         elapsed_ms: u64,
         created_ns: i64,
     ) -> ComputeReceiptDto {
         let kv_slot_id = resolve_kv_slot_id(intent, retention, is_local_pipe);
         let prefix_hash_hex = hex_bytes_32(&request_digest);
-        let ext_jcs = match last_usage {
+        let mut ext_obj = match last_usage {
             Some(u) => serde_json::json!({
                 "active_device": active_device,
                 "cache_creation_input_tokens": u.cache_creation_input_tokens,
@@ -2985,8 +2989,7 @@ mod serve_impl {
                 "kv_slot_id": kv_slot_id,
                 "output_tokens": u.output_tokens,
                 "prefix_hash_hex": prefix_hash_hex,
-            })
-            .to_string(),
+            }),
             None => serde_json::json!({
                 "active_device": active_device,
                 "kv_backend": kv_backend,
@@ -2994,8 +2997,40 @@ mod serve_impl {
                 "kv_quant": kv_quant,
                 "kv_slot_id": kv_slot_id,
                 "prefix_hash_hex": prefix_hash_hex,
-            })
-            .to_string(),
+            }),
+        };
+        if let Some(gm) = gateway_meta
+            && let Some(map) = ext_obj.as_object_mut()
+        {
+            let att_sha256 = gm.route_attestation_raw.as_deref().map(|raw| {
+                let digest: [u8; 32] = Sha256::digest(raw.as_bytes()).into();
+                hex_bytes_32(&digest)
+            });
+            let limit_kind_str = gm.limit_kind.map(|w| match w {
+                srx_proto::QuotaWindowKind::Burst => "burst",
+                srx_proto::QuotaWindowKind::Rolling5h => "rolling_5h",
+                srx_proto::QuotaWindowKind::Rolling7d => "rolling_7d",
+                srx_proto::QuotaWindowKind::Rolling30d => "rolling_30d",
+            });
+            map.insert(
+                "gateway".to_owned(),
+                serde_json::json!({
+                    "cost_micros": gm.cost_micros,
+                    "limit_kind": limit_kind_str,
+                    "quota_state": gm.quota_state,
+                    "route_attestation_sha256": att_sha256,
+                    "sticky_hit": gm.sticky_hit,
+                    "upstream_provider": gm.upstream_provider,
+                    "zdr_assurance": gm.zdr_assurance,
+                }),
+            );
+        }
+        let ext_jcs = ext_obj.to_string();
+        let usage_cost = last_usage.map_or(0, |u| u.estimated_usd_micros);
+        let cost_micro_usd = if usage_cost > 0 {
+            usage_cost
+        } else {
+            gateway_meta.and_then(|g| g.cost_micros).unwrap_or(0)
         };
         ComputeReceiptDto {
             receipt_id,
@@ -3006,7 +3041,7 @@ mod serve_impl {
             input_digest: [0u8; 32],
             duration_ms: elapsed_ms,
             llm_ms: elapsed_ms,
-            cost_micro_usd: last_usage.map_or(0, |u| u.estimated_usd_micros),
+            cost_micro_usd,
             ext_jcs,
             created_ns,
         }
@@ -3312,6 +3347,7 @@ mod serve_impl {
                 Some("Q8_0"),
                 Some(4096),
                 Some(&usage),
+                None,
                 123,
                 456,
             );
@@ -3341,6 +3377,7 @@ mod serve_impl {
                 Some("Q8_0"),
                 Some(4096),
                 Some(&usage),
+                None,
                 50,
                 60,
             );
@@ -3360,6 +3397,7 @@ mod serve_impl {
                 None,
                 None,
                 None,
+                None,
                 10,
                 20,
             );
@@ -3370,6 +3408,49 @@ mod serve_impl {
             let j_remote: serde_json::Value = serde_json::from_str(&r_remote.ext_jcs)
                 .unwrap_or_else(|e| panic!("invalid ext_jcs: {e}"));
             assert!(j_remote["kv_slot_id"].is_null());
+
+            let gw_meta = srx_proto::GatewayResponseMeta {
+                upstream_provider: Some("secondary".to_owned()),
+                sticky_hit: Some(false),
+                zdr_assurance: Some(srx_proto::ZdrAssurance::ContractualDpaPinned),
+                cost_micros: Some(987),
+                quota_remaining_micros: Some(50_000),
+                quota_reset_at_secs: Some(1_700_000_000),
+                quota_state: Some(srx_proto::QuotaBackpressureState::Amber),
+                limit_kind: Some(srx_proto::QuotaWindowKind::Rolling5h),
+                route_attestation_raw: Some("raw_b64_attestation_secret".to_owned()),
+            };
+            let r_gw = build_compute_receipt(
+                [7u8; 16],
+                [8u8; 16],
+                digest,
+                ModelIntent::Standard,
+                CacheRetention::Default,
+                false,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(&gw_meta),
+                20,
+                30,
+            );
+            assert_eq!(r_gw.cost_micro_usd, 987);
+            assert!(!r_gw.ext_jcs.contains("raw_b64_attestation_secret"));
+            let j_gw: serde_json::Value = serde_json::from_str(&r_gw.ext_jcs)
+                .unwrap_or_else(|e| panic!("invalid gw ext_jcs: {e}"));
+            assert_eq!(j_gw["gateway"]["upstream_provider"], "secondary");
+            assert_eq!(j_gw["gateway"]["sticky_hit"], false);
+            assert_eq!(j_gw["gateway"]["quota_state"], "amber");
+            assert_eq!(j_gw["gateway"]["limit_kind"], "rolling_5h");
+            assert_eq!(j_gw["gateway"]["cost_micros"], 987);
+            assert_eq!(
+                j_gw["gateway"]["route_attestation_sha256"]
+                    .as_str()
+                    .map(str::len),
+                Some(64)
+            );
         }
 
         #[test]

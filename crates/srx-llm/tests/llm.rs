@@ -3372,3 +3372,182 @@ async fn router_demotes_red_gateway_candidate_behind_healthy_fallback() {
     assert_eq!(out.provider, "openai");
     assert_eq!(out.attempts, 1);
 }
+
+#[tokio::test]
+async fn hyper_client_stream_done_sse_applies_gateway_cost_sticky_miss_and_backpressure() {
+    use srx_llm::QuotaWindowKind;
+    use srx_proto::QuotaBackpressureState;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind sse mock: {e}"));
+    let addr = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("local_addr: {e}"));
+    let server = tokio::spawn(async move {
+        let Ok((mut s, _)) = listener.accept().await else {
+            return;
+        };
+        let mut buf = [0u8; 4096];
+        let _ = s.read(&mut buf).await;
+        let sse_body = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n",
+            "data: [DONE]\n\n"
+        );
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nx-srx-upstream-provider: fallback-b\r\nx-srx-sticky-hit: false\r\nx-srx-cost-micros: 2468\r\nx-srx-quota-state: amber\r\nx-srx-limit-kind: rolling_5h\r\nConnection: close\r\n\r\n{sse_body}",
+            sse_body.len()
+        );
+        let _ = s.write_all(resp.as_bytes()).await;
+    });
+
+    let bp = Arc::new(srx_llm::AmberBackpressureController::new());
+    let client = HyperLocalClient::new(
+        format!("http://{addr}"),
+        EngineKind::Proxy,
+        None,
+        None,
+        Some("srx_gw_sse_tok".to_owned()),
+        0,
+    )
+    .unwrap_or_else(|e| panic!("client: {e}"))
+    .with_backpressure(Arc::clone(&bp), "gateway");
+
+    let mut req = make_req(
+        30,
+        1,
+        1,
+        ModelIntent::Standard,
+        CacheRetention::Default,
+        GrammarConstraint::None,
+    );
+    req.upstream_host = Some("api.sharbh.dev".to_owned());
+    req.declassification_receipt_b64 = Some("cmVjZWlwdA==".to_owned());
+    let mut rx = client
+        .stream(
+            &AccountHandle("acct-sse".to_owned()),
+            req,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("stream open: {e}"));
+
+    let mut text = String::new();
+    let mut done_usage = None;
+    while let Some(item) = rx.recv().await {
+        let chunk = item.unwrap_or_else(|e| panic!("chunk err: {e}"));
+        text.push_str(&chunk.text_delta);
+        if chunk.done {
+            done_usage = chunk.usage;
+            break;
+        }
+    }
+    assert_eq!(text, "hello");
+    let usage = done_usage.unwrap_or_else(|| panic!("expected usage on [DONE]"));
+    assert_eq!(usage.estimated_usd_micros, 2468);
+    assert_eq!(
+        usage.cache_miss_reason,
+        Some(CacheMissReason::UpstreamHostChanged)
+    );
+    let meta = client
+        .last_gateway_meta()
+        .unwrap_or_else(|| panic!("expected gateway meta"));
+    assert_eq!(meta.upstream_provider.as_deref(), Some("fallback-b"));
+    assert_eq!(meta.sticky_hit, Some(false));
+    assert_eq!(meta.cost_micros, Some(2468));
+    assert_eq!(meta.quota_state, Some(QuotaBackpressureState::Amber));
+    assert_eq!(meta.limit_kind, Some(QuotaWindowKind::Rolling5h));
+    assert_eq!(bp.state_of("gateway"), QuotaBackpressureState::Amber);
+    let _ = server.await;
+}
+
+#[tokio::test]
+async fn router_bulk_wave_skips_quota_pack_to_local_or_metered_and_denies_pack_only() {
+    use srx_llm::BillingClass;
+
+    // Case A: bulk wave skips QuotaPack and runs on local fallback on attempt 1.
+    let refresher = Arc::new(CountingRefresher {
+        calls: AtomicU64::new(0),
+    });
+    let pool = Arc::new(StickyCredentialPool::new(refresher.clone()));
+    pool.add_account("gateway", AccountHandle("gw-pack".to_owned()), 1)
+        .await;
+    pool.add_account("ollama", AccountHandle("local-1".to_owned()), 1)
+        .await;
+    let ladder_fallback = FallbackLadder::default_ladder().with_candidates(
+        ModelIntent::Standard,
+        vec![
+            RouteCandidate::new("gateway", "m-gw", "gw", false)
+                .with_billing_class(BillingClass::QuotaPack),
+            RouteCandidate::new("ollama", "qwen2.5-coder:7b", "qwen", true),
+        ],
+    );
+    let router_fallback = LlmRouter::new(
+        Arc::new(StaticModelCatalog::new()),
+        pool,
+        Arc::new(MockTransport { provider: "cloud" }),
+        Arc::new(QuotaTracker::default()),
+        ladder_fallback,
+        EgressTier::InternetRelay,
+    )
+    .with_local_transport(Arc::new(MockTransport { provider: "local" }));
+    let out = router_fallback
+        .route_complete_bulk(
+            make_req(
+                31,
+                1,
+                1,
+                ModelIntent::Standard,
+                CacheRetention::Default,
+                GrammarConstraint::None,
+            ),
+            None,
+            true,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("bulk fallback: {e}"));
+    assert_eq!(out.provider, "ollama");
+    assert_eq!(out.value, "from-local");
+    assert_eq!(out.attempts, 1);
+
+    // Case B: pack-only ladder denies bulk wave with 403 PermissionDenied.
+    let pool_pack = Arc::new(StickyCredentialPool::new(refresher));
+    pool_pack
+        .add_account("gateway", AccountHandle("gw-pack-only".to_owned()), 1)
+        .await;
+    let ladder_pack_only = FallbackLadder::default_ladder().with_candidates(
+        ModelIntent::Standard,
+        vec![
+            RouteCandidate::new("gateway", "m-gw", "gw", false)
+                .with_billing_class(BillingClass::QuotaPack),
+        ],
+    );
+    let router_pack_only = LlmRouter::new(
+        Arc::new(StaticModelCatalog::new()),
+        pool_pack,
+        Arc::new(MockTransport { provider: "cloud" }),
+        Arc::new(QuotaTracker::default()),
+        ladder_pack_only,
+        EgressTier::InternetRelay,
+    );
+    let err = match router_pack_only
+        .route_complete_bulk(
+            make_req(
+                32,
+                1,
+                1,
+                ModelIntent::Standard,
+                CacheRetention::Default,
+                GrammarConstraint::None,
+            ),
+            None,
+            true,
+        )
+        .await
+    {
+        Err(e) => e,
+        Ok(_) => panic!("expected 403 PermissionDenied for pack-only bulk wave"),
+    };
+    assert!(matches!(err, LlmError::PermissionDenied { status: 403 }));
+}

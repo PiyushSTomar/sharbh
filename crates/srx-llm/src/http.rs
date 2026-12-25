@@ -977,6 +977,7 @@ impl LlmTransport for HyperLocalClient {
                         &mut seq,
                         &mut last_usage,
                         &mut sent_done,
+                        &stream_gw_meta,
                         &tx,
                     )
                     .await
@@ -1013,6 +1014,7 @@ impl LlmTransport for HyperLocalClient {
                         &mut seq,
                         &mut last_usage,
                         &mut sent_done,
+                        &stream_gw_meta,
                         &tx,
                     )
                     .await
@@ -1022,15 +1024,13 @@ impl LlmTransport for HyperLocalClient {
             }
 
             if !sent_done {
-                if let Some(ref mut u) = last_usage {
-                    Self::apply_gateway_usage_meta(u, &stream_gw_meta);
-                }
+                let final_usage = finalize_gateway_usage(last_usage, &stream_gw_meta);
                 let _ = tx
                     .send(Ok(StreamChunk {
                         seq,
                         text_delta: String::new(),
                         done: true,
-                        usage: last_usage,
+                        usage: final_usage,
                     }))
                     .await;
             }
@@ -1112,6 +1112,26 @@ const fn zero_usage() -> LlmUsage {
     }
 }
 
+fn finalize_gateway_usage(
+    usage: Option<LlmUsage>,
+    meta: &srx_proto::GatewayResponseMeta,
+) -> Option<LlmUsage> {
+    let has_usage_meta = meta.cost_micros.is_some_and(|c| c > 0) || meta.sticky_hit == Some(false);
+    match usage {
+        Some(mut u) => {
+            HyperLocalClient::apply_gateway_usage_meta(&mut u, meta);
+            Some(u)
+        }
+        None if has_usage_meta => {
+            let mut u = zero_usage();
+            HyperLocalClient::apply_gateway_usage_meta(&mut u, meta);
+            Some(u)
+        }
+        None => None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn process_stream_line(
     trimmed: &str,
     dialect: StreamDialect,
@@ -1119,6 +1139,7 @@ async fn process_stream_line(
     seq: &mut u64,
     last_usage: &mut Option<LlmUsage>,
     sent_done: &mut bool,
+    gw_meta: &srx_proto::GatewayResponseMeta,
     tx: &mpsc::Sender<Result<StreamChunk, LlmError>>,
 ) -> bool {
     if dialect == StreamDialect::Ollama {
@@ -1131,7 +1152,9 @@ async fn process_stream_line(
             .unwrap_or("")
             .to_owned();
         let done = val.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
-        let usage = done.then(|| parse_ollama_usage(&val));
+        let usage = done
+            .then(|| finalize_gateway_usage(Some(parse_ollama_usage(&val)), gw_meta))
+            .flatten();
         if done {
             *sent_done = true;
         }
@@ -1186,12 +1209,13 @@ async fn process_stream_line(
             }
             if delta.done {
                 if !*sent_done {
+                    let final_usage = finalize_gateway_usage(last_usage.take(), gw_meta);
                     let _ = tx
                         .send(Ok(StreamChunk {
                             seq: *seq,
                             text_delta: delta.text_delta,
                             done: true,
-                            usage: last_usage.take(),
+                            usage: final_usage,
                         }))
                         .await;
                     *sent_done = true;
@@ -1221,12 +1245,13 @@ async fn process_stream_line(
         let payload = payload_str.trim();
         if payload == "[DONE]" {
             if !*sent_done {
+                let final_usage = finalize_gateway_usage(last_usage.take(), gw_meta);
                 let _ = tx
                     .send(Ok(StreamChunk {
                         seq: *seq,
                         text_delta: String::new(),
                         done: true,
-                        usage: last_usage.take(),
+                        usage: final_usage,
                     }))
                     .await;
                 *sent_done = true;
