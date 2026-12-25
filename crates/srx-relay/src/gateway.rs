@@ -13,16 +13,15 @@ use srx_proto::{
     CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE, CMD_CHAT_SESSION_UPDATE,
     CMD_CUSTOMIZATION_LIST, CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST, CMD_DIFF_COMMENT_RESOLVE,
     CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST,
-    CMD_ID_DEVICE_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY,
-    CMD_ID_RECOVERY_EXPORT, CMD_ID_RECOVERY_ROTATE, CMD_ID_STATUS, CMD_ID_UNLINK,
-    CMD_ID_VAULT_PURGE_CHUNK, CMD_ID_VAULT_SYNC, CMD_IDE_IMPORT_VSCODE, CMD_IDE_STATE,
-    CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE,
-    CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST,
-    CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE, CMD_PAIR_APPROVE,
-    CMD_PAIR_CREATE,
-    CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH,
-    CMD_PUSH_CLEAR, CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE,
-    CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
+    CMD_ID_DEVICE_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY, CMD_ID_RECOVERY_EXPORT,
+    CMD_ID_RECOVERY_ROTATE, CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK,
+    CMD_ID_VAULT_SYNC, CMD_IDE_IMPORT_VSCODE, CMD_IDE_STATE, CMD_INDEX_STATUS, CMD_LEARN_APPLY,
+    CMD_LEARN_DRAFT, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
+    CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
+    CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE,
+    CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_PUSH_CLEAR,
+    CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
+    CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
     CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
     CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
     CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
@@ -69,7 +68,10 @@ const MAX_MEDIA_CHUNK_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_PATCH_BODY_BYTES: usize = 256 * 1024;
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
 const UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))))]
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))
+))]
 const UNIX_O_NOFOLLOW: i32 = 0o400000;
 const MAX_IDENTITY_BODY_BYTES: usize = 64 * 1024;
 const MAX_MAILBOX_HTTP_BODY_BYTES: usize = 160 * 1024;
@@ -797,6 +799,11 @@ async fn handle_client(
         let err = serde_json::json!({ "error": "kiosk token is read-only" });
         return write_json(&mut stream, 403, "Forbidden", &err, origin.as_deref()).await;
     }
+    if principal == AuthPrincipal::ReadOnlyKiosk && is_kiosk_forbidden_get(&req.path) {
+        let err =
+            serde_json::json!({ "error": "kiosk token cannot export identity recovery material" });
+        return write_json(&mut stream, 403, "Forbidden", &err, origin.as_deref()).await;
+    }
 
     if req.method == "POST"
         && req.path == "/api/v1/auth/pool/action"
@@ -814,7 +821,8 @@ async fn handle_client(
     }
 
     if req.method == "POST" && req.path == "/api/v1/worktrees/apply-patch" {
-        return handle_apply_patch_request(&mut stream, &config, &req.body, origin.as_deref()).await;
+        return handle_apply_patch_request(&mut stream, &config, &req.body, origin.as_deref())
+            .await;
     }
 
     if req.method == "GET" && req.path == "/api/v1/plan/graph" {
@@ -1107,13 +1115,11 @@ async fn handle_client(
                 .map(|d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
                 .unwrap_or(0);
             let paired_ok = pairs.iter().any(|p| {
-                let surf = p.surface.to_ascii_lowercase();
                 p.id == signed_req.device_id
                     && !p.revoked
                     && p.approved
                     && p.expires_ns >= now_ns
-                    && surf != "tv"
-                    && surf != "tv_kiosk"
+                    && !is_kiosk_surface(&p.surface)
             });
             if !paired_ok {
                 let err = serde_json::json!({ "error": "device is not an active non-kiosk paired device" });
@@ -1259,6 +1265,58 @@ fn extract_mermaid_fence(markdown: &str) -> String {
         lines.push(line);
     }
     lines.join("\n")
+}
+
+fn is_kiosk_surface(raw: &str) -> bool {
+    let lower = raw.trim().to_ascii_lowercase();
+    lower.contains("kiosk") || lower == "tv" || lower.starts_with("tv_") || lower.starts_with("tv-")
+}
+
+fn is_kiosk_forbidden_get(path: &str) -> bool {
+    path == "/api/v1/identity/recovery/export" || path.starts_with("/api/v1/identity/recovery/")
+}
+
+fn has_unsafe_gateway_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+fn is_clean_gateway_param(raw: &str, max_len: usize, allow_empty: bool) -> bool {
+    (allow_empty || !raw.is_empty())
+        && raw.len() <= max_len
+        && !raw.chars().any(has_unsafe_gateway_char)
+}
+
+fn is_clean_gateway_rel_path(raw: &str, allow_empty: bool) -> bool {
+    if !is_clean_gateway_param(raw, 1024, allow_empty)
+        || raw.starts_with('/')
+        || raw.contains('\\')
+        || raw.contains('%')
+    {
+        return false;
+    }
+    if raw.is_empty() {
+        return allow_empty;
+    }
+    raw.split('/').all(|seg| seg != ".." && seg != ".")
+}
+
+fn is_clean_git_ref_param(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 128
+        && !raw.starts_with('-')
+        && !raw
+            .chars()
+            .any(|c| c.is_whitespace() || has_unsafe_gateway_char(c))
+        && !raw.contains("..")
 }
 
 fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
@@ -1516,12 +1574,24 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("GET", "/api/v1/files/list") => {
             let worktree_id = req.query.get("worktree_id").cloned().unwrap_or_default();
             let rel_dir = req.query.get("rel_dir").cloned().unwrap_or_default();
+            if !is_clean_gateway_param(&worktree_id, 128, true)
+                || !is_clean_gateway_rel_path(&rel_dir, true)
+            {
+                return None;
+            }
             let limit = req
                 .query
                 .get("limit")
                 .and_then(|s| s.parse::<u16>().ok())
-                .unwrap_or(100);
+                .unwrap_or(100)
+                .clamp(1, 500);
             let cursor = req.query.get("cursor").cloned();
+            if cursor
+                .as_deref()
+                .is_some_and(|c| !is_clean_gateway_param(c, 256, false))
+            {
+                return None;
+            }
             let bytes = serde_json::to_vec(&WorkspaceFileListReq {
                 worktree_id,
                 rel_dir,
@@ -1534,6 +1604,11 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("GET", "/api/v1/files/read") => {
             let rel_path = req.query.get("rel_path")?.clone();
             let worktree_id = req.query.get("worktree_id").cloned().unwrap_or_default();
+            if !is_clean_gateway_rel_path(&rel_path, false)
+                || !is_clean_gateway_param(&worktree_id, 128, true)
+            {
+                return None;
+            }
             let offset = req
                 .query
                 .get("offset")
@@ -1543,7 +1618,8 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
                 .query
                 .get("max_bytes")
                 .and_then(|s| s.parse::<u32>().ok())
-                .unwrap_or(65_536);
+                .unwrap_or(65_536)
+                .clamp(1, 1_048_576);
             let bytes = serde_json::to_vec(&WorkspaceFileReadReq {
                 worktree_id,
                 rel_path,
@@ -1556,6 +1632,13 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("GET", "/api/v1/diff/summary") => {
             let worktree_id = req.query.get("worktree_id").cloned().unwrap_or_default();
             let base_ref = req.query.get("base_ref").cloned();
+            if !is_clean_gateway_param(&worktree_id, 128, true)
+                || base_ref
+                    .as_deref()
+                    .is_some_and(|r| !is_clean_git_ref_param(r))
+            {
+                return None;
+            }
             let bytes = serde_json::to_vec(&WorktreeDiffSummaryReq {
                 worktree_id,
                 base_ref,
@@ -1567,6 +1650,14 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
             let rel_path = req.query.get("rel_path")?.clone();
             let worktree_id = req.query.get("worktree_id").cloned().unwrap_or_default();
             let base_ref = req.query.get("base_ref").cloned();
+            if !is_clean_gateway_rel_path(&rel_path, false)
+                || !is_clean_gateway_param(&worktree_id, 128, true)
+                || base_ref
+                    .as_deref()
+                    .is_some_and(|r| !is_clean_git_ref_param(r))
+            {
+                return None;
+            }
             let bytes = serde_json::to_vec(&WorktreeDiffFileReq {
                 worktree_id,
                 rel_path,
@@ -1578,6 +1669,11 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("GET", "/api/v1/media/stat") => {
             let rel_path = req.query.get("rel_path")?.clone();
             let worktree_id = req.query.get("worktree_id").cloned().unwrap_or_default();
+            if !is_clean_gateway_rel_path(&rel_path, false)
+                || !is_clean_gateway_param(&worktree_id, 128, true)
+            {
+                return None;
+            }
             let bytes = serde_json::to_vec(&MediaStatRangeReq {
                 worktree_id,
                 rel_path,
@@ -1594,7 +1690,8 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
                 .query
                 .get("limit")
                 .and_then(|s| s.parse::<u16>().ok())
-                .unwrap_or(64);
+                .unwrap_or(64)
+                .clamp(1, 512);
             let bytes = serde_json::to_vec(&BgTasksSummaryReq {
                 include_completed,
                 limit,
@@ -1674,8 +1771,7 @@ async fn authorize_token(config: &GatewayConfig, presented: &str) -> Option<Auth
         let active = !p.revoked && p.approved && p.expires_ns >= now_ns;
         if active && eq {
             matched = true;
-            let surf = p.surface.to_ascii_lowercase();
-            is_kiosk |= surf == "tv" || surf == "tv_kiosk";
+            is_kiosk |= is_kiosk_surface(&p.surface);
         }
     }
     if !matched {
@@ -1964,7 +2060,8 @@ async fn handle_sse(
 
     let (mut last_quota_revision, initial_quota_json) =
         fetch_quota_summary(&config.state_dir).await;
-    let mut last_snapshot = build_snapshot(&config.state_dir, &swarm_ring, initial_quota_json.as_ref()).await;
+    let mut last_snapshot =
+        build_snapshot(&config.state_dir, &swarm_ring, initial_quota_json.as_ref()).await;
     let first = format!("event: snapshot\ndata: {last_snapshot}\n\n");
     write_all_timeout(&mut stream, first.as_bytes()).await?;
 
@@ -2612,24 +2709,23 @@ fn resolve_confined_existing_path(
     root: &Path,
     segments: &[String],
 ) -> Result<(PathBuf, std::fs::Metadata), (u16, &'static str, &'static str)> {
-    let canonical_root = std::fs::canonicalize(root)
-        .map_err(|_| (404, "Not Found", "worktree root unavailable"))?;
+    let canonical_root =
+        std::fs::canonicalize(root).map_err(|_| (404, "Not Found", "worktree root unavailable"))?;
     let mut cur = canonical_root.clone();
     for seg in segments {
         cur.push(seg);
-        let meta = std::fs::symlink_metadata(&cur)
-            .map_err(|_| (404, "Not Found", "path not found"))?;
+        let meta =
+            std::fs::symlink_metadata(&cur).map_err(|_| (404, "Not Found", "path not found"))?;
         if meta.file_type().is_symlink() {
             return Err((403, "Forbidden", "symlink traversal refused"));
         }
     }
-    let meta = std::fs::symlink_metadata(&cur)
-        .map_err(|_| (404, "Not Found", "path not found"))?;
+    let meta = std::fs::symlink_metadata(&cur).map_err(|_| (404, "Not Found", "path not found"))?;
     if meta.file_type().is_symlink() {
         return Err((403, "Forbidden", "symlink traversal refused"));
     }
-    let canonical_target = std::fs::canonicalize(&cur)
-        .map_err(|_| (404, "Not Found", "path unavailable"))?;
+    let canonical_target =
+        std::fs::canonicalize(&cur).map_err(|_| (404, "Not Found", "path unavailable"))?;
     if !canonical_target.starts_with(&canonical_root) {
         return Err((403, "Forbidden", "path escaped worktree root"));
     }
@@ -2813,8 +2909,13 @@ async fn resolve_worktree_root(
     let bytes = daemon_rpc(state_dir.to_path_buf(), CMD_WORKTREE_LIST, Vec::new())
         .await
         .map_err(|e| (502, "Bad Gateway", sanitize_gateway_error(&e.to_string())))?;
-    let worktrees: Vec<WorktreeRecord> = serde_json::from_slice(&bytes)
-        .map_err(|_| (502, "Bad Gateway", "invalid worktree list payload".to_owned()))?;
+    let worktrees: Vec<WorktreeRecord> = serde_json::from_slice(&bytes).map_err(|_| {
+        (
+            502,
+            "Bad Gateway",
+            "invalid worktree list payload".to_owned(),
+        )
+    })?;
     let chosen = match hint {
         Some(h) if !h.is_empty() => worktrees
             .into_iter()
@@ -3095,41 +3196,42 @@ async fn handle_apply_patch_request(
             return write_json(stream, 404, "Not Found", &err, origin).await;
         }
     };
-    let run_result = tokio::task::spawn_blocking(move || -> Result<Result<bool, String>, String> {
-        use std::io::Write;
-        let run_git = |check_only: bool| -> Result<std::process::Output, String> {
-            let mut cmd = std::process::Command::new("git");
-            cmd.arg("-C").arg(&canonical_root).arg("apply");
-            if check_only {
-                cmd.arg("--check");
+    let run_result =
+        tokio::task::spawn_blocking(move || -> Result<Result<bool, String>, String> {
+            use std::io::Write;
+            let run_git = |check_only: bool| -> Result<std::process::Output, String> {
+                let mut cmd = std::process::Command::new("git");
+                cmd.arg("-C").arg(&canonical_root).arg("apply");
+                if check_only {
+                    cmd.arg("--check");
+                }
+                cmd.arg("-")
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped());
+                let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(req.patch.as_bytes());
+                }
+                child.wait_with_output().map_err(|e| e.to_string())
+            };
+            let check_out = run_git(true)?;
+            if !check_out.status.success() {
+                return Ok(Err(String::from_utf8_lossy(&check_out.stderr)
+                    .trim()
+                    .to_owned()));
             }
-            cmd.arg("-")
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped());
-            let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(req.patch.as_bytes());
+            if !req.check_only {
+                let apply_out = run_git(false)?;
+                if !apply_out.status.success() {
+                    return Ok(Err(String::from_utf8_lossy(&apply_out.stderr)
+                        .trim()
+                        .to_owned()));
+                }
             }
-            child.wait_with_output().map_err(|e| e.to_string())
-        };
-        let check_out = run_git(true)?;
-        if !check_out.status.success() {
-            return Ok(Err(
-                String::from_utf8_lossy(&check_out.stderr).trim().to_owned(),
-            ));
-        }
-        if !req.check_only {
-            let apply_out = run_git(false)?;
-            if !apply_out.status.success() {
-                return Ok(Err(
-                    String::from_utf8_lossy(&apply_out.stderr).trim().to_owned(),
-                ));
-            }
-        }
-        Ok(Ok(!req.check_only))
-    })
-    .await;
+            Ok(Ok(!req.check_only))
+        })
+        .await;
     match run_result {
         Ok(Ok(Ok(applied))) => {
             let resp = serde_json::json!({
@@ -3670,7 +3772,11 @@ mod opencode_tests {
         let cases = [
             ("GET", "/api/v1/quota/summary", rpc_kind::CMD_QUOTA_SUMMARY),
             ("GET", "/api/v1/auth/pool", rpc_kind::CMD_POOL_STATUS),
-            ("POST", "/api/v1/auth/pool/action", rpc_kind::CMD_POOL_ACTION),
+            (
+                "POST",
+                "/api/v1/auth/pool/action",
+                rpc_kind::CMD_POOL_ACTION,
+            ),
         ];
         for (method, path, expected_cmd) in cases {
             let mapped = route_rest(&make_req(method, path, Vec::new()));
@@ -3744,7 +3850,8 @@ mod opencode_tests {
     }
 
     #[tokio::test]
-    async fn readonly_kiosk_receives_403_on_pool_action_and_apply_patch() -> Result<(), RelayError> {
+    async fn readonly_kiosk_receives_403_on_pool_action_and_apply_patch() -> Result<(), RelayError>
+    {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .map_err(|e| RelayError::Io(e.to_string()))?;
@@ -3803,5 +3910,71 @@ mod opencode_tests {
         shutdown.notify_waiters();
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn kiosk_policy_and_shell_drawer_query_guards() {
+        for surf in [
+            "tv",
+            "tv_kiosk",
+            "TvKiosk",
+            "read_only_kiosk",
+            "kiosk",
+            "tv-wall",
+        ] {
+            assert!(is_kiosk_surface(surf), "expected kiosk match for {surf}");
+        }
+        for surf in ["ios", "desktop", "cli"] {
+            assert!(!is_kiosk_surface(surf), "unexpected kiosk match for {surf}");
+        }
+        assert!(is_kiosk_forbidden_get("/api/v1/identity/recovery/export"));
+        assert!(!is_kiosk_forbidden_get("/api/v1/status"));
+
+        for bad in [
+            "../etc/passwd",
+            "%2e%2e/x",
+            "src/\u{202E}lib.rs",
+            "src/a\nb.rs",
+        ] {
+            let mut r = make_req("GET", "/api/v1/files/read", Vec::new());
+            r.query.insert("rel_path".to_owned(), bad.to_owned());
+            assert!(route_rest(&r).is_none(), "expected rejection for {bad:?}");
+        }
+
+        let mut bad_ref = make_req("GET", "/api/v1/diff/summary", Vec::new());
+        bad_ref
+            .query
+            .insert("base_ref".to_owned(), "--upload-pack=sh".to_owned());
+        assert!(route_rest(&bad_ref).is_none());
+
+        let mut list_req = make_req("GET", "/api/v1/files/list", Vec::new());
+        list_req
+            .query
+            .insert("limit".to_owned(), "65535".to_owned());
+        let (_, list_body) = route_rest(&list_req).unwrap_or_else(|| panic!("expected route"));
+        let list_val: serde_json::Value =
+            serde_json::from_slice(&list_body).unwrap_or_else(|e| panic!("json: {e}"));
+        assert_eq!(list_val["limit"], 500);
+
+        let mut read_req = make_req("GET", "/api/v1/files/read", Vec::new());
+        read_req
+            .query
+            .insert("rel_path".to_owned(), "src/lib.rs".to_owned());
+        read_req
+            .query
+            .insert("max_bytes".to_owned(), "99999999".to_owned());
+        let (_, read_body) = route_rest(&read_req).unwrap_or_else(|| panic!("expected route"));
+        let read_val: serde_json::Value =
+            serde_json::from_slice(&read_body).unwrap_or_else(|e| panic!("json: {e}"));
+        assert_eq!(read_val["max_bytes"], 1_048_576);
+
+        let mut tasks_req = make_req("GET", "/api/v1/tasks/summary", Vec::new());
+        tasks_req
+            .query
+            .insert("limit".to_owned(), "65535".to_owned());
+        let (_, tasks_body) = route_rest(&tasks_req).unwrap_or_else(|| panic!("expected route"));
+        let tasks_val: serde_json::Value =
+            serde_json::from_slice(&tasks_body).unwrap_or_else(|e| panic!("json: {e}"));
+        assert_eq!(tasks_val["limit"], 512);
     }
 }
