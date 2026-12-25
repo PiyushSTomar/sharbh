@@ -914,6 +914,12 @@ impl LlmTransport for HyperLocalClient {
         req: LlmRequest,
     ) -> Result<(String, LlmUsage), LlmError> {
         reject_control_chars(&account.0, "account")?;
+        if let Some(ref verifier) = self.attestation_verifier
+            && let Err(err) = verifier.ensure_preflight_ready()
+        {
+            self.clear_verified_attestation();
+            return Err(err);
+        }
         let (host_ov, receipt_hdr) = self.proxy_headers(&req)?;
         let req_path = self.resolved_request_path(&req, false)?;
         let req_proto = self.effective_wire_protocol(&req);
@@ -1002,6 +1008,12 @@ impl LlmTransport for HyperLocalClient {
         reject_control_chars(&account.0, "account")?;
         if cancel.is_cancelled() {
             return Err(LlmError::StreamCancelled);
+        }
+        if let Some(ref verifier) = self.attestation_verifier
+            && let Err(err) = verifier.ensure_preflight_ready()
+        {
+            self.clear_verified_attestation();
+            return Err(err);
         }
         let (host_ov, receipt_hdr) = self.proxy_headers(&req)?;
         let req_path = self.resolved_request_path(&req, true)?;

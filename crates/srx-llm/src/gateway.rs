@@ -178,6 +178,44 @@ impl GatewayAttestationVerifier {
         Self::default()
     }
 
+    /// Constructs a verifier directly from pinned and revoked key maps.
+    pub fn from_maps(
+        trusted_keys: BTreeMap<String, String>,
+        revoked_keys: BTreeSet<String>,
+        require_attestation: bool,
+    ) -> Self {
+        Self {
+            trusted_keys,
+            revoked_keys,
+            require_attestation,
+        }
+    }
+
+    /// Counts pinned keys that are not revoked.
+    pub fn active_key_count(&self) -> usize {
+        self.trusted_keys
+            .keys()
+            .filter(|k| !self.revoked_keys.contains(*k))
+            .count()
+    }
+
+    /// Returns `true` when at least one non-revoked trusted key is configured.
+    pub fn has_active_keys(&self) -> bool {
+        self.active_key_count() > 0
+    }
+
+    /// Rejects outbound calls before network I/O when attestation is required with no active keys.
+    pub fn ensure_preflight_ready(&self) -> Result<(), LlmError> {
+        if self.require_attestation && !self.has_active_keys() {
+            return Err(LlmError::RouteAttestationInvalid {
+                detail:
+                    "no active trusted gateway keys available (all pinned keys missing or revoked)"
+                        .to_owned(),
+            });
+        }
+        Ok(())
+    }
+
     /// Adds a pinned lowercase 64-character hex Ed25519 public key for `key_id`.
     pub fn with_trusted_key(
         mut self,

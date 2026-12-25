@@ -4314,3 +4314,113 @@ fn wave4w_multimodal_attachments_preserve_array_blocks_and_validate_strictly() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn hyper_client_fails_closed_preflight_when_all_pinned_gateway_keys_are_revoked() {
+    use srx_llm::GatewayAttestationVerifier;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind listener: {e}"));
+    let addr = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("local_addr: {e}"));
+    let accepted = Arc::new(AtomicU64::new(0));
+    let accepted_bg = Arc::clone(&accepted);
+    let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let srv = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = &mut stop_rx => break,
+                res = listener.accept() => {
+                    if res.is_ok() {
+                        accepted_bg.fetch_add(1, Ordering::SeqCst);
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let mut trusted = BTreeMap::new();
+    trusted.insert(
+        "gw-1".to_owned(),
+        "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737".to_owned(),
+    );
+    let mut revoked = BTreeSet::new();
+    revoked.insert("gw-1".to_owned());
+    let verifier = GatewayAttestationVerifier::from_maps(trusted, revoked, true);
+    assert_eq!(verifier.active_key_count(), 0);
+    assert!(!verifier.has_active_keys());
+
+    let client = HyperLocalClient::new(
+        format!("http://{addr}"),
+        EngineKind::Proxy,
+        None,
+        None,
+        Some("srx_gw_test_tok".to_owned()),
+        0,
+    )
+    .unwrap_or_else(|e| panic!("client: {e}"))
+    .with_attestation_verifier(verifier);
+
+    let mut req = make_req(
+        61,
+        1,
+        1,
+        ModelIntent::Standard,
+        CacheRetention::Default,
+        GrammarConstraint::None,
+    );
+    req.upstream_host = Some("api.sharbh.dev".to_owned());
+    req.declassification_receipt_b64 = Some("cmVjZWlwdA==".to_owned());
+    let acct = AccountHandle("acct-preflight".to_owned());
+
+    let err_complete = match client.complete(&acct, req.clone()).await {
+        Err(e) => e,
+        Ok(_) => panic!("expected pre-flight RouteAttestationInvalid on complete"),
+    };
+    assert!(matches!(
+        err_complete,
+        LlmError::RouteAttestationInvalid { .. }
+    ));
+
+    let err_stream = match client.stream(&acct, req.clone(), CancelToken::new()).await {
+        Err(e) => e,
+        Ok(_) => panic!("expected pre-flight RouteAttestationInvalid on stream"),
+    };
+    assert!(matches!(
+        err_stream,
+        LlmError::RouteAttestationInvalid { .. }
+    ));
+
+    // Empty trusted keys with require_attestation=true also fails closed before network I/O.
+    let empty_client = HyperLocalClient::new(
+        format!("http://{addr}"),
+        EngineKind::Proxy,
+        None,
+        None,
+        Some("srx_gw_test_tok".to_owned()),
+        0,
+    )
+    .unwrap_or_else(|e| panic!("empty client: {e}"))
+    .with_attestation_verifier(GatewayAttestationVerifier::new().with_required(true));
+    let err_empty = match empty_client.complete(&acct, req).await {
+        Err(e) => e,
+        Ok(_) => panic!("expected pre-flight RouteAttestationInvalid on empty keys"),
+    };
+    assert!(matches!(
+        err_empty,
+        LlmError::RouteAttestationInvalid { .. }
+    ));
+
+    let _ = stop_tx.send(());
+    let _ = srv.await;
+    assert_eq!(
+        accepted.load(Ordering::SeqCst),
+        0,
+        "zero network connections must occur on pre-flight revocation rejection"
+    );
+}
