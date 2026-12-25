@@ -6,9 +6,12 @@
 use srx_llm::{
     AccountHandle, BlobDigest, CacheRetention, CancelToken, EngineKind, FallbackLadder,
     GrammarConstraint, HyperLocalClient, LlmRequest, LlmTransport, LocalEndpointProbe,
-    ModelCatalog, ModelIntent, StaticModelCatalog,
+    ModelCatalog, ModelIntent, OverrideModelCatalog, StaticModelCatalog,
 };
-use srx_proto::{ContentDigest, EgressTier, IdempotencyKey, LlmStatusResponse, SessionId};
+use srx_policy::{OrgQuorumTrustRoot, validate_org_quorum_trust_root, verify_pricing_rate_card_v1};
+use srx_proto::{
+    ContentDigest, EgressTier, IdempotencyKey, LlmStatusResponse, PricingRateCardV1, SessionId,
+};
 #[cfg(unix)]
 use srx_proto::{LlmEngineMode, StandardProfile};
 use std::env;
@@ -19,7 +22,9 @@ fn print_help() {
     println!("srx-llm - Airgap-safe LLM router");
     println!();
     println!("USAGE:");
-    println!("  srx-llm catalog [--json]");
+    println!(
+        "  srx-llm catalog [--pricing-card <path> --pricing-roots <path> [--min-pricing-epoch <n>]] [--json]"
+    );
     println!("  srx-llm probe [--json]");
     println!(
         "  srx-llm route [--intent <quick|standard|deep|verify|local-private|edit-predict>] [--egress <airgap|lan|internet>] [--author-family <family>] [--json]"
@@ -5468,6 +5473,237 @@ fn run_spec_run(args: &[String]) -> Result<(), String> {
 }
 
 #[cfg(not(all(feature = "local-infer", unix)))]
+const MAX_PRICING_CARD_FILE_BYTES: u64 = 256 * 1024;
+const MAX_PRICING_ROOTS_FILE_BYTES: u64 = 64 * 1024;
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CliQuorumRootsFile {
+    schema_ver: u32,
+    roots: std::collections::BTreeMap<String, CliQuorumRootDisk>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CliQuorumRootDisk {
+    signer_set_epoch: u64,
+    keys: std::collections::BTreeMap<String, String>,
+}
+
+fn decode_hex_lower_32(hex: &str, label: &str) -> Result<[u8; 32], String> {
+    if hex.len() != 64
+        || !hex
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(format!("{label} must be 64 lowercase hex characters"));
+    }
+    let mut out = [0u8; 32];
+    let raw = hex.as_bytes();
+    for (idx, byte) in out.iter_mut().enumerate() {
+        let hi = (raw[idx * 2] as char)
+            .to_digit(16)
+            .ok_or_else(|| format!("invalid hex in {label}"))?;
+        let lo = (raw[idx * 2 + 1] as char)
+            .to_digit(16)
+            .ok_or_else(|| format!("invalid hex in {label}"))?;
+        *byte = ((hi << 4) | lo) as u8;
+    }
+    Ok(out)
+}
+
+fn read_regular_nofollow_bytes(
+    path: &std::path::Path,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let pre = std::fs::symlink_metadata(path)
+        .map_err(|e| format!("cannot stat {label} '{}': {e}", path.display()))?;
+    if pre.file_type().is_symlink() || !pre.file_type().is_file() {
+        return Err(format!(
+            "{label} '{}' must be a regular non-symlink file",
+            path.display()
+        ));
+    }
+    if pre.len() > max_bytes {
+        return Err(format!(
+            "{label} '{}' exceeds {max_bytes} byte limit",
+            path.display()
+        ));
+    }
+    #[cfg(unix)]
+    let file = {
+        use rustix::fs::{Mode, OFlags, openat};
+        let fd = openat(
+            rustix::fs::CWD,
+            path,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+            Mode::empty(),
+        )
+        .map_err(|e| format!("cannot open {label} '{}': {e}", path.display()))?;
+        std::fs::File::from(fd)
+    };
+    #[cfg(not(unix))]
+    let file = std::fs::File::open(path)
+        .map_err(|e| format!("cannot open {label} '{}': {e}", path.display()))?;
+    let post = file
+        .metadata()
+        .map_err(|e| format!("cannot stat opened {label} '{}': {e}", path.display()))?;
+    if !post.file_type().is_file() || post.len() > max_bytes {
+        return Err(format!(
+            "{label} '{}' changed or exceeds {max_bytes} byte limit",
+            path.display()
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (pre.dev(), pre.ino()) != (post.dev(), post.ino()) {
+            return Err(format!("{label} '{}' changed during open", path.display()));
+        }
+    }
+    let mut buf = Vec::new();
+    file.take(max_bytes + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("cannot read {label} '{}': {e}", path.display()))?;
+    if buf.len() as u64 > max_bytes {
+        return Err(format!(
+            "{label} '{}' exceeds {max_bytes} byte limit",
+            path.display()
+        ));
+    }
+    Ok(buf)
+}
+
+fn run_catalog(args: &[String], as_json: bool) -> Result<(), String> {
+    let pricing_card_opt = parse_flag_val(args, "--pricing-card")?;
+    let pricing_roots_opt = parse_flag_val(args, "--pricing-roots")?;
+    let min_epoch: u64 = match parse_flag_val(args, "--min-pricing-epoch")? {
+        Some(raw) => raw
+            .parse::<u64>()
+            .map_err(|_| format!("invalid --min-pricing-epoch '{raw}'"))?,
+        None => 0,
+    };
+
+    let Some(card_raw) = pricing_card_opt else {
+        if pricing_roots_opt.is_some() || min_epoch > 0 {
+            return Err(
+                "--pricing-roots and --min-pricing-epoch require --pricing-card".to_owned(),
+            );
+        }
+        let catalog = StaticModelCatalog::new();
+        let digest = catalog.catalog_digest();
+        let hex: String = digest.0.0.iter().map(|b| format!("{b:02x}")).collect();
+        if as_json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "providers": catalog.provider_count(),
+                    "models": catalog.models().len(),
+                    "digest_sha256": hex,
+                })
+            );
+        } else {
+            println!(
+                "providers={} models={} digest={hex}",
+                catalog.provider_count(),
+                catalog.models().len()
+            );
+        }
+        return Ok(());
+    };
+
+    reject_cli_control(card_raw, "--pricing-card")?;
+    let roots_raw = pricing_roots_opt
+        .ok_or_else(|| "--pricing-roots is required with --pricing-card".to_owned())?;
+    reject_cli_control(roots_raw, "--pricing-roots")?;
+
+    let card_bytes = read_regular_nofollow_bytes(
+        std::path::Path::new(card_raw),
+        MAX_PRICING_CARD_FILE_BYTES,
+        "--pricing-card",
+    )?;
+    let roots_bytes = read_regular_nofollow_bytes(
+        std::path::Path::new(roots_raw),
+        MAX_PRICING_ROOTS_FILE_BYTES,
+        "--pricing-roots",
+    )?;
+
+    let card: PricingRateCardV1 = serde_json::from_slice(&card_bytes)
+        .map_err(|e| format!("invalid PricingRateCardV1 JSON: {e}"))?;
+    let disk_roots: CliQuorumRootsFile = serde_json::from_slice(&roots_bytes)
+        .map_err(|e| format!("invalid quorum roots JSON: {e}"))?;
+    if disk_roots.schema_ver != 1 {
+        return Err(format!(
+            "unsupported org-quorum-roots schema_ver {}",
+            disk_roots.schema_ver
+        ));
+    }
+    let entry = disk_roots
+        .roots
+        .get(&card.org_scope)
+        .ok_or_else(|| format!("no pinned root for org_scope '{}'", card.org_scope))?;
+    let mut keys = std::collections::BTreeMap::new();
+    for (kid, hex_vk) in &entry.keys {
+        keys.insert(kid.clone(), decode_hex_lower_32(hex_vk, "verifying key")?);
+    }
+    let trust_root = OrgQuorumTrustRoot {
+        signer_set_epoch: entry.signer_set_epoch,
+        keys,
+    };
+    validate_org_quorum_trust_root(&trust_root).map_err(|e| format!("invalid trust root: {e}"))?;
+
+    let now_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
+        .unwrap_or(0);
+    let pricing_rev_sha256 = verify_pricing_rate_card_v1(&card, &trust_root, min_epoch, now_ns)
+        .map_err(|e| format!("verify PricingRateCardV1 failed: {e}"))?;
+    let revision_epoch = card.revision_epoch;
+    let override_count = card.overrides.len();
+    let overrides_json: serde_json::Map<String, serde_json::Value> = card
+        .overrides
+        .iter()
+        .map(|(model_id, ov)| {
+            (
+                model_id.clone(),
+                serde_json::json!({
+                    "input_micro_usd_per_mtok": ov.input_micro_usd_per_mtok,
+                    "output_micro_usd_per_mtok": ov.output_micro_usd_per_mtok,
+                }),
+            )
+        })
+        .collect();
+
+    let override_catalog =
+        OverrideModelCatalog::new(StaticModelCatalog::new(), card).map_err(|e| e.to_string())?;
+    let digest = override_catalog.catalog_digest();
+    let hex: String = digest.0.0.iter().map(|b| format!("{b:02x}")).collect();
+    if as_json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "providers": override_catalog.provider_count(),
+                "models": override_catalog.base().models().len(),
+                "digest_sha256": hex,
+                "pricing_card_verified": true,
+                "pricing_rev_sha256": pricing_rev_sha256,
+                "pricing_revision_epoch": revision_epoch,
+                "override_count": override_count,
+                "overrides": overrides_json,
+            })
+        );
+    } else {
+        println!(
+            "providers={} models={} digest={hex} pricing_rev={pricing_rev_sha256} overrides={override_count}",
+            override_catalog.provider_count(),
+            override_catalog.base().models().len(),
+        );
+    }
+    Ok(())
+}
+
 fn run_spec_run(_args: &[String]) -> Result<(), String> {
     Err("spec-run requires a Unix build with feature local-infer".to_owned())
 }
@@ -5663,28 +5899,13 @@ async fn main() -> ExitCode {
             println!("srx-llm {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
-        "catalog" => {
-            let catalog = StaticModelCatalog::new();
-            let digest = catalog.catalog_digest();
-            let hex: String = digest.0.0.iter().map(|b| format!("{b:02x}")).collect();
-            if as_json {
-                println!(
-                    "{}",
-                    serde_json::json!({
-                        "providers": catalog.provider_count(),
-                        "models": catalog.models().len(),
-                        "digest_sha256": hex,
-                    })
-                );
-            } else {
-                println!(
-                    "providers={} models={} digest={hex}",
-                    catalog.provider_count(),
-                    catalog.models().len()
-                );
+        "catalog" => match run_catalog(rest, as_json) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
             }
-            ExitCode::SUCCESS
-        }
+        },
         "probe" => {
             let engines = LocalEndpointProbe::default().probe_all().await;
             if as_json {

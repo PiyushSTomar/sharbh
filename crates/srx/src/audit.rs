@@ -11,9 +11,9 @@ use srx_kernel::{
 use srx_policy::{
     CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, LinearSecretMatcher, SecretMatcher,
     sha256_hex_lower, sha256_hex_lower_reader, sign_dsse_envelope_from_seed,
-    verify_single_dsse_ed25519,
+    verify_pricing_rate_card_v1, verify_single_dsse_ed25519,
 };
-use srx_proto::HubDsseEnvelope;
+use srx_proto::{HubDsseEnvelope, PricingRateCardV1};
 use srx_sandbox::run_doctor_probes;
 use srx_store::{AuditExportQuery, AuditExportRow, AuditStore, AuditTable};
 use srx_sys::{ConfinedDir, NativeFs};
@@ -926,6 +926,18 @@ pub struct AuditRoiArgs {
     /// Optional local rate card (.yaml, .toml, or .json) capped at 64 KiB.
     #[arg(long)]
     pub rate_card: Option<PathBuf>,
+    /// Optional signed PricingRateCardV1 JSON file verified offline with --pricing-roots.
+    #[arg(long)]
+    pub pricing_card: Option<PathBuf>,
+    /// Pinned org quorum roots JSON file (required with --pricing-card).
+    #[arg(long)]
+    pub pricing_roots: Option<PathBuf>,
+    /// Optional fallback model ID inside PricingRateCardV1.overrides.
+    #[arg(long)]
+    pub pricing_model: Option<String>,
+    /// Minimum monotonic revision_epoch required for --pricing-card.
+    #[arg(long, default_value_t = 0)]
+    pub min_pricing_epoch: u64,
     /// Optional mode-0600 Ed25519 signing seed to emit an in-toto v1 + DSSE receipt.
     #[arg(long)]
     pub signing_key: Option<PathBuf>,
@@ -1041,10 +1053,64 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
             "--cost-center must be 1..={MAX_FINOPS_COST_CENTER_BYTES} bytes without control or BiDi chars"
         ));
     }
-    let (card, rate_card_sha256) = match args.rate_card.as_deref() {
+    let verified_pricing: Option<(PricingRateCardV1, String)> = match args.pricing_card.as_deref() {
+        Some(card_path) => {
+            let roots_path = args
+                .pricing_roots
+                .as_deref()
+                .ok_or_else(|| "--pricing-roots is required with --pricing-card".to_owned())?;
+            let roots = crate::org::load_quorum_roots_file(roots_path)?;
+            let card: PricingRateCardV1 =
+                crate::org::read_envelope_json(card_path, "PricingRateCardV1")?;
+            let root = roots.get(&card.org_scope).ok_or_else(|| {
+                format!(
+                    "no pinned quorum root for PricingRateCardV1 org_scope '{}'",
+                    card.org_scope
+                )
+            })?;
+            let now_ns = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
+                .unwrap_or(0);
+            let rev_sha = verify_pricing_rate_card_v1(&card, root, args.min_pricing_epoch, now_ns)
+                .map_err(|e| format!("verify PricingRateCardV1 failed: {e}"))?;
+            if let Some(ref model) = args.pricing_model {
+                if model.is_empty() || model.len() > 128 || model.chars().any(is_unsafe_path_char) {
+                    return Err(
+                        "--pricing-model must be 1..=128 characters without control or BiDi chars"
+                            .to_owned(),
+                    );
+                }
+                if !card.overrides.contains_key(model) {
+                    return Err(format!(
+                        "--pricing-model '{model}' is not present in PricingRateCardV1 overrides"
+                    ));
+                }
+            }
+            Some((card, rev_sha))
+        }
+        None => {
+            if args.pricing_roots.is_some()
+                || args.pricing_model.is_some()
+                || args.min_pricing_epoch > 0
+            {
+                return Err(
+                    "--pricing-roots, --pricing-model, and --min-pricing-epoch require --pricing-card"
+                        .to_owned(),
+                );
+            }
+            None
+        }
+    };
+    let (card, mut rate_card_sha256) = match args.rate_card.as_deref() {
         Some(path) => parse_rate_card(path)?,
         None => (FinopsRateCard::default(), "default-zero-rate".to_owned()),
     };
+    if args.rate_card.is_none()
+        && let Some((_, ref pricing_rev)) = verified_pricing
+    {
+        rate_card_sha256 = pricing_rev.clone();
+    }
     let db_path = resolve_audit_db(args.state_dir)?;
     let store = AuditStore::open_read_only(&db_path).map_err(|e| e.to_string())?;
     let summaries = store
@@ -1083,6 +1149,13 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
     let mut compute_bucket: (u64, u128) = (0, 0);
     let mut oracle_bucket: (u64, u128) = (0, 0);
     let mut cost_centers: BTreeMap<String, (u64, u128)> = BTreeMap::new();
+
+    let mut api_avoided_per_row: u128 = 0;
+    let mut pruning_avoided_per_row: u128 = 0;
+    let flat_in_per_mtok = u128::from(card.frontier_input_micro_usd_per_1k).saturating_mul(1_000);
+    let flat_out_per_mtok = u128::from(card.frontier_output_micro_usd_per_1k).saturating_mul(1_000);
+    let cache_savings_per_mtok =
+        u128::from(card.cache_read_savings_micro_usd_per_1k).saturating_mul(1_000);
 
     for row in &report.rows {
         let Some(rec) = row.record.as_object() else {
@@ -1131,6 +1204,11 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
         {
             local_mesh_turns = local_mesh_turns.saturating_add(1);
         }
+        let mut row_in_tok: u128 = 0;
+        let mut row_out_tok: u128 = 0;
+        let mut row_pruned_tok: u128 = 0;
+        let mut row_cache_tok: u128 = 0;
+        let mut row_model_id: Option<String> = None;
         if let Some(ext_raw) = ext_raw_opt
             && let Ok(ext_val) = serde_json::from_str::<Value>(ext_raw)
             && let Some(ext_obj) = ext_val.as_object()
@@ -1144,19 +1222,72 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
             } else {
                 json_u64_field(finops_obj, "mesh_local_offloaded_tokens")
             };
-            offloaded_in_tokens = offloaded_in_tokens.saturating_add(u128::from(in_tok));
-            offloaded_out_tokens = offloaded_out_tokens.saturating_add(u128::from(json_u64_field(
+            row_in_tok = u128::from(in_tok);
+            row_out_tok = u128::from(json_u64_field(
                 finops_obj,
                 "mesh_local_offloaded_output_tokens",
-            )));
-            pruned_context_tokens = pruned_context_tokens.saturating_add(u128::from(
-                json_u64_field(finops_obj, "pruned_context_tokens"),
             ));
-            prefix_cache_hit_tokens = prefix_cache_hit_tokens.saturating_add(u128::from(
-                json_u64_field(finops_obj, "prefix_cache_hit_tokens"),
-            ));
+            row_pruned_tok = u128::from(json_u64_field(finops_obj, "pruned_context_tokens"));
+            row_cache_tok = u128::from(json_u64_field(finops_obj, "prefix_cache_hit_tokens"));
+            row_model_id = finops_obj
+                .get("model_id")
+                .and_then(Value::as_str)
+                .or_else(|| ext_obj.get("model_id").and_then(Value::as_str))
+                .map(str::to_owned);
+            offloaded_in_tokens = offloaded_in_tokens.saturating_add(row_in_tok);
+            offloaded_out_tokens = offloaded_out_tokens.saturating_add(row_out_tok);
+            pruned_context_tokens = pruned_context_tokens.saturating_add(row_pruned_tok);
+            prefix_cache_hit_tokens = prefix_cache_hit_tokens.saturating_add(row_cache_tok);
             spend_lease_halts =
                 spend_lease_halts.saturating_add(json_u64_field(finops_obj, "spend_lease_halts"));
+        }
+        if let Some((ref pricing_card, _)) = verified_pricing {
+            let candidate_key = row_model_id
+                .as_deref()
+                .or_else(|| rec.get("target_id").and_then(Value::as_str));
+            let resolved_ov = candidate_key
+                .and_then(|k| pricing_card.overrides.get(k))
+                .or_else(|| {
+                    args.pricing_model
+                        .as_deref()
+                        .and_then(|m| pricing_card.overrides.get(m))
+                })
+                .or_else(|| {
+                    if pricing_card.overrides.len() == 1 {
+                        pricing_card.overrides.values().next()
+                    } else {
+                        None
+                    }
+                });
+            let (in_per_mtok, out_per_mtok) = match resolved_ov {
+                Some(ov) => (
+                    u128::from(ov.input_micro_usd_per_mtok),
+                    u128::from(ov.output_micro_usd_per_mtok),
+                ),
+                None => (flat_in_per_mtok, flat_out_per_mtok),
+            };
+            let row_api = row_in_tok
+                .saturating_mul(in_per_mtok)
+                .checked_div(1_000_000)
+                .unwrap_or(0)
+                .saturating_add(
+                    row_out_tok
+                        .saturating_mul(out_per_mtok)
+                        .checked_div(1_000_000)
+                        .unwrap_or(0),
+                )
+                .saturating_add(
+                    row_cache_tok
+                        .saturating_mul(cache_savings_per_mtok)
+                        .checked_div(1_000_000)
+                        .unwrap_or(0),
+                );
+            let row_prune = row_pruned_tok
+                .saturating_mul(in_per_mtok)
+                .checked_div(1_000_000)
+                .unwrap_or(0);
+            api_avoided_per_row = api_avoided_per_row.saturating_add(row_api);
+            pruning_avoided_per_row = pruning_avoided_per_row.saturating_add(row_prune);
         }
     }
 
@@ -1173,33 +1304,38 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
         })
         .collect();
 
-    let in_rate = u128::from(card.frontier_input_micro_usd_per_1k);
-    let out_rate = u128::from(card.frontier_output_micro_usd_per_1k);
-    let cache_rate = u128::from(card.cache_read_savings_micro_usd_per_1k);
-    let api_avoided_micro_usd = offloaded_in_tokens
-        .saturating_mul(in_rate)
-        .checked_div(1_000)
-        .unwrap_or(0)
-        .saturating_add(
-            offloaded_out_tokens
-                .saturating_mul(out_rate)
-                .checked_div(1_000)
-                .unwrap_or(0),
-        )
-        .saturating_add(
-            prefix_cache_hit_tokens
-                .saturating_mul(cache_rate)
-                .checked_div(1_000)
-                .unwrap_or(0),
-        );
-    let pruning_avoided_micro_usd = pruned_context_tokens
-        .saturating_mul(in_rate)
-        .checked_div(1_000)
-        .unwrap_or(0);
+    let (api_avoided_micro_usd, pruning_avoided_micro_usd) = if verified_pricing.is_some() {
+        (api_avoided_per_row, pruning_avoided_per_row)
+    } else {
+        let in_rate = u128::from(card.frontier_input_micro_usd_per_1k);
+        let out_rate = u128::from(card.frontier_output_micro_usd_per_1k);
+        let cache_rate = u128::from(card.cache_read_savings_micro_usd_per_1k);
+        let api = offloaded_in_tokens
+            .saturating_mul(in_rate)
+            .checked_div(1_000)
+            .unwrap_or(0)
+            .saturating_add(
+                offloaded_out_tokens
+                    .saturating_mul(out_rate)
+                    .checked_div(1_000)
+                    .unwrap_or(0),
+            )
+            .saturating_add(
+                prefix_cache_hit_tokens
+                    .saturating_mul(cache_rate)
+                    .checked_div(1_000)
+                    .unwrap_or(0),
+            );
+        let prune = pruned_context_tokens
+            .saturating_mul(in_rate)
+            .checked_div(1_000)
+            .unwrap_or(0);
+        (api, prune)
+    };
     let total_measured_avoided_micro_usd =
         api_avoided_micro_usd.saturating_add(pruning_avoided_micro_usd);
 
-    let receipt = json!({
+    let mut receipt = json!({
         "schema": "sharbh.audit-roi/v1",
         "audit_chain_verified": true,
         "compute_receipts_rows": matched_rows,
@@ -1249,6 +1385,21 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
             "spend_lease_halts": spend_lease_halts,
         },
     });
+    if let Some((ref pricing_card, ref pricing_rev)) = verified_pricing
+        && let Some(obj) = receipt.as_object_mut()
+    {
+        obj.insert(
+            "pricing_card".to_owned(),
+            json!({
+                "verified": true,
+                "org_scope": pricing_card.org_scope,
+                "revision_epoch": pricing_card.revision_epoch,
+                "pricing_rev_sha256": pricing_rev,
+                "override_count": pricing_card.overrides.len(),
+                "pricing_model_fallback": args.pricing_model,
+            }),
+        );
+    }
 
     let rendered_doc = if let Some(key_path) = args.signing_key.as_deref() {
         let mut key_bytes =
@@ -2218,7 +2369,7 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
                         .get("total_measured_avoided_micro_usd")
                         .and_then(Value::as_u64)
                         .unwrap_or(0);
-                    let payload = json!({
+                    let mut payload = json!({
                         "ok": true,
                         "predicate_type": SHARBH_AUDIT_ROI_PREDICATE_V1,
                         "key_id": bundle.key_id,
@@ -2236,6 +2387,11 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
                         "telemetry_sent": false,
                         "seam04_finops": predicate.get("seam04_finops"),
                     });
+                    if let Some(pc) = predicate.get("pricing_card").filter(|v| !v.is_null())
+                        && let Some(obj) = payload.as_object_mut()
+                    {
+                        obj.insert("pricing_card".to_owned(), pc.clone());
+                    }
                     let human = format!(
                         "OK: FinOps ROI proof bundle verified (key_id={} pinned={} rows={} actual_micro_usd={} avoided_micro_usd={} sha256={})",
                         bundle.key_id,
@@ -2254,6 +2410,24 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
                             .get("rate_card_sha256")
                             .and_then(Value::as_str)
                             .unwrap_or("unknown");
+                        let pricing_row = predicate
+                            .get("pricing_card")
+                            .and_then(Value::as_object)
+                            .map(|pc| {
+                                let rev = pc
+                                    .get("pricing_rev_sha256")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("unknown");
+                                let epoch = pc
+                                    .get("revision_epoch")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(0);
+                                format!(
+                                    "\n| Pricing Card Rev | `{}` (epoch `{epoch}`) |",
+                                    escape_md_cell(rev)
+                                )
+                            })
+                            .unwrap_or_default();
                         let md = format!(
                             "### Sharbh Offline FinOps ROI Receipt\n\n\
 | Field | Value |\n\
@@ -2264,7 +2438,7 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
 | Cost Center Filter | `{}` |\n\
 | Actual Cost | `{}` (`{actual_cost}` micro-USD) |\n\
 | Measured Avoided Spend | `{}` (`{avoided}` micro-USD) |\n\
-| Rate Card SHA-256 | `{}` |\n\
+| Rate Card SHA-256 | `{}` |{pricing_row}\n\
 | Pinned Key Verified | `{pinned_key_verified}` (key_id=`{}`) |\n\
 | Predicate SHA-256 | `{actual_sha256}` |\n\
 | Commercial Boundary | `zero_byok_markup=true`, `telemetry_sent=false` |\n\

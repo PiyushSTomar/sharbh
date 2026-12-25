@@ -42,3 +42,23 @@ srx-proto-sys = { workspace = true, optional = true }
 [dev-dependencies]
 serde_json.workspace = true
 proptest.workspace = true
+
+[[test]]
+name = "fuzz_wire"
+required-features = ["std"]
+
+[[test]]
+name = "hardening"
+required-features = ["std"]
+
+[[test]]
+name = "identity_props"
+required-features = ["std"]
+
+[[test]]
+name = "llm_proto"
+required-features = ["std"]
+
+[[test]]
+name = "proto"
+required-features = ["std"]

@@ -2890,6 +2890,7 @@ mod delta_rpc_tests {
             summary: "Refactor parser".to_string(),
             timestamp_ns: 42,
         };
+        assert_eq!(req.turn_id, 2);
         #[cfg(feature = "std")]
         {
             let json = match serde_json::to_string(&req) {

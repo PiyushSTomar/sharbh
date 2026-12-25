@@ -2984,3 +2984,286 @@ fn org_offline_sign_and_verify_round_trip_and_hardening() -> TestResult {
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn audit_roi_applies_signed_pricing_rate_card_per_model_and_fails_closed() -> TestResult {
+    let base = std::env::temp_dir().join(format!("srx-audit-roi-pricing-{}", Uuid::now_v7()));
+    let state_dir = base.join("state");
+    std::fs::create_dir_all(&state_dir)?;
+    let db_path = state_dir.join("srx-audit.db");
+    let change_id = ChangeId([0x92; 16]);
+
+    {
+        let store = AuditStore::open(&db_path, BreakerConfig::default())?;
+        // Row 1: matches "gpt-5" via ext_jcs.finops.model_id (in=10k, out=2k, pruned=4k, cache=5k).
+        store.record_compute_receipt(&SwarmComputeReceiptInput {
+            receipt_id: Uuid::now_v7(),
+            idempotency_key: IdempotencyKey([0x31; 16]),
+            leg_id: "gpt5-leg".to_owned(),
+            request_digest: Sha256Digest([0x41; 32]),
+            change_id,
+            class: "llm".to_owned(),
+            target_id: "peer-m2".to_owned(),
+            target_kind: "MeshPeer".to_owned(),
+            platform_os: "macos".to_owned(),
+            platform_arch: "aarch64".to_owned(),
+            input_digest: Sha256Digest([0x42; 32]),
+            output_digest: Some(Sha256Digest([0x43; 32])),
+            exit_code: Some(0),
+            availability_hold: false,
+            duration_ms: 80,
+            llm_ms: 80,
+            remote_compute_ms: 0,
+            queue_ms: 0,
+            human_wait_ms: 0,
+            local_tool_ms: 0,
+            cost_micro_usd: MicroUsd(0),
+            ext_jcs: r#"{"finops":{"model_id":"gpt-5","mesh_local_offloaded_input_tokens":10000,"mesh_local_offloaded_output_tokens":2000,"prefix_cache_hit_tokens":5000,"pruned_context_tokens":4000}}"#.to_owned(),
+            created_ns: 1_000,
+        })?;
+        // Row 2: no model_id; falls back to --pricing-model "claude-sonnet-4" (in=100k, out=10k).
+        store.record_compute_receipt(&SwarmComputeReceiptInput {
+            receipt_id: Uuid::now_v7(),
+            idempotency_key: IdempotencyKey([0x32; 16]),
+            leg_id: "fallback-leg".to_owned(),
+            request_digest: Sha256Digest([0x51; 32]),
+            change_id,
+            class: "llm".to_owned(),
+            target_id: "local-slot".to_owned(),
+            target_kind: "Local".to_owned(),
+            platform_os: "macos".to_owned(),
+            platform_arch: "aarch64".to_owned(),
+            input_digest: Sha256Digest([0x52; 32]),
+            output_digest: Some(Sha256Digest([0x53; 32])),
+            exit_code: Some(0),
+            availability_hold: false,
+            duration_ms: 90,
+            llm_ms: 90,
+            remote_compute_ms: 0,
+            queue_ms: 0,
+            human_wait_ms: 0,
+            local_tool_ms: 0,
+            cost_micro_usd: MicroUsd(0),
+            ext_jcs: r#"{"finops":{"mesh_local_offloaded_input_tokens":100000,"mesh_local_offloaded_output_tokens":10000}}"#.to_owned(),
+            created_ns: 2_000,
+        })?;
+    }
+
+    // Generate org key + quorum roots + signed PricingRateCardV1.
+    let key_path = base.join("org-k1.seed");
+    let kg_out = srx_bin()
+        .args(["policy", "keygen", "--out"])
+        .arg(&key_path)
+        .arg("--json")
+        .output()?;
+    assert!(kg_out.status.success());
+    let kg_json: Value = serde_json::from_slice(&kg_out.stdout)?;
+    let vk_hex = kg_json["verifying_key_hex"]
+        .as_str()
+        .ok_or("missing verifying_key_hex")?
+        .to_owned();
+    let roots_path = base.join("org-roots.json");
+    std::fs::write(
+        &roots_path,
+        serde_json::to_vec(&serde_json::json!({
+            "schema_ver": 1,
+            "roots": {
+                "acme": {
+                    "signer_set_epoch": 1,
+                    "keys": { "k1": vk_hex }
+                }
+            }
+        }))?,
+    )?;
+
+    let now_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos() as i64;
+    let issued_str = now_ns.saturating_sub(1_000_000_000).to_string();
+    let expires_str = now_ns.saturating_add(3_600_000_000_000).to_string();
+    let overrides_path = base.join("overrides.json");
+    std::fs::write(
+        &overrides_path,
+        r#"{"gpt-5":{"input_micro_usd_per_mtok":2000000,"output_micro_usd_per_mtok":6000000},"claude-sonnet-4":{"input_micro_usd_per_mtok":3000000,"output_micro_usd_per_mtok":15000000}}"#,
+    )?;
+    let pricing_path = base.join("pricing.json");
+    let k1_arg = format!("k1={}", key_path.display());
+    let sign_out = srx_bin()
+        .args([
+            "org",
+            "sign-pricing",
+            "--org-scope",
+            "acme",
+            "--signer-set-epoch",
+            "1",
+            "--revision-epoch",
+            "5",
+            "--issued-ns",
+            &issued_str,
+            "--expires-ns",
+            &expires_str,
+            "--overrides-file",
+        ])
+        .arg(&overrides_path)
+        .args(["--key", &k1_arg, "--out"])
+        .arg(&pricing_path)
+        .args(["--json"])
+        .output()?;
+    assert!(
+        sign_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&sign_out.stderr)
+    );
+
+    // Optional flat rate card supplies cache_read_savings_micro_usd_per_1k = 1000 (1M / mtok).
+    let flat_card = base.join("cache-rate.yaml");
+    std::fs::write(&flat_card, "cache_read_savings_micro_usd_per_1k: 1000\n")?;
+
+    let bundle_path = base.join("roi-pricing.dsse.json");
+    let roi_out = srx_bin()
+        .args(["audit", "roi", "--state-dir"])
+        .arg(&state_dir)
+        .args(["--pricing-card"])
+        .arg(&pricing_path)
+        .args(["--pricing-roots"])
+        .arg(&roots_path)
+        .args([
+            "--pricing-model",
+            "claude-sonnet-4",
+            "--min-pricing-epoch",
+            "5",
+        ])
+        .args(["--rate-card"])
+        .arg(&flat_card)
+        .args(["--signing-key"])
+        .arg(&key_path)
+        .args(["--key-id", "k1", "--out"])
+        .arg(&bundle_path)
+        .args(["--json"])
+        .output()?;
+    assert!(
+        roi_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&roi_out.stderr)
+    );
+
+    // Verify expected avoided spend math:
+    // Row 1 (gpt-5): in = 10_000 * 2_000_000 / 1_000_000 = 20_000
+    //                out = 2_000 * 6_000_000 / 1_000_000 = 12_000
+    //                cache = 5_000 * 1_000_000 / 1_000_000 = 5_000
+    //                prune = 4_000 * 2_000_000 / 1_000_000 = 8_000
+    // Row 2 (claude-sonnet-4 fallback): in = 100_000 * 3_000_000 / 1_000_000 = 300_000
+    //                                   out = 10_000 * 15_000_000 / 1_000_000 = 150_000
+    // Total API avoided = 20_000 + 12_000 + 5_000 + 300_000 + 150_000 = 487_000
+    // Total pruning avoided = 8_000
+    // Grand total = 495_000
+    let vb_out = srx_bin()
+        .args(["audit", "verify-bundle"])
+        .arg(&bundle_path)
+        .args(["--verifying-key-hex", &vk_hex, "--json"])
+        .output()?;
+    assert!(
+        vb_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&vb_out.stderr)
+    );
+    let vb_json: Value = serde_json::from_slice(&vb_out.stdout)?;
+    assert_eq!(vb_json["ok"], true);
+    assert_eq!(vb_json["total_measured_avoided_micro_usd"], 495_000);
+    assert_eq!(vb_json["pricing_card"]["verified"], true);
+    assert_eq!(vb_json["pricing_card"]["revision_epoch"], 5);
+    assert_eq!(vb_json["pricing_card"]["override_count"], 2);
+    let pricing_rev = vb_json["pricing_card"]["pricing_rev_sha256"]
+        .as_str()
+        .ok_or("missing pricing_rev_sha256")?;
+    assert_eq!(pricing_rev.len(), 64);
+
+    // Markdown output includes Pricing Card Rev row.
+    let md_out = srx_bin()
+        .args(["audit", "verify-bundle"])
+        .arg(&bundle_path)
+        .args(["--verifying-key-hex", &vk_hex, "--markdown"])
+        .output()?;
+    assert!(md_out.status.success());
+    let md_text = String::from_utf8_lossy(&md_out.stdout);
+    assert!(md_text.contains("| Pricing Card Rev |"));
+    assert!(md_text.contains(pricing_rev));
+
+    // Without --rate-card, cache savings default to 0 (P-06) and rate_card_sha256 == pricing_rev.
+    let no_flat_out = srx_bin()
+        .args(["audit", "roi", "--state-dir"])
+        .arg(&state_dir)
+        .args(["--pricing-card"])
+        .arg(&pricing_path)
+        .args(["--pricing-roots"])
+        .arg(&roots_path)
+        .args(["--pricing-model", "claude-sonnet-4", "--json"])
+        .output()?;
+    assert!(no_flat_out.status.success());
+    let no_flat_json: Value = serde_json::from_slice(&no_flat_out.stdout)?;
+    assert_eq!(no_flat_json["rate_card_sha256"], pricing_rev);
+    assert_eq!(no_flat_json["total_measured_avoided_micro_usd"], 490_000);
+
+    // Negative: missing --pricing-roots fails closed.
+    assert!(
+        !srx_bin()
+            .args(["audit", "roi", "--state-dir"])
+            .arg(&state_dir)
+            .args(["--pricing-card"])
+            .arg(&pricing_path)
+            .output()?
+            .status
+            .success()
+    );
+
+    // Negative: --min-pricing-epoch rollback fails closed.
+    assert!(
+        !srx_bin()
+            .args(["audit", "roi", "--state-dir"])
+            .arg(&state_dir)
+            .args(["--pricing-card"])
+            .arg(&pricing_path)
+            .args(["--pricing-roots"])
+            .arg(&roots_path)
+            .args(["--min-pricing-epoch", "6"])
+            .output()?
+            .status
+            .success()
+    );
+
+    // Negative: unknown --pricing-model fails closed.
+    assert!(
+        !srx_bin()
+            .args(["audit", "roi", "--state-dir"])
+            .arg(&state_dir)
+            .args(["--pricing-card"])
+            .arg(&pricing_path)
+            .args(["--pricing-roots"])
+            .arg(&roots_path)
+            .args(["--pricing-model", "unknown-model"])
+            .output()?
+            .status
+            .success()
+    );
+
+    // Negative: tampered price fails closed.
+    let mut bad: Value = serde_json::from_slice(&std::fs::read(&pricing_path)?)?;
+    bad["overrides"]["gpt-5"]["input_micro_usd_per_mtok"] = Value::from(1);
+    let bad_path = base.join("pricing-tampered.json");
+    std::fs::write(&bad_path, serde_json::to_vec(&bad)?)?;
+    assert!(
+        !srx_bin()
+            .args(["audit", "roi", "--state-dir"])
+            .arg(&state_dir)
+            .args(["--pricing-card"])
+            .arg(&bad_path)
+            .args(["--pricing-roots"])
+            .arg(&roots_path)
+            .output()?
+            .status
+            .success()
+    );
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}

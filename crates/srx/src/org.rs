@@ -516,7 +516,10 @@ fn open_regular_nofollow(
     Ok((file, meta.len()))
 }
 
-fn read_envelope_json<T: DeserializeOwned>(path: &Path, label: &str) -> Result<T, String> {
+pub(crate) fn read_envelope_json<T: DeserializeOwned>(
+    path: &Path,
+    label: &str,
+) -> Result<T, String> {
     let (file, _) = open_regular_nofollow(path, label, MAX_ORG_ENVELOPE_BYTES)?;
     let mut raw = Vec::new();
     file.take(MAX_ORG_ENVELOPE_BYTES + 1)
@@ -928,7 +931,9 @@ fn write_json_atomic_0600<T: Serialize>(out: &Path, value: &T) -> Result<(), Str
     write_res
 }
 
-fn load_quorum_roots_file(path: &Path) -> Result<BTreeMap<String, OrgQuorumTrustRoot>, String> {
+pub(crate) fn load_quorum_roots_file(
+    path: &Path,
+) -> Result<BTreeMap<String, OrgQuorumTrustRoot>, String> {
     let (file, _) = open_regular_nofollow(path, "quorum roots file", MAX_ORG_ROOTS_BYTES)?;
     let mut raw = Vec::new();
     file.take(MAX_ORG_ROOTS_BYTES + 1)
@@ -1299,8 +1304,8 @@ pub fn cmd_org(action: OrgAction) -> Result<(), String> {
                     "overrides JSON exceeds {MAX_OVERRIDES_BYTES} byte limit"
                 ));
             }
-            let overrides: BTreeMap<String, ModelPriceOverride> = serde_json::from_slice(&raw)
-                .map_err(|e| format!("invalid overrides JSON: {e}"))?;
+            let overrides: BTreeMap<String, ModelPriceOverride> =
+                serde_json::from_slice(&raw).map_err(|e| format!("invalid overrides JSON: {e}"))?;
             let signers = parse_key_specs(&[key], 1)?;
             let issued = issued_ns.unwrap_or_else(now_wall_ns);
             let mut card = PricingRateCardV1 {
