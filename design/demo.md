@@ -264,3 +264,22 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 
 17. [x] Add `scenarios/grammar.yaml`, CI parity tests, and `srx-llm grammar-trace` invoked out-of-process by `srx demo --lab grammar`.
 18. [x] Add thin `90/10` footer links to `https://sharbh.dev/learn/studio/` in `shulni.dev` and `prangri.dev` after live deploy.
+
+### Phase 10 — Sensitive Vaults and Memory Scrub (Wave D)
+
+19. [x] Add `crates/srx-island/src/vault.rs`, `studio_eval_vault`, and lockstep `CedarPolicyEngine` parity tests (`inv-16a..inv-16f`, `ADR-0027`).
+20. [x] Promote `/learn/studio/` to `.nx-stepper--4` (`0 B` new CSS) with Tab 4 `#scrub` and calm `P-06` badge `Live Code · Browser Policy Mirror (Sample Vault State)`.
+21. [x] Expand `scenarios/showcase.{yaml,json}` from `8` to `10` scenarios (`vault-exfil`, `mesh-airgap`) with `identity_attrs` parity.
+22. [x] Add in-process `srx demo --lab scrub` (`K-INV-15` zero extra deps) with deterministic `HistoryMemory` purge tombstone SHA-256.
+
+### Phase 11 — FinOps Replay v3 and Cross-OS Benchmarks (Wave D)
+
+23. [ ] Dispatch `stmt.predicateType` in `crates/srx-site/src/replay.rs` for `audit-roi/v1` with embedded `Ed25519` FinOps sample and 1-byte tamper test.
+24. [ ] Add static `0 B` JS proof cards for confined `srx-wasm` PTC and hybrid PQC (`G17.5` + `X-Wing`) beside `cagebench v0.0.2` on `/benchmarks/`.
+25. [ ] Add `srx demo --lab finops` (in-process) and `srx demo --lab ptc` (out-of-process sibling `srx-wasm`).
+
+### Phase 12 — Trika Federated Native Proof Studios (Wave D)
+
+26. [ ] Add `G15` auto-fix, `?` `Err`-exit `ensures`, and PQC zeroization preset to `sn-island` plus `stage1 == stage2` card on `shulni.dev`.
+27. [ ] Add `SafetyCapsuleCard` BiDi/control sanitization preset to `pn-island` plus 3-OS `OsLeafBridge` card on `prangri.dev`.
+28. [ ] Add compact `Act-2 Labs` (`<= 10%`) footer band on `/learn/studio/` and `/labs/`, and run final local browser audit across all four tabs and Replay v3.

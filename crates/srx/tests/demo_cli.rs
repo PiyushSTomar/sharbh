@@ -157,6 +157,21 @@ fn demo_lab_org_mdm_and_optical_run_offline_without_sibling_bins() {
     assert!(gram_json.contains("\"status\": \"Blocked_MissingPrereq\""));
     assert!(gram_json.contains("\"passed\": false"));
     assert!(gram_json.contains("--features local-infer"));
+
+    let scrub_out = Command::new(SRX_BIN)
+        .args(["demo", "--lab", "scrub", "--json"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx demo --lab scrub failed: {e}"));
+    assert!(
+        scrub_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&scrub_out.stderr)
+    );
+    let scrub_json = String::from_utf8_lossy(&scrub_out.stdout);
+    assert!(scrub_json.contains("\"lab\": \"scrub\""));
+    assert!(scrub_json.contains("\"inv16e_policy_write_no_receipt_denied\": true"));
+    assert!(scrub_json.contains("\"inv16f_secrets_read_unattested_denied\": true"));
+    assert!(scrub_json.contains("\"passed\": true"));
 }
 
 #[test]

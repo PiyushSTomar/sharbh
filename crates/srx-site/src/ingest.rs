@@ -2067,6 +2067,7 @@ fn parse_contain_step(val: &JsonValue, ctx: &str) -> Result<ContainStep, SiteErr
             "request",
             "expected_verdict",
             "expected_policy_ids",
+            "identity_attrs",
         ],
         ctx,
     )?;
@@ -2223,6 +2224,7 @@ pub fn load_contain_catalog(root: &Path) -> Result<ContainCatalog, SiteError> {
             "request",
             "expected_verdict",
             "expected_policy_ids",
+            "identity_attrs",
         ],
         "scenarios/showcase.yaml normal_control",
     )?;

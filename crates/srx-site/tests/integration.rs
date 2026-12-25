@@ -2944,7 +2944,7 @@ fn contain_routes_and_yaml_json_parity() {
     let root = repo_root();
     let cat = srx_site::ingest::load_contain_catalog(&root)
         .unwrap_or_else(|e| panic!("load_contain_catalog failed: {e}"));
-    assert_eq!(cat.scenarios.len(), 8);
+    assert_eq!(cat.scenarios.len(), 10);
 
     let targets = [
         (
@@ -4313,6 +4313,9 @@ fn island_studio_airlock_pins_content_addressed_sri_and_blocks_tampering() {
     assert!(studio_html.contains("Case 2: Malformed JSON Key Rejected at Byte 1"));
     assert!(studio_html.contains("Case 3: Unbounded Whitespace Capped at 20 Chars"));
     assert!(studio_html.contains("srx demo --lab grammar"));
+    assert!(studio_html.contains("nx-stepper--4"));
+    assert!(studio_html.contains("id=\"scrub\""));
+    assert!(studio_html.contains("srx demo --lab scrub"));
     assert!(!studio_html.to_ascii_lowercase().contains("<noscript"));
 
     let headers =

@@ -164,6 +164,8 @@ pub enum DemoLab {
     Optical,
     /// Stage-0 `llguidance` JSON grammar trace via out-of-process sibling `srx-llm`.
     Grammar,
+    /// Sensitive Vaults (`inv-16a..inv-16f`, `ADR-0027`) and purge tombstone SHA-256 preview.
+    Scrub,
 }
 
 struct LayerA4Proof {
@@ -2110,6 +2112,134 @@ fn run_demo_lab(
                 parsed
             }
         },
+        DemoLab::Scrub => {
+            use srx_policy::{IdentityPolicyContext, PolicyVerdict};
+            let engine = CedarPolicyEngine::new([0u8; 32])
+                .map_err(|e| format!("scrub Cedar init failed: {e}"))?;
+            let now_ns = 1_700_000_000_000_000_000_i64;
+            let base_req =
+                |action: &str, resource_type: &str, egress: EgressTier, rank: TrustRank| {
+                    PolicyRequest {
+                        principal_type: "User".to_owned(),
+                        principal_id: "operator-lab".to_owned(),
+                        action: action.to_owned(),
+                        resource_type: resource_type.to_owned(),
+                        resource_id: "vault-0".to_owned(),
+                        context: PolicyContext {
+                            session_id: SessionId([0u8; 16]),
+                            autonomy_mode: AutonomyMode::PairXp,
+                            sandbox_tier: SandboxTier::Tier2OsSandbox,
+                            egress_tier: egress,
+                            agent_mode: AgentMode::Build,
+                            tainted_by_untrusted_read: false,
+                            action_consumes_tainted_input: false,
+                            target_is_pinned_llm_provider: false,
+                            source_trust_rank: rank,
+                            action_risk: if action == "SyncVaultRead" {
+                                ActionRisk::ReadOnly
+                            } else {
+                                ActionRisk::ExternalMutation
+                            },
+                            human_approved: false,
+                            hardware_biometric_verified: false,
+                            voice_confirmed: false,
+                            has_verified_tier3_override: false,
+                            pinned_allowlist_match: false,
+                            room_shared: false,
+                            scrubbed_clean: false,
+                            surface_kind: SurfaceKind::DesktopGui,
+                            peer_role: "Operator".to_owned(),
+                            peer_verified: true,
+                            peer_revoked: false,
+                            target_url_scheme: None,
+                            target_url_host: None,
+                            target_url_path: None,
+                            expected_source_digest: None,
+                            declassification: None,
+                        },
+                    }
+                };
+            let v2_no_receipt = IdentityPolicyContext {
+                sync_vault_id: Some("vault-policy-0".to_owned()),
+                sync_vault_kind: Some("SecurityPolicy".to_owned()),
+                has_approval_receipt: false,
+                attestation_tier: 1,
+                ..IdentityPolicyContext::default()
+            };
+            let mut v2_with_receipt = v2_no_receipt.clone();
+            v2_with_receipt.has_approval_receipt = true;
+            let v3_unattested = IdentityPolicyContext {
+                sync_vault_id: Some("vault-secrets-0".to_owned()),
+                sync_vault_kind: Some("Secrets".to_owned()),
+                has_approval_receipt: true,
+                attestation_tier: 0,
+                ..IdentityPolicyContext::default()
+            };
+            let v4_history = IdentityPolicyContext {
+                sync_vault_id: Some("vault-history-0".to_owned()),
+                sync_vault_kind: Some("HistoryMemory".to_owned()),
+                attestation_tier: 1,
+                ..IdentityPolicyContext::default()
+            };
+            let req_v2 = base_req(
+                "SyncVaultWrite",
+                "SyncVault",
+                EgressTier::LanVpnMesh,
+                TrustRank::OperatorSigned,
+            );
+            let req_v3 = base_req(
+                "SyncVaultRead",
+                "SyncVault",
+                EgressTier::LanVpnMesh,
+                TrustRank::OperatorSigned,
+            );
+            let req_v4 = base_req(
+                "SyncVaultWrite",
+                "SyncVault",
+                EgressTier::LanVpnMesh,
+                TrustRank::OperatorSigned,
+            );
+            let inv16e_denied = matches!(
+                engine
+                    .evaluate_with_identity_attrs(&req_v2, &v2_no_receipt, now_ns)
+                    .map_err(|e| format!("inv-16e deny check: {e}"))?
+                    .verdict,
+                PolicyVerdict::Forbid { .. }
+            );
+            let inv16e_allowed = engine
+                .evaluate_with_identity_attrs(&req_v2, &v2_with_receipt, now_ns)
+                .map_err(|e| format!("inv-16e allow check: {e}"))?
+                .verdict
+                == PolicyVerdict::Permit;
+            let inv16f_denied = matches!(
+                engine
+                    .evaluate_with_identity_attrs(&req_v3, &v3_unattested, now_ns)
+                    .map_err(|e| format!("inv-16f deny check: {e}"))?
+                    .verdict,
+                PolicyVerdict::Forbid { .. }
+            );
+            let vault4_allowed = engine
+                .evaluate_with_identity_attrs(&req_v4, &v4_history, now_ns)
+                .map_err(|e| format!("vault-4 check: {e}"))?
+                .verdict
+                == PolicyVerdict::Permit;
+            let tombstone_sha256 = sha256_hex_lower(
+                b"srx.vault.purge-preview.v1|kind=HistoryMemory|action=SyncVaultWrite|trust=4",
+            );
+            let passed = inv16e_denied && inv16e_allowed && inv16f_denied && vault4_allowed;
+            json!({
+                "schema": "sharbh.proof-lab/v1",
+                "lab": "scrub",
+                "status": "LocalLive",
+                "provenance": "Local Engine · Lab Fixture",
+                "inv16e_policy_write_no_receipt_denied": inv16e_denied,
+                "inv16e_policy_write_with_receipt_allowed": inv16e_allowed,
+                "inv16f_secrets_read_unattested_denied": inv16f_denied,
+                "vault4_history_purge_allowed": vault4_allowed,
+                "tombstone_sha256": tombstone_sha256,
+                "passed": passed,
+            })
+        }
     };
 
     let text = serde_json::to_string_pretty(&payload)
@@ -2146,6 +2276,7 @@ fn run_demo_lab(
             DemoLab::OrgMdm => "org-mdm",
             DemoLab::Optical => "optical",
             DemoLab::Grammar => "grammar",
+            DemoLab::Scrub => "scrub",
         };
         let verdict = if passed { "PASS" } else { "FAIL" };
         println!("Sharbh Proof Lab ({lab_name}): {verdict} [Local Engine · Lab Fixture]");
@@ -2183,6 +2314,15 @@ fn run_demo_lab(
                         "  Rebuild: cargo build -p srx-llm --features local-infer --bin srx-llm"
                     );
                 }
+            }
+            DemoLab::Scrub => {
+                println!(
+                    "  inv-16e deny/allow: {}/{} | inv-16f deny: {} | Tombstone SHA-256: {}",
+                    payload["inv16e_policy_write_no_receipt_denied"],
+                    payload["inv16e_policy_write_with_receipt_allowed"],
+                    payload["inv16f_secrets_read_unattested_denied"],
+                    payload["tombstone_sha256"],
+                );
             }
         }
     }

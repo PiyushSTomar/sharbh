@@ -1188,19 +1188,21 @@ fn render_policy_studio_page(data: &SiteData, resolver: &UrlResolver) -> String 
     };
     format!(
         "<p class=\"breadcrumb\"><a href=\"{}\">Home</a> / <a href=\"{}\">Learn</a> / Developer Proof Studio</p>\n\
-<div class=\"eyebrow\">{} OFFLINE TRUST BOUNDARIES &middot; 3-TAB DEVELOPER PROOF STUDIO</div>\n\
+<div class=\"eyebrow\">{} OFFLINE TRUST BOUNDARIES &middot; 4-TAB DEVELOPER PROOF STUDIO</div>\n\
 <h1>Sharbh Developer Proof Studio</h1>\n\
-<p class=\"lead\">Inspect three offline trust boundaries for local AI agents in one place: tighten-only org policy locks, air-gap Base45 QR transfer frames, and build-verified JSON grammar token masks.</p>\n\
-<div class=\"nx-stepper nx-stepper--3\" role=\"region\" aria-label=\"Developer Proof Studio tabs\">\n\
+<p class=\"lead\">Inspect four offline trust boundaries for local AI agents in one place: tighten-only org policy locks, air-gap Base45 QR transfer frames, build-verified JSON grammar token masks, and Sensitive Vaults with purge tombstone previews.</p>\n\
+<div class=\"nx-stepper nx-stepper--4\" role=\"region\" aria-label=\"Developer Proof Studio tabs\">\n\
 <input class=\"nx-sr-in nx-step-in-1\" type=\"radio\" name=\"studio-tab\" id=\"studio-tab-1\" checked>\
 <input class=\"nx-sr-in nx-step-in-2\" type=\"radio\" name=\"studio-tab\" id=\"studio-tab-2\">\
-<input class=\"nx-sr-in nx-step-in-3\" type=\"radio\" name=\"studio-tab\" id=\"studio-tab-3\">\n\
+<input class=\"nx-sr-in nx-step-in-3\" type=\"radio\" name=\"studio-tab\" id=\"studio-tab-3\">\
+<input class=\"nx-sr-in nx-step-in-4\" type=\"radio\" name=\"studio-tab\" id=\"studio-tab-4\">\n\
 <div class=\"nx-step-rail\">\
 <div class=\"nx-step-track\"><div class=\"nx-step-fill\"></div></div>\
 <div class=\"nx-step-tabs\">\
 <label class=\"nx-step-btn nx-step-lbl-1\" for=\"studio-tab-1\"><span class=\"nx-step-num\">1</span><span>Policy &amp; Org Lock</span></label>\
 <label class=\"nx-step-btn nx-step-lbl-2\" for=\"studio-tab-2\"><span class=\"nx-step-num\">2</span><span>Air-Gap QR Transfer</span></label>\
 <label class=\"nx-step-btn nx-step-lbl-3\" for=\"studio-tab-3\"><span class=\"nx-step-num\">3</span><span>JSON Grammar Traces</span></label>\
+<label class=\"nx-step-btn nx-step-lbl-4\" for=\"studio-tab-4\"><span class=\"nx-step-num\">4</span><span>Vaults &amp; Scrub</span></label>\
 </div></div>\n\
 <div class=\"nx-step-pane nx-step-pane-1\" id=\"org-mdm\">\n\
 <div class=\"nx-island-stage\">\n\
@@ -1342,6 +1344,62 @@ fn render_policy_studio_page(data: &SiteData, resolver: &UrlResolver) -> String 
 <pre class=\"nx-step-code\"><code>Schema: {grammar_schema}\nWhitespace cap: {grammar_ws}</code></pre>\n\
 <div class=\"nx-accordion\">\n{grammar_cases_html}</div>\n
 <p class=\"muted\">Run locally: <code>cargo build -p srx-llm --features local-infer --bin srx-llm</code> then <code>srx demo --lab grammar --bin-dir target/debug</code> (or <code>srx-llm grammar-trace --json</code>).</p>\n\
+</div>\n\
+<div class=\"nx-step-pane nx-step-pane-4\" id=\"scrub\">\n\
+<div class=\"nx-island-stage\">\n\
+<div class=\"nx-island-stage-head\">\
+<span class=\"nx-island-stage-title\">Sensitive Vaults &amp; Memory Scrub (ADR-0027)</span>\
+<div class=\"nx-badges\">{live_badge}<span class=\"nx-badge nx-badge--info\">Live Code &middot; Browser Policy Mirror (Sample Vault State)</span><span class=\"nx-badge\">inv-16a..inv-16f</span></div>\
+</div>\n\
+<p>Test <code>SyncVault</code> access rules for Vault 0&ndash;4 and preview a deterministic <code>HistoryMemory</code> purge tombstone SHA-256. Real BYOK zeroization and SQLite custody run locally via <code>srx demo --lab scrub</code>.</p>\n\
+<div class=\"srx-studio-grid\">\n\
+<label class=\"srx-studio-field\" for=\"srx-v-preset\"><span>Vault Scenario Preset</span>\
+<select class=\"srx-studio-select\" id=\"srx-v-preset\">\
+<option value=\"0\" data-v=\"1,2,4,1,0\" selected>inv-16e: SecurityPolicy write without ApprovalReceipt</option>\
+<option value=\"1\" data-v=\"1,2,4,1,4\">inv-16e: SecurityPolicy write with ApprovalReceipt (ALLOW)</option>\
+<option value=\"2\" data-v=\"0,3,4,0,0\">inv-16f: Secrets read without device attestation</option>\
+<option value=\"3\" data-v=\"0,3,4,1,0\">inv-16f: Secrets read with attestation tier 1 (ALLOW)</option>\
+<option value=\"4\" data-v=\"1,4,4,1,8\">Vault 4: HistoryMemory purge tombstone preview (ALLOW)</option>\
+<option value=\"5\" data-v=\"0,1,4,1,1\">inv-16a: TvKiosk reads Vault 1 Workspace</option>\
+<option value=\"6\" data-v=\"0,0,4,1,2\">inv-16c: Vault sync blocked in AirgapLocal</option>\
+<option value=\"7\" data-v=\"2,0,3,1,0\">inv-16d: BindIdentity from untrusted repo context</option>\
+</select></label>\n\
+<label class=\"srx-studio-field\" for=\"srx-v-act\"><span>Action</span>\
+<select class=\"srx-studio-select\" id=\"srx-v-act\">\
+<option value=\"0\">SyncVaultRead</option>\
+<option value=\"1\" selected>SyncVaultWrite</option>\
+<option value=\"2\">BindIdentity</option>\
+</select></label>\n\
+<label class=\"srx-studio-field\" for=\"srx-v-kind\"><span>Vault Kind</span>\
+<select class=\"srx-studio-select\" id=\"srx-v-kind\">\
+<option value=\"0\">AppearanceWallboard (Vault 0)</option>\
+<option value=\"1\">Workspace (Vault 1)</option>\
+<option value=\"2\" selected>SecurityPolicy (Vault 2)</option>\
+<option value=\"3\">Secrets (Vault 3)</option>\
+<option value=\"4\">HistoryMemory (Vault 4)</option>\
+</select></label>\n\
+<label class=\"srx-studio-field\" for=\"srx-v-rank\"><span>Source Trust Rank</span>\
+<select class=\"srx-studio-select\" id=\"srx-v-rank\">\
+<option value=\"1\">RepoUnverified (1)</option>\
+<option value=\"3\">WorkspaceTrusted (3)</option>\
+<option value=\"4\" selected>OperatorSigned (4)</option>\
+</select></label>\n\
+<label class=\"srx-studio-field\" for=\"srx-v-att\"><span>Attestation Tier</span>\
+<select class=\"srx-studio-select\" id=\"srx-v-att\">\
+<option value=\"0\">0 (Unattested)</option>\
+<option value=\"1\" selected>1 (Hardware Key / Enclave)</option>\
+<option value=\"2\">2 (Measured Boot)</option>\
+</select></label>\n\
+</div>\n\
+<div class=\"srx-studio-checks\" role=\"group\" aria-label=\"Vault context flags\">\n\
+<label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-v-tv\"><span>TvKiosk peer</span></label>\
+<label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-v-air\"><span>AirgapLocal egress</span></label>\
+<label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-v-app\"><span>Verified ApprovalReceipt</span></label>\
+<label class=\"srx-studio-check\"><input type=\"checkbox\" id=\"srx-v-scr\"><span>Include scrub tombstone preview</span></label>\
+</div>\n\
+<p class=\"nx-studio-banner\" id=\"vault-status\" data-state=\"danger\" role=\"status\" aria-live=\"polite\">DENY &middot; SecurityPolicy SyncVaultWrite &middot; 1 forbid rule(s) &middot; 0 Hz idle</p>\n\
+<pre class=\"srx-studio-out\" id=\"vault-out\" tabindex=\"0\"><code>{{\n  &quot;provenance&quot;: &quot;Live Code · Browser Policy Mirror (Sample Vault State)&quot;,\n  &quot;decision&quot;: &quot;DENY&quot;,\n  &quot;action&quot;: &quot;SyncVaultWrite&quot;,\n  &quot;vault_kind&quot;: &quot;SecurityPolicy&quot;,\n  &quot;forbid_rules&quot;: [&quot;inv-16e-identity-policy-vault-approval&quot;],\n  &quot;custody_note&quot;: &quot;Real BYOK zeroization and SQLite Vault 2-4 custody run locally via srx demo --lab scrub.&quot;\n}}</code></pre>\n\
+</div>\n\
 </div>\n\
 </div>\n\
 <p class=\"btn-row\">\
