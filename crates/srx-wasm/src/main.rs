@@ -5,7 +5,8 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 use srx_proto::ptc::{
     CMD_PTC_WORKER_BATCH_REP, CMD_PTC_WORKER_BATCH_REQ, CMD_PTC_WORKER_CANCEL, CMD_PTC_WORKER_DONE,
-    CMD_PTC_WORKER_START, PtcDiagCode, PtcScriptOutcome, PtcWorkerBatchRep, PtcWorkerBatchReq,
+    CMD_PTC_WORKER_START, MAX_PTC_CAPABILITY_NAME_BYTES, MAX_PTC_DECLARED_CAPABILITIES,
+    PTC_MAX_SCRIPT_BYTES, PtcDiagCode, PtcScriptOutcome, PtcWorkerBatchRep, PtcWorkerBatchReq,
     PtcWorkerCancel, PtcWorkerDone, PtcWorkerStart,
 };
 use srx_proto::{
@@ -468,6 +469,68 @@ fn validate_worker_hdr(
     Ok(())
 }
 
+const PTC_REPLY_CHANNEL_CAP: usize = 4;
+const MAX_PTC_CANCEL_REASON_BYTES: usize = 256;
+
+fn is_control_or_bidi(ch: char) -> bool {
+    ch.is_ascii_control()
+        || matches!(
+            ch,
+            '\u{200E}'
+                | '\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+fn sanitize_cancel_reason(raw: &str) -> String {
+    let mut out = String::new();
+    for ch in raw.chars() {
+        if is_control_or_bidi(ch) {
+            continue;
+        }
+        if out.len() + ch.len_utf8() > MAX_PTC_CANCEL_REASON_BYTES {
+            break;
+        }
+        out.push(ch);
+    }
+    let trimmed = out.trim();
+    if trimmed.is_empty() {
+        "cancelled".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn validate_ptc_worker_start(start: &PtcWorkerStart) -> Result<(), String> {
+    start.limits.validate().map_err(|e| e.to_string())?;
+    if start.script_utf8.is_empty() {
+        return Err("PTC script_utf8 is empty".to_owned());
+    }
+    if start.script_utf8.len() > PTC_MAX_SCRIPT_BYTES {
+        return Err("PTC script_utf8 exceeds PTC_MAX_SCRIPT_BYTES".to_owned());
+    }
+    if start.allowed_tool_names.len() > MAX_PTC_DECLARED_CAPABILITIES {
+        return Err(format!(
+            "allowed_tool_names count {} exceeds MAX_PTC_DECLARED_CAPABILITIES ({MAX_PTC_DECLARED_CAPABILITIES})",
+            start.allowed_tool_names.len()
+        ));
+    }
+    for name in &start.allowed_tool_names {
+        if name.is_empty()
+            || name.len() > MAX_PTC_CAPABILITY_NAME_BYTES
+            || name
+                .chars()
+                .any(|c| c.is_whitespace() || is_control_or_bidi(c))
+        {
+            return Err("invalid capability name in allowed_tool_names".to_owned());
+        }
+    }
+    Ok(())
+}
+
 struct PipeEffectHost {
     writer: File,
     send_seq: u64,
@@ -509,7 +572,7 @@ impl PtcEffectHost for PipeEffectHost {
 
         let deadline = Instant::now() + self.per_call_timeout;
         loop {
-            if self.cancel.load(Ordering::Relaxed) {
+            if self.cancel.load(Ordering::Acquire) {
                 let reason = self
                     .cancel_reason
                     .lock()
@@ -537,7 +600,7 @@ impl PtcEffectHost for PipeEffectHost {
                 Ok(Err(err)) => return Err(PtcHostError::Protocol(err)),
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => {
-                    if self.cancel.load(Ordering::Relaxed) {
+                    if self.cancel.load(Ordering::Acquire) {
                         let reason = self
                             .cancel_reason
                             .lock()
@@ -606,57 +669,91 @@ fn run_worker_ptc(fd_str: &str) -> Result<i32, String> {
         .map_err(|e| format!("read CMD_PTC_WORKER_START failed: {e}"))?;
     validate_worker_hdr(&hdr, CMD_PTC_WORKER_START, env.kind)?;
     let start: PtcWorkerStart = decode_exact_postcard(&env.body_bytes)?;
-    start.limits.validate().map_err(|e| e.to_string())?;
+    validate_ptc_worker_start(&start)?;
     let script_str = std::str::from_utf8(&start.script_utf8)
         .map_err(|e| format!("script_utf8 is not valid UTF-8: {e}"))?
         .to_owned();
 
     let cancel = Arc::new(AtomicBool::new(false));
     let cancel_reason: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-    let (rep_tx, rep_rx) = mpsc::channel();
+    let (rep_tx, rep_rx) = mpsc::sync_channel(PTC_REPLY_CHANNEL_CAP);
 
     let reader_cancel = Arc::clone(&cancel);
     let reader_reason = Arc::clone(&cancel_reason);
     let expected_exec_id = start.exec_id;
     let _reader_thread = thread::spawn(move || {
-        while let Ok((hdr, env)) = read_wire_frame(&mut reader, false, &mut recv_seq) {
+        loop {
+            let (hdr, env) = match read_wire_frame(&mut reader, false, &mut recv_seq) {
+                Ok(frame) => frame,
+                Err(e) => {
+                    let _ = rep_tx.try_send(Err(format!("worker pipe read error: {e}")));
+                    if let Ok(mut g) = reader_reason.lock()
+                        && g.is_none()
+                    {
+                        *g = Some("worker pipe read error".to_owned());
+                    }
+                    reader_cancel.store(true, Ordering::Release);
+                    break;
+                }
+            };
             if hdr.plane != SocketPlane::Worker
                 || hdr.flags.contains(FrameFlags::WORKER_LARGE_INLINE)
                 || hdr.payload_len as usize > INLINE_PAYLOAD_CAP
             {
-                let _ = rep_tx.send(Err("invalid worker frame header from srxd".to_owned()));
-                reader_cancel.store(true, Ordering::Relaxed);
+                let _ = rep_tx.try_send(Err("invalid worker frame header from srxd".to_owned()));
+                reader_cancel.store(true, Ordering::Release);
                 break;
             }
             match env.kind {
                 CMD_PTC_WORKER_BATCH_REP => {
                     match decode_exact_postcard::<PtcWorkerBatchRep>(&env.body_bytes) {
                         Ok(rep) => {
-                            if rep_tx.send(Ok(rep)).is_err() {
+                            if rep_tx.try_send(Ok(rep)).is_err() {
+                                if let Ok(mut g) = reader_reason.lock()
+                                    && g.is_none()
+                                {
+                                    *g = Some("reply queue overflow or closed".to_owned());
+                                }
+                                reader_cancel.store(true, Ordering::Release);
                                 break;
                             }
                         }
                         Err(e) => {
-                            let _ = rep_tx.send(Err(e));
-                            reader_cancel.store(true, Ordering::Relaxed);
+                            let _ = rep_tx.try_send(Err(e));
+                            reader_cancel.store(true, Ordering::Release);
                             break;
                         }
                     }
                 }
                 CMD_PTC_WORKER_CANCEL => {
-                    if let Ok(c) = decode_exact_postcard::<PtcWorkerCancel>(&env.body_bytes)
-                        && c.exec_id == expected_exec_id
-                    {
-                        if let Ok(mut g) = reader_reason.lock() {
-                            *g = Some(c.reason);
+                    match decode_exact_postcard::<PtcWorkerCancel>(&env.body_bytes) {
+                        Ok(c) if c.exec_id == expected_exec_id => {
+                            if let Ok(mut g) = reader_reason.lock() {
+                                *g = Some(sanitize_cancel_reason(&c.reason));
+                            }
+                            reader_cancel.store(true, Ordering::Release);
                         }
-                        reader_cancel.store(true, Ordering::Relaxed);
+                        Ok(_) => {
+                            let _ = rep_tx
+                                .try_send(Err("CMD_PTC_WORKER_CANCEL exec_id mismatch".to_owned()));
+                            if let Ok(mut g) = reader_reason.lock() {
+                                *g = Some("protocol error: cancel exec_id mismatch".to_owned());
+                            }
+                            reader_cancel.store(true, Ordering::Release);
+                        }
+                        Err(e) => {
+                            let _ = rep_tx.try_send(Err(e));
+                            if let Ok(mut g) = reader_reason.lock() {
+                                *g = Some("protocol error: malformed cancel frame".to_owned());
+                            }
+                            reader_cancel.store(true, Ordering::Release);
+                        }
                     }
                     break;
                 }
                 other => {
-                    let _ = rep_tx.send(Err(format!("unexpected worker opcode 0x{other:04x}")));
-                    reader_cancel.store(true, Ordering::Relaxed);
+                    let _ = rep_tx.try_send(Err(format!("unexpected worker opcode 0x{other:04x}")));
+                    reader_cancel.store(true, Ordering::Release);
                     break;
                 }
             }
@@ -818,5 +915,70 @@ mod tests {
 
         let _ = fs::remove_dir_all(&base);
         Ok(())
+    }
+
+    #[test]
+    fn ptc_worker_start_and_cancel_reason_hardening() {
+        use super::{
+            MAX_PTC_CANCEL_REASON_BYTES, MAX_PTC_CAPABILITY_NAME_BYTES,
+            MAX_PTC_DECLARED_CAPABILITIES, PTC_MAX_SCRIPT_BYTES, PtcWorkerStart,
+            sanitize_cancel_reason, validate_ptc_worker_start,
+        };
+        use srx_proto::ptc::PtcScriptLimits;
+
+        let valid = PtcWorkerStart {
+            exec_id: 42,
+            script_utf8: b"return 1;".to_vec(),
+            is_codemode_plan_json: false,
+            limits: PtcScriptLimits::default(),
+            allowed_tool_names: vec!["fs.read".to_owned(), "git_status".to_owned()],
+        };
+        assert!(validate_ptc_worker_start(&valid).is_ok());
+
+        let empty_script = PtcWorkerStart {
+            script_utf8: Vec::new(),
+            ..valid.clone()
+        };
+        assert!(validate_ptc_worker_start(&empty_script).is_err());
+
+        let huge_script = PtcWorkerStart {
+            script_utf8: vec![b'a'; PTC_MAX_SCRIPT_BYTES + 1],
+            ..valid.clone()
+        };
+        assert!(validate_ptc_worker_start(&huge_script).is_err());
+
+        let too_many_caps = PtcWorkerStart {
+            allowed_tool_names: (0..=MAX_PTC_DECLARED_CAPABILITIES)
+                .map(|i| format!("t{i}"))
+                .collect(),
+            ..valid.clone()
+        };
+        assert!(validate_ptc_worker_start(&too_many_caps).is_err());
+
+        for bad_cap in [
+            "".to_owned(),
+            "a".repeat(MAX_PTC_CAPABILITY_NAME_BYTES + 1),
+            "bad cap".to_owned(),
+            "bad\ncap".to_owned(),
+            "bad\u{202E}cap".to_owned(),
+            "bad\u{E0061}cap".to_owned(),
+        ] {
+            let s = PtcWorkerStart {
+                allowed_tool_names: vec![bad_cap],
+                ..valid.clone()
+            };
+            assert!(validate_ptc_worker_start(&s).is_err());
+        }
+
+        let cleaned = sanitize_cancel_reason("  stop\n\u{202E}\u{E0061}now  ");
+        assert_eq!(cleaned, "stopnow");
+        assert_eq!(
+            sanitize_cancel_reason(" \t\r\n\u{202E}\u{FEFF} "),
+            "cancelled"
+        );
+        let long_raw = "é".repeat(MAX_PTC_CANCEL_REASON_BYTES);
+        let truncated = sanitize_cancel_reason(&long_raw);
+        assert!(truncated.len() <= MAX_PTC_CANCEL_REASON_BYTES);
+        assert!(!truncated.is_empty());
     }
 }
