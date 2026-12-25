@@ -253,11 +253,32 @@ impl SecretMatcher for LinearSecretMatcher {
     }
 }
 
-/// Recursively scrubs both object keys and string leaves inside a JSON value using `scrub`.
+/// Maximum recursion depth allowed by [`redact_json_with`].
+pub const MAX_JSON_REDACT_DEPTH: usize = 128;
+
+/// Recursively scrubs both object keys and string leaves inside a JSON value using `scrub`,
+/// capping recursion at [`MAX_JSON_REDACT_DEPTH`].
 pub fn redact_json_with<F>(val: &serde_json::Value, scrub: &mut F) -> (serde_json::Value, u32)
 where
     F: FnMut(&str) -> (String, u32),
 {
+    redact_json_with_depth(val, scrub, 0)
+}
+
+fn redact_json_with_depth<F>(
+    val: &serde_json::Value,
+    scrub: &mut F,
+    depth: usize,
+) -> (serde_json::Value, u32)
+where
+    F: FnMut(&str) -> (String, u32),
+{
+    if depth >= MAX_JSON_REDACT_DEPTH {
+        return (
+            serde_json::Value::String("[REDACTED:MAX_DEPTH]".to_owned()),
+            1,
+        );
+    }
     match val {
         serde_json::Value::String(s) => {
             let (out, hits) = scrub(s);
@@ -267,7 +288,7 @@ where
             let mut total = 0u32;
             let mut out = Vec::with_capacity(items.len());
             for item in items {
-                let (clean, hits) = redact_json_with(item, scrub);
+                let (clean, hits) = redact_json_with_depth(item, scrub, depth + 1);
                 total = total.saturating_add(hits);
                 out.push(clean);
             }
@@ -278,7 +299,7 @@ where
             let mut out = serde_json::Map::with_capacity(map.len());
             for (k, v) in map {
                 let (clean_key, k_hits) = scrub(k);
-                let (clean_val, v_hits) = redact_json_with(v, scrub);
+                let (clean_val, v_hits) = redact_json_with_depth(v, scrub, depth + 1);
                 total = total.saturating_add(k_hits).saturating_add(v_hits);
                 out.insert(clean_key, clean_val);
             }
@@ -353,5 +374,19 @@ mod tests {
         assert_eq!(val["nested"][0], serde_json::json!(1));
         assert_eq!(val["nested"][1], serde_json::json!(true));
         assert_eq!(val["nested"][2], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn redact_json_enforces_max_depth() {
+        let matcher = LinearSecretMatcher::new();
+        let mut deep = serde_json::json!("leaf");
+        for _ in 0..140 {
+            let mut map = serde_json::Map::new();
+            map.insert("n".to_owned(), deep);
+            deep = serde_json::Value::Object(map);
+        }
+        let (clean, hits) = redact_json_value(&matcher, &deep);
+        assert_eq!(hits, 1);
+        assert!(clean.to_string().contains("[REDACTED:MAX_DEPTH]"));
     }
 }

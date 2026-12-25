@@ -78,6 +78,31 @@ pub struct AgentToolPolicyInput {
     pub multi_origin_taint: bool,
 }
 
+fn is_unsafe_gate_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+}
+
+fn forbid_decision(rule_id: &str, reason: &str) -> PolicyDecision {
+    PolicyDecision {
+        verdict: PolicyVerdict::Forbid {
+            rule_id: rule_id.to_owned(),
+        },
+        cedar_allow: false,
+        cedar_forbid: true,
+        advice_tags: BTreeSet::new(),
+        determining_policy_ids: vec![rule_id.to_owned()],
+        deny_reason: Some(reason.to_owned()),
+    }
+}
+
 /// Unified single-hop `Cedar` authorization gate shared across agent, MCP, and `srxd`.
 pub struct AgentPolicyGate<'a> {
     engine: &'a dyn PolicyEngine,
@@ -95,6 +120,43 @@ impl<'a> AgentPolicyGate<'a> {
         input: &AgentToolPolicyInput,
         now_ns: i64,
     ) -> Result<PolicyDecision, PolicyError> {
+        if input.principal_id.trim().is_empty()
+            || input.principal_id.len() > 128
+            || input.principal_id.chars().any(is_unsafe_gate_char)
+        {
+            return Ok(forbid_decision(
+                "ptc-invalid-input",
+                "principal_id must be 1..=128 safe characters",
+            ));
+        }
+        if input.tool_name.trim().is_empty()
+            || input.tool_name.len() > 128
+            || input.tool_name.chars().any(is_unsafe_gate_char)
+        {
+            return Ok(forbid_decision(
+                "ptc-invalid-input",
+                "tool_name must be 1..=128 safe characters",
+            ));
+        }
+        if let Some(srv) = input.server_id.as_deref()
+            && (srv.trim().is_empty()
+                || srv.len() > 128
+                || srv.contains([':', '/', '\\'])
+                || srv.chars().any(is_unsafe_gate_char))
+        {
+            return Ok(forbid_decision(
+                "ptc-invalid-input",
+                "server_id must be 1..=128 safe characters without ':', '/', or '\\'",
+            ));
+        }
+        if input.resource_path.len() > 4_096 || input.resource_path.chars().any(is_unsafe_gate_char)
+        {
+            return Ok(forbid_decision(
+                "ptc-invalid-input",
+                "resource_path exceeds 4096 bytes or contains forbidden characters",
+            ));
+        }
+
         let (action, resource_type, action_risk) = classify_agent_tool(
             &input.tool_name,
             input.server_id.as_deref(),
@@ -102,29 +164,17 @@ impl<'a> AgentPolicyGate<'a> {
         );
 
         if input.ptc_readonly_only && action_risk != ActionRisk::ReadOnly {
-            return Ok(PolicyDecision {
-                verdict: PolicyVerdict::Forbid {
-                    rule_id: "ptc-mutation-forbidden".to_owned(),
-                },
-                cedar_allow: false,
-                cedar_forbid: true,
-                advice_tags: BTreeSet::new(),
-                determining_policy_ids: vec!["ptc-mutation-forbidden".to_owned()],
-                deny_reason: Some("0G PTC permits ActionRisk::ReadOnly calls only".to_owned()),
-            });
+            return Ok(forbid_decision(
+                "ptc-mutation-forbidden",
+                "0G PTC permits ActionRisk::ReadOnly calls only",
+            ));
         }
 
-        if input.multi_origin_taint && input.tainted_by_untrusted_read {
-            return Ok(PolicyDecision {
-                verdict: PolicyVerdict::Forbid {
-                    rule_id: "ptc-multi-origin-taint".to_owned(),
-                },
-                cedar_allow: false,
-                cedar_forbid: true,
-                advice_tags: BTreeSet::new(),
-                determining_policy_ids: vec!["ptc-multi-origin-taint".to_owned()],
-                deny_reason: Some("multi-origin tainted escalation fails closed in 0G".to_owned()),
-            });
+        if input.multi_origin_taint {
+            return Ok(forbid_decision(
+                "ptc-multi-origin-taint",
+                "multi-origin tainted escalation fails closed in 0G",
+            ));
         }
 
         let resource_id = match input.server_id.as_deref() {
@@ -266,5 +316,36 @@ mod tests {
             dec.verdict,
             PolicyVerdict::RequireDeclassification { source_digest, .. } if source_digest == digest.0
         ));
+
+        // multi_origin_taint fails closed unconditionally even if tainted_by_untrusted_read is false.
+        let mut multi_only = base_input("read_file");
+        multi_only.tainted_by_untrusted_read = false;
+        multi_only.multi_origin_taint = true;
+        let dec = gate
+            .evaluate_tool(&multi_only, 100)
+            .unwrap_or_else(|e| panic!("eval multi_only: {e}"));
+        assert!(matches!(
+            dec.verdict,
+            PolicyVerdict::Forbid { ref rule_id } if rule_id == "ptc-multi-origin-taint"
+        ));
+
+        // Malformed inputs fail closed with ptc-invalid-input.
+        let mut empty_tool = base_input("   ");
+        empty_tool.tool_name = "   ".to_owned();
+        let mut empty_srv = base_input("list_issues");
+        empty_srv.server_id = Some(String::new());
+        let mut spoof_srv = base_input("list_issues");
+        spoof_srv.server_id = Some("github:spoof".to_owned());
+        let mut bidi_path = base_input("read_file");
+        bidi_path.resource_path = "src/a\u{202E}b.rs".to_owned();
+        for bad in [empty_tool, empty_srv, spoof_srv, bidi_path] {
+            let dec = gate
+                .evaluate_tool(&bad, 100)
+                .unwrap_or_else(|e| panic!("eval bad input: {e}"));
+            assert!(matches!(
+                dec.verdict,
+                PolicyVerdict::Forbid { ref rule_id } if rule_id == "ptc-invalid-input"
+            ));
+        }
     }
 }
