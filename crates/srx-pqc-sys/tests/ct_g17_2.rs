@@ -14,7 +14,7 @@ use srx_pqc_sys::{
 
 const DEFAULT_SAMPLES_PER_CLASS: usize = 4_000;
 const WARMUP_ITERS: usize = 256;
-const TRIAL_COUNT: usize = 3;
+const TRIAL_COUNT: usize = 5;
 const T_THRESHOLD: f64 = 4.5;
 
 fn samples_per_class() -> usize {
@@ -102,17 +102,21 @@ fn trimmed_welch_t(samples_a: &mut [u64], samples_b: &mut [u64]) -> f64 {
     }
 }
 
-fn measure_trial_t<FA, FB>(seed: u64, samples: usize, batch: usize, mut fa: FA, mut fb: FB) -> f64
+fn measure_trial_t<S, P, F>(
+    seed: u64,
+    samples: usize,
+    batch: usize,
+    state: &mut S,
+    mut prepare: P,
+    mut op: F,
+) -> f64
 where
-    FA: FnMut(),
-    FB: FnMut(),
+    P: FnMut(&mut S, bool),
+    F: FnMut(&mut S),
 {
     for i in 0..WARMUP_ITERS {
-        if (i & 1) == 0 {
-            fa();
-        } else {
-            fb();
-        }
+        prepare(state, (i & 1) == 0);
+        op(state);
     }
 
     let mut rng = XorShift64(seed);
@@ -130,19 +134,16 @@ where
             rng.next_bool()
         };
 
+        prepare(state, choose_a);
         let start = Instant::now();
+        for _ in 0..batch {
+            op(state);
+        }
+        let ns = start.elapsed().as_nanos() as u64;
         if choose_a {
-            for _ in 0..batch {
-                fa();
-            }
-            let ns = start.elapsed().as_nanos() as u64;
             class_a.push(ns);
             rem_a -= 1;
         } else {
-            for _ in 0..batch {
-                fb();
-            }
-            let ns = start.elapsed().as_nanos() as u64;
             class_b.push(ns);
             rem_b -= 1;
         }
@@ -151,15 +152,22 @@ where
     trimmed_welch_t(&mut class_a, &mut class_b)
 }
 
-fn median_abs_t<FA, FB>(label: &str, samples: usize, batch: usize, mut fa: FA, mut fb: FB) -> f64
+fn median_abs_t<S, P, F>(
+    label: &str,
+    samples: usize,
+    batch: usize,
+    state: &mut S,
+    mut prepare: P,
+    mut op: F,
+) -> f64
 where
-    FA: FnMut(),
-    FB: FnMut(),
+    P: FnMut(&mut S, bool),
+    F: FnMut(&mut S),
 {
     let mut abs_ts = Vec::with_capacity(TRIAL_COUNT);
     for trial in 0..TRIAL_COUNT {
         let seed = 0x5A17_0000_0001_u64.wrapping_add((trial as u64).wrapping_mul(0x9E37_79B9));
-        let t = measure_trial_t(seed, samples, batch, &mut fa, &mut fb);
+        let t = measure_trial_t(seed, samples, batch, state, &mut prepare, &mut op);
         abs_ts.push(t.abs());
     }
     abs_ts.sort_by(|a, b| a.total_cmp(b));
@@ -207,20 +215,18 @@ fn welch_t_math_identical_and_shifted_distributions() {
 #[ignore = "G17.2 release constant-time Welch t-test; run via cargo xtask pqc ct"]
 fn g17_2_positive_control_detects_early_exit_leak() {
     let samples = samples_per_class();
-    let a = [0x5Au8; 4096];
-    let b_same = a;
-    let mut b_diff0 = a;
-    b_diff0[0] ^= 0x01;
+    let mut state = ([0x5Au8; 4096], [0x5Au8; 4096]);
 
     let med = median_abs_t(
         "positive_control_early_exit",
         samples,
         32,
-        || {
-            let _ = black_box(leaky_early_exit_eq(black_box(&a), black_box(&b_same)));
+        &mut state,
+        |(_, b), is_a| {
+            b[0] = if is_a { 0x5A } else { 0x5B };
         },
-        || {
-            let _ = black_box(leaky_early_exit_eq(black_box(&a), black_box(&b_diff0)));
+        |(a, b)| {
+            let _ = black_box(leaky_early_exit_eq(black_box(a), black_box(b)));
         },
     );
     assert!(
@@ -233,20 +239,18 @@ fn g17_2_positive_control_detects_early_exit_leak() {
 #[ignore = "G17.2 release constant-time Welch t-test; run via cargo xtask pqc ct"]
 fn g17_2_ct_eq_constant_time() {
     let samples = samples_per_class();
-    let a = [0x5Au8; 4096];
-    let b_same = a;
-    let mut b_diff0 = a;
-    b_diff0[0] ^= 0x01;
+    let mut state = ([0x5Au8; 4096], [0x5Au8; 4096]);
 
     let med = median_abs_t(
         "ct_eq_slices_4096b",
         samples,
         32,
-        || {
-            let _ = black_box(ct_eq_slices(black_box(&a), black_box(&b_same)));
+        &mut state,
+        |(_, b), is_a| {
+            b[0] = if is_a { 0x5A } else { 0x5B };
         },
-        || {
-            let _ = black_box(ct_eq_slices(black_box(&a), black_box(&b_diff0)));
+        |(a, b)| {
+            let _ = black_box(ct_eq_slices(black_box(a), black_box(b)));
         },
     );
     assert!(
@@ -262,24 +266,22 @@ fn g17_2_mlkem768_implicit_reject_constant_time() {
     let seed64 = [0x11u8; MLKEM768_KEYGEN_SEED_BYTES];
     let seed32 = [0x22u8; MLKEM768_ENCAP_SEED_BYTES];
     let (ek, dk) = mlkem768_keypair(seed64);
-    let Some((valid_ct, _)) = mlkem768_encapsulate(&ek, seed32) else {
+    let Some((ct, _)) = mlkem768_encapsulate(&ek, seed32) else {
         panic!("mlkem768_encapsulate failed");
     };
-    let mut tampered_ct = valid_ct;
-    tampered_ct[0] ^= 0x01;
+    let orig_ct0 = ct[0];
+    let mut state = (dk, ct, orig_ct0);
 
     let med = median_abs_t(
         "mlkem768_decapsulate_implicit_reject",
         samples,
         4,
-        || {
-            let _ = black_box(mlkem768_decapsulate(black_box(&dk), black_box(&valid_ct)));
+        &mut state,
+        |(_, ct_buf, orig0), is_a| {
+            ct_buf[0] = if is_a { *orig0 } else { *orig0 ^ 0x01 };
         },
-        || {
-            let _ = black_box(mlkem768_decapsulate(
-                black_box(&dk),
-                black_box(&tampered_ct),
-            ));
+        |(dk_buf, ct_buf, _)| {
+            let _ = black_box(mlkem768_decapsulate(black_box(dk_buf), black_box(ct_buf)));
         },
     );
     assert!(
@@ -297,22 +299,26 @@ fn g17_2_mcu_vault_ct_eq_constant_time() {
         Err(e) => panic!("McuStaticVault::new failed: {e:?}"),
     };
     let secret = [0xA5u8; 4096];
-    let mut diff0 = secret;
-    diff0[0] ^= 0x01;
     let handle = match vault.alloc_secret(7, &secret) {
         Ok(h) => h,
         Err(e) => panic!("alloc_secret failed: {e:?}"),
     };
+    let mut probe = [0xA5u8; 4096];
+    assert_eq!(vault.ct_eq_secret(&handle, &probe), Ok(true));
+    probe[0] = 0xA4;
+    assert_eq!(vault.ct_eq_secret(&handle, &probe), Ok(false));
 
+    let mut state = (vault, handle, probe);
     let med = median_abs_t(
         "mcu_vault_ct_eq_secret_4096b",
         samples,
         32,
-        || {
-            let _ = black_box(vault.ct_eq_secret(black_box(&handle), black_box(&secret)));
+        &mut state,
+        |(_, _, probe_buf), is_a| {
+            probe_buf[0] = if is_a { 0xA5 } else { 0xA4 };
         },
-        || {
-            let _ = black_box(vault.ct_eq_secret(black_box(&handle), black_box(&diff0)));
+        |(v, h, probe_buf)| {
+            let _ = black_box(v.ct_eq_secret(black_box(h), black_box(probe_buf)));
         },
     );
     assert!(
@@ -330,28 +336,30 @@ fn g17_2_host_os_slab_ct_eq_constant_time() {
         Err(e) => panic!("HostOsSlab::new failed: {e:?}"),
     };
     let secret = [0x5Cu8; HOST_SLAB_SLOT_BYTES];
-    let probe_same = secret;
-    let mut probe_diff0 = secret;
-    probe_diff0[0] ^= 0x01;
     let handle = match slab.alloc_secret(11, &secret) {
         Ok(h) => h,
         Err(e) => panic!("alloc_secret failed: {e:?}"),
     };
     let raw = handle.to_raw();
-    assert!(slab.ct_eq_raw(raw, &probe_same));
-    assert!(!slab.ct_eq_raw(raw, &probe_diff0));
+    let mut probe = [0x5Cu8; HOST_SLAB_SLOT_BYTES];
+    assert!(slab.ct_eq_raw(raw, &probe));
+    probe[0] = 0x5D;
+    assert!(!slab.ct_eq_raw(raw, &probe));
 
+    let mut state = (slab, raw, probe);
     let med = median_abs_t(
         "host_os_slab_ct_eq_raw_4096b",
         samples,
         32,
-        || {
-            let _ = black_box(slab.ct_eq_raw(black_box(raw), black_box(&probe_same)));
+        &mut state,
+        |(_, _, probe_buf), is_a| {
+            probe_buf[0] = if is_a { 0x5C } else { 0x5D };
         },
-        || {
-            let _ = black_box(slab.ct_eq_raw(black_box(raw), black_box(&probe_diff0)));
+        |(s, raw_h, probe_buf)| {
+            let _ = black_box(s.ct_eq_raw(black_box(*raw_h), black_box(probe_buf)));
         },
     );
+    let (mut slab, _, _) = state;
     let revoked = match slab.revoke(handle) {
         Ok(r) => r,
         Err(e) => panic!("revoke failed: {e:?}"),
