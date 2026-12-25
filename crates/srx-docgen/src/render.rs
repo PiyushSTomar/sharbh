@@ -404,6 +404,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
                 .narration_source
                 .as_deref()
                 .unwrap_or("Local neural narration");
+            let digest12 = &rel.sha256sums_digest[..rel.sha256sums_digest.len().min(12)];
             let mut gallery = String::new();
             for i in 1..=10 {
                 gallery.push_str(&format!(
@@ -427,7 +428,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
                 ),
             };
             format!(
-                "* **Presentation video, audio, and thesis deck (informational only):** Pre-revenue and pre-incorporation at `{v}`. Signed release [`{tag}`](https://github.com/SharbhDev/sharbh/releases/tag/{tag}) · Audio provenance: {prov}.\n\n\
+                "* **Presentation video, audio, and thesis deck (informational only):** Pre-revenue and pre-incorporation at `{v}`. Signed release [`{tag}`](https://github.com/SharbhDev/sharbh/releases/tag/{tag}) (`SHA256SUMS` digest `{digest12}`) · Audio provenance: {prov}.\n\n\
                  {media_block}\n\n\
                  <p align=\"center\">\n\
                  \x20 <a href=\"{media_base}/{mp4}\"><strong>Watch 1080p Video (.mp4)</strong></a> &middot;\n\
@@ -437,12 +438,85 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
                  \x20 <a href=\"{dl_base}/{pptx}\">PowerPoint (.pptx)</a> &middot;\n\
                  \x20 <a href=\"{dl_base}/{pdf}\">Tagged PDF (.pdf)</a> &middot;\n\
                  \x20 <a href=\"{dl_base}/SHA256SUMS\">SHA256SUMS</a> &middot;\n\
+                 \x20 <a href=\"{dl_base}/SHA256SUMS.sig\">SHA256SUMS.sig</a> &middot;\n\
                  \x20 <a href=\"https://sharbh.dev/investors/\">Interactive Web Deck</a>\n\
                  </p>\n\n\
                  <details>\n\
                  <summary><strong>Preview all 10 slides (Register A SVGs)</strong></summary>\n\n\
                  {gallery}\n\
                  </details>",
+                tag = rel.tag,
+                mp4 = rel.video_mp4,
+                m4a = rel.audio_m4a,
+                opus = rel.audio_opus,
+                vtt = rel.captions_vtt,
+                pptx = rel.pptx_file,
+                pdf = rel.pdf_file,
+            )
+        }
+        "pitch_readme_media" => {
+            let rel = facts.pitch_release.as_ref()?;
+            let dl_base = format!(
+                "https://github.com/SharbhDev/sharbh/releases/download/{}",
+                rel.tag
+            );
+            let media_base = "https://sharbh.dev/assets/pitch/media";
+            let prov = rel
+                .narration_source
+                .as_deref()
+                .unwrap_or("Local neural narration");
+            let digest12 = &rel.sha256sums_digest[..rel.sha256sums_digest.len().min(12)];
+            let slide_alts = [
+                "Slide 01: Vision — One local-first Rust workspace for isolated code agents",
+                "Slide 02: Problem — Fragmented agent stacks leak secrets, memory, and trust",
+                "Slide 03: Architecture — Single-hop Cedar gate, OS sandbox, and credential proxy",
+                "Slide 04: Verification — Deterministic checks and blind holdout tests stop false passes",
+                "Slide 05: Performance Targets — Microkernel budgets replace heavy browser runtimes",
+                "Slide 06: Current Evidence — Live srx scan, srx wrap, and srx demo offline proofs",
+                "Slide 07: Commercial Model — Open Apache-2.0 runtime plus self-hosted enterprise bundles",
+                "Slide 08: Go-to-Market — Audit with srx scan, confine with srx wrap, and prove with srx demo",
+                "Slide 09: Milestones — Evidence-gated checkpoints before expansion",
+                "Slide 10: Sharbh Labs — 90/10 priority with stop-loss gates for Prangri and Shulni",
+            ];
+            let mut gallery = String::new();
+            for (idx, alt) in slide_alts.iter().enumerate() {
+                let i = idx + 1;
+                gallery.push_str(&format!(
+                    "<p align=\"center\"><picture><source media=\"(prefers-color-scheme: light)\" srcset=\"./assets/slide-{i:02}-light.svg\" /><img alt=\"{alt}\" src=\"./assets/slide-{i:02}.svg\" width=\"720\" /></picture></p>\n"
+                ));
+            }
+            let media_block = match rel
+                .github_video_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|u| u.starts_with("https://github.com/user-attachments/assets/"))
+            {
+                Some(video_url) => video_url.to_owned(),
+                None => format!(
+                    "<p align=\"center\">\n\
+                     \x20 <a href=\"https://sharbh.dev/investors/#walkthrough\">\n\
+                     \x20   <img alt=\"Sharbh Trika narrated 1080p presentation walkthrough cover — click to play video and audio at sharbh.dev/investors/#walkthrough\" src=\"{media_base}/{poster}\" width=\"720\" />\n\
+                     \x20 </a>\n\
+                     </p>",
+                    poster = rel.poster_png,
+                ),
+            };
+            format!(
+                "Download the signed `.pptx`, `.pdf`, `.mp4`, `.m4a`, `.opus`, `.vtt`, and checksum assets from [`{tag}`](https://github.com/SharbhDev/sharbh/releases/tag/{tag}) (`SHA256SUMS` digest `{digest12}`). Audio provenance: {prov}.\n\n\
+                 {media_block}\n\n\
+                 <p align=\"center\">\n\
+                 \x20 <a href=\"{media_base}/{mp4}\"><strong>Watch 1080p Video (.mp4)</strong></a> &middot;\n\
+                 \x20 <a href=\"{media_base}/{m4a}\">Listen Audio (.m4a)</a> &middot;\n\
+                 \x20 <a href=\"{media_base}/{opus}\">Listen Audio (.opus)</a> &middot;\n\
+                 \x20 <a href=\"{media_base}/{vtt}\">Captions (.vtt)</a> &middot;\n\
+                 \x20 <a href=\"{dl_base}/{pptx}\">PowerPoint (.pptx)</a> &middot;\n\
+                 \x20 <a href=\"{dl_base}/{pdf}\">Tagged PDF (.pdf)</a> &middot;\n\
+                 \x20 <a href=\"{dl_base}/SHA256SUMS\">SHA256SUMS</a> &middot;\n\
+                 \x20 <a href=\"{dl_base}/SHA256SUMS.sig\">SHA256SUMS.sig</a> &middot;\n\
+                 \x20 <a href=\"https://sharbh.dev/investors/\">Interactive Web Deck</a>\n\
+                 </p>\n\n\
+                 ### Slide Gallery (Adaptive Light & Dark SVGs)\n\n\
+                 {gallery}",
                 tag = rel.tag,
                 mp4 = rel.video_mp4,
                 m4a = rel.audio_m4a,

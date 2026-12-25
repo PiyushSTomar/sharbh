@@ -151,7 +151,7 @@ Core `v0.1.0` scope and guardrails:
 </details>
 
 <!-- srx:sync:start:readme_pitch -->
-* **Presentation video, audio, and thesis deck (informational only):** Pre-revenue and pre-incorporation at `0.0.1`. Signed release [`pitch-v0.0.1-r5`](https://github.com/SharbhDev/sharbh/releases/tag/pitch-v0.0.1-r5) · Audio provenance: Kokoro-82M INT8 (Apache-2.0) local neural narration.
+* **Presentation video, audio, and thesis deck (informational only):** Pre-revenue and pre-incorporation at `0.0.1`. Signed release [`pitch-v0.0.1-r5`](https://github.com/SharbhDev/sharbh/releases/tag/pitch-v0.0.1-r5) (`SHA256SUMS` digest `a2999564e6a4`) · Audio provenance: Kokoro-82M INT8 (Apache-2.0) local neural narration.
 
 https://github.com/user-attachments/assets/2a4a2815-9c7b-4dc9-84e3-d514aa394561
 
@@ -163,6 +163,7 @@ https://github.com/user-attachments/assets/2a4a2815-9c7b-4dc9-84e3-d514aa394561
   <a href="https://github.com/SharbhDev/sharbh/releases/download/pitch-v0.0.1-r5/sharbh-pitch-0.0.1.pptx">PowerPoint (.pptx)</a> &middot;
   <a href="https://github.com/SharbhDev/sharbh/releases/download/pitch-v0.0.1-r5/sharbh-pitch-0.0.1.pdf">Tagged PDF (.pdf)</a> &middot;
   <a href="https://github.com/SharbhDev/sharbh/releases/download/pitch-v0.0.1-r5/SHA256SUMS">SHA256SUMS</a> &middot;
+  <a href="https://github.com/SharbhDev/sharbh/releases/download/pitch-v0.0.1-r5/SHA256SUMS.sig">SHA256SUMS.sig</a> &middot;
   <a href="https://sharbh.dev/investors/">Interactive Web Deck</a>
 </p>
 
