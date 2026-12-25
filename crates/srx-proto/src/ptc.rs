@@ -60,6 +60,26 @@ pub const HARD_MAX_PTC_HOST_CALLS: u32 = 256;
 pub const HARD_MAX_PTC_PARALLEL_FANOUT: u32 = 16;
 /// Hard ceiling on [`PtcScriptLimits::max_output_bytes`] (`64 KiB`).
 pub const HARD_MAX_PTC_OUTPUT_BYTES: u32 = 64 * 1024;
+/// Hard ceiling on declared capability names in [`PtcRunReq`].
+pub const MAX_PTC_DECLARED_CAPABILITIES: usize = 64;
+/// Hard ceiling on UTF-8 byte length of one declared capability name.
+pub const MAX_PTC_CAPABILITY_NAME_BYTES: usize = 128;
+/// Hard ceiling on UTF-8 byte length of an [`McpSearchReq`] query.
+pub const MAX_MCP_SEARCH_QUERY_BYTES: usize = 256;
+/// Hard ceiling on [`McpSearchReq::max_results`].
+pub const HARD_MAX_MCP_SEARCH_RESULTS: u32 = 100;
+
+fn is_unsafe_ptc_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+}
 
 /// Typed validation error for [`PtcScriptLimits`].
 #[derive(Clone, Debug, PartialEq, Eq, Error, Serialize, Deserialize)]
@@ -147,26 +167,55 @@ impl PtcScriptLimits {
         Ok(())
     }
 
-    /// Clamps `requested` so callers can only tighten, never widen, these bounds.
+    /// Clamps `requested` so callers can only tighten, never widen, these bounds,
+    /// and always enforces `1..=HARD_MAX_PTC_*` even if `self` is out of range.
     pub fn clamp(&self, requested: &Self) -> Self {
         Self {
-            max_vm_ops: self.max_vm_ops.min(requested.max_vm_ops.max(1)),
-            max_heap_bytes: self.max_heap_bytes.min(requested.max_heap_bytes.max(1)),
-            max_bindings: self.max_bindings.min(requested.max_bindings.max(1)),
+            max_vm_ops: self
+                .max_vm_ops
+                .min(HARD_MAX_PTC_VM_OPS)
+                .min(requested.max_vm_ops.max(1))
+                .max(1),
+            max_heap_bytes: self
+                .max_heap_bytes
+                .min(HARD_MAX_PTC_HEAP_BYTES)
+                .min(requested.max_heap_bytes.max(1))
+                .max(1),
+            max_bindings: self
+                .max_bindings
+                .min(HARD_MAX_PTC_BINDINGS)
+                .min(requested.max_bindings.max(1))
+                .max(1),
             vm_cpu_timeout_ms: self
                 .vm_cpu_timeout_ms
-                .min(requested.vm_cpu_timeout_ms.max(1)),
+                .min(HARD_MAX_PTC_VM_CPU_TIMEOUT_MS)
+                .min(requested.vm_cpu_timeout_ms.max(1))
+                .max(1),
             per_host_call_timeout_ms: self
                 .per_host_call_timeout_ms
-                .min(requested.per_host_call_timeout_ms.max(1)),
+                .min(HARD_MAX_PTC_HOST_CALL_TIMEOUT_MS)
+                .min(requested.per_host_call_timeout_ms.max(1))
+                .max(1),
             total_wall_timeout_ms: self
                 .total_wall_timeout_ms
-                .min(requested.total_wall_timeout_ms.max(1)),
-            max_host_calls: self.max_host_calls.min(requested.max_host_calls.max(1)),
+                .min(HARD_MAX_PTC_TOTAL_WALL_TIMEOUT_MS)
+                .min(requested.total_wall_timeout_ms.max(1))
+                .max(1),
+            max_host_calls: self
+                .max_host_calls
+                .min(HARD_MAX_PTC_HOST_CALLS)
+                .min(requested.max_host_calls.max(1))
+                .max(1),
             max_parallel_fanout: self
                 .max_parallel_fanout
-                .min(requested.max_parallel_fanout.max(1)),
-            max_output_bytes: self.max_output_bytes.min(requested.max_output_bytes.max(1)),
+                .min(HARD_MAX_PTC_PARALLEL_FANOUT)
+                .min(requested.max_parallel_fanout.max(1))
+                .max(1),
+            max_output_bytes: self
+                .max_output_bytes
+                .min(HARD_MAX_PTC_OUTPUT_BYTES)
+                .min(requested.max_output_bytes.max(1))
+                .max(1),
         }
     }
 }
@@ -202,6 +251,9 @@ impl McpScopePolicy {
 
     /// Returns `true` when `server_id` is in scope and `(server_id, tool_name)` is pinned read-only.
     pub fn allows_plan_readonly_tool(&self, server_id: &str, tool_name: &str) -> bool {
+        if server_id.is_empty() || tool_name.is_empty() {
+            return false;
+        }
         self.allows_server(server_id)
             && self
                 .plan_readonly_allowlist
@@ -358,6 +410,37 @@ pub struct PtcRunReq {
     pub declared_capabilities: Vec<String>,
 }
 
+impl PtcRunReq {
+    /// Validates script size/UTF-8, execution limits, and declared capabilities.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.script_utf8.is_empty() || self.script_utf8.len() > PTC_MAX_SCRIPT_BYTES {
+            return Err(alloc::format!(
+                "script_utf8 length {} must be in 1..={PTC_MAX_SCRIPT_BYTES}",
+                self.script_utf8.len()
+            ));
+        }
+        if core::str::from_utf8(&self.script_utf8).is_err() {
+            return Err(String::from("script_utf8 must be valid UTF-8"));
+        }
+        self.limits.validate().map_err(|e| alloc::format!("{e}"))?;
+        if self.declared_capabilities.len() > MAX_PTC_DECLARED_CAPABILITIES {
+            return Err(alloc::format!(
+                "declared_capabilities count {} exceeds {MAX_PTC_DECLARED_CAPABILITIES}",
+                self.declared_capabilities.len()
+            ));
+        }
+        for cap in &self.declared_capabilities {
+            if cap.trim().is_empty()
+                || cap.len() > MAX_PTC_CAPABILITY_NAME_BYTES
+                || cap.chars().any(is_unsafe_ptc_char)
+            {
+                return Err(String::from("invalid declared capability name"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Response payload for `CMD_PTC_RUN` (`0x0330`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -424,6 +507,42 @@ pub struct PtcWorkerBatchReq {
     pub calls: Vec<PtcWorkerCallItem>,
 }
 
+impl PtcWorkerBatchReq {
+    /// Validates batch fanout and per-call tool/server/args bounds.
+    pub fn validate(&self) -> Result<(), String> {
+        let max_fanout = HARD_MAX_PTC_PARALLEL_FANOUT as usize;
+        if self.calls.is_empty() || self.calls.len() > max_fanout {
+            return Err(alloc::format!(
+                "batch call count {} must be in 1..={max_fanout}",
+                self.calls.len()
+            ));
+        }
+        for call in &self.calls {
+            if call.tool_name.trim().is_empty()
+                || call.tool_name.len() > MAX_PTC_CAPABILITY_NAME_BYTES
+                || call.tool_name.chars().any(is_unsafe_ptc_char)
+            {
+                return Err(String::from("invalid batch call tool_name"));
+            }
+            if let Some(ref srv) = call.server_id
+                && (srv.trim().is_empty()
+                    || srv.len() > MAX_PTC_CAPABILITY_NAME_BYTES
+                    || srv.contains([':', '/', '\\'])
+                    || srv.chars().any(is_unsafe_ptc_char))
+            {
+                return Err(String::from("invalid batch call server_id"));
+            }
+            if call.args_json.len() > PTC_BATCH_INLINE_CAP_BYTES {
+                return Err(alloc::format!(
+                    "batch call args_json length {} exceeds {PTC_BATCH_INLINE_CAP_BYTES}",
+                    call.args_json.len()
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// One reply entry inside [`PtcWorkerBatchRep`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -481,6 +600,24 @@ pub struct McpSearchReq {
     pub session_id: SessionId,
     pub query: String,
     pub max_results: u32,
+}
+
+impl McpSearchReq {
+    /// Validates query length/characters and result ceiling.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.query.len() > MAX_MCP_SEARCH_QUERY_BYTES
+            || self.query.chars().any(is_unsafe_ptc_char)
+        {
+            return Err(String::from("invalid MCP search query"));
+        }
+        if self.max_results == 0 || self.max_results > HARD_MAX_MCP_SEARCH_RESULTS {
+            return Err(alloc::format!(
+                "max_results {} must be in 1..={HARD_MAX_MCP_SEARCH_RESULTS}",
+                self.max_results
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Compact `.d.ts` tool stub returned by `CMD_MCP_SEARCH`.
@@ -721,6 +858,149 @@ mod tests {
         assert_eq!(
             PtcDiagCode::E010TaintViolation.as_str(),
             "PTC_E010_TAINT_VIOLATION"
+        );
+    }
+
+    #[test]
+    fn clamp_and_dto_validators_enforce_hard_bounds() {
+        let out_of_bounds = PtcScriptLimits {
+            max_vm_ops: 0,
+            max_heap_bytes: HARD_MAX_PTC_HEAP_BYTES.saturating_mul(2),
+            max_bindings: 0,
+            vm_cpu_timeout_ms: HARD_MAX_PTC_VM_CPU_TIMEOUT_MS + 10,
+            per_host_call_timeout_ms: 0,
+            total_wall_timeout_ms: HARD_MAX_PTC_TOTAL_WALL_TIMEOUT_MS + 10,
+            max_host_calls: HARD_MAX_PTC_HOST_CALLS + 1,
+            max_parallel_fanout: 0,
+            max_output_bytes: HARD_MAX_PTC_OUTPUT_BYTES + 1,
+        };
+        let clamped = out_of_bounds.clamp(&PtcScriptLimits::default());
+        assert!(clamped.validate().is_ok());
+
+        let base_run = PtcRunReq {
+            exec_id: 1,
+            session_id: SessionId([1u8; 16]),
+            script_utf8: b"return 1;".to_vec(),
+            is_codemode_plan_json: false,
+            limits: PtcScriptLimits::default(),
+            declared_capabilities: vec![String::from("read_file")],
+        };
+        assert!(base_run.validate().is_ok());
+        assert!(
+            PtcRunReq {
+                script_utf8: Vec::new(),
+                ..base_run.clone()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            PtcRunReq {
+                script_utf8: vec![0xFF, 0xFE],
+                ..base_run.clone()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            PtcRunReq {
+                declared_capabilities: (0..=MAX_PTC_DECLARED_CAPABILITIES)
+                    .map(|_| String::from("read_file"))
+                    .collect(),
+                ..base_run.clone()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            PtcRunReq {
+                declared_capabilities: vec![String::from("bad\u{202E}cap")],
+                ..base_run
+            }
+            .validate()
+            .is_err()
+        );
+
+        assert!(
+            PtcWorkerBatchReq {
+                exec_id: 1,
+                batch_id: 1,
+                calls: Vec::new(),
+            }
+            .validate()
+            .is_err()
+        );
+        let spoof_call = PtcWorkerCallItem {
+            tool_name: String::from("list"),
+            server_id: Some(String::from("a:b")),
+            args_json: b"{}".to_vec(),
+            origin: PtcOrigin::Clean,
+            min_trust_rank: TrustRank::ToolOutput,
+        };
+        assert!(
+            PtcWorkerBatchReq {
+                exec_id: 1,
+                batch_id: 1,
+                calls: vec![spoof_call],
+            }
+            .validate()
+            .is_err()
+        );
+
+        let too_many_calls: Vec<PtcWorkerCallItem> = (0..=HARD_MAX_PTC_PARALLEL_FANOUT)
+            .map(|_| PtcWorkerCallItem {
+                tool_name: String::from("read_file"),
+                server_id: None,
+                args_json: b"{}".to_vec(),
+                origin: PtcOrigin::Clean,
+                min_trust_rank: TrustRank::RepoUnverified,
+            })
+            .collect();
+        assert!(
+            PtcWorkerBatchReq {
+                exec_id: 1,
+                batch_id: 1,
+                calls: too_many_calls,
+            }
+            .validate()
+            .is_err()
+        );
+
+        assert!(
+            McpSearchReq {
+                session_id: SessionId([1u8; 16]),
+                query: String::from("list"),
+                max_results: 10,
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            McpSearchReq {
+                session_id: SessionId([1u8; 16]),
+                query: String::from("list"),
+                max_results: 0,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            McpSearchReq {
+                session_id: SessionId([1u8; 16]),
+                query: String::from("list"),
+                max_results: HARD_MAX_MCP_SEARCH_RESULTS + 1,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            McpSearchReq {
+                session_id: SessionId([1u8; 16]),
+                query: String::from("bad\u{202E}q"),
+                max_results: 10,
+            }
+            .validate()
+            .is_err()
         );
     }
 }
