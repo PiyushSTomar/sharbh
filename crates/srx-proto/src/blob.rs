@@ -205,6 +205,8 @@ pub struct BlobFetchResponse {
     pub staged_model_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace_ctx_hex: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed_session: Option<BlobSeedResponse>,
 }
 
 /// Request DTO for `CMD_BLOB_SEED` (`ClientPlane`).
@@ -518,25 +520,6 @@ mod tests {
             serde_json::from_slice(&raw).unwrap_or_else(|e| panic!("dec fetch_req: {e}"));
         assert_eq!(dec, fetch_req);
 
-        let fetch_resp = BlobFetchResponse {
-            manifest: manifest.clone(),
-            cas_dir: String::from("/tmp/cas"),
-            files: vec![BlobCheckoutFile {
-                rel_path: String::from("weights.gguf"),
-                cas_digest: String::from("bb"),
-                byte_len: 128,
-            }],
-            staged_model_path: Some(String::from("/tmp/staged.gguf")),
-            trace_ctx_hex: Some(String::from("0102")),
-        };
-        let raw = serde_json::to_vec(&fetch_resp).unwrap_or_else(|e| panic!("enc fetch_resp: {e}"));
-        let dec: BlobFetchResponse =
-            serde_json::from_slice(&raw).unwrap_or_else(|e| panic!("dec fetch_resp: {e}"));
-        assert_eq!(dec, fetch_resp);
-        assert!(
-            serde_json::from_slice::<BlobFetchResponse>(br#"{"manifest":null,"extra":1}"#).is_err()
-        );
-
         let seed_resp = BlobSeedResponse {
             root_digest: String::from("aa"),
             iroh_blake3: String::from("bb"),
@@ -550,6 +533,26 @@ mod tests {
             serde_json::from_slice(&raw).unwrap_or_else(|e| panic!("dec seed_resp: {e}"));
         assert_eq!(dec, seed_resp);
         assert!(serde_json::from_slice::<BlobSeedResponse>(br#"{"root_digest":"a","iroh_blake3":"b","endpoint_addr_json":"{}","pid":1,"evil":true}"#).is_err());
+
+        let fetch_resp = BlobFetchResponse {
+            manifest: manifest.clone(),
+            cas_dir: String::from("/tmp/cas"),
+            files: vec![BlobCheckoutFile {
+                rel_path: String::from("weights.gguf"),
+                cas_digest: String::from("bb"),
+                byte_len: 128,
+            }],
+            staged_model_path: Some(String::from("/tmp/staged.gguf")),
+            trace_ctx_hex: Some(String::from("0102")),
+            seed_session: Some(seed_resp.clone()),
+        };
+        let raw = serde_json::to_vec(&fetch_resp).unwrap_or_else(|e| panic!("enc fetch_resp: {e}"));
+        let dec: BlobFetchResponse =
+            serde_json::from_slice(&raw).unwrap_or_else(|e| panic!("dec fetch_resp: {e}"));
+        assert_eq!(dec, fetch_resp);
+        assert!(
+            serde_json::from_slice::<BlobFetchResponse>(br#"{"manifest":null,"extra":1}"#).is_err()
+        );
 
         let w_fetch = BlobWorkerFetchRequest {
             transfer_id: [1u8; 16],

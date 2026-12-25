@@ -81,7 +81,9 @@ struct BlobCli {
     staging_dir: PathBuf,
     cas_dir: PathBuf,
     seed_oneshot: Option<String>,
-    idle_timeout_s: u64,
+    anchor: bool,
+    idle_timeout_s: Option<u64>,
+    allowed_peers: Vec<[u8; 32]>,
 }
 
 fn print_help() {
@@ -89,10 +91,22 @@ fn print_help() {
     println!();
     println!("USAGE:");
     println!(
-        "  srx-blob --mode iroh-private --staging-dir <path> --cas-dir <path> [--seed-oneshot <hex>] [--idle-timeout-s <secs>]"
+        "  srx-blob --mode iroh-private --staging-dir <path> --cas-dir <path> [--seed-oneshot <hex> | --anchor] [--allow-peer <hex>...] [--idle-timeout-s <secs>]"
     );
     println!("  srx-blob --help");
     println!("  srx-blob --version");
+}
+
+fn parse_lower_hex_32(raw: &str, flag: &str) -> Result<[u8; 32], String> {
+    if raw.len() != 64
+        || !raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        || !raw.bytes().any(|b| b != b'0')
+    {
+        return Err(format!(
+            "invalid {flag} digest: expected 64-char non-zero lowercase hex"
+        ));
+    }
+    decode_hex_32(raw)
 }
 
 fn parse_args() -> Result<Option<BlobCli>, String> {
@@ -109,7 +123,9 @@ fn parse_args() -> Result<Option<BlobCli>, String> {
     let mut staging_dir: Option<PathBuf> = None;
     let mut cas_dir: Option<PathBuf> = None;
     let mut seed_oneshot: Option<String> = None;
-    let mut idle_timeout_s = 300u64;
+    let mut anchor = false;
+    let mut idle_timeout_s: Option<u64> = None;
+    let mut allowed_peers: Vec<[u8; 32]> = Vec::new();
 
     let mut i = 0usize;
     while i < args.len() {
@@ -131,34 +147,51 @@ fn parse_args() -> Result<Option<BlobCli>, String> {
             }
             "--seed-oneshot" => {
                 let val = args.get(i + 1).ok_or("missing value for --seed-oneshot")?;
-                if val.len() != 64
-                    || !val.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-                    || !val.bytes().any(|b| b != b'0')
-                {
-                    return Err(
-                        "invalid --seed-oneshot digest: expected 64-char non-zero lowercase hex"
-                            .to_owned(),
-                    );
-                }
+                let _ = parse_lower_hex_32(val, "--seed-oneshot")?;
                 seed_oneshot = Some(val.clone());
+                i += 2;
+            }
+            "--anchor" => {
+                anchor = true;
+                i += 1;
+            }
+            "--allow-peer" => {
+                let val = args.get(i + 1).ok_or("missing value for --allow-peer")?;
+                if allowed_peers.len() >= srx_collab::MAX_HAVE_BLOB_PEERS {
+                    return Err(format!(
+                        "--allow-peer count exceeds {}",
+                        srx_collab::MAX_HAVE_BLOB_PEERS
+                    ));
+                }
+                let peer = parse_lower_hex_32(val, "--allow-peer")?;
+                if !allowed_peers.contains(&peer) {
+                    allowed_peers.push(peer);
+                }
                 i += 2;
             }
             "--idle-timeout-s" => {
                 let val = args
                     .get(i + 1)
                     .ok_or("missing value for --idle-timeout-s")?;
-                idle_timeout_s = val
+                let parsed: u64 = val
                     .parse()
                     .map_err(|_| format!("invalid --idle-timeout-s '{}'", sanitize_cli_arg(val)))?;
-                if idle_timeout_s == 0 || idle_timeout_s > MAX_IDLE_TIMEOUT_SECS {
+                if parsed == 0 || parsed > MAX_IDLE_TIMEOUT_SECS {
                     return Err(format!(
                         "--idle-timeout-s must be 1..={MAX_IDLE_TIMEOUT_SECS}"
                     ));
                 }
+                idle_timeout_s = Some(parsed);
                 i += 2;
             }
             other => return Err(format!("unknown flag '{}'", sanitize_cli_arg(other))),
         }
+    }
+    if anchor && seed_oneshot.is_some() {
+        return Err("--anchor and --seed-oneshot are mutually exclusive".to_owned());
+    }
+    if (anchor || seed_oneshot.is_some()) && mode != "iroh-private" {
+        return Err("--anchor and --seed-oneshot require --mode iroh-private".to_owned());
     }
     let staging_dir = staging_dir.ok_or("missing required --staging-dir")?;
     let cas_dir = cas_dir.ok_or("missing required --cas-dir")?;
@@ -167,7 +200,9 @@ fn parse_args() -> Result<Option<BlobCli>, String> {
         staging_dir,
         cas_dir,
         seed_oneshot,
+        anchor,
         idle_timeout_s,
+        allowed_peers,
     }))
 }
 
@@ -1696,6 +1731,212 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
     )
 }
 
+async fn wait_for_shutdown_signal(timeout_secs: Option<u64>) {
+    #[cfg(unix)]
+    {
+        let mut sigterm =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+        let term_fut = async {
+            if let Some(ref mut s) = sigterm {
+                let _ = s.recv().await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+        if let Some(secs) = timeout_secs {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term_fut => {}
+                _ = tokio::time::sleep(Duration::from_secs(secs)) => {}
+            }
+        } else {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term_fut => {}
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        if let Some(secs) = timeout_secs {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = tokio::time::sleep(Duration::from_secs(secs)) => {}
+            }
+        } else {
+            let _ = tokio::signal::ctrl_c().await;
+        }
+    }
+}
+
+fn cli_allowlist(allowed_peers: &[[u8; 32]]) -> Option<std::collections::BTreeSet<[u8; 32]>> {
+    if allowed_peers.is_empty() {
+        None
+    } else {
+        Some(allowed_peers.iter().copied().collect())
+    }
+}
+
+fn emit_readiness_json(val: &serde_json::Value) -> Result<(), String> {
+    let line = serde_json::to_string(val).map_err(|e| format!("encode readiness json: {e}"))?;
+    let mut stdout = io::stdout().lock();
+    stdout
+        .write_all(line.as_bytes())
+        .and_then(|()| stdout.write_all(b"\n"))
+        .and_then(|()| stdout.flush())
+        .map_err(|e| format!("write readiness line: {e}"))
+}
+
+async fn run_seed_oneshot_mode(cli: &BlobCli, target_hex: &str) -> Result<(), String> {
+    let expected = parse_lower_hex_32(target_hex, "--seed-oneshot")?;
+    let blob_path = cli.cas_dir.join(target_hex);
+    let meta = std::fs::symlink_metadata(&blob_path)
+        .map_err(|e| format!("stat seed-oneshot CAS blob: {e}"))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err("seed-oneshot CAS blob must be a regular non-symlink file".to_owned());
+    }
+    let total_bytes = meta.len();
+
+    let iroh_store_dir = cli.staging_dir.join(".iroh-oneshot");
+    let inventory = std::sync::Arc::new(HaveBlobInventory::new());
+    let node = IrohBlobNode::start_with_have_blob(
+        &iroh_store_dir,
+        inventory.clone(),
+        cli_allowlist(&cli.allowed_peers),
+        iroh::RelayMode::Disabled,
+    )
+    .await
+    .map_err(|e| format!("start iroh seed-oneshot node: {e}"))?;
+
+    let prep_res = async {
+        let imported = node
+            .import_file(&blob_path)
+            .await
+            .map_err(|e| format!("import CAS blob: {e}"))?;
+        if imported != expected {
+            return Err(format!(
+                "BLAKE3 mismatch on seed-oneshot import: expected {target_hex}, got {}",
+                hex_lower(&imported)
+            ));
+        }
+        inventory
+            .insert(HaveBlobAdvertisement {
+                root_blake3: imported,
+                total_bytes,
+                bundle_index_blake3: None,
+                torrent_meta_blake3: None,
+                file_count: Some(1),
+            })
+            .map_err(|e| format!("register have_blob root: {e}"))?;
+        let ready = serde_json::json!({
+            "mode": "seed-oneshot",
+            "root_blake3": target_hex,
+            "total_bytes": total_bytes,
+            "endpoint_addr": node.endpoint_addr(),
+        });
+        emit_readiness_json(&ready)
+    }
+    .await;
+
+    if let Err(e) = prep_res {
+        let _ = node.shutdown().await;
+        let _ = std::fs::remove_dir_all(&iroh_store_dir);
+        return Err(e);
+    }
+
+    let timeout_secs = cli.idle_timeout_s.unwrap_or(300).min(MAX_IDLE_TIMEOUT_SECS);
+    wait_for_shutdown_signal(Some(timeout_secs)).await;
+    let _ = node.shutdown().await;
+    let _ = std::fs::remove_dir_all(&iroh_store_dir);
+    Ok(())
+}
+
+async fn run_anchor_mode(cli: &BlobCli) -> Result<(), String> {
+    let cas_meta =
+        std::fs::symlink_metadata(&cli.cas_dir).map_err(|e| format!("stat --cas-dir: {e}"))?;
+    if cas_meta.file_type().is_symlink() || !cas_meta.file_type().is_dir() {
+        return Err("--cas-dir must be a regular non-symlink directory".to_owned());
+    }
+    let mut candidates: Vec<(String, [u8; 32], PathBuf, u64)> = Vec::new();
+    let entries = std::fs::read_dir(&cli.cas_dir).map_err(|e| format!("read --cas-dir: {e}"))?;
+    for entry_res in entries {
+        let entry = entry_res.map_err(|e| format!("read --cas-dir entry: {e}"))?;
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let Ok(digest) = parse_lower_hex_32(name_str, "cas entry") else {
+            continue;
+        };
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            continue;
+        }
+        candidates.push((name_str.to_owned(), digest, path, meta.len()));
+    }
+    candidates.sort_by(|a, b| a.0.cmp(&b.0));
+    candidates.truncate(srx_collab::iroh::MAX_HAVE_BLOB_INVENTORY);
+
+    let iroh_store_dir = cli.staging_dir.join(".iroh-anchor");
+    let inventory = std::sync::Arc::new(HaveBlobInventory::new());
+    let node = IrohBlobNode::start_with_have_blob(
+        &iroh_store_dir,
+        inventory.clone(),
+        cli_allowlist(&cli.allowed_peers),
+        iroh::RelayMode::Disabled,
+    )
+    .await
+    .map_err(|e| format!("start iroh anchor node: {e}"))?;
+
+    let prep_res = async {
+        let mut roots = Vec::with_capacity(candidates.len());
+        for (name_hex, expected, path, total_bytes) in candidates {
+            let imported = node
+                .import_file(&path)
+                .await
+                .map_err(|e| format!("anchor import {name_hex}: {e}"))?;
+            if imported != expected {
+                return Err(format!(
+                    "BLAKE3 mismatch on anchor import: expected {name_hex}, got {}",
+                    hex_lower(&imported)
+                ));
+            }
+            inventory
+                .insert(HaveBlobAdvertisement {
+                    root_blake3: imported,
+                    total_bytes,
+                    bundle_index_blake3: None,
+                    torrent_meta_blake3: None,
+                    file_count: Some(1),
+                })
+                .map_err(|e| format!("register anchor root {name_hex}: {e}"))?;
+            roots.push(name_hex);
+        }
+        let ready = serde_json::json!({
+            "mode": "anchor",
+            "seeded_count": roots.len(),
+            "roots": roots,
+            "endpoint_addr": node.endpoint_addr(),
+        });
+        emit_readiness_json(&ready)
+    }
+    .await;
+
+    if let Err(e) = prep_res {
+        let _ = node.shutdown().await;
+        let _ = std::fs::remove_dir_all(&iroh_store_dir);
+        return Err(e);
+    }
+
+    wait_for_shutdown_signal(cli.idle_timeout_s).await;
+    let _ = node.shutdown().await;
+    let _ = std::fs::remove_dir_all(&iroh_store_dir);
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = match parse_args() {
@@ -1730,17 +1971,19 @@ async fn main() -> ExitCode {
         return ExitCode::from(2);
     }
 
-    if let Some(_hex) = cli.seed_oneshot {
-        let node = match IrohBlobNode::start(&cli.cas_dir).await {
-            Ok(n) => n,
-            Err(e) => {
-                eprintln!("ERROR: {e}");
-                return ExitCode::FAILURE;
-            }
-        };
-        let wait = Duration::from_secs(cli.idle_timeout_s.min(300));
-        let _ = tokio::time::timeout(wait, tokio::signal::ctrl_c()).await;
-        let _ = node.shutdown().await;
+    if cli.anchor {
+        if let Err(err) = run_anchor_mode(&cli).await {
+            eprintln!("ERROR: {err}");
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
+    }
+
+    if let Some(ref target_hex) = cli.seed_oneshot {
+        if let Err(err) = run_seed_oneshot_mode(&cli, target_hex).await {
+            eprintln!("ERROR: {err}");
+            return ExitCode::FAILURE;
+        }
         return ExitCode::SUCCESS;
     }
 

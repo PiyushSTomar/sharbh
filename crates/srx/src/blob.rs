@@ -1653,12 +1653,19 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                 }
             }
             print_json_or_text(&resp, json, || {
-                format!(
+                let mut line = format!(
                     "fetched {} ({} files, btmh_sha256={})",
                     resp.manifest.name,
                     resp.files.len(),
                     resp.manifest.digests.btmh_sha256
-                )
+                );
+                if let Some(seed) = &resp.seed_session {
+                    line.push_str(&format!(
+                        "; seeding pid={} addr={}",
+                        seed.pid, seed.endpoint_addr_json
+                    ));
+                }
+                line
             })
         }
         BlobCommand::Seed {

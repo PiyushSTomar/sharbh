@@ -2612,9 +2612,9 @@ impl BlobRuntime {
         })
     }
 
-    /// Returns active blob swarm summaries.
+    /// Returns active blob swarm summaries (in-flight fetches and active seeders).
     pub fn status(&self, req: &BlobStatusRequest) -> BlobStatusResponse {
-        let active = self
+        let mut active: Vec<BlobSwarmSummary> = self
             .active_fetches
             .lock()
             .map(|m| {
@@ -2624,7 +2624,61 @@ impl BlobRuntime {
                     .collect()
             })
             .unwrap_or_default();
+        if let Ok(seeders) = self.active_seeders.lock() {
+            for s in seeders.values() {
+                if req.name.as_deref().is_some_and(|n| n != s.root_digest) {
+                    continue;
+                }
+                if active.iter().any(|a| a.root_digest == s.root_digest) {
+                    continue;
+                }
+                active.push(BlobSwarmSummary {
+                    name: s.root_digest.clone(),
+                    root_digest: s.root_digest.clone(),
+                    mode: if s.worker_id == WORKER_ID_BLOB_BT_BYTES {
+                        BlobWorkerMode::BtPublic
+                    } else {
+                        BlobWorkerMode::IrohPrivate
+                    },
+                    state: BlobStageState::Seeding,
+                    bytes_done: 0,
+                    total_bytes: 0,
+                    peers: 0,
+                });
+            }
+        }
         BlobStatusResponse { active }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn maybe_respawn_seeder_after_fetch(
+        &self,
+        req: &BlobFetchRequest,
+        resp: &mut BlobFetchResponse,
+        mode: BlobWorkerMode,
+        egress_tier: EgressTier,
+        ext_bytes: &[u8],
+        now_ns: i64,
+        use_seatbelt: bool,
+    ) -> Result<(), BlobError> {
+        if !req.seed_after || req.to_model {
+            return Ok(());
+        }
+        let seed_public = !resp.manifest.private && mode == BlobWorkerMode::BtPublic;
+        let seed_resp = self.seed_via_worker(
+            &BlobSeedRequest {
+                name: resp.manifest.digests.btmh_sha256.clone(),
+                oneshot: false,
+                idle_timeout_s: self.config.private_seed_idle_timeout_s.clamp(1, 3600),
+                public: seed_public,
+            },
+            egress_tier,
+            ext_bytes,
+            now_ns,
+            use_seatbelt,
+        )?;
+        resp.seed_session = Some(seed_resp);
+        Ok(())
     }
 
     /// Stops a tracked active blob transfer or seeder by name or digest.
@@ -3242,7 +3296,17 @@ impl BlobRuntime {
                 );
                 let _ = fs::remove_dir_all(&staging_dir);
                 self.finish_fetch(&root_digest);
-                return res;
+                let mut fetch_resp = res?;
+                self.maybe_respawn_seeder_after_fetch(
+                    req,
+                    &mut fetch_resp,
+                    mode,
+                    egress_tier,
+                    ext_bytes,
+                    now_ns,
+                    use_seatbelt,
+                )?;
+                return Ok(fetch_resp);
             }
         }
 
@@ -3254,11 +3318,6 @@ impl BlobRuntime {
         if !magnet_ut_metadata_mode {
             self.preflight_fetch(manifest.total_bytes, is_model, None, None)?;
         }
-
-        let _lease_guard = BackgroundIoLeaseGuard {
-            runtime: self,
-            grant_id: self.acquire_background_io_lease(worker_id, 300, now_ns)?,
-        };
 
         let root_digest = manifest.digests.btmh_sha256.clone();
         let summary = BlobSwarmSummary {
@@ -3281,6 +3340,10 @@ impl BlobRuntime {
             .staging_root()
             .join(format!("fetch-{}", Uuid::now_v7()));
         let res = (|| -> Result<BlobFetchResponse, BlobError> {
+            let _lease_guard = BackgroundIoLeaseGuard {
+                runtime: self,
+                grant_id: self.acquire_background_io_lease(worker_id, 300, now_ns)?,
+            };
             ensure_non_symlink_dir(&self.blobs_dir(), "blobs dir")?;
             let cas_root = self.blobs_dir().join("blake3");
             ensure_non_symlink_dir(&cas_root, "CAS dir")?;
@@ -3517,6 +3580,7 @@ impl BlobRuntime {
                     }],
                     staged_model_path: Some(staged_model.to_string_lossy().into_owned()),
                     trace_ctx_hex: echoed_trace,
+                    seed_session: None,
                 });
             }
 
@@ -3549,12 +3613,23 @@ impl BlobRuntime {
                 files,
                 staged_model_path: None,
                 trace_ctx_hex: echoed_trace,
+                seed_session: None,
             })
         })();
 
         let _ = fs::remove_dir_all(&staging_dir);
         self.finish_fetch(&root_digest);
-        res
+        let mut fetch_resp = res?;
+        self.maybe_respawn_seeder_after_fetch(
+            req,
+            &mut fetch_resp,
+            mode,
+            egress_tier,
+            ext_bytes,
+            now_ns,
+            use_seatbelt,
+        )?;
+        Ok(fetch_resp)
     }
 
     fn verify_staged_to_model_path(
@@ -3904,6 +3979,7 @@ impl BlobRuntime {
                 }],
                 staged_model_path: Some(staged_model.to_string_lossy().into_owned()),
                 trace_ctx_hex: echoed_trace,
+                seed_session: None,
             });
         }
         let promoted = self.promote_staged_blob_with_bep52_files(
@@ -3933,6 +4009,7 @@ impl BlobRuntime {
             files,
             staged_model_path: None,
             trace_ctx_hex: echoed_trace,
+            seed_session: None,
         })
     }
 }

@@ -3182,3 +3182,170 @@ fn daemon_cmd_pressure_update_soft_unloads_live_blob_seeder() {
     drop(daemon);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn live_srxd_fetch_seed_after_promotes_and_respawns_readonly_seeder_for_third_peer() {
+    use srx_kernel::ResourceLeaseBroker;
+    use srx_store::KernelStore;
+    use std::sync::Arc;
+
+    let dir = unique_temp_dir("fetch-seed-after");
+    let alice_dir = dir.join("alice");
+    let bob_dir = dir.join("bob");
+    let charlie_dir = dir.join("charlie");
+    assert!(fs::create_dir_all(&alice_dir).is_ok());
+    assert!(fs::create_dir_all(&bob_dir).is_ok());
+    assert!(fs::create_dir_all(&charlie_dir).is_ok());
+
+    let cfg = BlobConfig {
+        enabled: true,
+        ..BlobConfig::default()
+    };
+    let bob_kernel_store = KernelStore::open(&bob_dir.join("srx-kernel.db"))
+        .unwrap_or_else(|e| panic!("open bob kernel: {e}"));
+    bob_kernel_store.set_host_budget_bytes(6_979_321_856);
+    let bob_kernel = Arc::new(Mutex::new(bob_kernel_store));
+    let rt_alice =
+        BlobRuntime::open(alice_dir, cfg.clone()).unwrap_or_else(|e| panic!("rt_alice open: {e}"));
+    let rt_bob =
+        BlobRuntime::open_with_broker(bob_dir.clone(), cfg.clone(), Arc::clone(&bob_kernel))
+            .unwrap_or_else(|e| panic!("rt_bob open: {e}"));
+    let rt_charlie = BlobRuntime::open(charlie_dir.clone(), cfg)
+        .unwrap_or_else(|e| panic!("rt_charlie open: {e}"));
+
+    let bob_audit = Mutex::new(
+        AuditStore::open(&bob_dir.join("srx-audit.db"), BreakerConfig::default())
+            .unwrap_or_else(|e| panic!("bob audit: {e}")),
+    );
+    let charlie_audit = Mutex::new(
+        AuditStore::open(&charlie_dir.join("srx-audit.db"), BreakerConfig::default())
+            .unwrap_or_else(|e| panic!("charlie audit: {e}")),
+    );
+
+    let payload = b"exit-before-verify-respawn-readonly-seeder-payload".to_vec();
+    let src = dir.join("shared.bin");
+    assert!(fs::write(&src, &payload).is_ok());
+    let imported = rt_alice
+        .import_local_artifact(&BlobImportRequest {
+            source_path: src.to_string_lossy().into_owned(),
+            name: "shared.bin".to_owned(),
+            private: true,
+            artifact_kind: BlobArtifactKind::Dataset,
+            sign_sshsig: false,
+        })
+        .unwrap_or_else(|e| panic!("alice import: {e}"));
+    let root = imported.digests.btmh_sha256.clone();
+    let pointer_path = dir.join("shared.toml");
+    let pointer_toml = srx_collab::encode_blob_pointer_toml(&imported)
+        .unwrap_or_else(|e| panic!("encode pointer: {e}"));
+    assert!(fs::write(&pointer_path, &pointer_toml).is_ok());
+
+    let ext_bytes = encode_ext_tlv(&[ExtTlvEntry {
+        tag: EXT_TAG_TRACE_CTX,
+        flags: 0,
+        value: [0x77u8; 16].to_vec(),
+    }])
+    .unwrap_or_else(|e| panic!("encode_ext_tlv: {e}"));
+
+    let now_ns = 2_000_000_000i64;
+    let seed_a = rt_alice
+        .seed_via_worker(
+            &BlobSeedRequest {
+                name: root.clone(),
+                oneshot: false,
+                idle_timeout_s: 30,
+                public: false,
+            },
+            EgressTier::LanVpnMesh,
+            &ext_bytes,
+            now_ns,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("alice seed: {e:?}"));
+
+    let bob_fetch = rt_bob
+        .fetch_via_worker(
+            &BlobFetchRequest {
+                target: pointer_path.to_string_lossy().into_owned(),
+                to_model: false,
+                seed_after: true,
+                approval_receipt_id: None,
+                peer_addr_json: Some(seed_a.endpoint_addr_json),
+                manifest: None,
+            },
+            EgressTier::LanVpnMesh,
+            &bob_audit,
+            &ext_bytes,
+            now_ns + 100,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("bob fetch seed_after: {e:?}"));
+    let bob_seed = bob_fetch
+        .seed_session
+        .unwrap_or_else(|| panic!("expected respawned seed_session on Bob"));
+    assert_eq!(bob_seed.root_digest, root);
+    assert_eq!(rt_bob.active_seeder_count(), 1);
+
+    let bob_status = rt_bob.status(&BlobStatusRequest::default());
+    assert_eq!(bob_status.active.len(), 1);
+    assert_eq!(bob_status.active[0].root_digest, root);
+    assert_eq!(bob_status.active[0].state, BlobStageState::Seeding);
+    assert_eq!(bob_status.active[0].mode, BlobWorkerMode::IrohPrivate);
+
+    // Bob's fetch BackgroundIo lease must be released; only Bob's fresh seeder lease survives.
+    let bob_grants = bob_kernel
+        .lock()
+        .unwrap_or_else(|_| panic!("bob kernel lock"))
+        .list_active_grants(now_ns + 200)
+        .unwrap_or_else(|e| panic!("list bob grants: {e}"));
+    assert_eq!(bob_grants.len(), 1);
+
+    // Shut down Alice completely; Charlie must still fetch from Bob's respawned read-only seeder.
+    assert!(rt_alice.soft_unload_seeder(&root, 2_000, &ext_bytes));
+
+    let charlie_fetch = rt_charlie
+        .fetch_via_worker(
+            &BlobFetchRequest {
+                target: pointer_path.to_string_lossy().into_owned(),
+                to_model: false,
+                seed_after: false,
+                approval_receipt_id: None,
+                peer_addr_json: Some(bob_seed.endpoint_addr_json),
+                manifest: None,
+            },
+            EgressTier::LanVpnMesh,
+            &charlie_audit,
+            &ext_bytes,
+            now_ns + 300,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("charlie fetch from bob: {e:?}"));
+    assert_eq!(charlie_fetch.files.len(), 1);
+    let charlie_cas = Path::new(&charlie_fetch.cas_dir).join(&charlie_fetch.files[0].cas_digest);
+    assert_eq!(fs::read(&charlie_cas).ok(), Some(payload));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&charlie_cas)
+            .map(|m| m.permissions().mode() & 0o777)
+            .unwrap_or(0);
+        assert_eq!(mode, 0o400);
+    }
+
+    rt_bob.stop(&BlobStopRequest { id: root });
+    assert_eq!(rt_bob.active_seeder_count(), 0);
+    assert!(
+        rt_bob
+            .status(&BlobStatusRequest::default())
+            .active
+            .is_empty()
+    );
+    let bob_grants_after = bob_kernel
+        .lock()
+        .unwrap_or_else(|_| panic!("bob kernel lock"))
+        .list_active_grants(now_ns + 400)
+        .unwrap_or_else(|e| panic!("list bob grants after: {e}"));
+    assert!(bob_grants_after.is_empty());
+
+    let _ = fs::remove_dir_all(&dir);
+}

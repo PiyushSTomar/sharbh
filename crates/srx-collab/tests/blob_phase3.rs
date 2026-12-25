@@ -586,3 +586,142 @@ async fn iroh_have_blob_discovery_rate_limit_anti_spoof_and_allowlist() {
     let _ = node_a.shutdown().await;
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[cfg(feature = "blob-iroh")]
+#[tokio::test]
+async fn srx_blob_anchor_mode_seeds_cas_dir_with_have_blob_and_peer_allowlist() {
+    use iroh::EndpointAddr;
+    use srx_collab::iroh::IrohBlobNode;
+    use srx_proto::HaveBlobReplyStatus;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
+    let base = std::env::temp_dir().join(format!("srx-anchor-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let cas_dir = base.join("cas");
+    let staging_dir = base.join("staging");
+    std::fs::create_dir_all(&cas_dir).unwrap_or_else(|e| panic!("mkdir cas: {e}"));
+    std::fs::create_dir_all(&staging_dir).unwrap_or_else(|e| panic!("mkdir staging: {e}"));
+
+    let p1 = b"anchor-blob-one-contents".to_vec();
+    let p2 = b"anchor-blob-two-contents-longer".to_vec();
+    let h1 = *blake3::hash(&p1).as_bytes();
+    let h2 = *blake3::hash(&p2).as_bytes();
+    let h1_hex = blake3::hash(&p1).to_hex().to_string();
+    let h2_hex = blake3::hash(&p2).to_hex().to_string();
+    std::fs::write(cas_dir.join(&h1_hex), &p1).unwrap_or_else(|e| panic!("write p1: {e}"));
+    std::fs::write(cas_dir.join(&h2_hex), &p2).unwrap_or_else(|e| panic!("write p2: {e}"));
+    std::fs::write(cas_dir.join("README.txt"), b"ignore-me")
+        .unwrap_or_else(|e| panic!("write decoy: {e}"));
+
+    let allowed = IrohBlobNode::start(&base.join("allowed"))
+        .await
+        .unwrap_or_else(|e| panic!("start allowed: {e}"));
+    let denied = IrohBlobNode::start(&base.join("denied"))
+        .await
+        .unwrap_or_else(|e| panic!("start denied: {e}"));
+    let allowed_hex = allowed
+        .endpoint_id()
+        .as_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+
+    let bin = env!("CARGO_BIN_EXE_srx-blob");
+    let mut child = Command::new(bin)
+        .args([
+            "--mode",
+            "iroh-private",
+            "--anchor",
+            "--staging-dir",
+            staging_dir.to_str().unwrap_or(""),
+            "--cas-dir",
+            cas_dir.to_str().unwrap_or(""),
+            "--idle-timeout-s",
+            "30",
+            "--allow-peer",
+            &allowed_hex,
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("spawn srx-blob --anchor: {e}"));
+
+    let stdout = child
+        .stdout
+        .take()
+        .unwrap_or_else(|| panic!("missing stdout"));
+    let ready_line = tokio::task::spawn_blocking(move || {
+        let mut reader = BufReader::new(stdout);
+        let mut line = String::new();
+        reader
+            .read_line(&mut line)
+            .map_err(|e| format!("read anchor line: {e}"))?;
+        Ok::<String, String>(line)
+    })
+    .await
+    .unwrap_or_else(|e| panic!("join read_line: {e}"))
+    .unwrap_or_else(|e| panic!("{e}"));
+
+    let test_res = async {
+        let val: serde_json::Value = serde_json::from_str(ready_line.trim())
+            .map_err(|e| format!("decode anchor ready json '{ready_line}': {e}"))?;
+        if val.get("mode").and_then(|v| v.as_str()) != Some("anchor") {
+            return Err(format!("unexpected mode in {val}"));
+        }
+        if val.get("seeded_count").and_then(|v| v.as_u64()) != Some(2) {
+            return Err(format!("expected seeded_count=2 in {val}"));
+        }
+        let anchor_addr: EndpointAddr = serde_json::from_value(
+            val.get("endpoint_addr")
+                .cloned()
+                .ok_or_else(|| format!("missing endpoint_addr in {val}"))?,
+        )
+        .map_err(|e| format!("parse anchor endpoint_addr: {e}"))?;
+
+        if denied
+            .query_have_blob(anchor_addr.clone(), h1)
+            .await
+            .is_ok()
+        {
+            return Err("denied peer must be rejected by anchor allowlist".to_owned());
+        }
+
+        let found = allowed
+            .discover_blob_peer(std::slice::from_ref(&anchor_addr), h1)
+            .await
+            .map_err(|e| format!("discover h1: {e}"))?
+            .ok_or_else(|| "anchor did not advertise h1".to_owned())?;
+        if found.1.status != HaveBlobReplyStatus::Have || found.1.total_bytes != p1.len() as u64 {
+            return Err(format!("unexpected h1 reply: {:?}", found.1));
+        }
+        let s1 = base.join("out1.part");
+        let w1 = allowed
+            .fetch_to_staging_slot(h1, found.0, &s1)
+            .await
+            .map_err(|e| format!("fetch h1: {e}"))?;
+        if w1 != p1.len() as u64 || std::fs::read(&s1).ok().as_deref() != Some(p1.as_slice()) {
+            return Err("h1 payload mismatch".to_owned());
+        }
+        let s2 = base.join("out2.part");
+        let w2 = allowed
+            .fetch_to_staging_slot(h2, anchor_addr, &s2)
+            .await
+            .map_err(|e| format!("fetch h2: {e}"))?;
+        if w2 != p2.len() as u64 || std::fs::read(&s2).ok().as_deref() != Some(p2.as_slice()) {
+            return Err("h2 payload mismatch".to_owned());
+        }
+        Ok::<(), String>(())
+    }
+    .await;
+
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = denied.shutdown().await;
+    let _ = allowed.shutdown().await;
+    let _ = std::fs::remove_dir_all(&base);
+
+    if let Err(e) = test_res {
+        panic!("anchor test failed: {e}");
+    }
+}
