@@ -37,8 +37,21 @@ pub enum GatewayAttestationError {
     PackStreamLimitExceeded { active: u32, max: u32 },
 }
 
-fn is_unsafe_field(value: &str) -> bool {
+const MAX_ATTESTATION_ID_BYTES: usize = 128;
+const MAX_ATTESTATION_FIELD_BYTES: usize = 256;
+
+fn is_unsafe_id(value: &str) -> bool {
     value.is_empty()
+        || value.len() > MAX_ATTESTATION_ID_BYTES
+        || value
+            .chars()
+            .any(|c| c == '\0' || c.is_control() || c.is_whitespace() || is_invisible_format(c))
+}
+
+fn is_unsafe_field(value: &str) -> bool {
+    value.trim().is_empty()
+        || value.trim() != value
+        || value.len() > MAX_ATTESTATION_FIELD_BYTES
         || value
             .chars()
             .any(|c| c == '\0' || c.is_control() || is_invisible_format(c))
@@ -51,6 +64,14 @@ fn validate_attestation_fields(
     for (field, val) in [
         ("key_id", key_id),
         ("request_id", payload.request_id.as_str()),
+    ] {
+        if is_unsafe_id(val) {
+            return Err(GatewayAttestationError::UnsafeField {
+                field: field.to_owned(),
+            });
+        }
+    }
+    for (field, val) in [
         ("upstream_provider", payload.upstream_provider.as_str()),
         ("model_id", payload.model_id.as_str()),
         ("zdr_contract_id", payload.zdr_contract_id.as_str()),
@@ -175,6 +196,9 @@ pub fn verify_route_attestation_header(
     let pk_bytes = decode_hex_32(pk_hex)?;
     let vk = VerifyingKey::from_bytes(&pk_bytes)
         .map_err(|_| GatewayAttestationError::SignatureInvalid)?;
+    if vk.is_weak() {
+        return Err(GatewayAttestationError::SignatureInvalid);
+    }
     let sig_bytes = decode_base64_bounded(&att.signature_b64, 64).map_err(|e| {
         GatewayAttestationError::InvalidEncoding {
             detail: e.to_string(),
