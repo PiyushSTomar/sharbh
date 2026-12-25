@@ -962,3 +962,5 @@ Every invariant below is mandatory and fail-closed.
 | [`2612.32969v1`](https://arxiv.org/abs/2612.32969v1) | `baseline` | [verification](../research/verification.md) | Gyres VeroFS sets a joint code-and-proof Rust baseline over two-stage `srx-verify` proof patching. |
 | [`2612.27850v1`](https://arxiv.org/abs/2612.27850v1) | `threat` | [fuzzing](../research/fuzzing.md) | Fixed fuzz harnesses understate crash severity; treat every `srx-verify` memory-safety crash as high-severity. |
 | [`2612.15219v1`](https://arxiv.org/abs/2612.15219v1) | `threat` | [verification](../research/verification.md) | Diffo shows separate Lean models drift from code; pair `srx-verify` models with differential Rust tests. |
+| [`2611.22430v1`](https://arxiv.org/abs/2611.22430v1) | `counterpoint` | [fuzzing](../research/fuzzing.md) | Online adaptive fuzz policies trail uniform triage; default `srx-verify` fuzz campaigns to uniform budgets. |
+| [`2612.16166v1`](https://arxiv.org/abs/2612.16166v1) | `counterpoint` | [verification](../research/verification.md) | Proof companions cost up to 4.5M tokens and miss runtime bugs; pair formal lanes with mutation tests. |

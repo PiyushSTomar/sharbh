@@ -2059,3 +2059,4 @@ pub trait PlanEngine: Send + Sync {
 | [`2612.02273v1`](https://arxiv.org/abs/2612.02273v1) | `adopt` | [orchestration](../research/orchestration.md) | Training-free read-only delegation lowers median `srx-kernel` orchestration cost without pass-rate loss. |
 | [`10.1145/3712003`](https://doi.org/10.1145/3712003) | `baseline` | [orchestration](../research/orchestration.md) | ACM TOSEM multi-agent SE review sets the lifecycle-wide evaluation baseline for `srx-kernel` teams. |
 | [`2612.37946v1`](https://arxiv.org/abs/2612.37946v1) | `threat` | [orchestration](../research/orchestration.md) | Prompt infection bypasses single-agent IFC; propagate global taint labels and opaque `CAS` handles across `srx-kernel` IPC. |
+| [`2612.38007v1`](https://arxiv.org/abs/2612.38007v1) | `counterpoint` | [orchestration](../research/orchestration.md) | LLM verifiers exhibit high extraction variance; keep `Refinery` merge and safety gates deterministic. |

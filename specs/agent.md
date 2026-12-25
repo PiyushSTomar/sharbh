@@ -1214,3 +1214,6 @@ pub trait ForgeProvider: Send + Sync + 'static {
 | [`2612.23238v1`](https://arxiv.org/abs/2612.23238v1) | `threat` | [agents](../research/agents.md) | Model auto-mode misses risky package installs; gate installs in `srx-agent` with deterministic `srx-policy` checks. |
 | [`2612.26615v1`](https://arxiv.org/abs/2612.26615v1) | `threat` | [decoding](../research/decoding.md) | Shared speculative corpora leak prompts despite KV isolation; partition `srx-llm` draft corpora per workspace. |
 | [`2612.19745v1`](https://arxiv.org/abs/2612.19745v1) | `threat` | [memory](../research/memory.md) | Dispersed RAG poisoning beats clustering filters; enforce provenance trust tags on `srx-index` chunks. |
+| [`2612.40537v1`](https://arxiv.org/abs/2612.40537v1) | `counterpoint` | [agents](../research/agents.md) | Later commits contradict stale specs; link `srx-agent` scenarios to executable tests in commit gates. |
+| [`2612.20920v2`](https://arxiv.org/abs/2612.20920v2) | `counterpoint` | [decoding](../research/decoding.md) | Token-mask grammars allow task-invalid legal branches; run semantic validation after `llguidance` decode. |
+| [`2612.38409v1`](https://arxiv.org/abs/2612.38409v1) | `counterpoint` | [memory](../research/memory.md) | Stale or unscoped memory fails silently; store explicit preconditions inside `srx-dream` entries. |

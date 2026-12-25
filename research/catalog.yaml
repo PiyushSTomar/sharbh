@@ -649,6 +649,27 @@ swept:
     admitted: 10
     rejected: 0
     notes: "Batch 28: 10 2025+ threat arXiv papers (310 total, 406 claims) to raise strict floors to >=22 papers, >=10 recent, and >=4 threats per domain"
+  - from: 2025-01-01
+    to: 2026-12-26
+    run: 2026-12-25
+    battery: targeted
+    domains:
+      - agents
+      - orchestration
+      - security
+      - verification
+      - memory
+      - decoding
+      - crdt
+      - fuzzing
+      - editor
+      - terminal
+      - transport
+      - voice
+    hits_evaluated: 208
+    admitted: 12
+    rejected: 0
+    notes: Batch 29 targeted counterpoint sweep admitting 12 recent (2025+) counterpoint papers (1 per domain) across all 12 domains.
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -14834,6 +14855,509 @@ papers:
         sharbh_implication: Keep `srx-voice` codec transcripts untrusted for privileged operations and confirm sensitive intents visually before execution.
         target_artifact: specs/collab.md
     limitations: ""
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.40537
+    pinned_id: 2612.40537v1
+    channel: arxiv
+    title: "Spec Decay in OpenSpec: An Empirical Study of Spec-Code Contradictions"
+    authors:
+      - Samra Mehboob
+      - Yannic Noller
+    published: 2026-12-24
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.SE
+    abs_url: https://arxiv.org/abs/2612.40537v1
+    pdf_url: https://arxiv.org/pdf/2612.40537v1
+    doi: null
+    code_url: null
+    domain: agents
+    subdomain: spec-decay
+    sharbh_components:
+      - srx-agent
+      - srx-oracle
+    target_artifacts:
+      - specs/agent.md
+      - adr/0006-transport.md
+    relation: counterpoint
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: "This study measures how later commits contradict specifications in 257 OpenSpec repositories across Python, Java, and TypeScript."
+    claims:
+      - id: C1
+        claim: "Later test edits contradict original specs in 10.1% of pairs, and 69.8% of those specs remain stale."
+        evidence: "Three-model jury checks 2,258 scenario-test pairs and 981 scenarios; manual review confirms 61% and 53% precision."
+        sharbh_implication: Link each spec scenario to executable tests and flag drift inside the same commit gate.
+        target_artifact: specs/agent.md
+    limitations: "LLM jury labels show moderate precision, and Java repositories report zero scenario-test contradictions."
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2602.19231
+    pinned_id: 2602.19231v1
+    channel: arxiv
+    title: Semantic Conflict Model for Collaborative Data Structures
+    authors:
+      - Georgii Semenov
+      - Vitaly Aksenov
+    published: 2026-02-22
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.DC
+    abs_url: https://arxiv.org/abs/2602.19231v1
+    pdf_url: https://arxiv.org/pdf/2602.19231v1
+    doi: 10.1145/3806077.3806700
+    code_url: null
+    domain: crdt
+    subdomain: semantic-conflicts
+    sharbh_components:
+      - srx-collab
+      - loro
+    target_artifacts:
+      - specs/collab.md
+      - adr/0002-crdt.md
+    relation: counterpoint
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: This paper argues that built-in CRDT merge rules resolve concurrent edits implicitly and hide semantic conflicts from users.
+    claims:
+      - id: C1
+        claim: Explicit semantic-dependency tracking enables local-first three-way reconciliation without central coordination.
+        evidence: Formalized on collaborative registers and multi-register entities over a replicated journal.
+        sharbh_implication: Surface concurrent semantic conflicts in `srx-collab` UI instead of silent last-writer-wins overwrites.
+        target_artifact: specs/collab.md
+    limitations: Demonstrated on register entities; full evaluation on large collaborative code trees remains open.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.20920
+    pinned_id: 2612.20920v2
+    channel: arxiv
+    title: "CliGen: Layer-Contrastive Intervention for Grammar-Constrained Generation of Large Language Models"
+    authors:
+      - Wenjie Yang
+      - Shaobin Shi
+      - Zhifeng Hao
+      - Boyan Xu
+    published: 2026-12-13
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CL
+    abs_url: https://arxiv.org/abs/2612.20920v2
+    pdf_url: https://arxiv.org/pdf/2612.20920v2
+    doi: null
+    code_url: null
+    domain: decoding
+    subdomain: grammar-branch-bias
+    sharbh_components:
+      - srx-llm
+      - llguidance
+    target_artifacts:
+      - specs/agent.md
+      - adr/0006-transport.md
+    relation: counterpoint
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: This paper shows that token-mask grammars enforce syntax validity but do not resolve semantic competition among legal branches.
+    claims:
+      - id: C1
+        claim: Layer-contrastive legal-branch reweighting raises Text-to-SQL accuracy up to 33.7 points and cuts latency up to 71.9%.
+        evidence: Evaluated across seven models from three families against validator-guided backtracking.
+        sharbh_implication: Do not equate valid `llguidance` grammar output with task correctness; add semantic validation after decode.
+        target_artifact: specs/agent.md
+    limitations: Layer-contrastive intervention needs access to intermediate hidden states unavailable on closed API endpoints.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2611.40089
+    pinned_id: 2611.40089v1
+    channel: arxiv
+    title: "Losing and Reclaiming Control: How People Describe Control Breakdowns in Public AI Coding-Agent Incidents"
+    authors:
+      - Ting Yan
+    published: 2026-11-29
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.HC
+    abs_url: https://arxiv.org/abs/2611.40089v1
+    pdf_url: https://arxiv.org/pdf/2611.40089v1
+    doi: null
+    code_url: null
+    domain: editor
+    subdomain: control-contracts
+    sharbh_components:
+      - srx-editor
+      - srx-agent
+    target_artifacts:
+      - specs/surfaces.md
+      - adr/0001-ui.md
+    relation: counterpoint
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: "This study analyzes 30 public control-breakdown episodes across Claude Code, OpenAI Codex, and Gemini CLI issue trackers."
+    claims:
+      - id: C1
+        claim: "In 17 of 30 episodes, controls existed but users could not see their scope or enforcement layer."
+        evidence: "Ranked 1,161 public GitHub issues, screened 106, and reconstructed 30 episodes; 16 noticed damage only afterward."
+        sharbh_implication: "Display permission scope, stop outcomes, and exact recovery state directly inside `srx-editor` surfaces."
+        target_artifact: specs/surfaces.md
+    limitations: Purposive sample of public issue reports does not measure population-level incident frequencies.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2611.22430
+    pinned_id: 2611.22430v1
+    channel: arxiv
+    title: "Adaptive Budget Allocation for Smart-Contract Fuzzing: Why Online Feedback Fails to Improve Vulnerability Triage"
+    authors:
+      - Yanzi Liu
+      - Jiachi Tong
+    published: 2026-11-17
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.SE
+    abs_url: https://arxiv.org/abs/2611.22430v1
+    pdf_url: https://arxiv.org/pdf/2611.22430v1
+    doi: null
+    code_url: null
+    domain: fuzzing
+    subdomain: budget-allocation
+    sharbh_components:
+      - srx-verify
+      - VVAH
+    target_artifacts:
+      - specs/verify.md
+      - adr/0007-sandbox.md
+    relation: counterpoint
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: This paper tests eight online adaptive fuzzing budget policies and finds all eight trail uniform allocation on triage.
+    claims:
+      - id: C1
+        claim: Uniform fuzzing budgets reach 70% to 72% of oracle optima while five online signals yield 0.32 to 0.51 AUC.
+        evidence: Trace replay over 143 annotated and 350 bug-injected contracts at a mean budget of 100 executions.
+        sharbh_implication: Default `srx-verify` fuzz campaigns to uniform budgets rather than uncalibrated online feedback schedulers.
+        target_artifact: specs/verify.md
+    limitations: Experiments cover smart-contract corpora; transfer to general native Rust fuzz targets needs validation.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.38409
+    pinned_id: 2612.38409v1
+    channel: arxiv
+    title: "When Useful Experience Fails Silently: Applicability Boundaries and Selective Adaptation of Agent Memory in Evolving Environments"
+    authors:
+      - Yunhao Liang
+      - Li Meng
+      - Shiwen Ni
+    published: 2026-12-23
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CL
+    abs_url: https://arxiv.org/abs/2612.38409v1
+    pdf_url: https://arxiv.org/pdf/2612.38409v1
+    doi: null
+    code_url: null
+    domain: memory
+    subdomain: memory-drift
+    sharbh_components:
+      - srx-index
+      - srx-dream
+    target_artifacts:
+      - specs/agent.md
+      - adr/0003-search.md
+    relation: counterpoint
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: This study shows that stale or unscoped agent memory cards cause silent failures when local environment rules drift.
+    claims:
+      - id: C1
+        claim: "Unmodified stale memory drops target accuracy to 0/48, while unscoped edits break sibling tasks to 0/36."
+        evidence: "Evaluated across five local-drift panels spanning policy manuals, SQL exploration, and stateful APIs on four model families."
+        sharbh_implication: Store explicit preconditions and clause-bound invalidation triggers inside `srx-dream` memory entries.
+        target_artifact: specs/agent.md
+    limitations: Controlled local-drift panels may understate multi-rule interactions in large production repositories.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.38007
+    pinned_id: 2612.38007v1
+    channel: arxiv
+    title: Where Does the Error Live? A Three-Level Framework for Evaluating Multi-Agent Workflows in Production
+    authors:
+      - Ahmed Elmokashfi
+      - Stefano Costanzo
+    published: 2026-12-22
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.AI
+    abs_url: https://arxiv.org/abs/2612.38007v1
+    pdf_url: https://arxiv.org/pdf/2612.38007v1
+    doi: null
+    code_url: null
+    domain: orchestration
+    subdomain: verifier-instability
+    sharbh_components:
+      - srx-kernel
+      - Refinery
+      - EGM
+    target_artifacts:
+      - specs/kernel.md
+      - adr/0006-transport.md
+    relation: counterpoint
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: This production study evaluates a 70-agent diagnostic workflow and exposes instability in LLM-based safety and fault verifiers.
+    claims:
+      - id: C1
+        claim: "LLM extraction variance adds plus-or-minus 0.10 F1 instability, while localized fault agreement drops to kappa 0.431."
+        evidence: Measured across hundreds of weekly production incidents; deterministic classifiers cut variance to plus-or-minus 0.005.
+        sharbh_implication: Keep `Refinery` merge and safety gates deterministic instead of sole LLM-judge verdicts.
+        target_artifact: specs/kernel.md
+    limitations: Findings come from one infrastructure diagnostic workflow and may differ for code-patch pipelines.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.31553
+    pinned_id: 2612.31553v1
+    channel: arxiv
+    title: "Recalibrating Prompt-Injection Guards from Unlabelled Traffic: False-Positive Guarantees under Shift and Poisoning"
+    authors:
+      - Mahyar Mahmoudi
+      - Tieming Liu
+    published: 2026-12-18
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CR
+    abs_url: https://arxiv.org/abs/2612.31553v1
+    pdf_url: https://arxiv.org/pdf/2612.31553v1
+    doi: null
+    code_url: null
+    domain: security
+    subdomain: guard-calibration
+    sharbh_components:
+      - srx-sandbox
+      - srx-policy
+      - AgentPolicyGate
+    target_artifacts:
+      - specs/sandbox.md
+      - adr/0007-sandbox.md
+    relation: counterpoint
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: This paper proves that pooled prompt-injection guard thresholds fail under traffic shift and label-free poisoning attacks.
+    claims:
+      - id: C1
+        claim: Pooled 1% FPR guard thresholds block 35% to 66% of unseen role-play prompts; 0.75% poisoned traffic disables evasion resistance.
+        evidence: "Leave-one-source-out study over 18,000 items across 11 populations, four detectors, and ten threshold rules."
+        sharbh_implication: Do not rely on classifier guards alone; keep deterministic `srx-sandbox` and `Cedar` capability walls authoritative.
+        target_artifact: specs/sandbox.md
+    limitations: Top-100 human review restores evasion bounds only when attacker share stays below 20%.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.40487
+    pinned_id: 2612.40487v1
+    channel: arxiv
+    title: "Same Trace, Opposite Outcomes: Auditing Successful Agent Trajectories with Counterfactual Tools"
+    authors:
+      - Ziliang Zhang
+    published: 2026-12-24
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.AI
+    abs_url: https://arxiv.org/abs/2612.40487v1
+    pdf_url: https://arxiv.org/pdf/2612.40487v1
+    doi: null
+    code_url: null
+    domain: terminal
+    subdomain: trajectory-audits
+    sharbh_components:
+      - srx-pty
+      - srx-oracle
+    target_artifacts:
+      - specs/pty.md
+      - adr/0005-vt.md
+    relation: counterpoint
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: This paper shows that terminal agents earn full credit on identical traces that hide unqueried distinguishing tool states.
+    claims:
+      - id: C1
+        claim: Six of 15 successful terminal trajectories share indistinguishable logs with opposite counterfactual task verdicts.
+        evidence: Offline audit over 24 synthetic worlds swaps one unqueried tool response while logged returns stay fixed.
+        sharbh_implication: Audit `srx-oracle` terminal passes for unqueried state assumptions before trusting success trajectories.
+        target_artifact: specs/pty.md
+    limitations: Evaluation uses 24 small synthetic worlds rather than noisy production shell repositories.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.18118
+    pinned_id: 2612.18118v1
+    channel: arxiv
+    title: "PQ-DNS over QUIC: An Empirical Analysis"
+    authors:
+      - Fokke Heikamp
+      - Syed W. Shah
+      - Je Sen Teh
+      - Zubair Baig
+      - Robin Doss
+      - Dongxi Liu
+      - Warren Armstrong
+    published: 2026-12-11
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CR
+    abs_url: https://arxiv.org/abs/2612.18118v1
+    pdf_url: https://arxiv.org/pdf/2612.18118v1
+    doi: null
+    code_url: null
+    domain: transport
+    subdomain: quic-cpu-overhead
+    sharbh_components:
+      - srx-collab
+      - srx-relay
+      - iroh
+    target_artifacts:
+      - specs/collab.md
+      - adr/0006-transport.md
+    relation: counterpoint
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: This empirical study measures post-quantum DNS over QUIC and reveals a CPU overhead trade-off behind faster resolution.
+    claims:
+      - id: C1
+        claim: 0-RTT DoQ cuts hybrid post-quantum resolution latency by 43% to 57% but introduces measurable CPU overhead.
+        evidence: Multi-region AWS testbed compares hybrid post-quantum signatures over UDP-DoQ against TCP fallback DNSSEC.
+        sharbh_implication: Track CPU budgets for post-quantum `iroh` QUIC relays on battery-constrained mobile and desktop devices.
+        target_artifact: specs/collab.md
+    limitations: Root cause attribution for the observed QUIC CPU overhead requires further profiling.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.16166
+    pinned_id: 2612.16166v1
+    channel: arxiv
+    title: "Machine-Checked Proof Companions for a Quant Library: What Derived Limits Disclose, and What They Cost"
+    authors:
+      - Ye Yang
+    published: 2026-12-10
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: q-fin.CP
+    abs_url: https://arxiv.org/abs/2612.16166v1
+    pdf_url: https://arxiv.org/pdf/2612.16166v1
+    doi: null
+    code_url: null
+    domain: verification
+    subdomain: proof-companion-cost
+    sharbh_components:
+      - srx-verify
+      - Verus
+    target_artifacts:
+      - specs/verify.md
+      - adr/0007-sandbox.md
+    relation: counterpoint
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: This field report evaluates Lean proof companions on QuantLib changes and measures token costs and unverified runtime gaps.
+    claims:
+      - id: C1
+        claim: "Proof companions cost up to 4.5M output tokens per item and miss floating-point, early-return, and input defects."
+        evidence: Nine QuantLib items run end to end; maintainers keep 29 of 47 declarations and prior census notes 4.0% need derivations.
+        sharbh_implication: Reserve formal proof lanes in `srx-verify` for high-value invariants and keep mutation and runtime tests active.
+        target_artifact: specs/verify.md
+    limitations: Single C++ quantitative-finance repository study; cost ratios may shift for native Rust `Verus` crates.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: arxiv:2612.38800
+    pinned_id: 2612.38800v1
+    channel: arxiv
+    title: "Text-Only Self-Training for Arabic Dialect Speech Synthesis: Where an ASR Verifier Helps and Where It Cannot"
+    authors:
+      - Zeyad Asayed
+      - Hossam Elsafty
+      - Farizeh Aldabbas
+      - David Berghaus
+      - Rafet Sifa
+    published: 2026-12-23
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CL
+    abs_url: https://arxiv.org/abs/2612.38800v1
+    pdf_url: https://arxiv.org/pdf/2612.38800v1
+    doi: null
+    code_url: null
+    domain: voice
+    subdomain: asr-verifier-limits
+    sharbh_components:
+      - srx-voice
+      - srx-speech
+    target_artifacts:
+      - specs/collab.md
+      - adr/0006-transport.md
+    relation: counterpoint
+    trust_tier: T2
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: This study tests ASR-filtered self-training for speech synthesis and finds systematic blind spots in verifier-based audio checks.
+    claims:
+      - id: C1
+        claim: Neither phoneme recognizers nor diacritizing ASR verifiers detect missing word-initial vowels reliably.
+        evidence: Evaluated across five dialects and two TTS architectures; word error rate drops in five of eight settings only.
+        sharbh_implication: Do not treat ASR round-trip checks in `srx-voice` as sufficient verification for pronunciation accuracy.
+        target_artifact: specs/collab.md
+    limitations: Experiments focus on Arabic dialects; error rates for technical code dictation need separate evaluation.
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-26

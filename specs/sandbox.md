@@ -1114,3 +1114,4 @@ CI enforces every row below before merging changes to `srx-policy`, `srx-sandbox
 | [`2612.04580v1`](https://arxiv.org/abs/2612.04580v1) | `baseline` | [security](../research/security.md) | Replay audit grounds deterministic state and trace graders for `srx verify drill` layers. |
 | [`1912.02285v1`](https://arxiv.org/abs/1912.02285v1) | `counterpoint` | [security](../research/security.md) | SFI toolchains risk ABI burden and abandonment; keep `srx-wasm` behind OS-backed `srx-sandbox` traits. |
 | [`2612.36688v1`](https://arxiv.org/abs/2612.36688v1) | `baseline` | [security](../research/security.md) | AGENTGUARD sets the out-of-band delegation baseline that separates agent identity from task-scoped `srx-policy`. |
+| [`2612.31553v1`](https://arxiv.org/abs/2612.31553v1) | `counterpoint` | [security](../research/security.md) | Guard thresholds break under shift and poisoning; keep `srx-sandbox` and `Cedar` capability walls authoritative. |

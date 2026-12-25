@@ -1414,3 +1414,4 @@ pub trait ComputerControl: Send + Sync {
 | [`2610.17831v1`](https://arxiv.org/abs/2610.17831v1) | `validate` | [editor](../research/editor.md) | Diff Diffusion validates sparse edit-path prediction to cut P50 inline edit latency in `srx-editor`. |
 | [`2610.25834v1`](https://arxiv.org/abs/2610.25834v1) | `baseline` | [editor](../research/editor.md) | FrontierRefactor sets a multi-scale baseline pairing `srx-editor` refactor diffs with execution-timing receipts. |
 | [`2612.33110v1`](https://arxiv.org/abs/2612.33110v1) | `threat` | [editor](../research/editor.md) | Static scanners miss real MCP vulnerabilities; enforce runtime schema pinning and sandboxing for IDE `srx-mcp`. |
+| [`2611.40089v1`](https://arxiv.org/abs/2611.40089v1) | `counterpoint` | [editor](../research/editor.md) | Users miss opaque control boundaries; show permission scope, stop outcomes, and recovery state in `srx-editor`. |

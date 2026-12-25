@@ -1,3 +1,24 @@
+- id: 2612.40537v1
+  canonical_id: arxiv:2612.40537
+  channel: arxiv
+  title: "Spec Decay in OpenSpec: An Empirical Study of Spec-Code Contradictions"
+  authors:
+    - Samra Mehboob
+    - Yannic Noller
+  published: 2026-12-24
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.SE
+  abs_url: https://arxiv.org/abs/2612.40537v1
+  pdf_url: https://arxiv.org/pdf/2612.40537v1
+  doi: null
+  domain: agents
+  subdomain: spec-decay
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-agent, srx-oracle"
+  summary: "This study measures how later commits contradict specifications in 257 OpenSpec repositories across Python, Java, and TypeScript."
 - id: 2612.37651v1
   canonical_id: arxiv:2612.37651
   channel: arxiv
@@ -865,6 +886,27 @@
   relation: threat
   sharbh_components: "srx-kernel, srx-daemon"
   summary: Shows single-agent information-flow controls break down across inter-agent messages as untrusted taint labels drop and prompt infection spreads.
+- id: 2612.38007v1
+  canonical_id: arxiv:2612.38007
+  channel: arxiv
+  title: Where Does the Error Live? A Three-Level Framework for Evaluating Multi-Agent Workflows in Production
+  authors:
+    - Ahmed Elmokashfi
+    - Stefano Costanzo
+  published: 2026-12-22
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2612.38007v1
+  pdf_url: https://arxiv.org/pdf/2612.38007v1
+  doi: null
+  domain: orchestration
+  subdomain: verifier-instability
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-kernel, Refinery, EGM"
+  summary: This production study evaluates a 70-agent diagnostic workflow and exposes instability in LLM-based safety and fault verifiers.
 - id: 2612.28759v1
   canonical_id: arxiv:2612.28759
   channel: arxiv
@@ -1477,6 +1519,27 @@
   relation: baseline
   sharbh_components: "srx-sandbox, srx-policy"
   summary: Separates authenticated agent delegation from task-level policy synthesis outside the model and cuts AgentDojo injection success near zero.
+- id: 2612.31553v1
+  canonical_id: arxiv:2612.31553
+  channel: arxiv
+  title: "Recalibrating Prompt-Injection Guards from Unlabelled Traffic: False-Positive Guarantees under Shift and Poisoning"
+  authors:
+    - Mahyar Mahmoudi
+    - Tieming Liu
+  published: 2026-12-18
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2612.31553v1
+  pdf_url: https://arxiv.org/pdf/2612.31553v1
+  doi: null
+  domain: security
+  subdomain: guard-calibration
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-sandbox, srx-policy, AgentPolicyGate"
+  summary: This paper proves that pooled prompt-injection guard thresholds fail under traffic shift and label-free poisoning attacks.
 - id: 2612.27877v1
   canonical_id: arxiv:2612.27877
   channel: arxiv
@@ -2365,6 +2428,26 @@
   relation: baseline
   sharbh_components: srx-verify
   summary: PL-Bench evaluates LLM agents constructing mechanized proofs of programming-language type system metatheory.
+- id: 2612.16166v1
+  canonical_id: arxiv:2612.16166
+  channel: arxiv
+  title: "Machine-Checked Proof Companions for a Quant Library: What Derived Limits Disclose, and What They Cost"
+  authors:
+    - Ye Yang
+  published: 2026-12-10
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: q-fin.CP
+  abs_url: https://arxiv.org/abs/2612.16166v1
+  pdf_url: https://arxiv.org/pdf/2612.16166v1
+  doi: null
+  domain: verification
+  subdomain: proof-companion-cost
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-verify, Verus"
+  summary: This field report evaluates Lean proof companions on QuantLib changes and measures token costs and unverified runtime gaps.
 - id: 2612.15219v1
   canonical_id: arxiv:2612.15219
   channel: arxiv
@@ -2848,6 +2931,28 @@
   relation: adopt
   sharbh_components: "srx-proto, srx-agent"
   summary: "Reports the design and multi-year verification of CompCert, a C compiler with a machine-checked semantic-preservation proof."
+- id: 2612.38409v1
+  canonical_id: arxiv:2612.38409
+  channel: arxiv
+  title: "When Useful Experience Fails Silently: Applicability Boundaries and Selective Adaptation of Agent Memory in Evolving Environments"
+  authors:
+    - Yunhao Liang
+    - Li Meng
+    - Shiwen Ni
+  published: 2026-12-23
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CL
+  abs_url: https://arxiv.org/abs/2612.38409v1
+  pdf_url: https://arxiv.org/pdf/2612.38409v1
+  doi: null
+  domain: memory
+  subdomain: memory-drift
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-index, srx-dream"
+  summary: This study shows that stale or unscoped agent memory cards cause silent failures when local environment rules drift.
 - id: 2612.21492v1
   canonical_id: arxiv:2612.21492
   channel: arxiv
@@ -3395,6 +3500,29 @@
   relation: threat
   sharbh_components: "srx-llm, srx-agent"
   summary: Demonstrates cross-tenant secret leakage through shared history-based speculative decoding corpora even when serving engines enforce strict KV-cache isolation.
+- id: 2612.20920v2
+  canonical_id: arxiv:2612.20920
+  channel: arxiv
+  title: "CliGen: Layer-Contrastive Intervention for Grammar-Constrained Generation of Large Language Models"
+  authors:
+    - Wenjie Yang
+    - Shaobin Shi
+    - Zhifeng Hao
+    - Boyan Xu
+  published: 2026-12-13
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CL
+  abs_url: https://arxiv.org/abs/2612.20920v2
+  pdf_url: https://arxiv.org/pdf/2612.20920v2
+  doi: null
+  domain: decoding
+  subdomain: grammar-branch-bias
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-llm, llguidance"
+  summary: This paper shows that token-mask grammars enforce syntax validity but do not resolve semantic competition among legal branches.
 - id: 2612.09790v1
   canonical_id: arxiv:2612.09790
   channel: arxiv
@@ -4251,6 +4379,27 @@
   relation: validate
   sharbh_components: "srx-collab, srx-policy"
   summary: Examines system-oriented formal verification gaps between informal specifications and implementations in local-first access-control systems such as Matrix and Keyhive.
+- id: 2602.19231v1
+  canonical_id: arxiv:2602.19231
+  channel: arxiv
+  title: Semantic Conflict Model for Collaborative Data Structures
+  authors:
+    - Georgii Semenov
+    - Vitaly Aksenov
+  published: 2026-02-22
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.DC
+  abs_url: https://arxiv.org/abs/2602.19231v1
+  pdf_url: https://arxiv.org/pdf/2602.19231v1
+  doi: 10.1145/3806077.3806700
+  domain: crdt
+  subdomain: semantic-conflicts
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-collab, loro"
+  summary: This paper argues that built-in CRDT merge rules resolve concurrent edits implicitly and hide semantic conflicts from users.
 - id: 2409.14252v1
   canonical_id: arxiv:2409.14252
   channel: arxiv
@@ -4818,6 +4967,27 @@
   relation: validate
   sharbh_components: srx-verify
   summary: Secure-Miner mines real-world secure coding patterns instead of relying only on synthetic vulnerability reports.
+- id: 2611.22430v1
+  canonical_id: arxiv:2611.22430
+  channel: arxiv
+  title: "Adaptive Budget Allocation for Smart-Contract Fuzzing: Why Online Feedback Fails to Improve Vulnerability Triage"
+  authors:
+    - Yanzi Liu
+    - Jiachi Tong
+  published: 2026-11-17
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.SE
+  abs_url: https://arxiv.org/abs/2611.22430v1
+  pdf_url: https://arxiv.org/pdf/2611.22430v1
+  doi: null
+  domain: fuzzing
+  subdomain: budget-allocation
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-verify, VVAH"
+  summary: This paper tests eight online adaptive fuzzing budget policies and finds all eight trail uniform allocation on triage.
 - id: 10.1145/3830454.3832663
   canonical_id: doi:10.1145/3830454.3832663
   channel: doi
@@ -5217,6 +5387,26 @@
   relation: threat
   sharbh_components: "srx-wasm, srx-sandbox"
   summary: Presents VSGuard to detect malicious IDE extensions that run unsandboxed inside Node.js extension hosts with full user OS privileges.
+- id: 2611.40089v1
+  canonical_id: arxiv:2611.40089
+  channel: arxiv
+  title: "Losing and Reclaiming Control: How People Describe Control Breakdowns in Public AI Coding-Agent Incidents"
+  authors:
+    - Ting Yan
+  published: 2026-11-29
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.HC
+  abs_url: https://arxiv.org/abs/2611.40089v1
+  pdf_url: https://arxiv.org/pdf/2611.40089v1
+  doi: null
+  domain: editor
+  subdomain: control-contracts
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-editor, srx-agent"
+  summary: "This study analyzes 30 public control-breakdown episodes across Claude Code, OpenAI Codex, and Gemini CLI issue trackers."
 - id: 2611.34377v1
   canonical_id: arxiv:2611.34377
   channel: arxiv
@@ -5780,6 +5970,26 @@
   relation: adopt
   sharbh_components: "srx-editor, srx-pty, srx-tui"
   summary: "Catalogs human perceptual response-time thresholds separating instantaneous feedback, conversational flow, and attention loss."
+- id: 2612.40487v1
+  canonical_id: arxiv:2612.40487
+  channel: arxiv
+  title: "Same Trace, Opposite Outcomes: Auditing Successful Agent Trajectories with Counterfactual Tools"
+  authors:
+    - Ziliang Zhang
+  published: 2026-12-24
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2612.40487v1
+  pdf_url: https://arxiv.org/pdf/2612.40487v1
+  doi: null
+  domain: terminal
+  subdomain: trajectory-audits
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-pty, srx-oracle"
+  summary: This paper shows that terminal agents earn full credit on identical traces that hide unqueried distinguishing tool states.
 - id: 2612.37049v1
   canonical_id: arxiv:2612.37049
   channel: arxiv
@@ -6429,6 +6639,32 @@
   relation: validate
   sharbh_components: "srx-pty, srx-agent"
   summary: "ABASH applies static analysis and abstract interpretation to Bash scripts. It flags common quoting, expansion, and command-injection defects before script execution."
+- id: 2612.18118v1
+  canonical_id: arxiv:2612.18118
+  channel: arxiv
+  title: "PQ-DNS over QUIC: An Empirical Analysis"
+  authors:
+    - Fokke Heikamp
+    - Syed W. Shah
+    - Je Sen Teh
+    - Zubair Baig
+    - Robin Doss
+    - Dongxi Liu
+    - Warren Armstrong
+  published: 2026-12-11
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CR
+  abs_url: https://arxiv.org/abs/2612.18118v1
+  pdf_url: https://arxiv.org/pdf/2612.18118v1
+  doi: null
+  domain: transport
+  subdomain: quic-cpu-overhead
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-collab, srx-relay, iroh"
+  summary: This empirical study measures post-quantum DNS over QUIC and reveals a CPU overhead trade-off behind faster resolution.
 - id: 2612.15937v1
   canonical_id: arxiv:2612.15937
   channel: arxiv
@@ -7072,6 +7308,30 @@
   relation: baseline
   sharbh_components: "srx-voice, srx-vad"
   summary: Establishes a benchmark for environmental audio context in proactive voice agents and shows large F1 drops versus text-described scenes.
+- id: 2612.38800v1
+  canonical_id: arxiv:2612.38800
+  channel: arxiv
+  title: "Text-Only Self-Training for Arabic Dialect Speech Synthesis: Where an ASR Verifier Helps and Where It Cannot"
+  authors:
+    - Zeyad Asayed
+    - Hossam Elsafty
+    - Farizeh Aldabbas
+    - David Berghaus
+    - Rafet Sifa
+  published: 2026-12-23
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CL
+  abs_url: https://arxiv.org/abs/2612.38800v1
+  pdf_url: https://arxiv.org/pdf/2612.38800v1
+  doi: null
+  domain: voice
+  subdomain: asr-verifier-limits
+  trust_tier: T2
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: "srx-voice, srx-speech"
+  summary: This study tests ASR-filtered self-training for speech synthesis and finds systematic blind spots in verifier-based audio checks.
 - id: 2612.32416v2
   canonical_id: arxiv:2612.32416
   channel: arxiv
