@@ -468,6 +468,7 @@ fn is_invisible_pool_char(c: char) -> bool {
             | '\u{202A}'..='\u{202E}'
             | '\u{2066}'..='\u{2069}'
             | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E007F}'
     )
 }
 
@@ -2076,15 +2077,20 @@ impl DaemonRuntime {
                 return Err(DaemonError::BadRequest("invalid surface_kind".to_owned()));
             }
             validate_pool_text(surface, 32, "surface_kind")?;
-            if matches!(
-                surface.trim().to_ascii_lowercase().as_str(),
-                "tv" | "tv_kiosk" | "read_only_kiosk" | "kiosk"
-            ) {
+            let surface_norm = surface.trim().to_ascii_lowercase();
+            if surface_norm.contains("kiosk")
+                || surface_norm == "tv"
+                || surface_norm.starts_with("tv_")
+                || surface_norm.starts_with("tv-")
+            {
                 return Err(DaemonError::Policy(
                     "pool actions are denied on read-only kiosk surfaces".to_owned(),
                 ));
             }
         }
+        validate_pool_text(&req.provider, 64, "provider")?;
+        validate_pool_text(&req.account_fp, 32, "account_fp")?;
+        validate_pool_text(&req.action, 32, "pool action")?;
         let provider = req.provider.trim();
         let account_fp = req.account_fp.trim();
         validate_pool_ascii_ident(provider, 64, "provider")?;
@@ -2654,7 +2660,7 @@ mod tests {
         assert_eq!(rt.handle_llm_pool_hydrate()?.accounts.len(), before_count);
 
         // handle_pool_action denies tv/kiosk, rejects control chars, and does not echo unknown actions.
-        for s in ["tv", "kiosk"] {
+        for s in ["tv", "kiosk", "TvKiosk", "tv-wall"] {
             assert!(matches!(
                 rt.handle_pool_action(&srx_proto::PoolActionReq {
                     action: "drain".to_owned(),
@@ -2667,6 +2673,28 @@ mod tests {
                 Err(DaemonError::Policy(_))
             ));
         }
+        assert!(matches!(
+            rt.handle_pool_action(&srx_proto::PoolActionReq {
+                action: "drain\n".to_owned(),
+                provider: "openai".to_owned(),
+                account_fp: openai_fp.clone(),
+                trust_ring: None,
+                expected_token_epoch: None,
+                surface_kind: None,
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+        assert!(matches!(
+            rt.handle_pool_action(&srx_proto::PoolActionReq {
+                action: "drain".to_owned(),
+                provider: "openai".to_owned(),
+                account_fp: openai_fp.clone(),
+                trust_ring: None,
+                expected_token_epoch: None,
+                surface_kind: Some("cli\u{E0061}tag".to_owned()),
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
         assert!(matches!(
             rt.handle_pool_action(&srx_proto::PoolActionReq {
                 action: "drain".to_owned(),
