@@ -5,17 +5,21 @@
 use clap::Subcommand;
 use ed25519_dalek::SigningKey;
 use srx_collab::{
-    DeviceAddPayload, DeviceRevokePayload, RECOVERY_KIT_PREFIX, decode_recovery_kit,
-    derive_recovery_x25519_keypair, derive_root_ed25519_seed, derive_srx_id, encode_recovery_kit,
-    format_srx_id, merge_id_log_dag, sign_bind_intent, sign_id_log_entry, verify_bind_intent,
+    DeviceAddPayload, DeviceRevokePayload, RECOVERY_KIT_PREFIX, build_recovery_rotation_checklist,
+    decode_recovery_kit, derive_recovery_x25519_keypair, derive_root_ed25519_seed, derive_srx_id,
+    encode_recovery_kit, format_srx_id, merge_id_log_dag, sign_bind_intent, sign_id_log_entry,
+    verify_bind_intent, verify_policy_vault_apply,
 };
 use srx_proto::{
-    CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV,
-    CMD_ID_RECOVERY_EXPORT, CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_SYNC, CMD_PING,
+    ApprovalReceipt, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT,
+    CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY, CMD_ID_RECOVERY_EXPORT, CMD_ID_RECOVERY_ROTATE,
+    CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK, CMD_ID_VAULT_SYNC, CMD_PING,
     IdDeviceAddReq, IdDeviceAddResp, IdDeviceListResp, IdDeviceRevokeReq, IdDeviceRevokeResp,
     IdInitReq, IdInitResp, IdLinkTvReq, IdLinkTvResp, IdLogKind, IdRecoveryExportResp,
-    IdStatusResp, IdUnlinkResp, IdVaultSyncReq, IdVaultSyncResp, SignerRole, SocketPlane,
-    SurfaceKind, VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultId,
+    IdRecoveryRotateReq, IdRecoveryRotateResp, IdStatusResp, IdUnlinkResp, IdVaultPurgeChunkReq,
+    IdVaultPurgeChunkResp, IdVaultSyncReq, IdVaultSyncResp, IdentityFailureCode,
+    PolicyVaultApplyReq, PolicyVaultApplyResp, SignerRole, SocketPlane, SurfaceKind,
+    VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultId,
 };
 use srx_store::{IdentityRootRow, IdentityStore};
 use std::fs::{self, OpenOptions};
@@ -221,6 +225,16 @@ pub enum IdAction {
         #[command(subcommand)]
         action: IdRecoveryAction,
     },
+    /// Manage Vault 4 history chunks and purge tombstones.
+    Vault {
+        #[command(subcommand)]
+        action: IdVaultAction,
+    },
+    /// Apply signed Vault 2 security policy updates.
+    Policy {
+        #[command(subcommand)]
+        action: IdPolicyAction,
+    },
     /// Check or trigger encrypted vault sync status.
     Sync {
         #[arg(long)]
@@ -313,6 +327,146 @@ pub enum IdRecoveryAction {
         #[arg(long)]
         json: bool,
     },
+    /// Rotate pk_rec_x25519 with monotonic min_envelope_ver and output a BYOK checklist.
+    Rotate {
+        #[arg(long, conflicts_with = "generate_kit")]
+        pk_rec_hex: Option<String>,
+        #[arg(long, conflicts_with = "pk_rec_hex")]
+        generate_kit: bool,
+        #[arg(long, default_value_t = 1)]
+        min_envelope_ver: u16,
+        #[arg(long = "provider")]
+        providers: Vec<String>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// Vault subcommands under `srx id vault`.
+#[derive(Debug, Subcommand)]
+pub enum IdVaultAction {
+    /// Record an immutable purge tombstone for one Vault 4 chunk hash.
+    Purge {
+        #[arg(long)]
+        epoch: u64,
+        #[arg(long)]
+        chunk_hash: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// Policy subcommands under `srx id policy`.
+#[derive(Debug, Subcommand)]
+pub enum IdPolicyAction {
+    /// Verify an ApprovalReceipt and apply a Vault 2 security policy update.
+    Apply {
+        #[arg(long)]
+        epoch: u64,
+        #[arg(long)]
+        policy_digest: String,
+        #[arg(long)]
+        receipt_file: Option<PathBuf>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+const MAX_RECEIPT_FILE_BYTES: usize = 16 * 1024;
+
+fn load_approval_receipt_file(path: &Path) -> Result<ApprovalReceipt, String> {
+    let raw = path.to_string_lossy();
+    if raw.is_empty() || raw.chars().any(is_unsafe_identity_char) {
+        return Err(ste_err(
+            "Invalid receipt file path",
+            "The path is empty or contains forbidden control or BiDi characters",
+            "Pass a clean path to a JSON ApprovalReceipt file",
+        ));
+    }
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(ste_err(
+            "Invalid receipt file path",
+            "Parent directory traversal ('..') is not allowed",
+            "Pass a canonical --receipt-file path without '..'",
+        ));
+    }
+    let pre = fs::symlink_metadata(path).map_err(|e| {
+        ste_err(
+            "Cannot inspect receipt file",
+            &format!("Metadata lookup failed with {e}"),
+            "Verify the --receipt-file path exists",
+        )
+    })?;
+    if pre.file_type().is_symlink() || !pre.is_file() {
+        return Err(ste_err(
+            "Unsafe receipt file",
+            "The receipt file must be a regular non-symlink file",
+            "Store the ApprovalReceipt JSON in a regular file",
+        ));
+    }
+    if pre.len() as usize > MAX_RECEIPT_FILE_BYTES {
+        return Err(ste_err(
+            "Receipt file too large",
+            "ApprovalReceipt JSON exceeds 16 KiB",
+            "Pass a valid ApprovalReceipt JSON file under 16 KiB",
+        ));
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(crate::audit::unix_o_nofollow() | crate::audit::unix_o_nonblock());
+    }
+    let file = opts.open(path).map_err(|e| {
+        ste_err(
+            "Cannot open receipt file",
+            &format!("Open failed with {e}"),
+            "Check file permissions on --receipt-file",
+        )
+    })?;
+    let mut buf = Vec::with_capacity(pre.len() as usize);
+    file.take((MAX_RECEIPT_FILE_BYTES as u64) + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| {
+            ste_err(
+                "Cannot read receipt file",
+                &format!("Read failed with {e}"),
+                "Check file permissions on --receipt-file",
+            )
+        })?;
+    if buf.len() > MAX_RECEIPT_FILE_BYTES {
+        return Err(ste_err(
+            "Receipt file too large",
+            "ApprovalReceipt JSON exceeds 16 KiB",
+            "Pass a valid ApprovalReceipt JSON file under 16 KiB",
+        ));
+    }
+    serde_json::from_slice(&buf).map_err(|e| {
+        ste_err(
+            "Invalid ApprovalReceipt JSON",
+            &e.to_string(),
+            "Verify the file matches the srx_proto::ApprovalReceipt schema",
+        )
+    })
 }
 
 fn ste_err(what: &str, why: &str, fix: &str) -> String {
@@ -1203,6 +1357,312 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                 })?;
                 init_from_seed(&dir, "Recovered Host", &seed, json, false)
             }
+            IdRecoveryAction::Rotate {
+                pk_rec_hex,
+                generate_kit,
+                min_envelope_ver,
+                providers,
+                state_dir,
+                via_daemon,
+                offline,
+                json,
+            } => {
+                let dir = state_dir.unwrap_or(default_dir);
+                validate_id_state_dir(&dir)?;
+                let (new_pk, generated_kit): ([u8; 32], Option<String>) = if generate_kit {
+                    let seed = fill_random_32()?;
+                    let kit = (*encode_recovery_kit(&seed)).clone();
+                    let pk = derive_recovery_x25519_keypair(&seed).public_key();
+                    (pk, Some(kit))
+                } else if let Some(hex) = pk_rec_hex {
+                    let pk = decode_hex_32(&hex)?;
+                    if pk == [0u8; 32] {
+                        return Err(ste_err(
+                            "Invalid recovery public key",
+                            "pk_rec_x25519 must not be all-zero",
+                            "Pass a non-zero 64-character hex --pk-rec-hex value",
+                        ));
+                    }
+                    (pk, None)
+                } else {
+                    return Err(ste_err(
+                        "Missing recovery key input",
+                        "Neither --pk-rec-hex nor --generate-kit was supplied",
+                        "Pass --pk-rec-hex <64-hex> or --generate-kit",
+                    ));
+                };
+                let new_pk_hex = encode_hex(&new_pk);
+                if should_use_daemon(&dir, via_daemon, offline)? {
+                    let req = IdRecoveryRotateReq {
+                        new_pk_rec_x25519_hex: new_pk_hex,
+                        min_envelope_ver,
+                        active_secret_providers: providers,
+                    };
+                    let resp: IdRecoveryRotateResp = crate::client::rpc_call(
+                        &dir,
+                        SocketPlane::Client,
+                        CMD_ID_RECOVERY_ROTATE,
+                        &req,
+                    )
+                    .map_err(map_daemon_err)?;
+                    if json {
+                        let mut doc = serde_json::json!({
+                            "entry_hash_hex": resp.entry_hash_hex,
+                            "new_pk_rec_x25519_hex": resp.new_pk_rec_x25519_hex,
+                            "min_envelope_ver": resp.min_envelope_ver,
+                            "rotation_checklist": resp.rotation_checklist,
+                        });
+                        if let Some(kit) = generated_kit {
+                            doc["recovery_kit"] = serde_json::Value::String(kit);
+                        }
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?
+                        );
+                    } else {
+                        println!("pk_rec_x25519:    {}", resp.new_pk_rec_x25519_hex);
+                        println!("min_envelope_ver: {}", resp.min_envelope_ver);
+                        if let Some(kit) = generated_kit {
+                            println!("recovery_kit:     {kit}");
+                        }
+                        for item in &resp.rotation_checklist {
+                            println!("checklist:        {item}");
+                        }
+                    }
+                    return Ok(());
+                }
+                let db_path = identity_db(&dir);
+                let _ = ensure_identity_db_safe(&db_path)?;
+                let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
+                let root = store.root().map_err(|e| e.to_string())?.ok_or_else(|| {
+                    ste_err(
+                        "No local identity found",
+                        "srx-identity.db has no root record",
+                        "Run srx id init before rotating the recovery key",
+                    )
+                })?;
+                store
+                    .update_recovery_key(new_pk, min_envelope_ver)
+                    .map_err(|e| {
+                        ste_err(
+                            "Recovery key rotation rejected",
+                            &e.to_string(),
+                            "Pass a non-zero key and min_envelope_ver >= current value",
+                        )
+                    })?;
+                let ts = now_ns();
+                let mut hasher = blake3::Hasher::new();
+                hasher.update(b"srx:id:recovery-rotate:v1\0");
+                hasher.update(&root.srx_id);
+                hasher.update(&new_pk);
+                hasher.update(&min_envelope_ver.to_le_bytes());
+                hasher.update(&ts.to_le_bytes());
+                let entry_hash_hex = encode_hex(hasher.finalize().as_bytes());
+                let checklist = build_recovery_rotation_checklist(&providers);
+                if json {
+                    let mut doc = serde_json::json!({
+                        "entry_hash_hex": entry_hash_hex,
+                        "new_pk_rec_x25519_hex": new_pk_hex,
+                        "min_envelope_ver": min_envelope_ver,
+                        "rotation_checklist": checklist,
+                    });
+                    if let Some(kit) = generated_kit {
+                        doc["recovery_kit"] = serde_json::Value::String(kit);
+                    }
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?
+                    );
+                } else {
+                    println!("pk_rec_x25519:    {new_pk_hex}");
+                    println!("min_envelope_ver: {min_envelope_ver}");
+                    if let Some(kit) = generated_kit {
+                        println!("recovery_kit:     {kit}");
+                    }
+                    for item in &checklist {
+                        println!("checklist:        {item}");
+                    }
+                }
+                Ok(())
+            }
+        },
+        IdAction::Vault { action } => match action {
+            IdVaultAction::Purge {
+                epoch,
+                chunk_hash,
+                state_dir,
+                via_daemon,
+                offline,
+                json,
+            } => {
+                if epoch == 0 {
+                    return Err(ste_err(
+                        "Invalid vault epoch",
+                        "vault_epoch must be greater than zero",
+                        "Pass --epoch with a positive integer",
+                    ));
+                }
+                let hash_bytes = decode_hex_32(&chunk_hash)?;
+                if hash_bytes == [0u8; 32] {
+                    return Err(ste_err(
+                        "Invalid chunk hash",
+                        "chunk_hash must not be all-zero",
+                        "Pass a non-zero 64-character hex --chunk-hash value",
+                    ));
+                }
+                let chunk_hex = encode_hex(&hash_bytes);
+                let dir = state_dir.unwrap_or(default_dir);
+                validate_id_state_dir(&dir)?;
+                if should_use_daemon(&dir, via_daemon, offline)? {
+                    let req = IdVaultPurgeChunkReq {
+                        vault_epoch: epoch,
+                        chunk_hash_hex: chunk_hex,
+                    };
+                    let resp: IdVaultPurgeChunkResp = crate::client::rpc_call(
+                        &dir,
+                        SocketPlane::Client,
+                        CMD_ID_VAULT_PURGE_CHUNK,
+                        &req,
+                    )
+                    .map_err(map_daemon_err)?;
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+                        );
+                    } else {
+                        println!(
+                            "purged: {} (epoch={})",
+                            resp.chunk_hash_hex, resp.vault_epoch
+                        );
+                    }
+                    return Ok(());
+                }
+                let db_path = identity_db(&dir);
+                let _ = ensure_identity_db_safe(&db_path)?;
+                let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
+                if store.root().map_err(|e| e.to_string())?.is_none() {
+                    return Err(ste_err(
+                        "No local identity found",
+                        "srx-identity.db has no root record",
+                        "Run srx id init before purging vault chunks",
+                    ));
+                }
+                let ts = now_ns();
+                store
+                    .record_purge_tombstone(hash_bytes, epoch, ts)
+                    .map_err(|e| e.to_string())?;
+                let resp = IdVaultPurgeChunkResp {
+                    purged: true,
+                    chunk_hash_hex: chunk_hex,
+                    vault_epoch: epoch,
+                    purged_ns: ts,
+                };
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+                    );
+                } else {
+                    println!(
+                        "purged: {} (epoch={})",
+                        resp.chunk_hash_hex, resp.vault_epoch
+                    );
+                }
+                Ok(())
+            }
+        },
+        IdAction::Policy { action } => match action {
+            IdPolicyAction::Apply {
+                epoch,
+                policy_digest,
+                receipt_file,
+                state_dir,
+                via_daemon,
+                offline,
+                json,
+            } => {
+                if epoch == 0 {
+                    return Err(ste_err(
+                        "Invalid vault epoch",
+                        "vault_epoch must be greater than zero",
+                        "Pass --epoch with a positive integer",
+                    ));
+                }
+                let expected_digest = decode_hex_32(&policy_digest)?;
+                let digest_hex = encode_hex(&expected_digest);
+                let approval_receipt = match receipt_file.as_deref() {
+                    Some(path) => Some(load_approval_receipt_file(path)?),
+                    None => None,
+                };
+                let dir = state_dir.unwrap_or(default_dir);
+                validate_id_state_dir(&dir)?;
+                let req = PolicyVaultApplyReq {
+                    vault_epoch: epoch,
+                    policy_digest_hex: digest_hex,
+                    approval_receipt,
+                };
+                if should_use_daemon(&dir, via_daemon, offline)? {
+                    let resp: PolicyVaultApplyResp = crate::client::rpc_call(
+                        &dir,
+                        SocketPlane::Client,
+                        CMD_ID_POLICY_APPLY,
+                        &req,
+                    )
+                    .map_err(map_daemon_err)?;
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+                        );
+                    } else if resp.applied {
+                        println!("policy apply: ok (epoch={})", resp.vault_epoch);
+                    } else {
+                        let code = resp
+                            .failure_code
+                            .map_or("ID_APPROVAL_RECEIPT_REQUIRED", |c| c.as_code());
+                        println!("policy apply: rejected ({code})");
+                    }
+                    return Ok(());
+                }
+                let db_path = identity_db(&dir);
+                let _ = ensure_identity_db_safe(&db_path)?;
+                let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
+                if store.root().map_err(|e| e.to_string())?.is_none() {
+                    return Err(ste_err(
+                        "No local identity found",
+                        "srx-identity.db has no root record",
+                        "Run srx id init before applying security policy updates",
+                    ));
+                }
+                let approver_pk = load_or_create_admin_key(&dir)?.verifying_key().to_bytes();
+                let resp = match verify_policy_vault_apply(&req, &expected_digest, &approver_pk, now_ns()) {
+                    Ok(()) => PolicyVaultApplyResp {
+                        applied: true,
+                        vault_epoch: epoch,
+                        failure_code: None,
+                    },
+                    Err(_) => PolicyVaultApplyResp {
+                        applied: false,
+                        vault_epoch: epoch,
+                        failure_code: Some(IdentityFailureCode::ApprovalReceiptRequired),
+                    },
+                };
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+                    );
+                } else if resp.applied {
+                    println!("policy apply: ok (epoch={})", resp.vault_epoch);
+                } else {
+                    let code = resp
+                        .failure_code
+                        .map_or("ID_APPROVAL_RECEIPT_REQUIRED", |c| c.as_code());
+                    println!("policy apply: rejected ({code})");
+                }
+                Ok(())
+            }
         },
         IdAction::Sync {
             vault,
@@ -1214,12 +1674,12 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
             json,
         } => {
             if let Some(v) = vault
-                && v > 1
+                && VaultId::from_wire(v).is_none()
             {
                 return Err(ste_err(
                     "Unsupported vault ID",
-                    "Only Vault 0 and Vault 1 exist in v0.2.0",
-                    "Pass --vault 0 or --vault 1",
+                    "Valid Vault IDs are 0 through 4",
+                    "Pass --vault 0, 1, 2, 3, or 4",
                 ));
             }
             let validated_relay = match relay.as_deref() {

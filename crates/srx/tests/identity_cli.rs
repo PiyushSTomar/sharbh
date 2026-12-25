@@ -599,3 +599,335 @@ fn identity_cli_sync_relay_fail_closed_and_lan_status() -> Result<(), Box<dyn st
     let _ = fs::remove_dir_all(&state_lan);
     Ok(())
 }
+
+#[test]
+fn identity_cli_v030_rotate_purge_and_policy_apply_offline_and_daemon()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ed25519_dalek::{Signer, SigningKey};
+    use srx_collab::canonical_approval_receipt_digest;
+    use srx_proto::{ApprovalDecision, ApprovalReceipt, ContentDigest, HardwareSig, SessionId, Sha256Digest};
+    use srx_store::IdentityStore;
+
+    let state = temp_dir("v030-off");
+    let sdir = state.to_str().ok_or("non-utf8 path")?;
+    let _ = run_srx(&[
+        "id",
+        "init",
+        "--label",
+        "V030Desk",
+        "--offline",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+
+    // 1. Offline recovery rotate: rejects missing args, updates export, sorts checklist, rejects downgrade.
+    let missing_rot = Command::new(SRX_BIN)
+        .args(["id", "recovery", "rotate", "--offline", "--state-dir", sdir, "--json"])
+        .output()?;
+    assert!(!missing_rot.status.success());
+
+    let new_pk_hex = "ab".repeat(32);
+    let rot = run_srx(&[
+        "id",
+        "recovery",
+        "rotate",
+        "--pk-rec-hex",
+        &new_pk_hex,
+        "--min-envelope-ver",
+        "2",
+        "--provider",
+        "openai",
+        "--provider",
+        "anthropic",
+        "--provider",
+        "openai",
+        "--offline",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(rot["new_pk_rec_x25519_hex"], serde_json::json!(new_pk_hex));
+    assert_eq!(rot["min_envelope_ver"], serde_json::json!(2));
+    assert_eq!(
+        rot["rotation_checklist"],
+        serde_json::json!([
+            "Rotate BYOK static API key for provider `anthropic`",
+            "Rotate BYOK static API key for provider `openai`",
+        ])
+    );
+
+    let exp = run_srx(&[
+        "id",
+        "recovery",
+        "export",
+        "--offline",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(exp["pk_rec_x25519"], serde_json::json!(new_pk_hex));
+
+    let downgrade = Command::new(SRX_BIN)
+        .args([
+            "id",
+            "recovery",
+            "rotate",
+            "--pk-rec-hex",
+            &"cd".repeat(32),
+            "--min-envelope-ver",
+            "1",
+            "--offline",
+            "--state-dir",
+            sdir,
+            "--json",
+        ])
+        .output()?;
+    assert!(!downgrade.status.success());
+
+    // 2. Offline vault purge: rejects epoch 0 / zero hash, records tombstone.
+    let bad_epoch = Command::new(SRX_BIN)
+        .args([
+            "id",
+            "vault",
+            "purge",
+            "--epoch",
+            "0",
+            "--chunk-hash",
+            &"ef".repeat(32),
+            "--offline",
+            "--state-dir",
+            sdir,
+            "--json",
+        ])
+        .output()?;
+    assert!(!bad_epoch.status.success());
+
+    let zero_hash = Command::new(SRX_BIN)
+        .args([
+            "id",
+            "vault",
+            "purge",
+            "--epoch",
+            "1",
+            "--chunk-hash",
+            &"00".repeat(32),
+            "--offline",
+            "--state-dir",
+            sdir,
+            "--json",
+        ])
+        .output()?;
+    assert!(!zero_hash.status.success());
+
+    let chunk_hex = "ef".repeat(32);
+    let purge = run_srx(&[
+        "id",
+        "vault",
+        "purge",
+        "--epoch",
+        "1",
+        "--chunk-hash",
+        &chunk_hex,
+        "--offline",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(purge["purged"], serde_json::json!(true));
+    assert_eq!(purge["chunk_hash_hex"], serde_json::json!(chunk_hex));
+    let store = IdentityStore::open(&state.join("srx-identity.db"))?;
+    assert!(store.is_chunk_purged([0xEFu8; 32])?);
+    drop(store);
+
+    // 3. Offline policy apply: missing receipt fails closed (code 6); valid signed receipt succeeds.
+    let policy_digest = [0x55u8; 32];
+    let policy_hex = "55".repeat(32);
+    let miss = run_srx(&[
+        "id",
+        "policy",
+        "apply",
+        "--epoch",
+        "1",
+        "--policy-digest",
+        &policy_hex,
+        "--offline",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(miss["applied"], serde_json::json!(false));
+    assert_eq!(miss["failure_code"], serde_json::json!(6));
+
+    let seed_bytes = fs::read(state.join(".identity-admin.seed"))?;
+    let mut seed_arr = [0u8; 32];
+    seed_arr.copy_from_slice(&seed_bytes);
+    let admin_sk = SigningKey::from_bytes(&seed_arr);
+    let mut receipt = ApprovalReceipt {
+        receipt_id: [1u8; 16],
+        host_node_id: admin_sk.verifying_key().to_bytes(),
+        device_id: [2u8; 16],
+        session_id: SessionId([3u8; 16]),
+        request_id: [4u8; 16],
+        challenge_nonce: [5u8; 32],
+        card_display_digest: Sha256Digest([6u8; 32]),
+        action_digest: ContentDigest(policy_digest),
+        decision: ApprovalDecision::ApproveOnce,
+        expires_ns: i64::MAX / 2,
+        signature: HardwareSig::Ed25519([0u8; 64]),
+    };
+    let digest = canonical_approval_receipt_digest(&receipt);
+    receipt.signature = HardwareSig::Ed25519(admin_sk.sign(&digest).to_bytes());
+    let receipt_path = state.join("receipt.json");
+    fs::write(&receipt_path, serde_json::to_vec(&receipt)?)?;
+    let receipt_str = receipt_path.to_str().ok_or("non-utf8 receipt path")?;
+
+    let applied = run_srx(&[
+        "id",
+        "policy",
+        "apply",
+        "--epoch",
+        "1",
+        "--policy-digest",
+        &policy_hex,
+        "--receipt-file",
+        receipt_str,
+        "--offline",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(applied["applied"], serde_json::json!(true));
+    assert_eq!(applied["failure_code"], serde_json::Value::Null);
+
+    // 4. Reject --vault 5 while allowing --vault 2..=4 syntax check offline.
+    let bad_vault = Command::new(SRX_BIN)
+        .args(["id", "sync", "--vault", "5", "--offline", "--state-dir", sdir, "--json"])
+        .output()?;
+    assert!(!bad_vault.status.success());
+    let v2_sync = run_srx(&[
+        "id",
+        "sync",
+        "--vault",
+        "2",
+        "--offline",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(v2_sync["code"], serde_json::json!("ID_AIRGAP_BLOCKED"));
+
+    // 5. Daemon round-trip over --via-daemon.
+    #[cfg(unix)]
+    {
+        use std::path::Path;
+        use std::process::Child;
+        use std::time::Duration;
+
+        struct ChildGuard(Child);
+        impl Drop for ChildGuard {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        let tag = (SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0))
+            % 100_000;
+        let ddir = std::env::temp_dir().join(format!("sd-{tag}"));
+        let _ = fs::remove_dir_all(&ddir);
+        fs::create_dir_all(&ddir)?;
+        let dstr = ddir.to_str().ok_or("non-utf8 ddir")?;
+
+        let srxd_bin = Path::new(SRX_BIN).with_file_name(srx_sys::platform_bin_name("srxd"));
+        assert!(srxd_bin.is_file());
+        let child = Command::new(&srxd_bin)
+            .arg("--state-dir")
+            .arg(&ddir)
+            .arg("--workspace")
+            .arg(&ddir)
+            .spawn()?;
+        let _guard = ChildGuard(child);
+        for _ in 0..80 {
+            if ddir.join("client.sock").exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+
+        let _ = run_srx(&[
+            "id",
+            "init",
+            "--label",
+            "V030Daemon",
+            "--via-daemon",
+            "--state-dir",
+            dstr,
+            "--json",
+        ])?;
+        let d_rot = run_srx(&[
+            "id",
+            "recovery",
+            "rotate",
+            "--generate-kit",
+            "--min-envelope-ver",
+            "2",
+            "--provider",
+            "gemini",
+            "--via-daemon",
+            "--state-dir",
+            dstr,
+            "--json",
+        ])?;
+        assert!(
+            d_rot["recovery_kit"]
+                .as_str()
+                .is_some_and(|k| k.starts_with("SRX-RK1-"))
+        );
+        assert_eq!(d_rot["min_envelope_ver"], serde_json::json!(2));
+        assert_eq!(
+            d_rot["rotation_checklist"],
+            serde_json::json!(["Rotate BYOK static API key for provider `gemini`"])
+        );
+
+        let d_purge = run_srx(&[
+            "id",
+            "vault",
+            "purge",
+            "--epoch",
+            "1",
+            "--chunk-hash",
+            &chunk_hex,
+            "--via-daemon",
+            "--state-dir",
+            dstr,
+            "--json",
+        ])?;
+        assert_eq!(d_purge["purged"], serde_json::json!(true));
+
+        let d_pol = run_srx(&[
+            "id",
+            "policy",
+            "apply",
+            "--epoch",
+            "1",
+            "--policy-digest",
+            &policy_hex,
+            "--via-daemon",
+            "--state-dir",
+            dstr,
+            "--json",
+        ])?;
+        assert_eq!(d_pol["applied"], serde_json::json!(false));
+        assert_eq!(d_pol["failure_code"], serde_json::json!(6));
+
+        drop(_guard);
+        let _ = fs::remove_dir_all(&ddir);
+    }
+
+    let _ = fs::remove_dir_all(&state);
+    Ok(())
+}
