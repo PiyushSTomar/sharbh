@@ -189,6 +189,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `pyroscope-io/pyroscope` | [pyroscope](./pyroscope/README.md) | Transferred to `grafana/pyroscope` (verified 2026-12-24) |
 | `vectorizedio/redpanda` | [redpanda](./redpanda/README.md) | Renamed to `redpanda-data/redpanda` (verified 2026-12-24) |
 | `BeryJu/authentik` | [authentik](./authentik/README.md) | Transferred to `goauthentik/authentik` (verified 2026-12-24) |
+| `elasticsearch/elasticsearch` | [elasticsearch](./elasticsearch/README.md) | Renamed to `elastic/elasticsearch` (verified 2026-12-25) |
+| `elasticsearch/kibana` | [kibana](./kibana/README.md) | Renamed to `elastic/kibana` (verified 2026-12-25) |
 
 ---
 

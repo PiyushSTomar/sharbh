@@ -632,6 +632,10 @@
 | Alertmanager | [alertmanager](./alertmanager/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | OpenTelemetry Operator | [opentelemetry-operator](./opentelemetry-operator/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | SigNoz | [signoz](./signoz/README.md) | Split: **`MIT`** core / **Proprietary** `ee/LICENSE` | **Disqualified** |
+| Grafana Alloy | [alloy](./alloy/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Prometheus Node Exporter | [node-exporter](./node-exporter/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| kube-state-metrics | [kube-state-metrics](./kube-state-metrics/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Kibana | [kibana](./kibana/README.md) | Triple-licensed: **`AGPL-3.0-only`** / **`SSPL-1.0`** / **`ELv2`** (`x-pack/` solely **`ELv2`**) | **Disqualified** |
 | Hugging Face (Hub and Inference Providers) | [huggingface](./huggingface/README.md) | **Proprietary** hosted platform *(model weights carry individual upstream licenses)* | **Interop** |
 | OpenCode Zen / Go | [opencode-zen](./opencode-zen/README.md) | **Proprietary** commercial SaaS model gateway *(separate from `MIT` OpenCode CLI/ADE)* | **Interop** |
 
@@ -681,6 +685,7 @@
 | CockroachDB | [cockroachdb](./cockroachdb/README.md) | Source-available proprietary, **`CockroachDB Software License`** | **Disqualified** |
 | ScyllaDB | [scylladb](./scylladb/README.md) | Source-available proprietary, **`ScyllaDB Software License Agreement v1.1`** | **Disqualified** |
 | TimescaleDB | [timescaledb](./timescaledb/README.md) | Split: **`Apache-2.0`** / source-available **`Timescale License (TSL)`** | **Disqualified** |
+| Elasticsearch | [elasticsearch](./elasticsearch/README.md) | Triple-licensed: **`AGPL-3.0-only`** / **`SSPL-1.0`** / **`ELv2`** (`x-pack/` solely **`ELv2`**) | **Disqualified** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 
@@ -937,3 +942,6 @@
 | KubeVirt | [kubevirt](./kubevirt/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Knative Serving | [knative](./knative/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Headscale | [headscale](./headscale/README.md) | Open-source, **BSD-3-Clause** | **Interop** |
+| frp | [frp](./frp/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| k0s | [k0s](./k0s/README.md) | Open-source, **Apache-2.0** (code; `docs/` under **`CC-BY-SA-4.0`**) | **Interop** |
+| Cluster API | [cluster-api](./cluster-api/README.md) | Open-source, **Apache-2.0** | **Interop** |

@@ -589,6 +589,10 @@
 | **Alertmanager** (`alertmanager`) | Open-source, **Apache-2.0** | Go (`go 1.26.0`) + Connect-RPC | Alert deduplication, silencing, and routing (`v0.35.1`, `8,766` stars). | **Interop** | Read-only alert/silence feed over TLS; align `6m` idle timeout (see [alertmanager](../dossiers/alertmanager/README.md)). |
 | **OpenTelemetry Operator** (`opentelemetry-operator`) | Open-source, **Apache-2.0** | Go (`go 1.26.3`) K8s operator | Manages OTel Collector and auto-instrumentation (`v0.165.0`, `1,800` stars). | **Interop** | External OTLP collector deployment target; track webhook advisories (see [opentelemetry-operator](../dossiers/opentelemetry-operator/README.md)). |
 | **SigNoz** (`signoz`) | Split: **`MIT`** core / **Proprietary** `ee/LICENSE` | Go / TS + ClickHouse + MCP | OTel-native logs, metrics, and traces (`v0.157.2`, `32,896` stars). | **Disqualified** | Excluded by proprietary `ee/LICENSE`; use open OTLP exporters (see [signoz](../dossiers/signoz/README.md)). |
+| **Grafana Alloy** (`alloy`) | Open-source, **Apache-2.0** | Go (`go 1.27.5`) OTel Collector | Programmable telemetry DAG (`v1.23.0`, `3,802` stars). | **Interop** | Emit neutral OTLP; audit `max_connections` and keep-alives (see [alloy](../dossiers/alloy/README.md)). |
+| **Prometheus Node Exporter** (`node-exporter`) | Open-source, **Apache-2.0** | Go (`go 1.26.0`) host exporter | Machine/kernel `/metrics` exporter (`v1.13.1`, `14,073` stars). | **Interop** | Consume `/metrics` privately over TLS; lock `textfile` dirs (see [node-exporter](../dossiers/node-exporter/README.md)). |
+| **kube-state-metrics** (`kube-state-metrics`) | Open-source, **Apache-2.0** | Go (`go 1.27.0`) K8s exporter | Cluster object-state metrics (`v2.21.0`, `6,255` stars). | **Interop** | Audit strict YAML `--config` and read-only RBAC (see [kube-state-metrics](../dossiers/kube-state-metrics/README.md)). |
+| **Kibana** (`kibana`) | Triple **`AGPL-3.0`** / **`SSPL-1.0`** / **`ELv2`** | TypeScript / Node.js | Browser UI locked to Elasticsearch (`v9.6.0`, `21,484` stars). | **Disqualified** | Excluded by triple license and `ELv2` `x-pack/`; emit OTLP (see [kibana](../dossiers/kibana/README.md)). |
 
 ---
 
@@ -638,6 +642,7 @@
 | **CockroachDB** (`cockroachdb`) | Proprietary **`CockroachDB Software License`** | Go (`go 1.26.2`) + C/C++ | Distributed SQL; requires key + telemetry (`v26.2.15`, `32,745` stars). | **Disqualified** | Excluded by key/telemetry license; route SQL to `TiDB` or `Vitess` (see [cockroachdb](../dossiers/cockroachdb/README.md)). |
 | **ScyllaDB** (`scylladb`) | Proprietary **`ScyllaDB SLA v1.1`** | C++ (Seastar) + Rust | Never-Customer revocable license with IP assign (`scylla-2026.4.2`, `15,930` stars). | **Disqualified** | Excluded by `v1.1` Never-Customer and IP assign terms (see [scylladb](../dossiers/scylladb/README.md)). |
 | **TimescaleDB** (`timescaledb`) | Split: **`Apache-2.0`** / **`TSL`** | C PostgreSQL extension + SQL | Hypertables with `tsl/` source-available layer (`2.32.3`, `24,006` stars). | **Disqualified** | Excluded by `TSL` tree; route time-series to `ClickHouse` or `Prometheus` (see [timescaledb](../dossiers/timescaledb/README.md)). |
+| **Elasticsearch** (`elasticsearch`) | Triple **`AGPL-3.0`** / **`SSPL-1.0`** / **`ELv2`** | Java / Lucene | Distributed search; `x-pack/` solely `ELv2` (`v9.6.0`, `79,597` stars). | **Disqualified** | Excluded by triple license; route search to `OpenSearch` (see [elasticsearch](../dossiers/elasticsearch/README.md)). |
 
 ---
 
@@ -908,6 +913,9 @@
 | **KubeVirt** (`kubevirt`) | Open-source, **Apache-2.0** | Go (`go 1.27.0`) K8s VM runtime | Runs KVM VMs via CRDs (`v1.10.0`, `7,315` stars). | **Interop** | Audit `--server-side` CRD apply and migration RBAC (see [kubevirt](../dossiers/kubevirt/README.md)). |
 | **Knative Serving** (`knative`) | Open-source, **Apache-2.0** | Go (`go 1.26.0`) serverless K8s | Scale-to-zero request compute (`knative-v1.24.2`, `6,137` stars). | **Interop** | Audit `IsClusterLocal` labels and autoscaler scrape limits (see [knative](../dossiers/knative/README.md)). |
 | **Headscale** (`headscale`) | Open-source, **BSD-3-Clause** | Go (`go 1.27.5`) mesh control plane | Self-hosted Tailscale server with `ML-DSA` OIDC (`v0.29.9`, `47,304` stars). | **Interop** | Optional external mesh; audit ACL policies read-only (see [headscale](../dossiers/headscale/README.md)). |
+| **frp** (`frp`) | Open-source, **Apache-2.0** | Go (`go 1.26.0`) reverse proxy | NAT-traversal relay pair (`v0.72.1`, `111,289` stars). | **Interop** | Require `v0.72.1+`; audit `allowUsers` and `pprof_enable` (see [frp](../dossiers/frp/README.md)). |
+| **k0s** (`k0s`) | Open-source, **Apache-2.0** *(docs `CC-BY-SA-4.0`)* | Go (`go 1.27.0` / `1.27.5`) K8s | Single-binary K8s distro (`v1.37.4+k0s.0`, `6,653` stars). | **Interop** | Audit kubelet cert SAN policies and SSRF egress (see [k0s](../dossiers/k0s/README.md)). |
+| **Cluster API** (`cluster-api`) | Open-source, **Apache-2.0** | Go (`go 1.27.0`) lifecycle op | Declarative K8s fleet CRDs (`v1.15.1`, `4,496` stars). | **Interop** | Audit version matrix and management kubeconfig Secrets (see [cluster-api](../dossiers/cluster-api/README.md)). |
 
 ---
 
