@@ -188,11 +188,125 @@ fn identity_rpcs_enforce_worker_wall_airgap_audit_and_revocation()
         assert!(!ev.payload_jcs.contains("SRX-RK1-"));
     }
 
-    // CMD_ID_UNLINK removes srx-identity.db cleanly.
+    // CMD_ID_UNLINK removes srx-identity.db and .identity-admin.seed cleanly.
+    assert!(state_dir.join(".identity-admin.seed").exists());
     let (unlink_bytes, _) = rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_UNLINK, vec![]))?;
     let unlink_resp: IdUnlinkResp = serde_json::from_slice(&unlink_bytes)?;
     assert!(unlink_resp.unlinked);
     assert!(!state_dir.join("srx-identity.db").exists());
+    assert!(!state_dir.join(".identity-admin.seed").exists());
+
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&workspace);
+    Ok(())
+}
+
+#[test]
+fn identity_rpcs_reject_bad_labels_reasons_and_unsafe_files()
+-> Result<(), Box<dyn std::error::Error>> {
+    let state_dir = temp_dir("hardening");
+    let workspace = temp_dir("hardening-ws");
+    let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+
+    // Init cleanly first.
+    let init_req = serde_json::to_vec(&IdInitReq {
+        device_label: "Primary".to_owned(),
+        export_recovery_kit: false,
+        source_trust_rank: 4,
+    })?;
+    let _ = rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_INIT, init_req))?;
+
+    // BiDi / control / oversized device_label rejected.
+    let bidi_add = serde_json::to_vec(&IdDeviceAddReq {
+        node_id_hex: "aa".repeat(32),
+        device_label: "Bad\u{202E}Label".to_owned(),
+        surface_kind: SurfaceKind::DesktopGui,
+        vault_mask: None,
+    })?;
+    assert!(
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_ADD, bidi_add))
+            .is_err()
+    );
+
+    let big_add = serde_json::to_vec(&IdDeviceAddReq {
+        node_id_hex: "aa".repeat(32),
+        device_label: "x".repeat(129),
+        surface_kind: SurfaceKind::DesktopGui,
+        vault_mask: None,
+    })?;
+    assert!(
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_ADD, big_add))
+            .is_err()
+    );
+
+    // Control / oversized reason rejected.
+    let bad_rev = serde_json::to_vec(&IdDeviceRevokeReq {
+        node_id_hex: "aa".repeat(32),
+        reason: Some("lost\nkey".to_owned()),
+    })?;
+    assert!(
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_REVOKE, bad_rev))
+            .is_err()
+    );
+
+    let big_rev = serde_json::to_vec(&IdDeviceRevokeReq {
+        node_id_hex: "aa".repeat(32),
+        reason: Some("r".repeat(257)),
+    })?;
+    assert!(
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_REVOKE, big_rev))
+            .is_err()
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        // World-readable admin seed rejected fail-closed.
+        let seed_path = state_dir.join(".identity-admin.seed");
+        fs::set_permissions(&seed_path, fs::Permissions::from_mode(0o644))?;
+        let add_req = serde_json::to_vec(&IdDeviceAddReq {
+            node_id_hex: "bb".repeat(32),
+            device_label: "Laptop".to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: None,
+        })?;
+        assert!(
+            rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_ADD, add_req))
+                .is_err()
+        );
+
+        // Symlinked admin seed rejected fail-closed.
+        let real_seed = state_dir.join("real.seed");
+        fs::write(&real_seed, [0x42u8; 32])?;
+        fs::set_permissions(&real_seed, fs::Permissions::from_mode(0o600))?;
+        fs::remove_file(&seed_path)?;
+        symlink(&real_seed, &seed_path)?;
+        let add_req2 = serde_json::to_vec(&IdDeviceAddReq {
+            node_id_hex: "cc".repeat(32),
+            device_label: "Tablet".to_owned(),
+            surface_kind: SurfaceKind::Tablet,
+            vault_mask: None,
+        })?;
+        assert!(
+            rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_ADD, add_req2))
+                .is_err()
+        );
+
+        // Symlinked srx-identity.db rejected by status and identity_is_active returns false.
+        let db_path = state_dir.join("srx-identity.db");
+        let real_db = state_dir.join("real-identity.db");
+        fs::rename(&db_path, &real_db)?;
+        symlink(&real_db, &db_path)?;
+        assert!(!srxd::identity::identity_is_active(&state_dir));
+        assert!(
+            rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_STATUS, vec![]))
+                .is_err()
+        );
+    }
 
     let _ = fs::remove_dir_all(&state_dir);
     let _ = fs::remove_dir_all(&workspace);

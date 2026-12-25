@@ -27,6 +27,166 @@ use zeroize::Zeroizing;
 
 /// Filename for the non-rewindable identity database inside `state_dir`.
 pub const IDENTITY_DB_FILENAME: &str = "srx-identity.db";
+/// Filename for the local daemon delegated DeviceAdmin signing seed.
+const ADMIN_SEED_FILENAME: &str = ".identity-admin.seed";
+const MAX_DEVICE_LABEL_BYTES: usize = 128;
+const MAX_REVOKE_REASON_BYTES: usize = 256;
+
+#[cfg(unix)]
+const UNIX_O_NOFOLLOW: i32 = {
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))]
+    {
+        0x0100
+    }
+    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+    {
+        0o100000
+    }
+    #[cfg(all(
+        target_os = "linux",
+        not(any(target_arch = "aarch64", target_arch = "arm"))
+    ))]
+    {
+        0o400000
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    )))]
+    {
+        0
+    }
+};
+
+#[cfg(unix)]
+const UNIX_O_NONBLOCK: i32 = {
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))]
+    {
+        0x0004
+    }
+    #[cfg(target_os = "linux")]
+    {
+        0x0800
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    )))]
+    {
+        0
+    }
+};
+
+fn is_unsafe_identity_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+}
+
+fn validate_device_label(raw: &str, default_if_empty: Option<&str>) -> Result<String, DaemonError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return match default_if_empty {
+            Some(fallback) => Ok(fallback.to_owned()),
+            None => Err(DaemonError::BadRequest(
+                "device_label must not be empty".to_owned(),
+            )),
+        };
+    }
+    if trimmed.len() > MAX_DEVICE_LABEL_BYTES {
+        return Err(DaemonError::BadRequest(format!(
+            "device_label exceeds {MAX_DEVICE_LABEL_BYTES} bytes"
+        )));
+    }
+    if trimmed.chars().any(is_unsafe_identity_char) {
+        return Err(DaemonError::BadRequest(
+            "device_label contains forbidden control or BiDi characters".to_owned(),
+        ));
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_revoke_reason(raw: Option<String>) -> Result<Option<String>, DaemonError> {
+    let Some(reason) = raw else {
+        return Ok(None);
+    };
+    if reason.len() > MAX_REVOKE_REASON_BYTES {
+        return Err(DaemonError::BadRequest(format!(
+            "reason exceeds {MAX_REVOKE_REASON_BYTES} bytes"
+        )));
+    }
+    if reason.chars().any(is_unsafe_identity_char) {
+        return Err(DaemonError::BadRequest(
+            "reason contains forbidden control or BiDi characters".to_owned(),
+        ));
+    }
+    Ok(Some(reason))
+}
+
+fn reject_dir_symlink(dir: &Path) -> Result<(), DaemonError> {
+    match std::fs::symlink_metadata(dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(DaemonError::Io(
+                    "identity state_dir must be a real directory, not a symlink".to_owned(),
+                ));
+            }
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(DaemonError::Io(format!("stat identity state_dir: {e}"))),
+    }
+}
+
+fn reject_symlink_if_exists(path: &Path, label: &str) -> Result<bool, DaemonError> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return Err(DaemonError::Io(format!(
+                    "{label} must be a regular non-symlink file"
+                )));
+            }
+            Ok(true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(DaemonError::Io(format!("stat {label}: {e}"))),
+    }
+}
+
+fn is_regular_non_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_file())
+}
 
 /// Returns the canonical `srx-identity.db` path inside `state_dir`.
 pub fn identity_db_path(state_dir: &Path) -> PathBuf {
@@ -35,8 +195,11 @@ pub fn identity_db_path(state_dir: &Path) -> PathBuf {
 
 /// Checks whether an initialized local `SrxId` exists without holding open DB handles.
 pub fn identity_is_active(state_dir: &Path) -> bool {
+    if reject_dir_symlink(state_dir).is_err() {
+        return false;
+    }
     let path = identity_db_path(state_dir);
-    if !path.is_file() {
+    if !is_regular_non_symlink(&path) {
         return false;
     }
     IdentityStore::open(&path)
@@ -47,8 +210,11 @@ pub fn identity_is_active(state_dir: &Path) -> bool {
 
 /// Returns `true` when `node_id` is revoked in the local `IdLog` causal DAG.
 pub fn is_identity_peer_revoked(state_dir: &Path, node_id: &[u8; 32]) -> bool {
+    if reject_dir_symlink(state_dir).is_err() {
+        return false;
+    }
     let path = identity_db_path(state_dir);
-    if !path.is_file() {
+    if !is_regular_non_symlink(&path) {
         return false;
     }
     let Ok(store) = IdentityStore::open(&path) else {
@@ -129,19 +295,70 @@ fn fill_csprng_32() -> Result<Zeroizing<[u8; 32]>, DaemonError> {
 
 /// Loads or deterministically derives the local daemon delegated DeviceAdmin signing key.
 fn host_admin_key(state_dir: &Path) -> Result<SigningKey, DaemonError> {
-    let key_path = state_dir.join(".identity-admin.seed");
-    if key_path.is_file() {
-        let raw = std::fs::read(&key_path)
-            .map_err(|e| DaemonError::Io(format!("read admin seed: {e}")))?;
-        let arr: [u8; 32] = raw
-            .as_slice()
-            .try_into()
-            .map_err(|_| DaemonError::Store("corrupt admin seed length".to_owned()))?;
-        return Ok(SigningKey::from_bytes(&arr));
+    use std::io::Read;
+    reject_dir_symlink(state_dir)?;
+    let key_path = state_dir.join(ADMIN_SEED_FILENAME);
+    match std::fs::symlink_metadata(&key_path) {
+        Ok(pre) => {
+            if pre.file_type().is_symlink() || !pre.is_file() {
+                return Err(DaemonError::Io(
+                    "admin seed must be a regular non-symlink file".to_owned(),
+                ));
+            }
+            if pre.len() != 32 {
+                return Err(DaemonError::Store("corrupt admin seed length".to_owned()));
+            }
+            let mut opts = std::fs::OpenOptions::new();
+            opts.read(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
+            }
+            let file = opts
+                .open(&key_path)
+                .map_err(|e| DaemonError::Io(format!("open admin seed: {e}")))?;
+            let post = file
+                .metadata()
+                .map_err(|e| DaemonError::Io(format!("fstat admin seed: {e}")))?;
+            if !post.is_file() || post.len() != 32 {
+                return Err(DaemonError::Store("corrupt admin seed metadata".to_owned()));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if pre.dev() != post.dev() || pre.ino() != post.ino() {
+                    return Err(DaemonError::Io("admin seed changed during open".to_owned()));
+                }
+                if post.nlink() != 1 {
+                    return Err(DaemonError::Io(
+                        "admin seed must not have multiple hard links".to_owned(),
+                    ));
+                }
+                if (post.mode() & 0o077) != 0 {
+                    return Err(DaemonError::Io(
+                        "admin seed permissions must be owner-only (0600)".to_owned(),
+                    ));
+                }
+            }
+            let mut raw = Zeroizing::new(Vec::with_capacity(32));
+            file.take(33)
+                .read_to_end(&mut raw)
+                .map_err(|e| DaemonError::Io(format!("read admin seed: {e}")))?;
+            let mut arr = Zeroizing::new([0u8; 32]);
+            if raw.len() != 32 {
+                return Err(DaemonError::Store("corrupt admin seed length".to_owned()));
+            }
+            arr.copy_from_slice(&raw);
+            Ok(SigningKey::from_bytes(&arr))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let seed = fill_csprng_32()?;
+            write_private_seed(&key_path, &seed)?;
+            Ok(SigningKey::from_bytes(&seed))
+        }
+        Err(e) => Err(DaemonError::Io(format!("stat admin seed: {e}"))),
     }
-    let seed = fill_csprng_32()?;
-    write_private_seed(&key_path, &seed)?;
-    Ok(SigningKey::from_bytes(&seed))
 }
 
 fn write_private_seed(path: &Path, bytes: &[u8; 32]) -> Result<(), DaemonError> {
@@ -151,15 +368,38 @@ fn write_private_seed(path: &Path, bytes: &[u8; 32]) -> Result<(), DaemonError> 
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
+        opts.mode(0o600)
+            .custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
     }
     let mut file = opts
         .open(path)
         .map_err(|e| DaemonError::Io(format!("create private seed failed: {e}")))?;
-    file.write_all(bytes)
-        .map_err(|e| DaemonError::Io(format!("write private seed failed: {e}")))?;
-    file.sync_all()
-        .map_err(|e| DaemonError::Io(format!("sync private seed failed: {e}")))?;
+    let meta = file.metadata().map_err(|e| {
+        let _ = std::fs::remove_file(path);
+        DaemonError::Io(format!("fstat private seed failed: {e}"))
+    })?;
+    if !meta.is_file() {
+        let _ = std::fs::remove_file(path);
+        return Err(DaemonError::Io(
+            "private seed target is not a regular file".to_owned(),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(e) = file.set_permissions(std::fs::Permissions::from_mode(0o600)) {
+            let _ = std::fs::remove_file(path);
+            return Err(DaemonError::Io(format!("chmod private seed failed: {e}")));
+        }
+    }
+    if let Err(e) = file.write_all(bytes) {
+        let _ = std::fs::remove_file(path);
+        return Err(DaemonError::Io(format!("write private seed failed: {e}")));
+    }
+    if let Err(e) = file.sync_all() {
+        let _ = std::fs::remove_file(path);
+        return Err(DaemonError::Io(format!("sync private seed failed: {e}")));
+    }
     Ok(())
 }
 
@@ -287,7 +527,10 @@ impl DaemonRuntime {
             ));
         }
 
+        let device_label = validate_device_label(&req.device_label, Some("Primary Host"))?;
+        reject_dir_symlink(&self.config.state_dir)?;
         let db_path = identity_db_path(&self.config.state_dir);
+        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
         let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
         let master_seed = fill_csprng_32()?;
         let root_seed = derive_root_ed25519_seed(&master_seed);
@@ -327,11 +570,7 @@ impl DaemonRuntime {
         .map_err(|e| DaemonError::Policy(e.to_string()))?;
         let host_add_payload = serde_json::to_string(&DeviceAddPayload {
             node_id_hex: encode_hex(&node_id),
-            device_label: if req.device_label.trim().is_empty() {
-                "Primary Host".to_owned()
-            } else {
-                req.device_label.trim().to_owned()
-            },
+            device_label,
             surface_kind: SurfaceKind::DesktopGui,
             vault_mask: VAULT_MASK_ALL_V020,
             role: SignerRole::DeviceAdmin,
@@ -391,8 +630,9 @@ impl DaemonRuntime {
 
     /// Handles `CMD_ID_STATUS` (`0x0D71`).
     pub fn handle_id_status(&self) -> Result<IdStatusResp, DaemonError> {
+        reject_dir_symlink(&self.config.state_dir)?;
         let db_path = identity_db_path(&self.config.state_dir);
-        if !db_path.is_file() {
+        if !reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)? {
             return Ok(IdStatusResp {
                 active: false,
                 srx_id: None,
@@ -434,8 +674,10 @@ impl DaemonRuntime {
     /// Handles `CMD_ID_UNLINK` (`0x0D72`).
     pub fn handle_id_unlink(&self) -> Result<IdUnlinkResp, DaemonError> {
         let now_ns = OsClock::now_ns(&SystemClock);
+        reject_dir_symlink(&self.config.state_dir)?;
         let db_path = identity_db_path(&self.config.state_dir);
-        let previous_srx_id = if db_path.is_file() {
+        let db_exists = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
+        let previous_srx_id = if db_exists {
             IdentityStore::open(&db_path)
                 .ok()
                 .and_then(|s| s.root().ok().flatten())
@@ -443,7 +685,13 @@ impl DaemonRuntime {
         } else {
             None
         };
-        IdentityStore::clear_unlink(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
+        if db_exists {
+            IdentityStore::clear_unlink(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
+        }
+        let seed_path = self.config.state_dir.join(ADMIN_SEED_FILENAME);
+        if is_regular_non_symlink(&seed_path) {
+            let _ = std::fs::remove_file(&seed_path);
+        }
         self.append_identity_audit(
             "srx-id",
             serde_json::json!({ "op": "unlink", "ok": true }).to_string(),
@@ -457,8 +705,9 @@ impl DaemonRuntime {
 
     /// Handles `CMD_ID_DEVICE_LIST` (`0x0D73`).
     pub fn handle_id_device_list(&self) -> Result<IdDeviceListResp, DaemonError> {
+        reject_dir_symlink(&self.config.state_dir)?;
         let db_path = identity_db_path(&self.config.state_dir);
-        if !db_path.is_file() {
+        if !reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)? {
             return Ok(IdDeviceListResp {
                 srx_id: None,
                 devices: Vec::new(),
@@ -495,7 +744,10 @@ impl DaemonRuntime {
     ) -> Result<IdDeviceAddResp, DaemonError> {
         let now_ns = OsClock::now_ns(&SystemClock);
         let node_id = decode_hex_32(&req.node_id_hex)?;
+        let device_label = validate_device_label(&req.device_label, None)?;
+        reject_dir_symlink(&self.config.state_dir)?;
         let db_path = identity_db_path(&self.config.state_dir);
+        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
         let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
         let entries = store
             .list_id_log()
@@ -508,7 +760,7 @@ impl DaemonRuntime {
         };
         let payload = DeviceAddPayload {
             node_id_hex: encode_hex(&node_id),
-            device_label: req.device_label.trim().to_owned(),
+            device_label,
             surface_kind: req.surface_kind,
             vault_mask,
             role: SignerRole::Operational,
@@ -554,7 +806,10 @@ impl DaemonRuntime {
     ) -> Result<IdDeviceRevokeResp, DaemonError> {
         let now_ns = OsClock::now_ns(&SystemClock);
         let node_id = decode_hex_32(&req.node_id_hex)?;
+        let reason = validate_revoke_reason(req.reason)?;
+        reject_dir_symlink(&self.config.state_dir)?;
         let db_path = identity_db_path(&self.config.state_dir);
+        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
         let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
         let entries = store
             .list_id_log()
@@ -563,7 +818,7 @@ impl DaemonRuntime {
         let admin_sk = host_admin_key(&self.config.state_dir)?;
         let payload = DeviceRevokePayload {
             node_id_hex: encode_hex(&node_id),
-            reason: req.reason,
+            reason,
         };
         let entry = sign_id_log_entry(
             &admin_sk,
@@ -613,6 +868,7 @@ impl DaemonRuntime {
     /// Handles `CMD_ID_LINK_TV` (`0x0D76`) with Vault `0` read-only scope (`INV-SURF-10`).
     pub fn handle_id_link_tv(&self, req: IdLinkTvReq) -> Result<IdLinkTvResp, DaemonError> {
         validate_tv_pairing_code(&req.pairing_code)?;
+        let device_label = validate_device_label(&req.device_label, None)?;
         let tv_node_id_hex = match req.tv_node_id_hex {
             Some(hex) => {
                 let _ = decode_hex_32(&hex)?;
@@ -622,7 +878,7 @@ impl DaemonRuntime {
         };
         let add = self.handle_id_device_add(IdDeviceAddReq {
             node_id_hex: tv_node_id_hex.clone(),
-            device_label: req.device_label,
+            device_label,
             surface_kind: SurfaceKind::TvKiosk,
             vault_mask: Some(VAULT_MASK_DISPLAY),
         })?;
@@ -637,7 +893,9 @@ impl DaemonRuntime {
     /// Handles `CMD_ID_RECOVERY_EXPORT` (`0x0D77`) without leaking raw seeds to audit logs.
     pub fn handle_id_recovery_export(&self) -> Result<IdRecoveryExportResp, DaemonError> {
         let now_ns = OsClock::now_ns(&SystemClock);
+        reject_dir_symlink(&self.config.state_dir)?;
         let db_path = identity_db_path(&self.config.state_dir);
+        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
         let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
         let root = store
             .root()
@@ -717,7 +975,9 @@ impl DaemonRuntime {
                 });
             }
         }
+        reject_dir_symlink(&self.config.state_dir)?;
         let db_path = identity_db_path(&self.config.state_dir);
+        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
         let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
         let synced_vaults = Self::collect_vault_epochs(&store)?;
 
