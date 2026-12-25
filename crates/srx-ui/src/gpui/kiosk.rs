@@ -1,7 +1,7 @@
 //! Read-only ten-foot TV kiosk wallboard presenter (`INV-SURF-10`, `INV-SURF-11`, `VER-SURF-49`).
 
 use crate::gpui::assets::icon;
-use crate::gpui::tokens::{chrome_border, rgba8};
+use crate::gpui::tokens::{chrome_border, morph_card_radius_px, morph_chip_radius_px, rgba8};
 use crate::gpui_app::SharbhDesktopView;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
@@ -168,6 +168,9 @@ pub fn render_tv_wallboard(
     let theme_id = view.shell.theme_id();
     let chrome = view.shell.active_theme().chrome();
     let border = chrome_border(theme_id, chrome);
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let chip_r = morph_chip_radius_px(intent);
     let screen_w = window_size_px.0.max(640.0) as u32;
     let screen_h = window_size_px.1.max(360.0) as u32;
     let model = build_tv_wallboard_model(
@@ -216,7 +219,7 @@ pub fn render_tv_wallboard(
                             .id("tv-wallboard-stale-pill")
                             .px_3()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .border_1()
                             .border_color(rgba8(border))
                             .bg(rgba8(chrome.bg_recessed))
@@ -230,7 +233,7 @@ pub fn render_tv_wallboard(
                     div()
                         .px_3()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(chip_r))
                         .border_1()
                         .border_color(rgba8(border))
                         .bg(rgba8(chrome.bg_elevated))
@@ -261,7 +264,7 @@ pub fn render_tv_wallboard(
             .min_w_0()
             .min_h_0()
             .p_5()
-            .rounded_md()
+            .rounded(px(card_r))
             .bg(rgba8(chrome.bg_elevated))
             .when(focused, |el| {
                 el.border_2().border_color(rgba8(chrome.focus_ring))
@@ -290,7 +293,7 @@ pub fn render_tv_wallboard(
                         div()
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_recessed))
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)

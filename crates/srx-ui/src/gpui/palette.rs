@@ -3,8 +3,8 @@
 use crate::fonts::default_sidecar_font_dirs;
 use crate::gpui::assets::icon;
 use crate::gpui::tokens::{
-    allows_elevation_shadow_for_intent, chrome_border, morph_card_radius_px, rgba8,
-    zone1_accent_border, zone1_overlay_bg,
+    allows_elevation_shadow_for_intent, chrome_border, morph_card_radius_px, morph_chip_radius_px,
+    rgba8, zone1_accent_border, zone1_overlay_bg,
 };
 use crate::gpui_app::{DesktopTab, SettingsSection, SharbhDesktopView};
 use gpui::{
@@ -24,6 +24,7 @@ pub fn render_palette(
     let spec = view.shell.active_theme();
     let chrome = spec.chrome();
     let intent = view.shell.active_effect_intent();
+    let row_r = morph_card_radius_px(intent).min(8.0);
     let shadows_allowed = allows_elevation_shadow_for_intent(theme_id, intent);
     let hc = theme_id.is_high_contrast();
     let pal_display = view.ime_state.display_with_preedit(&view.palette_query);
@@ -41,7 +42,7 @@ pub fn render_palette(
                 .justify_between()
                 .px_3()
                 .py_2()
-                .rounded_md()
+                .rounded(px(row_r))
                 .bg(rgba8(if is_sel {
                     chrome.bg_selection
                 } else {
@@ -161,6 +162,8 @@ pub fn render_settings(
     let chrome = spec.chrome();
     let border = chrome_border(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent).min(10.0);
+    let chip_r = morph_chip_radius_px(intent);
     let shadows_allowed = allows_elevation_shadow_for_intent(theme_id, intent);
     let hc = theme_id.is_high_contrast();
     let sections: [(SettingsSection, &str); 10] = [
@@ -191,7 +194,7 @@ pub fn render_settings(
                 .id(SharedString::from(format!("set-sec-{label}")))
                 .px_3()
                 .py_2()
-                .rounded_md()
+                .rounded(px(card_r))
                 .bg(rgba8(if active {
                     chrome.bg_selection
                 } else {
@@ -235,7 +238,7 @@ pub fn render_settings(
                         .justify_between()
                         .gap_2()
                         .p_2()
-                        .rounded_sm()
+                        .rounded(px(chip_r))
                         .bg(rgba8(chrome.bg_elevated))
                         .border_1()
                         .border_color(rgba8(border))
@@ -264,7 +267,7 @@ pub fn render_settings(
                             .id(SharedString::from(format!("set-keymap-{label}")))
                             .px_3()
                             .py_1()
-                            .rounded_md()
+                            .rounded(px(card_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))
@@ -291,7 +294,7 @@ pub fn render_settings(
                             .id("set-scope-user")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(
                                 if view.settings_scope == srx_kit::SettingScope::UserGlobal {
                                     chrome.bg_selection
@@ -313,7 +316,7 @@ pub fn render_settings(
                             .id("set-scope-workspace")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(
                                 if view.settings_scope == srx_kit::SettingScope::Workspace {
                                     chrome.bg_selection
@@ -335,7 +338,7 @@ pub fn render_settings(
                             .id("set-toggle-modified")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(if view.settings_modified_only {
                                 chrome.bg_selection
                             } else {
@@ -355,7 +358,7 @@ pub fn render_settings(
                             .id("set-toggle-raw")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(if view.settings_raw_view {
                                 chrome.bg_selection
                             } else {
@@ -399,7 +402,7 @@ pub fn render_settings(
                             .items_center()
                             .justify_between()
                             .p_2()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))
@@ -453,7 +456,7 @@ pub fn render_settings(
                                     .id("set-zed-base-keymap")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -481,7 +484,7 @@ pub fn render_settings(
                                     .id("set-zed-rel-lines")
                                     .px_2()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -515,7 +518,7 @@ pub fn render_settings(
                                     .id("set-zed-blame")
                                     .px_2()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -543,7 +546,7 @@ pub fn render_settings(
                                     .id("set-zed-layout")
                                     .px_2()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -566,7 +569,7 @@ pub fn render_settings(
                                     .id("set-zed-tab-size")
                                     .px_2()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -603,7 +606,7 @@ pub fn render_settings(
                                     .id("set-zed-import")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -659,7 +662,7 @@ pub fn render_settings(
                             .id("set-cycle-preset")
                             .px_3()
                             .py_2()
-                            .rounded_md()
+                            .rounded(px(card_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))
@@ -706,7 +709,7 @@ pub fn render_settings(
                             .id("set-t3-provider")
                             .px_3()
                             .py_2()
-                            .rounded_md()
+                            .rounded(px(card_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))
@@ -755,7 +758,7 @@ pub fn render_settings(
                                     .id("set-t3-env")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -790,7 +793,7 @@ pub fn render_settings(
                                     .id("set-t3-delivery")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -825,7 +828,7 @@ pub fn render_settings(
                                     .id("set-t3-autockpt")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -854,7 +857,7 @@ pub fn render_settings(
                                     .id("set-t3-hooks")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -883,7 +886,7 @@ pub fn render_settings(
                                     .id("set-t3-quota")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -912,7 +915,7 @@ pub fn render_settings(
                                     .id("set-t3-pr-base")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -949,7 +952,7 @@ pub fn render_settings(
                                     .id("set-t3-port")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -984,7 +987,7 @@ pub fn render_settings(
                                     .id("set-t3-port-offset")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -1027,7 +1030,7 @@ pub fn render_settings(
                                     .id("set-t3-device-approval")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -1061,7 +1064,7 @@ pub fn render_settings(
                             .id("set-zed-agent-profile")
                             .px_3()
                             .py_2()
-                            .rounded_md()
+                            .rounded(px(card_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))
@@ -1085,7 +1088,7 @@ pub fn render_settings(
                             .id("set-zed-trust")
                             .px_3()
                             .py_2()
-                            .rounded_md()
+                            .rounded(px(card_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))
@@ -1132,7 +1135,7 @@ pub fn render_settings(
                             .id(SharedString::from(format!("set-theme-{}", tid.slug())))
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(if active {
                                 chrome.accent_primary
                             } else {
@@ -1177,7 +1180,7 @@ pub fn render_settings(
                                     .id("set-toggle-cvd")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(if view.shell.is_cvd_safe() {
                                         chrome.accent_primary
                                     } else {
@@ -1205,7 +1208,7 @@ pub fn render_settings(
                                     .id("set-zed-theme-mode")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -1229,7 +1232,7 @@ pub fn render_settings(
                                     .id("set-cycle-font")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .text_xs()
                                     .text_color(rgba8(chrome.fg_primary))
@@ -1304,7 +1307,7 @@ pub fn render_settings(
                                             .id(id)
                                             .px_2()
                                             .py_1()
-                                            .rounded_sm()
+                                            .rounded(px(chip_r))
                                             .bg(rgba8(if active {
                                                 chrome.accent_primary
                                             } else {
@@ -1341,7 +1344,7 @@ pub fn render_settings(
                                             .id(id)
                                             .px_2()
                                             .py_1()
-                                            .rounded_sm()
+                                            .rounded(px(chip_r))
                                             .bg(rgba8(if active {
                                                 chrome.accent_primary
                                             } else {
@@ -1390,7 +1393,7 @@ pub fn render_settings(
                             .gap_2()
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))
@@ -1422,7 +1425,7 @@ pub fn render_settings(
                                                     )))
                                                     .px_2()
                                                     .py_1()
-                                                    .rounded_sm()
+                                                    .rounded(px(chip_r))
                                                     .bg(rgba8(chrome.status_pass))
                                                     .text_xs()
                                                     .font_weight(FontWeight::SEMIBOLD)
@@ -1446,7 +1449,7 @@ pub fn render_settings(
                                                 )))
                                                 .px_2()
                                                 .py_1()
-                                                .rounded_sm()
+                                                .rounded(px(chip_r))
                                                 .bg(rgba8(chrome.status_fail))
                                                 .text_xs()
                                                 .font_weight(FontWeight::SEMIBOLD)
@@ -1489,7 +1492,7 @@ pub fn render_settings(
                             .id("set-require-pair-approval")
                             .px_3()
                             .py_1()
-                            .rounded_md()
+                            .rounded(px(card_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))
@@ -1520,7 +1523,7 @@ pub fn render_settings(
                                 .id("set-open-pairing-tab")
                                 .px_3()
                                 .py_2()
-                                .rounded_md()
+                                .rounded(px(card_r))
                                 .bg(rgba8(chrome.accent_primary))
                                 .text_xs()
                                 .text_color(rgba8(chrome.accent_on_primary))
@@ -1552,7 +1555,7 @@ pub fn render_settings(
                     .child(
                         div()
                             .p_3()
-                            .rounded_md()
+                            .rounded(px(card_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))
@@ -1570,7 +1573,7 @@ pub fn render_settings(
                             .id("set-open-plugins-inspector")
                             .px_3()
                             .py_2()
-                            .rounded_md()
+                            .rounded(px(card_r))
                             .bg(rgba8(chrome.accent_primary))
                             .text_xs()
                             .text_color(rgba8(chrome.accent_on_primary))
@@ -1588,7 +1591,7 @@ pub fn render_settings(
                             .flex_col()
                             .gap_1()
                             .p_3()
-                            .rounded_md()
+                            .rounded(px(card_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))
@@ -1627,7 +1630,7 @@ pub fn render_settings(
                             .justify_between()
                             .gap_2()
                             .p_2()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(if has_conflict {
@@ -1658,7 +1661,7 @@ pub fn render_settings(
                                             div()
                                                 .id(SharedString::from(format!("kb-reset-{idx}")))
                                                 .px_1()
-                                                .rounded_sm()
+                                                .rounded(px(chip_r))
                                                 .text_color(rgba8(chrome.fg_muted))
                                                 .cursor_pointer()
                                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -1688,7 +1691,7 @@ pub fn render_settings(
                             .id(SharedString::from(format!("set-locale-{tag}")))
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(if active {
                                 chrome.bg_selection
                             } else {
@@ -1723,7 +1726,7 @@ pub fn render_settings(
                             .id("set-profile-cycle")
                             .px_3()
                             .py_2()
-                            .rounded_md()
+                            .rounded(px(card_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))
@@ -1745,7 +1748,7 @@ pub fn render_settings(
                             .id("set-trust-toggle")
                             .px_3()
                             .py_2()
-                            .rounded_md()
+                            .rounded(px(card_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(if trust.trusted {
@@ -1803,7 +1806,7 @@ pub fn render_settings(
                             .id("set-import-vscode-run")
                             .px_3()
                             .py_2()
-                            .rounded_md()
+                            .rounded(px(card_r))
                             .bg(rgba8(chrome.accent_primary))
                             .text_xs()
                             .text_color(rgba8(chrome.accent_on_primary))
@@ -1819,7 +1822,7 @@ pub fn render_settings(
                     col = col.child(
                         div()
                             .p_2()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))
@@ -1878,7 +1881,7 @@ pub fn render_settings(
                             .id("set-sync-daemon")
                             .px_3()
                             .py_2()
-                            .rounded_md()
+                            .rounded(px(card_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .text_xs()
                             .text_color(rgba8(chrome.fg_primary))
@@ -1924,7 +1927,7 @@ pub fn render_settings(
                                     .id("set-mesh-enable")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .text_xs()
                                     .text_color(rgba8(chrome.fg_primary))
@@ -1948,7 +1951,7 @@ pub fn render_settings(
                                     .id("set-mesh-pause")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .text_xs()
                                     .text_color(rgba8(chrome.fg_primary))
@@ -1974,7 +1977,7 @@ pub fn render_settings(
                                     .id("set-mesh-evict")
                                     .px_3()
                                     .py_1()
-                                    .rounded_md()
+                                    .rounded(px(card_r))
                                     .bg(rgba8(chrome.bg_elevated))
                                     .text_xs()
                                     .text_color(rgba8(chrome.fg_primary))
@@ -2011,7 +2014,7 @@ pub fn render_settings(
                         .id("set-open-report-tab")
                         .px_3()
                         .py_2()
-                        .rounded_md()
+                        .rounded(px(card_r))
                         .bg(rgba8(chrome.bg_elevated))
                         .text_xs()
                         .text_color(rgba8(chrome.fg_primary))
@@ -2087,7 +2090,7 @@ pub fn render_settings(
                             div()
                                 .id("settings-close")
                                 .p_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -2152,6 +2155,7 @@ pub fn render_morph_popover(
     let chrome = spec.chrome();
     let theme_id = view.shell.theme_id();
     let intent = view.shell.active_effect_intent();
+    let chip_r = morph_chip_radius_px(intent);
     let shadows_allowed = allows_elevation_shadow_for_intent(theme_id, intent);
     let border = zone1_accent_border(theme_id, chrome, intent);
     let levels: [(&str, &str, bool, u8, Option<FidelityProfile>); 6] = [
@@ -2198,7 +2202,7 @@ pub fn render_morph_popover(
                 .id(id)
                 .flex_1()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .bg(rgba8(if active {
                     chrome.accent_primary
                 } else {
@@ -2239,7 +2243,7 @@ pub fn render_morph_popover(
                 .id(id)
                 .flex_1()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .bg(rgba8(if active {
                     chrome.accent_primary
                 } else {
@@ -2296,7 +2300,7 @@ pub fn render_morph_popover(
                     div()
                         .id("morph-pop-close")
                         .px_1()
-                        .rounded_sm()
+                        .rounded(px(chip_r))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
