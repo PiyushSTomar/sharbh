@@ -1603,6 +1603,7 @@ Dual-anchor offline lease and capability-segmented grace defaults (`SEAM-03`):
   * `traceparent`: optional W3C Trace Context string derived from `EXT_TAG_TRACE_CTX` (see [proto.md](./proto.md) §3.3.2).
   * `billing_tags`: optional sorted string map (max `8` entries, key `<= 32` bytes, value `<= 64` bytes).
 * **Fail-closed overflow:** Reject any serialized `ext_jcs` payload above `65_536` bytes before SQLite insert. Never silently truncate `ext_jcs` or skip `row_hash` chaining.
+* **Live `srx-llm serve` producer:** `srx-llm serve` accepts optional `--org-roots`, `--pricing-card` (`--min-pricing-epoch`), `--spend-lease`, and `--cost-center` flags and verifies them fail-closed before socket connect. Every emitted `ComputeReceiptDto` populates `"srx_finops_v1"` (`traceparent`, `route_attestation_sha256`, `pricing_rev`, `spend_lease_id`, `cost_center`) plus `"finops"` local offload counters for `srx audit roi`.
 * **Daemon boundary:** Keep pricing tables and budget math out of `srxd` (`<50 MiB` idle RSS). Run FinOps logic inside `srx-llm` or `srx-control`.
 
 ### 3.3 Transactional Outbox and Cross-DB Mirror
