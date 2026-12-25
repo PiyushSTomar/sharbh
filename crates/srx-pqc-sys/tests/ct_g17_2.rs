@@ -7,8 +7,9 @@ use core::hint::black_box;
 use std::time::Instant;
 
 use srx_pqc_sys::{
-    MLKEM768_ENCAP_SEED_BYTES, MLKEM768_KEYGEN_SEED_BYTES, McuArch, McuStaticVault, ct_eq_slices,
-    mlkem768_decapsulate, mlkem768_encapsulate, mlkem768_keypair,
+    HOST_SLAB_SLOT_BYTES, HostOsSlab, MLKEM768_ENCAP_SEED_BYTES, MLKEM768_KEYGEN_SEED_BYTES,
+    McuArch, McuStaticVault, ct_eq_slices, mlkem768_decapsulate, mlkem768_encapsulate,
+    mlkem768_keypair,
 };
 
 const DEFAULT_SAMPLES_PER_CLASS: usize = 4_000;
@@ -317,5 +318,49 @@ fn g17_2_mcu_vault_ct_eq_constant_time() {
     assert!(
         med < T_THRESHOLD,
         "G17.2 McuStaticVault::ct_eq_secret exceeded constant-time threshold |t| < {T_THRESHOLD} (median |t|={med:.3})"
+    );
+}
+
+#[test]
+#[ignore = "G17.2 release constant-time Welch t-test; run via cargo xtask pqc ct"]
+fn g17_2_host_os_slab_ct_eq_constant_time() {
+    let samples = samples_per_class();
+    let mut slab = match HostOsSlab::new(2) {
+        Ok(s) => s,
+        Err(e) => panic!("HostOsSlab::new failed: {e:?}"),
+    };
+    let secret = [0x5Cu8; HOST_SLAB_SLOT_BYTES];
+    let probe_same = secret;
+    let mut probe_diff0 = secret;
+    probe_diff0[0] ^= 0x01;
+    let handle = match slab.alloc_secret(11, &secret) {
+        Ok(h) => h,
+        Err(e) => panic!("alloc_secret failed: {e:?}"),
+    };
+    let raw = handle.to_raw();
+    assert!(slab.ct_eq_raw(raw, &probe_same));
+    assert!(!slab.ct_eq_raw(raw, &probe_diff0));
+
+    let med = median_abs_t(
+        "host_os_slab_ct_eq_raw_4096b",
+        samples,
+        32,
+        || {
+            let _ = black_box(slab.ct_eq_raw(black_box(raw), black_box(&probe_same)));
+        },
+        || {
+            let _ = black_box(slab.ct_eq_raw(black_box(raw), black_box(&probe_diff0)));
+        },
+    );
+    let revoked = match slab.revoke(handle) {
+        Ok(r) => r,
+        Err(e) => panic!("revoke failed: {e:?}"),
+    };
+    if let Err(e) = slab.finish_drain_and_zeroize(revoked) {
+        panic!("finish_drain_and_zeroize failed: {e:?}");
+    }
+    assert!(
+        med < T_THRESHOLD,
+        "G17.2 HostOsSlab::ct_eq_raw exceeded constant-time threshold |t| < {T_THRESHOLD} (median |t|={med:.3})"
     );
 }

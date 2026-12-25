@@ -226,6 +226,7 @@ fn run_ct(repo_root: &Path, args: &[String]) -> Result<(), String> {
                 "--",
                 "--ignored",
                 "--nocapture",
+                "--test-threads=1",
             ],
             None,
         )?;
@@ -245,6 +246,7 @@ fn run_ct(repo_root: &Path, args: &[String]) -> Result<(), String> {
                 "--",
                 "--ignored",
                 "--nocapture",
+                "--test-threads=1",
             ],
             None,
         )?;

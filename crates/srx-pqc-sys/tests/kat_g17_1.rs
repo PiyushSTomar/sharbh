@@ -5,12 +5,19 @@
 
 use libcrux_sha3::sha256 as sha3_256;
 use srx_pqc_sys::{
+    COMPSIG_KEYGEN_SEED_BYTES, COMPSIG_RAND_BYTES, COMPSIG_SIGN_RAND_BYTES, ED25519_SIG_BYTES,
     MLDSA65_KEYGEN_SEED_BYTES, MLDSA65_SIG_BYTES, MLDSA65_SIGN_RAND_BYTES, MLDSA65_SK_BYTES,
     MLDSA65_VK_BYTES, MLKEM768_CT_BYTES, MLKEM768_DK_BYTES, MLKEM768_EK_BYTES,
-    MLKEM768_ENCAP_SEED_BYTES, MLKEM768_KEYGEN_SEED_BYTES, MLKEM768_SS_BYTES, XWING_LABEL,
-    ct_eq_slices, mldsa65_keypair, mldsa65_sign, mldsa65_verify, mlkem768_decapsulate,
-    mlkem768_encapsulate, mlkem768_keypair, xwing_combine,
+    MLKEM768_ENCAP_SEED_BYTES, MLKEM768_KEYGEN_SEED_BYTES, MLKEM768_SS_BYTES,
+    OID_MLDSA65_ED25519_SHA512, OID_SLHDSA_SHAKE_192S, SLHDSA_SHAKE_192S_PK_BYTES,
+    SLHDSA_SHAKE_192S_SIG_BYTES, XWING_LABEL, compsig_keypair, compsig_sign, compsig_verify,
+    compsig_verify_with_oid, ct_eq_slices, mldsa65_keypair, mldsa65_sign, mldsa65_verify,
+    mlkem768_decapsulate, mlkem768_encapsulate, mlkem768_keypair, slhdsa_shake_192s_verify,
+    slhdsa_shake_192s_verify_with_oid, xwing_combine,
 };
+
+#[path = "vectors/slhdsa_192s_vec.rs"]
+mod slhdsa_192s_vec;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
@@ -464,6 +471,116 @@ fn g17_1_release_10000_mlkem768_and_mldsa65_differential_roundtrips() -> Result<
         let mut tampered = sig;
         tampered[i % MLDSA65_SIG_BYTES] ^= 0x80;
         assert!(!mldsa65_verify(&vk, &msg, ctx, &tampered));
+    }
+    Ok(())
+}
+
+#[test]
+fn g17_1_slhdsa_shake_192s_fips205_oracle_vector() -> Result<(), String> {
+    let pk =
+        parse_hex_array::<SLHDSA_SHAKE_192S_PK_BYTES>(slhdsa_192s_vec::SLHDSA_PK_HEX, "slhdsa_pk")?;
+    let sig = parse_hex_array::<SLHDSA_SHAKE_192S_SIG_BYTES>(
+        slhdsa_192s_vec::SLHDSA_SIG_CTX_HEX,
+        "slhdsa_sig",
+    )?;
+    let msg = b"shulni-fips205-release-manifest";
+    let ctx = b"srx.firmware";
+
+    assert!(slhdsa_shake_192s_verify(&pk, msg, ctx, &sig));
+    assert!(slhdsa_shake_192s_verify_with_oid(
+        OID_SLHDSA_SHAKE_192S,
+        &pk,
+        msg,
+        ctx,
+        &sig
+    ));
+    assert!(!slhdsa_shake_192s_verify(
+        &pk,
+        b"tampered-manifest",
+        ctx,
+        &sig
+    ));
+    assert!(!slhdsa_shake_192s_verify(&pk, msg, b"wrong.ctx", &sig));
+    assert!(!slhdsa_shake_192s_verify_with_oid(
+        OID_MLDSA65_ED25519_SHA512,
+        &pk,
+        msg,
+        ctx,
+        &sig
+    ));
+
+    let mut bad_pk = pk;
+    bad_pk[0] ^= 0x01;
+    assert!(!slhdsa_shake_192s_verify(&bad_pk, msg, ctx, &sig));
+
+    let mut bad_r = sig;
+    bad_r[0] ^= 0x01;
+    assert!(!slhdsa_shake_192s_verify(&pk, msg, ctx, &bad_r));
+
+    let mut bad_fors = sig;
+    bad_fors[24] ^= 0x01;
+    assert!(!slhdsa_shake_192s_verify(&pk, msg, ctx, &bad_fors));
+
+    let mut bad_ht = sig;
+    bad_ht[SLHDSA_SHAKE_192S_SIG_BYTES - 1] ^= 0x01;
+    assert!(!slhdsa_shake_192s_verify(&pk, msg, ctx, &bad_ht));
+    Ok(())
+}
+
+#[test]
+#[ignore = "100-round composite signature stress test; run via `cargo xtask pqc kat`"]
+fn g17_1_release_compsig_and_strict_and_combiner_stress() -> Result<(), String> {
+    let mut state = 0x0370_7344_a409_3822u64;
+    let mut next_byte = || -> u8 {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (state >> 32) as u8
+    };
+
+    for i in 0..100usize {
+        let mut seed64 = [0u8; COMPSIG_KEYGEN_SEED_BYTES];
+        let mut rand64 = [0u8; COMPSIG_SIGN_RAND_BYTES];
+        for b in &mut seed64 {
+            *b = next_byte();
+        }
+        for b in &mut rand64 {
+            *b = next_byte();
+        }
+        let Some((vk, sk)) = compsig_keypair(seed64) else {
+            return Err(format!("compsig_keypair failed at round {i}"));
+        };
+        let msg = [i as u8, 0x3Au8, (i.wrapping_mul(13)) as u8, 0xF1u8];
+        let ctx = b"srx-g17-1-compsig";
+        let Some(sig) = compsig_sign(&sk, &msg, ctx, rand64) else {
+            return Err(format!("compsig_sign failed at round {i}"));
+        };
+        assert!(compsig_verify(&vk, &msg, ctx, &sig));
+        assert!(compsig_verify_with_oid(
+            OID_MLDSA65_ED25519_SHA512,
+            &vk,
+            &msg,
+            ctx,
+            &sig
+        ));
+        assert!(!compsig_verify(&vk, &msg, b"srx-other-ctx", &sig));
+
+        let mut bad_msg = msg;
+        bad_msg[0] ^= 0x01;
+        assert!(!compsig_verify(&vk, &bad_msg, ctx, &sig));
+
+        // Strict AND-combiner must reject tampering in r, ML-DSA-65 leg, or Ed25519 leg alone.
+        let mut bad_r = sig;
+        bad_r[i % COMPSIG_RAND_BYTES] ^= 0x01;
+        assert!(!compsig_verify(&vk, &msg, ctx, &bad_r));
+
+        let mut bad_mldsa = sig;
+        bad_mldsa[COMPSIG_RAND_BYTES + (i % MLDSA65_SIG_BYTES)] ^= 0x80;
+        assert!(!compsig_verify(&vk, &msg, ctx, &bad_mldsa));
+
+        let mut bad_ed = sig;
+        bad_ed[COMPSIG_RAND_BYTES + MLDSA65_SIG_BYTES + (i % ED25519_SIG_BYTES)] ^= 0x01;
+        assert!(!compsig_verify(&vk, &msg, ctx, &bad_ed));
     }
     Ok(())
 }
