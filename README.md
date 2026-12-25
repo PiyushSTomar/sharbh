@@ -1,8 +1,10 @@
 <p align="center">
-  <img src="./brand/assets/mark.svg" width="84" height="84" alt="Sharbh minimalist geometric mark: Trishula, crescent moon, emerald left wing blades, and cosmic sapphire right wing blades" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./brand/assets/lockup-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./brand/assets/lockup-light.svg" />
+    <img src="./brand/assets/lockup-dark.svg" width="460" alt="Sharbh horizontal wordmark lockup: geometric Trishula crest with SHAHRB wordmark" />
+  </picture>
 </p>
-
-<h1 align="center">Sharbh</h1>
 
 <!-- srx:sync:start:narrative_hero -->
 <p align="center">
@@ -387,6 +389,10 @@ Full exit gates and per-crate milestones live in [design/roadmap.md](./design/ro
 ## Why the Name Sharbh?
 
 <p align="center">
+  <img src="./brand/assets/foundry-hero.jpg" alt="Sharbh Register A precision foundry 3D render in obsidian glass and machined metal" width="100%" />
+</p>
+
+<p align="center">
   <img src="./brand/assets/hero.jpg" alt="Sharbh: Eight-armed, eight-legged winged Sharabheshwara with harmonized fair emerald-green and cosmic sapphire-blue body, twin volcanoes, fiery solar-eclipse halo, centered silver crescent moon, cobra, and winged lion-minotaur guardians" width="100%" />
 </p>
 
@@ -395,6 +401,14 @@ Full exit gates and per-crate milestones live in [design/roadmap.md](./design/ro
 </p>
 
 In classical Indian iconography, **Sharabha** is an eight-armed winged guardian that calms unchecked force. **Sharbh** (`SHAHRB`) applies that discipline to autonomous code agents: fast parallel workers governed by one calm, immutable kernel.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./brand/assets/trinity-lockup-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./brand/assets/trinity-lockup-light.svg" />
+    <img src="./brand/assets/trinity-lockup-dark.svg" width="820" alt="Sharbh Trinity horizontal convergence lockup uniting Shulni, Sharbh, and Prangri" />
+  </picture>
+</p>
 
 <p align="center">
   <img src="./brand/assets/trinity-banner.jpg" alt="Sharbh Trika panoramic banner showing luminous fair-emerald Shulni rising inward from the left, harmonized Sharbh atop Mount Mandara (Mandar Parvat) with bipedal winged lion-minotaurs at the center apex, and cosmic sapphire-blue Prangri descending inward from the right" width="100%" />

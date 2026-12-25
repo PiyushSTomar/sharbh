@@ -4651,6 +4651,11 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
         "ADR-0010",
         "`sn` / `.sn`, left wing",
         "`pn`, right wing",
+        "lockup-dark.svg",
+        "lockup-light.svg",
+        "trinity-lockup-dark.svg",
+        "trinity-lockup-light.svg",
+        "foundry-hero.jpg",
     ] {
         assert!(readme.contains(expected), "README missing '{expected}'");
     }

@@ -104,7 +104,7 @@ Store all `22` official Sharbh and shared Trika assets in `brand/assets/`. Store
 | `./assets/social-banner.jpg` | JPEG, `16:9` | `Register A` | Minimalist triad icon social and OpenGraph banner. | Social card width (`1200×630` safe crop). |
 | `./assets/social-preview.png` | PNG, `1280×640` | `Register A` | GitHub repository social preview card. | Upload in repository social settings. |
 | `./assets/emblem.jpg` | JPEG, `1:1` | `Register B` | Detailed `Sharbh` crest artwork and social cards. | Render at `96–160 px` with `20%` obsidian margin. |
-| `./assets/icon.jpg` | JPEG, `1:1` | `Register B` | Sculpted macOS/Linux app icon (`Register B`; README primary mark uses `mark.svg`). | Render at `16`, `32`, `64`, `112`, `128`, and `512 px`. |
+| `./assets/icon.jpg` | JPEG, `1:1` | `Register B` | Sculpted macOS/Linux app icon (`Register B`; README header uses `lockup-dark.svg` and `lockup-light.svg`). | Render at `16`, `32`, `64`, `112`, `128`, and `512 px`. |
 | `./assets/mark.svg` | SVG, `256×256` | `Register A` | Minimalist `Sharbh` geometric vector mark (Trishula, crescent, emerald left and sapphire right wing blades). | Scale cleanly at `16`, `24`, `32`, `64`, `128`, and `512 px`. |
 | `./assets/mono.svg` | SVG, `256×256` | `Register A` | Monochrome `currentColor` `Sharbh` tray, menu-bar, and CLI badge mark. | Transparent background with `20%` clear-space padding. |
 | `./assets/terminal-dark.svg` | SVG, `880×410` | `Register A` | `README.md` dark-theme terminal workflow preview (`v0.1.0` design target). | Use inside `<picture>` with `prefers-color-scheme: dark`. |
