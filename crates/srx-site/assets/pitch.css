@@ -979,6 +979,125 @@ img.pitch-visual.svg-light {
   max-width: 100%;
 }
 
+.inv-sc {
+  position: relative;
+}
+
+.inv-sc-radio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.inv-sc-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 0.9rem;
+}
+
+.inv-sc-tab {
+  padding: 0.48rem 0.9rem;
+  border: 1px solid var(--srx-border, #64748B);
+  border-radius: 999px;
+  background: var(--srx-panel, #161D29);
+  color: var(--srx-prose, #CBD5E1);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.inv-sc-tab:hover {
+  border-color: var(--srx-accent, #EA580C);
+  color: var(--srx-ink, #F8FAFC);
+}
+
+#inv-sc-0:checked ~ .inv-sc-tabs label[for="inv-sc-0"],
+#inv-sc-1:checked ~ .inv-sc-tabs label[for="inv-sc-1"],
+#inv-sc-2:checked ~ .inv-sc-tabs label[for="inv-sc-2"],
+#inv-sc-3:checked ~ .inv-sc-tabs label[for="inv-sc-3"] {
+  background: var(--srx-accent, #EA580C);
+  border-color: var(--srx-accent, #EA580C);
+  color: var(--srx-accent-ink, #0D1117);
+}
+
+#inv-sc-0:focus-visible ~ .inv-sc-tabs label[for="inv-sc-0"],
+#inv-sc-1:focus-visible ~ .inv-sc-tabs label[for="inv-sc-1"],
+#inv-sc-2:focus-visible ~ .inv-sc-tabs label[for="inv-sc-2"],
+#inv-sc-3:focus-visible ~ .inv-sc-tabs label[for="inv-sc-3"] {
+  outline: 2px solid var(--srx-focus, #FDE68A);
+  outline-offset: 2px;
+}
+
+.inv-sc-panel {
+  display: none;
+  padding: 1.2rem 1.3rem;
+  border: 1px solid var(--srx-border, #7E8C9E);
+  border-radius: 14px;
+  background: var(--srx-panel, #161D29);
+  color: var(--srx-ink, #F8FAFC);
+}
+
+#inv-sc-0:checked ~ .inv-sc-panel--0,
+#inv-sc-1:checked ~ .inv-sc-panel--1,
+#inv-sc-2:checked ~ .inv-sc-panel--2,
+#inv-sc-3:checked ~ .inv-sc-panel--3 {
+  display: block;
+}
+
+.inv-sc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem;
+  align-items: start;
+}
+
+.inv-sc-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1rem 1.05rem;
+  border: 1px solid var(--srx-border, #64748B);
+  border-radius: 10px;
+  background: var(--srx-band, #070A0F);
+}
+
+.inv-sc-col--risk {
+  border-left: 3px solid var(--srx-warn, #F59E0B);
+}
+
+.inv-sc-col--safe {
+  border-left: 3px solid var(--srx-ok, #10B981);
+}
+
+.inv-sc-col h3 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.inv-sc-col p.muted {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.inv-sc-meta {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--srx-ink, #F8FAFC);
+}
+
+.inv-sc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
 @media (max-width: 960px) {
   .pitch-surface-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -987,7 +1106,8 @@ img.pitch-visual.svg-light {
 
 @media (max-width: 820px) {
   .inv-tier-grid,
-  .inv-wedge-grid {
+  .inv-wedge-grid,
+  .inv-sc-grid {
     grid-template-columns: 1fr;
   }
 }

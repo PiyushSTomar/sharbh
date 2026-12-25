@@ -3425,6 +3425,24 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
             "investors/index.html missing Phase 8 element {expected}"
         );
     }
+    for expected in [
+        "id=\"contain-proof\"",
+        "inv-sc-0",
+        "inv-sc-1",
+        "inv-sc-2",
+        "inv-sc-3",
+        "inv-3a-unpinned-secret-inject",
+        "inv-3b-tainted-exec-or-install",
+        "inv-3-tainted-egress-and-tools",
+        "inv-5a-airgap-forbid-egress",
+        "href=\"/contain/exfil/\"",
+        "href=\"/contain/airgap-breakout/\"",
+    ] {
+        assert!(
+            investors.contains(expected),
+            "investors/index.html missing Phase 9 element {expected}"
+        );
+    }
 
     let benchmarks = fs::read_to_string(web_out.join("benchmarks/index.html"))
         .unwrap_or_else(|e| panic!("read benchmarks/index.html: {e}"));

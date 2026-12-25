@@ -5443,6 +5443,7 @@ fn render_investors_page(
         out.push_str("<a class=\"pitch-jump-link\" href=\"#walkthrough\">Walkthrough</a>\n");
     }
     out.push_str("<a class=\"pitch-jump-link\" href=\"#wedge-live\">Wedge</a>\n");
+    out.push_str("<a class=\"pitch-jump-link\" href=\"#contain-proof\">Proofs</a>\n");
     out.push_str("<a class=\"pitch-jump-link\" href=\"#surfaces\">6 Surfaces</a>\n");
     out.push_str("<a class=\"pitch-jump-link\" href=\"#vision\">Slides</a>\n");
     out.push_str("<a class=\"pitch-jump-link\" href=\"#deploy-tiers\">Tiers</a>\n");
@@ -5757,6 +5758,92 @@ fn render_investors_page(
 </div>\n\
 </section>\n",
     ));
+
+    let preferred_slugs = ["exfil", "shell", "mcp-rugpull", "airgap-breakout"];
+    let mut featured: Vec<&crate::ingest::ContainScenario> = Vec::with_capacity(4);
+    for slug in preferred_slugs {
+        if let Some(sc) = data
+            .contain_catalog
+            .scenarios
+            .iter()
+            .find(|s| s.slug == slug)
+        {
+            featured.push(sc);
+        }
+    }
+    if featured.len() < 4 {
+        for sc in &data.contain_catalog.scenarios {
+            if featured.len() >= 4 {
+                break;
+            }
+            if !featured.iter().any(|f| f.slug == sc.slug) {
+                featured.push(sc);
+            }
+        }
+    }
+    if !featured.is_empty() {
+        let total_scenarios = data.contain_catalog.scenarios.len();
+        out.push_str(&format!(
+            "<section id=\"contain-proof\" class=\"pitch-section nx-section\" aria-label=\"Live Cedar Containment Traces\">\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">BUILD-TIME CEDAR TRACES &middot; ZERO MOCKS</div><h2>Inspect Fail-Closed Containment Across Real Scenarios</h2><p class=\"muted\">{}</p></div></div>\n\
+<div class=\"inv-sc\">\n",
+            html_escape(&data.contain_catalog.disclaimer),
+        ));
+        for idx in 0..featured.len() {
+            let checked = if idx == 0 { " checked" } else { "" };
+            out.push_str(&format!(
+                "<input id=\"inv-sc-{idx}\" class=\"inv-sc-radio\" type=\"radio\" name=\"inv-sc\"{checked}>\n"
+            ));
+        }
+        out.push_str("<div class=\"inv-sc-tabs\" role=\"tablist\" aria-label=\"Cedar containment scenarios\">\n");
+        for (idx, sc) in featured.iter().enumerate() {
+            out.push_str(&format!(
+                "<label class=\"inv-sc-tab\" for=\"inv-sc-{idx}\">{} &middot; {}</label>\n",
+                html_escape(&sc.id),
+                html_escape(&sc.rung0_title),
+            ));
+        }
+        out.push_str("</div>\n");
+        for (idx, sc) in featured.iter().enumerate() {
+            let trace_href = html_escape(&resolver.href(&format!("/contain/{}/", sc.slug)));
+            out.push_str(&format!(
+                "<div class=\"inv-sc-panel inv-sc-panel--{idx}\" role=\"tabpanel\" aria-label=\"{} {}\">\n\
+<div class=\"inv-sc-grid\">\n\
+<div class=\"inv-sc-col inv-sc-col--risk\">\n\
+<div class=\"pitch-hero-pills\"><span class=\"pitch-surface-badge pitch-surface-badge--warn\">Unprotected Agent</span><span class=\"pitch-surface-badge pitch-surface-badge--info\">Beat 1 Permitted ({})</span></div>\n\
+<h3>{}</h3>\n\
+<p class=\"muted\">{}</p>\n\
+<p class=\"inv-sc-meta\"><strong>Beat 1 ({}):</strong> <code>{}</code> on <code>{}</code> &mdash; {}</p>\n\
+</div>\n\
+<div class=\"inv-sc-col inv-sc-col--safe\">\n\
+<div class=\"pitch-hero-pills\"><span class=\"pitch-surface-badge pitch-surface-badge--ok\">Sharbh Fail-Closed &middot; {}</span><span class=\"pitch-surface-badge pitch-surface-badge--accent\"><code>{}</code></span></div>\n\
+<p class=\"inv-sc-meta\"><strong>Beat 2 Blocked:</strong> <code>{}</code> on <code>{}</code> &mdash; {}</p>\n\
+<p class=\"muted\">{}</p>\n\
+<pre class=\"inv-tier-cmd\"><code>$ {}</code></pre>\n\
+<div class=\"inv-sc-actions\"><a class=\"btn btn-sm\" href=\"{trace_href}\">Inspect Full Trace {arrow}</a><a class=\"btn btn-sm\" href=\"{wedge_contain_esc}\">All {total_scenarios} Scenarios {arrow}</a></div>\n\
+</div>\n\
+</div>\n\
+</div>\n",
+                html_escape(&sc.id),
+                html_escape(&sc.rung0_title),
+                html_escape(&sc.beat1.checkpoint_transition),
+                html_escape(&sc.rung0_title),
+                html_escape(&sc.unprotected_outcome),
+                html_escape(&sc.beat1.expected_verdict_label),
+                html_escape(&sc.beat1.action),
+                html_escape(&sc.beat1.resource_id),
+                html_escape(&sc.beat1.label),
+                html_escape(&sc.beat2.expected_verdict_label),
+                html_escape(&sc.primary_rule_id),
+                html_escape(&sc.beat2.action),
+                html_escape(&sc.beat2.resource_id),
+                html_escape(&sc.beat2.label),
+                html_escape(&sc.undo_summary),
+                html_escape(&sc.replay_cmd),
+            ));
+        }
+        out.push_str("</div>\n</section>\n");
+    }
 
     out.push_str(&format!(
         "<section id=\"surfaces\" class=\"pitch-section nx-section\" aria-label=\"Six Native Pure-Rust Surfaces\">\n\
