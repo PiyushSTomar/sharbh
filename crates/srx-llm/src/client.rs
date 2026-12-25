@@ -6,11 +6,11 @@ use crate::ipc::validate_worker_infer_caps;
 use crate::{LlmError, StreamChunk, WorkerInferReq};
 use srx_proto::rpc_kind::CMD_WORKER_INFER;
 use srx_proto::{
-    ClientHello, EXT_TAG_REQ_ID, ErrorPayload, ExtTlvEntry, FRAME_HEADER_LEN, FrameFlags,
-    HandshakeAuth, MAX_FRAME_BYTES, MAX_HANDSHAKE_FRAME_BYTES, ProtoVersion, Ready, RpcEnvelope,
-    ServerHandshakeReply, SocketPlane, StreamSeqTracker, decode_ext_tlv, decode_handshake_msg,
-    decode_worker_frame, decode_worker_frame_header, encode_ext_tlv, encode_handshake_msg,
-    encode_worker_frame,
+    ClientHello, EXT_TAG_REQ_ID, EXT_TAG_TRACE_CTX, ErrorPayload, ExtTlvEntry, FRAME_HEADER_LEN,
+    FrameFlags, HandshakeAuth, MAX_FRAME_BYTES, MAX_HANDSHAKE_FRAME_BYTES, ProtoVersion, Ready,
+    RpcEnvelope, ServerHandshakeReply, SocketPlane, StreamSeqTracker, TRACE_CTX_WIRE_LEN,
+    decode_ext_tlv, decode_handshake_msg, decode_worker_frame, decode_worker_frame_header,
+    encode_ext_tlv, encode_handshake_msg, encode_worker_frame,
 };
 use std::collections::HashMap;
 use std::path::Path;
@@ -323,7 +323,7 @@ impl SrxdWorkerClient {
         let body_bytes = serde_json::to_vec(&req).map_err(|e| LlmError::TransportFailed {
             detail: format!("encode worker infer: {e}"),
         })?;
-        let ext_bytes = encode_req_id(pipe_req_id);
+        let ext_bytes = encode_req_id_and_trace_ctx(pipe_req_id, req.trace_ctx);
         let (tx, rx) = mpsc::channel(64);
         {
             let mut g = self
@@ -386,14 +386,39 @@ pub fn extract_req_id(ext_bytes: &[u8]) -> Option<u64> {
     Some(u64::from_le_bytes(arr))
 }
 
+/// Extracts `EXT_TAG_TRACE_CTX` (exact 24 bytes) if present in `ext_bytes`.
+pub fn extract_trace_ctx(ext_bytes: &[u8]) -> Option<[u8; TRACE_CTX_WIRE_LEN]> {
+    if ext_bytes.is_empty() {
+        return None;
+    }
+    let entries = decode_ext_tlv(ext_bytes, &[EXT_TAG_TRACE_CTX]).ok()?;
+    let entry = entries.into_iter().find(|e| e.tag == EXT_TAG_TRACE_CTX)?;
+    entry.value.as_slice().try_into().ok()
+}
+
 /// Encodes `EXT_TAG_REQ_ID` into `RpcEnvelope::ext_bytes`.
 pub fn encode_req_id(req_id: u64) -> Vec<u8> {
-    encode_ext_tlv(&[ExtTlvEntry {
+    encode_req_id_and_trace_ctx(req_id, None)
+}
+
+/// Encodes `EXT_TAG_REQ_ID` plus optional `EXT_TAG_TRACE_CTX` into `RpcEnvelope::ext_bytes`.
+pub fn encode_req_id_and_trace_ctx(
+    req_id: u64,
+    trace_ctx: Option<[u8; TRACE_CTX_WIRE_LEN]>,
+) -> Vec<u8> {
+    let mut entries = vec![ExtTlvEntry {
         tag: EXT_TAG_REQ_ID,
         flags: 0,
         value: req_id.to_le_bytes().to_vec(),
-    }])
-    .unwrap_or_default()
+    }];
+    if let Some(ctx) = trace_ctx {
+        entries.push(ExtTlvEntry {
+            tag: EXT_TAG_TRACE_CTX,
+            flags: 0,
+            value: ctx.to_vec(),
+        });
+    }
+    encode_ext_tlv(&entries).unwrap_or_default()
 }
 
 async fn write_handshake<T: serde::Serialize>(
@@ -487,4 +512,29 @@ fn fresh_nonce() -> [u8; 32] {
         out[0] = 1;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn req_id_and_trace_ctx_tlv_round_trip_and_reject_bad_len() {
+        let trace = [0x42u8; TRACE_CTX_WIRE_LEN];
+        let encoded = encode_req_id_and_trace_ctx(99, Some(trace));
+        assert_eq!(extract_req_id(&encoded), Some(99));
+        assert_eq!(extract_trace_ctx(&encoded), Some(trace));
+
+        let no_trace = encode_req_id(7);
+        assert_eq!(extract_req_id(&no_trace), Some(7));
+        assert_eq!(extract_trace_ctx(&no_trace), None);
+
+        let bad_trace = encode_ext_tlv(&[ExtTlvEntry {
+            tag: EXT_TAG_TRACE_CTX,
+            flags: 0,
+            value: vec![1u8; 16],
+        }])
+        .unwrap_or_default();
+        assert_eq!(extract_trace_ctx(&bad_trace), None);
+    }
 }

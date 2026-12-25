@@ -38,7 +38,10 @@ pub use catalog::{
     has_dynamic_aggregator_suffix,
 };
 #[cfg(unix)]
-pub use client::{SrxdWorkerClient, WorkerFrame, encode_req_id, extract_req_id};
+pub use client::{
+    SrxdWorkerClient, WorkerFrame, encode_req_id, encode_req_id_and_trace_ctx, extract_req_id,
+    extract_trace_ctx,
+};
 pub use fit::{
     AcceleratorKind, FitEstimate, FitVerdict, GgufHeaderSummary, HardwareProfile, KvQuantMode,
     LOCAL_MODEL_CATALOG, LocalModelSpec, ModelRecommendation, QUANT_LADDER, QuantLevel,

@@ -290,6 +290,41 @@ impl AuditStore {
         Self::init(conn, true, breaker_cfg)
     }
 
+    /// Returns the configured [`BreakerConfig`] caps for this audit store.
+    pub fn breaker_config(&self) -> &BreakerConfig {
+        &self.breaker_cfg
+    }
+
+    /// Returns the worst-case active [`BreakerStatus`] across all `(scope_id, kind)` streams.
+    pub fn aggregate_breaker_status(&self) -> Result<BreakerStatus, KernelError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT b.status
+                 FROM breaker_events b
+                 INNER JOIN (
+                     SELECT scope_id, kind, MAX(seq) AS max_seq
+                     FROM breaker_events
+                     GROUP BY scope_id, kind
+                 ) latest ON b.seq = latest.max_seq",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare aggregate_breaker_status: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(|e| KernelError::Storage(format!("query aggregate_breaker_status: {e}")))?;
+        let mut worst = BreakerStatus::Closed;
+        for row in rows {
+            let status_str = row
+                .map_err(|e| KernelError::Storage(format!("row aggregate_breaker_status: {e}")))?;
+            match parse_breaker_status(&status_str)? {
+                BreakerStatus::Open => return Ok(BreakerStatus::Open),
+                BreakerStatus::HalfOpen => worst = BreakerStatus::HalfOpen,
+                BreakerStatus::Closed => {}
+            }
+        }
+        Ok(worst)
+    }
+
     fn init(
         conn: Connection,
         is_memory: bool,

@@ -1305,7 +1305,8 @@ mod serve_impl {
         AuthKind, LeaseRevoke, LeaseRevokeAck, LlmError, PoolSyncSink, PoolSyncUpdate,
         RouteDecision, RouterState, RuntimeClass, SrxdWorkerClient, StickyCredentialPool,
         TokenRefresher, WeightCasStore, WorkerFrame, WorkerInferReq, default_weights_dir,
-        encode_req_id, estimate_model_mib, extract_req_id, select_route, verify_model,
+        encode_req_id, estimate_model_mib, extract_req_id, extract_trace_ctx, select_route,
+        verify_model,
     };
     use srx_proto::rpc_kind::{
         CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LLM_CANCEL,
@@ -2145,7 +2146,8 @@ mod serve_impl {
                 .await;
             }
             CMD_LLM_INFER => {
-                handle_infer(state, frame.env.body_bytes, req_id).await;
+                let trace_ctx = extract_trace_ctx(&frame.env.ext_bytes);
+                handle_infer(state, frame.env.body_bytes, req_id, trace_ctx).await;
             }
             _ => {
                 send_err_reply(
@@ -2276,7 +2278,12 @@ mod serve_impl {
         }
     }
 
-    async fn handle_infer(state: Arc<ServeState>, body_bytes: Vec<u8>, orig_req_id: Option<u64>) {
+    async fn handle_infer(
+        state: Arc<ServeState>,
+        body_bytes: Vec<u8>,
+        orig_req_id: Option<u64>,
+        trace_ctx: Option<[u8; 24]>,
+    ) {
         let Ok(req) = serde_json::from_slice::<LlmInferRequest>(&body_bytes) else {
             send_err_reply(
                 &state.client,
@@ -2582,7 +2589,7 @@ mod serve_impl {
                     upstream_scheme: req.upstream_scheme,
                     upstream_path: None,
                     wire_protocol: None,
-                    trace_ctx: None,
+                    trace_ctx,
                 };
                 let mut rx = match transport_client
                     .stream(
@@ -2697,7 +2704,7 @@ mod serve_impl {
                     max_tokens: req.max_tokens,
                     intent: req.intent,
                     cache_retention: req.cache_retention,
-                    trace_ctx: None,
+                    trace_ctx,
                 };
                 let mut pipe_stream = match state.client.call_worker_infer_stream(worker_req).await
                 {

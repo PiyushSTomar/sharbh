@@ -3,7 +3,7 @@
 //! Keeps zero `libwebkit*`, `libgtk*`, `WebView2`, or `rustls` linkage inside `srxd`.
 
 use crate::{DaemonError, DaemonRuntime};
-use srx_kernel::{AuditCategory, AuditOutboxEntry, OutboxSeq};
+use srx_kernel::{AuditCategory, AuditOutboxEntry, BreakerStatus, OutboxSeq};
 use srx_policy::hub::sha256_hex_lower;
 use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
@@ -1536,16 +1536,36 @@ impl DaemonRuntime {
                 .unwrap_or("local-default")
                 .to_owned()
         });
+        let (task_usd_cap_micros, campaign_usd_cap_micros, circuit_breaker_state) = {
+            let audit = self
+                .audit_db
+                .lock()
+                .map_err(|_| DaemonError::Store("audit_db lock poisoned".to_owned()))?;
+            let cfg = audit.breaker_config();
+            let status = audit
+                .aggregate_breaker_status()
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            let state_str = match status {
+                BreakerStatus::Closed => "closed",
+                BreakerStatus::HalfOpen => "half_open",
+                BreakerStatus::Open => "open",
+            };
+            (
+                cfg.task_usd_cap.0,
+                cfg.campaign_usd_cap.0,
+                state_str.to_owned(),
+            )
+        };
         Ok(UsageSummaryResp {
             active_model,
             prompt_tokens,
             completion_tokens,
             total_usd_micros,
-            task_usd_cap_micros: 5_000_000,
-            campaign_usd_cap_micros: 25_000_000,
+            task_usd_cap_micros,
+            campaign_usd_cap_micros,
             active_sessions,
             active_schedules,
-            circuit_breaker_state: "closed".to_owned(),
+            circuit_breaker_state,
         })
     }
 
@@ -2854,6 +2874,40 @@ mod tests {
 
         let usage = runtime.handle_usage_summary()?;
         assert_eq!(usage.circuit_breaker_state, "closed");
+        assert_eq!(usage.task_usd_cap_micros, 5_000_000);
+        assert_eq!(usage.campaign_usd_cap_micros, 50_000_000);
+
+        // Exceeding task USD cap flips live breaker status to "open"; operator_reset closes it.
+        {
+            use srx_kernel::{BreakerKind, BreakerLedger, CampaignId, MicroUsd, TaskId};
+            let camp = CampaignId(uuid::Uuid::now_v7());
+            let task = TaskId(uuid::Uuid::now_v7());
+            let audit = runtime
+                .audit_db
+                .lock()
+                .map_err(|_| DaemonError::Store("audit_db lock poisoned".to_owned()))?;
+            let _ = audit.record_spend(camp, task, MicroUsd(6_000_000), SystemClock.now_ns())?;
+            drop(audit);
+            assert_eq!(
+                runtime.handle_usage_summary()?.circuit_breaker_state,
+                "open"
+            );
+            let audit = runtime
+                .audit_db
+                .lock()
+                .map_err(|_| DaemonError::Store("audit_db lock poisoned".to_owned()))?;
+            let _ = audit.operator_reset(
+                &task.0.to_string(),
+                BreakerKind::TaskUsdCap,
+                "test-operator",
+                "reset after cap test",
+                SystemClock.now_ns(),
+            )?;
+        }
+        assert_eq!(
+            runtime.handle_usage_summary()?.circuit_breaker_state,
+            "closed"
+        );
 
         let custom = runtime.handle_customization_list()?;
         assert!(custom.rules.iter().any(|r| r.name == "AGENTS.md"));

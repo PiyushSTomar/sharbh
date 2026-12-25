@@ -1821,11 +1821,12 @@ impl DaemonRuntime {
                         "keyring_ref must use an OS backend prefix (keychain:, secret-service:, dpapi:, op:, aws:, vault:, env:)".to_owned(),
                     ));
                 }
-                let aid = *uuid::Uuid::now_v7().as_bytes();
+                let aid = srx_proto::canonical_account_id(provider.trim(), label.trim());
+                let safe_label = srx_proto::scrub_handle_label(label.trim(), aid);
                 db.upsert_llm_account_ref(
                     aid,
                     provider.trim(),
-                    label.trim(),
+                    &safe_label,
                     keyring_ref.trim(),
                     now_ns,
                 )
@@ -1838,9 +1839,16 @@ impl DaemonRuntime {
                     .as_deref()
                     .ok_or_else(|| DaemonError::BadRequest("provider_id required".to_owned()))?;
                 let label = req.account_label.as_deref().unwrap_or("default");
-                let _ = db
+                let aid = srx_proto::canonical_account_id(provider.trim(), label.trim());
+                let safe_label = srx_proto::scrub_handle_label(label.trim(), aid);
+                let removed = db
                     .remove_llm_account_ref(provider.trim(), label.trim())
                     .map_err(|e| DaemonError::Store(e.to_string()))?;
+                if !removed && safe_label != label.trim() {
+                    let _ = db
+                        .remove_llm_account_ref(provider.trim(), &safe_label)
+                        .map_err(|e| DaemonError::Store(e.to_string()))?;
+                }
                 "removed"
             }
             "switch" => {
@@ -1849,9 +1857,16 @@ impl DaemonRuntime {
                     .as_deref()
                     .ok_or_else(|| DaemonError::BadRequest("provider_id required".to_owned()))?;
                 let label = req.account_label.as_deref().unwrap_or("default");
-                let _ = db
+                let aid = srx_proto::canonical_account_id(provider.trim(), label.trim());
+                let safe_label = srx_proto::scrub_handle_label(label.trim(), aid);
+                let switched = db
                     .set_active_llm_account(provider.trim(), label.trim(), now_ns)
                     .map_err(|e| DaemonError::Store(e.to_string()))?;
+                if !switched && safe_label != label.trim() {
+                    let _ = db
+                        .set_active_llm_account(provider.trim(), &safe_label, now_ns)
+                        .map_err(|e| DaemonError::Store(e.to_string()))?;
+                }
                 "switched"
             }
             other => {
@@ -2128,6 +2143,45 @@ mod tests {
             keyring_ref: Some("keychain:openai/work".to_owned()),
         })?;
         assert_eq!(auth.accounts.len(), 1);
+        let expected_aid =
+            uuid::Uuid::from_bytes(srx_proto::canonical_account_id("openai", "work")).to_string();
+        assert_eq!(auth.accounts[0].account_id, expected_aid);
+
+        // Re-login with same (provider, label) stays idempotent with zero duplicate rows.
+        let auth_again = rt.handle_auth_provider(&AuthProviderReq {
+            action: "login".to_owned(),
+            provider_id: Some("openai".to_owned()),
+            account_label: Some("work".to_owned()),
+            keyring_ref: Some("keychain:openai/work".to_owned()),
+        })?;
+        assert_eq!(auth_again.accounts.len(), 1);
+        assert_eq!(auth_again.accounts[0].account_id, expected_aid);
+
+        // Email input is scrubbed before persistence and remains removable by original label.
+        let email_login = rt.handle_auth_provider(&AuthProviderReq {
+            action: "login".to_owned(),
+            provider_id: Some("anthropic".to_owned()),
+            account_label: Some("dev@example.com".to_owned()),
+            keyring_ref: Some("keychain:anthropic/dev".to_owned()),
+        })?;
+        let anth_row = email_login
+            .accounts
+            .iter()
+            .find(|a| a.provider == "anthropic")
+            .ok_or_else(|| DaemonError::BadRequest("missing anthropic account row".to_owned()))?;
+        assert!(!anth_row.handle_label.contains('@'));
+        let after_logout = rt.handle_auth_provider(&AuthProviderReq {
+            action: "logout".to_owned(),
+            provider_id: Some("anthropic".to_owned()),
+            account_label: Some("dev@example.com".to_owned()),
+            keyring_ref: None,
+        })?;
+        assert!(
+            after_logout
+                .accounts
+                .iter()
+                .all(|a| a.provider != "anthropic")
+        );
 
         // Voice gate blocks destructive voice-only confirm
         let v = rt.handle_voice_session(&VoiceSessionReq {
