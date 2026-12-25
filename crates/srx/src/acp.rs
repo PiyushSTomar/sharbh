@@ -551,6 +551,203 @@ impl AcpServer {
                 };
                 vec![Self::ok_response(id, val)]
             }
+            "schedule/toggle" => {
+                let toggle_req: srx_proto::ScheduleToggleReq =
+                    match serde_json::from_value(req.params.clone()) {
+                        Ok(r) => r,
+                        Err(e) => {
+                            return vec![Self::err_response(
+                                id,
+                                JSONRPC_INVALID_PARAMS,
+                                format!("Invalid schedule/toggle params: {e}"),
+                            )];
+                        }
+                    };
+                let val = if let Some(ref dir) = self.config.state_dir {
+                    match crate::client::rpc_call::<_, srx_proto::ScheduleRecord>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_SCHEDULE_TOGGLE,
+                        &toggle_req,
+                    ) {
+                        Ok(r) => serde_json::to_value(r).unwrap_or_else(|_| json!({})),
+                        Err(e) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, e)];
+                        }
+                    }
+                } else {
+                    json!({
+                        "automation_id": toggle_req.automation_id,
+                        "enabled": toggle_req.enabled,
+                        "offline": true,
+                    })
+                };
+                vec![Self::ok_response(id, val)]
+            }
+            "schedule/run_now" => {
+                let run_req: srx_proto::ScheduleIdReq =
+                    match serde_json::from_value(req.params.clone()) {
+                        Ok(r) => r,
+                        Err(e) => {
+                            return vec![Self::err_response(
+                                id,
+                                JSONRPC_INVALID_PARAMS,
+                                format!("Invalid schedule/run_now params: {e}"),
+                            )];
+                        }
+                    };
+                let val = if let Some(ref dir) = self.config.state_dir {
+                    match crate::client::rpc_call::<_, srx_proto::ScheduleRecord>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_SCHEDULE_RUN_NOW,
+                        &run_req,
+                    ) {
+                        Ok(r) => serde_json::to_value(r).unwrap_or_else(|_| json!({})),
+                        Err(e) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, e)];
+                        }
+                    }
+                } else {
+                    json!({
+                        "automation_id": run_req.automation_id,
+                        "triggered": true,
+                        "offline": true,
+                    })
+                };
+                vec![Self::ok_response(id, val)]
+            }
+            "schedule/delete" => {
+                let del_req: srx_proto::ScheduleIdReq =
+                    match serde_json::from_value(req.params.clone()) {
+                        Ok(r) => r,
+                        Err(e) => {
+                            return vec![Self::err_response(
+                                id,
+                                JSONRPC_INVALID_PARAMS,
+                                format!("Invalid schedule/delete params: {e}"),
+                            )];
+                        }
+                    };
+                let val = if let Some(ref dir) = self.config.state_dir {
+                    match crate::client::rpc_call::<_, Value>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_SCHEDULE_DELETE,
+                        &del_req,
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, e)];
+                        }
+                    }
+                } else {
+                    json!({
+                        "automation_id": del_req.automation_id,
+                        "deleted": true,
+                        "offline": true,
+                    })
+                };
+                vec![Self::ok_response(id, val)]
+            }
+            "browser/open" => {
+                let open_req: srx_proto::BrowserOpenReq =
+                    match serde_json::from_value(req.params.clone()) {
+                        Ok(r) => r,
+                        Err(e) => {
+                            return vec![Self::err_response(
+                                id,
+                                JSONRPC_INVALID_PARAMS,
+                                format!("Invalid browser/open params: {e}"),
+                            )];
+                        }
+                    };
+                let val = if let Some(ref dir) = self.config.state_dir {
+                    match crate::client::rpc_call::<_, Value>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_BROWSER_OPEN,
+                        &open_req,
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, e)];
+                        }
+                    }
+                } else {
+                    json!({
+                        "profile": open_req.profile,
+                        "opened": true,
+                        "offline": true,
+                    })
+                };
+                vec![Self::ok_response(id, val)]
+            }
+            "browser/add_to_chat" => {
+                let add_req: srx_proto::BrowserAddToChatReq =
+                    match serde_json::from_value(req.params.clone()) {
+                        Ok(r) => r,
+                        Err(e) => {
+                            return vec![Self::err_response(
+                                id,
+                                JSONRPC_INVALID_PARAMS,
+                                format!("Invalid browser/add_to_chat params: {e}"),
+                            )];
+                        }
+                    };
+                let val = if let Some(ref dir) = self.config.state_dir {
+                    match crate::client::rpc_call::<_, srx_proto::BrowserSelectionPayload>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_BROWSER_ADD_TO_CHAT,
+                        &add_req,
+                    ) {
+                        Ok(v) => serde_json::to_value(v).unwrap_or_else(|_| json!({})),
+                        Err(e) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, e)];
+                        }
+                    }
+                } else {
+                    json!({
+                        "handle": add_req.handle,
+                        "offline": true,
+                    })
+                };
+                vec![Self::ok_response(id, val)]
+            }
+            "browser/logs" => {
+                let logs_req: srx_proto::BrowserLogsReq =
+                    match serde_json::from_value(req.params.clone()) {
+                        Ok(r) => r,
+                        Err(e) => {
+                            return vec![Self::err_response(
+                                id,
+                                JSONRPC_INVALID_PARAMS,
+                                format!("Invalid browser/logs params: {e}"),
+                            )];
+                        }
+                    };
+                let val = if let Some(ref dir) = self.config.state_dir {
+                    match crate::client::rpc_call::<_, srx_proto::BrowserLogsPayload>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_BROWSER_LOGS,
+                        &logs_req,
+                    ) {
+                        Ok(v) => serde_json::to_value(v).unwrap_or_else(|_| json!({})),
+                        Err(e) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, e)];
+                        }
+                    }
+                } else {
+                    json!({
+                        "console_lines": [],
+                        "network_lines": [],
+                        "offline": true,
+                    })
+                };
+                vec![Self::ok_response(id, val)]
+            }
             "browser/navigate" => {
                 let nav_req: srx_proto::BrowserNavigateReq =
                     match serde_json::from_value(req.params.clone()) {

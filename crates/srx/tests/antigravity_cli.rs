@@ -102,6 +102,14 @@ mod unix_antigravity_cli_tests {
             "xhigh",
             "--preset",
             "strict",
+            "--notifications",
+            "false",
+            "--keep-awake",
+            "true",
+            "--command-allow",
+            "cargo",
+            "--command-deny",
+            "rm",
             "--json",
         ]);
         assert!(
@@ -113,6 +121,10 @@ mod unix_antigravity_cli_tests {
             .unwrap_or_else(|e| panic!("parse settings set: {e}"));
         assert_eq!(set_j["active_model"], "gemini-4-neon");
         assert_eq!(set_j["preset"], "strict");
+        assert_eq!(set_j["notifications_enabled"], false);
+        assert_eq!(set_j["keep_awake"], true);
+        assert_eq!(set_j["command_allowlist"], serde_json::json!(["cargo"]));
+        assert_eq!(set_j["command_denylist"], serde_json::json!(["rm"]));
 
         // 2. import-antigravity dry-run + --apply with untrusted tighten-only clamping
         let settings_file = work_dir.join("agy-settings.json");
@@ -381,7 +393,7 @@ mod unix_antigravity_cli_tests {
             String::from_utf8_lossy(&headless.stderr)
         );
 
-        // 9. srx acp JSON-RPC roundtrip
+        // 9. srx acp JSON-RPC roundtrip (including schedule lifecycle & browser open/logs)
         let mut child = Command::new(srx_bin())
             .args(["acp", "--state-dir", &state_str])
             .stdin(Stdio::piped())
@@ -390,8 +402,24 @@ mod unix_antigravity_cli_tests {
             .spawn()
             .unwrap_or_else(|e| panic!("spawn srx acp: {e}"));
         if let Some(mut stdin) = child.stdin.take() {
-            let line = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":2}}"#;
-            writeln!(stdin, "{line}").unwrap_or_else(|e| panic!("write acp stdin: {e}"));
+            for line in [
+                r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":2}}"#.to_owned(),
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "schedule/create",
+                    "params": {
+                        "repo_root": work_str,
+                        "cron_expr": "0 * * * *",
+                        "prompt_text": "ACP audit",
+                        "enabled": true
+                    }
+                }).to_string(),
+                r#"{"jsonrpc":"2.0","id":3,"method":"browser/open","params":{"profile":"acp","preview_proxy_only":true,"allow_downloads":false}}"#.to_owned(),
+                r#"{"jsonrpc":"2.0","id":4,"method":"browser/logs","params":{"profile":"acp"}}"#.to_owned(),
+            ] {
+                writeln!(stdin, "{line}").unwrap_or_else(|e| panic!("write acp stdin: {e}"));
+            }
         }
         let acp_out = child
             .wait_with_output()
@@ -402,10 +430,85 @@ mod unix_antigravity_cli_tests {
             String::from_utf8_lossy(&acp_out.stderr)
         );
         let acp_stdout = String::from_utf8_lossy(&acp_out.stdout);
+        let acp_lines: Vec<Value> = acp_stdout
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .collect();
         assert!(
-            acp_stdout.contains("\"jsonrpc\":\"2.0\"") && acp_stdout.contains("\"id\":1"),
-            "unexpected acp stdout: {acp_stdout}"
+            acp_lines.iter().any(|v| v["id"] == 1 && v.get("result").is_some()),
+            "missing initialize result: {acp_stdout}"
         );
+        let acp_sched_id = acp_lines
+            .iter()
+            .find(|v| v["id"] == 2)
+            .and_then(|v| v["result"]["automation_id"].as_str())
+            .unwrap_or_default()
+            .to_owned();
+        assert!(!acp_sched_id.is_empty(), "missing acp schedule id: {acp_stdout}");
+        assert!(
+            acp_lines.iter().any(|v| v["id"] == 3 && v.get("result").is_some()),
+            "missing browser/open result: {acp_stdout}"
+        );
+        assert!(
+            acp_lines.iter().any(|v| v["id"] == 4 && v.get("result").is_some()),
+            "missing browser/logs result: {acp_stdout}"
+        );
+
+        let mut child2 = Command::new(srx_bin())
+            .args(["acp", "--state-dir", &state_str])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap_or_else(|e| panic!("spawn srx acp 2: {e}"));
+        if let Some(mut stdin) = child2.stdin.take() {
+            for line in [
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 5,
+                    "method": "schedule/toggle",
+                    "params": { "automation_id": acp_sched_id, "enabled": false }
+                })
+                .to_string(),
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 6,
+                    "method": "schedule/run_now",
+                    "params": { "automation_id": acp_sched_id }
+                })
+                .to_string(),
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 7,
+                    "method": "schedule/delete",
+                    "params": { "automation_id": acp_sched_id }
+                })
+                .to_string(),
+            ] {
+                writeln!(stdin, "{line}").unwrap_or_else(|e| panic!("write acp stdin 2: {e}"));
+            }
+        }
+        let acp_out2 = child2
+            .wait_with_output()
+            .unwrap_or_else(|e| panic!("wait srx acp 2: {e}"));
+        assert!(
+            acp_out2.status.success(),
+            "srx acp 2 stderr: {}",
+            String::from_utf8_lossy(&acp_out2.stderr)
+        );
+        let acp_stdout2 = String::from_utf8_lossy(&acp_out2.stdout);
+        let acp_lines2: Vec<Value> = acp_stdout2
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .collect();
+        for expected_id in [5, 6, 7] {
+            assert!(
+                acp_lines2
+                    .iter()
+                    .any(|v| v["id"] == expected_id && v.get("result").is_some()),
+                "missing acp id={expected_id} result: {acp_stdout2}"
+            );
+        }
 
         drop(_srxd);
         let _ = fs::remove_dir_all(&state_dir);

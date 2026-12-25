@@ -730,6 +730,14 @@ pub struct SettingsSetArgs {
     model: Option<String>,
     #[arg(long)]
     thinking: Option<String>,
+    #[arg(long)]
+    notifications: Option<bool>,
+    #[arg(long)]
+    keep_awake: Option<bool>,
+    #[arg(long = "command-allow")]
+    command_allow: Vec<String>,
+    #[arg(long = "command-deny")]
+    command_deny: Vec<String>,
     #[arg(long = "browser-allow")]
     browser_allow: Vec<String>,
     #[arg(long)]
@@ -819,6 +827,10 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                 internet_access,
                 model,
                 thinking,
+                notifications,
+                keep_awake,
+                command_allow,
+                command_deny,
                 browser_allow,
                 thread_provider,
                 thread_env,
@@ -841,6 +853,10 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                 sandbox_enabled: sandbox,
                 non_workspace_file_access: file_access,
                 internet_access,
+                notifications_enabled: notifications,
+                keep_awake,
+                command_allowlist: (!command_allow.is_empty()).then_some(command_allow),
+                command_denylist: (!command_deny.is_empty()).then_some(command_deny),
                 browser_allowlist: (!browser_allow.is_empty()).then_some(browser_allow),
                 default_thread_provider: thread_provider,
                 default_thread_env_mode: thread_env,
@@ -854,7 +870,6 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                 show_byo_quota_telemetry: byo_quota_telemetry,
                 project_scoped,
                 trusted_workspace: !project_scoped,
-                ..AntigravitySettingsUpdateReq::default()
             };
             let s: AntigravitySettingsDto =
                 client::rpc_call(&dir, SocketPlane::Client, CMD_SETTINGS_UPDATE, &req)?;
