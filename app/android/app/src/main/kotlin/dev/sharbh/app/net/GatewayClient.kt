@@ -1239,6 +1239,47 @@ class GatewayClient(
         )
     }
 
+    fun bindIdentityFederation(
+        jwt: String,
+        jwksJson: String,
+        expectedIssuer: String,
+        expectedAudience: String,
+        expectedDidWeb: String? = null,
+        actorSurface: IdentitySurfaceKind? = IdentitySurfaceKind.MOBILE,
+        sourceTrustRank: Int = 4,
+    ): IdentityFederationBindResponse {
+        ensureWritable()
+        val body = JSONObject()
+            .put("jwt", jwt)
+            .put("jwks_json", jwksJson)
+            .put("expected_issuer", expectedIssuer)
+            .put("expected_audience", expectedAudience)
+            .put("source_trust_rank", sourceTrustRank)
+        if (expectedDidWeb != null) body.put("expected_did_web", expectedDidWeb)
+        if (actorSurface != null) body.put("actor_surface", actorSurface.wire)
+        return IdentityFederationBindResponse.fromJson(
+            JSONObject(postRaw("/api/v1/identity/federation/bind", body)),
+        )
+    }
+
+    fun listIdentityFederation(): IdentityFederationListResponse =
+        IdentityFederationListResponse.fromJson(
+            JSONObject(getRaw("/api/v1/identity/federation/list")),
+        )
+
+    fun revokeIdentityFederation(attestationIdHex: String): IdentityFederationRevokeResponse {
+        ensureWritable()
+        val body = JSONObject().put("attestation_id_hex", attestationIdHex)
+        return IdentityFederationRevokeResponse.fromJson(
+            JSONObject(postRaw("/api/v1/identity/federation/revoke", body)),
+        )
+    }
+
+    fun listIdentityProfiles(): IdentityProfileListResponse =
+        IdentityProfileListResponse.fromJson(
+            JSONObject(getRaw("/api/v1/identity/profiles")),
+        )
+
     fun enablePlugin(id: String): PluginActionResponse =
         PluginActionResponse.fromJson(JSONObject(postRaw("/api/v1/plugins/enable", JSONObject().put("plugin_id", id))))
 

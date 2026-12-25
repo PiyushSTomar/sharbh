@@ -1799,6 +1799,9 @@ enum class IdentityFailureCode(val wire: Int, val displayName: String) {
     ATTESTATION_REQUIRED(7, "ID_ATTESTATION_REQUIRED"),
     SECRET_LEAK_BLOCKED(8, "ID_SECRET_LEAK_BLOCKED"),
     PURGED_CHUNK_REJECTED(9, "ID_PURGED_CHUNK_REJECTED"),
+    ENVELOPE_DOWNGRADE_REJECTED(10, "ID_ENVELOPE_DOWNGRADE_REJECTED"),
+    FEDERATION_TOKEN_INVALID(11, "ID_FEDERATION_TOKEN_INVALID"),
+    PROFILE_ISOLATION_VIOLATION(12, "ID_PROFILE_ISOLATION_VIOLATION"),
     ;
 
     companion object {
@@ -1820,6 +1823,9 @@ enum class IdentityFailureCode(val wire: Int, val displayName: String) {
                     "7", "attestationrequired", "attestation_required", "id_attestation_required" -> ATTESTATION_REQUIRED
                     "8", "secretleakblocked", "secret_leak_blocked", "id_secret_leak_blocked" -> SECRET_LEAK_BLOCKED
                     "9", "purgedchunkrejected", "purged_chunk_rejected", "id_purged_chunk_rejected" -> PURGED_CHUNK_REJECTED
+                    "10", "envelopedowngraderejected", "envelope_downgrade_rejected", "id_envelope_downgrade_rejected" -> ENVELOPE_DOWNGRADE_REJECTED
+                    "11", "federationtokeninvalid", "federation_token_invalid", "id_federation_token_invalid" -> FEDERATION_TOKEN_INVALID
+                    "12", "profileisolationviolation", "profile_isolation_violation", "id_profile_isolation_violation" -> PROFILE_ISOLATION_VIOLATION
                     else -> throw IllegalArgumentException("Unknown IdentityFailureCode value: $raw")
                 }
                 else -> throw IllegalArgumentException("Invalid IdentityFailureCode value: $raw")
@@ -2067,6 +2073,124 @@ data class IdentityPolicyApplyResponse(
             vaultEpoch = json.optLong("vault_epoch", 0L),
             failureCode = if (json.isNull("failure_code")) null else IdentityFailureCode.fromJsonValueOrNull(json.opt("failure_code")),
         )
+    }
+}
+
+enum class IdentityFederationKind(val wire: Int, val displayName: String) {
+    OIDC_JWKS(1, "OidcJwks"),
+    DID_WEB(2, "DidWeb"),
+    SIGSTORE_FULCIO(3, "SigstoreFulcio"),
+    ;
+
+    companion object {
+        fun fromJsonValue(raw: Any?): IdentityFederationKind = when (raw) {
+            is Number -> {
+                val code = raw.toInt()
+                entries.firstOrNull { it.wire == code }
+                    ?: throw IllegalArgumentException("Unknown IdentityFederationKind wire value: $code")
+            }
+            is String -> when (raw.lowercase()) {
+                "1", "oidcjwks", "oidc_jwks" -> OIDC_JWKS
+                "2", "didweb", "did_web" -> DID_WEB
+                "3", "sigstorefulcio", "sigstore_fulcio" -> SIGSTORE_FULCIO
+                else -> throw IllegalArgumentException("Unknown IdentityFederationKind value: $raw")
+            }
+            else -> throw IllegalArgumentException("Invalid IdentityFederationKind value: $raw")
+        }
+    }
+}
+
+data class FederatedAttestationRecordDto(
+    val attestationIdHex: String,
+    val kind: IdentityFederationKind,
+    val issuer: String,
+    val subject: String,
+    val audience: String,
+    val jwksKid: String,
+    val didWeb: String?,
+    val issuedNs: Long,
+    val expiresNs: Long,
+    val revoked: Boolean,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = FederatedAttestationRecordDto(
+            attestationIdHex = json.optString("attestation_id_hex"),
+            kind = IdentityFederationKind.fromJsonValue(json.opt("kind")),
+            issuer = json.optString("issuer"),
+            subject = json.optString("subject"),
+            audience = json.optString("audience"),
+            jwksKid = json.optString("jwks_kid"),
+            didWeb = if (json.isNull("did_web")) null else json.optString("did_web"),
+            issuedNs = json.optLong("issued_ns", 0L),
+            expiresNs = json.optLong("expires_ns", 0L),
+            revoked = json.optBoolean("revoked", false),
+        )
+    }
+}
+
+data class IdentityFederationBindResponse(
+    val bound: Boolean,
+    val record: FederatedAttestationRecordDto?,
+    val failureCode: IdentityFailureCode?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = IdentityFederationBindResponse(
+            bound = json.optBoolean("bound", false),
+            record = json.optJSONObject("record")?.let(FederatedAttestationRecordDto::fromJson),
+            failureCode = if (json.isNull("failure_code")) null else IdentityFailureCode.fromJsonValueOrNull(json.opt("failure_code")),
+        )
+    }
+}
+
+data class IdentityFederationListResponse(
+    val bindings: List<FederatedAttestationRecordDto>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): IdentityFederationListResponse {
+            val arr = json.optJSONArray("bindings") ?: org.json.JSONArray()
+            return IdentityFederationListResponse(
+                bindings = (0 until arr.length()).map { FederatedAttestationRecordDto.fromJson(arr.getJSONObject(it)) },
+            )
+        }
+    }
+}
+
+data class IdentityFederationRevokeResponse(
+    val revoked: Boolean,
+    val attestationIdHex: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = IdentityFederationRevokeResponse(
+            revoked = json.optBoolean("revoked", false),
+            attestationIdHex = json.optString("attestation_id_hex"),
+        )
+    }
+}
+
+data class IdentityProfileSummaryDto(
+    val slug: String,
+    val active: Boolean,
+    val isDefault: Boolean,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = IdentityProfileSummaryDto(
+            slug = json.optString("slug"),
+            active = json.optBoolean("active", false),
+            isDefault = json.optBoolean("is_default", false),
+        )
+    }
+}
+
+data class IdentityProfileListResponse(
+    val profiles: List<IdentityProfileSummaryDto>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): IdentityProfileListResponse {
+            val arr = json.optJSONArray("profiles") ?: org.json.JSONArray()
+            return IdentityProfileListResponse(
+                profiles = (0 until arr.length()).map { IdentityProfileSummaryDto.fromJson(arr.getJSONObject(it)) },
+            )
+        }
     }
 }
 

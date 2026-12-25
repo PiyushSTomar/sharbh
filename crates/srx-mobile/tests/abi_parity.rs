@@ -131,6 +131,10 @@ fn native_gateway_routes_match_srx_relay_verbatim() {
             "/api/v1/identity/recovery/rotate",
             "/api/v1/identity/vault/purge",
             "/api/v1/identity/policy/apply",
+            "/api/v1/identity/federation/bind",
+            "/api/v1/identity/federation/list",
+            "/api/v1/identity/federation/revoke",
+            "/api/v1/identity/profiles",
             "/api/v1/identity/sync",
             "/api/v1/quota/summary",
             "/api/v1/auth/pool",
@@ -650,6 +654,21 @@ fn native_identity_clients_use_serde_repr_wire_integers() {
             "PURGED_CHUNK_REJECTED(9,",
             "ID_PURGED_CHUNK_REJECTED",
         ),
+        (
+            "case envelopeDowngradeRejected = 10",
+            "ENVELOPE_DOWNGRADE_REJECTED(10,",
+            "ID_ENVELOPE_DOWNGRADE_REJECTED",
+        ),
+        (
+            "case federationTokenInvalid = 11",
+            "FEDERATION_TOKEN_INVALID(11,",
+            "ID_FEDERATION_TOKEN_INVALID",
+        ),
+        (
+            "case profileIsolationViolation = 12",
+            "PROFILE_ISOLATION_VIOLATION(12,",
+            "ID_PROFILE_ISOLATION_VIOLATION",
+        ),
     ] {
         assert!(
             models_swift.contains(swift_case) && models_swift.contains(display),
@@ -665,6 +684,12 @@ fn native_identity_clients_use_serde_repr_wire_integers() {
         "IdentityRecoveryRotateResponse",
         "IdentityVaultPurgeChunkResponse",
         "IdentityPolicyApplyResponse",
+        "FederatedAttestationRecordDto",
+        "IdentityFederationBindResponse",
+        "IdentityFederationListResponse",
+        "IdentityFederationRevokeResponse",
+        "IdentityProfileSummaryDto",
+        "IdentityProfileListResponse",
     ] {
         assert!(
             models_swift.contains(&format!("public struct {dto_name}")),

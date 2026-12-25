@@ -924,6 +924,27 @@ class GatewayAndThemeTest {
         assertEquals(1L, purgeBody.getLong("vault_epoch"))
         val policyBody = GatewayClient.buildApplyIdentityPolicyVaultBody(1L, "dd", null)
         assertEquals("dd", policyBody.getString("policy_digest_hex"))
+
+        // ADR-0028 v0.4.0 failure codes 10..=12, federation kind, DTOs, and TvKiosk guards.
+        assertEquals(dev.sharbh.app.net.IdentityFailureCode.ENVELOPE_DOWNGRADE_REJECTED, dev.sharbh.app.net.IdentityFailureCode.fromJsonValueOrNull(10))
+        assertEquals(dev.sharbh.app.net.IdentityFailureCode.FEDERATION_TOKEN_INVALID, dev.sharbh.app.net.IdentityFailureCode.fromJsonValueOrNull(11))
+        assertEquals(dev.sharbh.app.net.IdentityFailureCode.PROFILE_ISOLATION_VIOLATION, dev.sharbh.app.net.IdentityFailureCode.fromJsonValueOrNull(12))
+        assertEquals(dev.sharbh.app.net.IdentityFederationKind.DID_WEB, dev.sharbh.app.net.IdentityFederationKind.fromJsonValue(2))
+
+        val fedList = dev.sharbh.app.net.IdentityFederationListResponse.fromJson(
+            JSONObject("""{"bindings":[{"attestation_id_hex":"aa","kind":1,"issuer":"https://idp.example.com","subject":"alice","audience":"sharbh-cli","jwks_kid":"k1","did_web":null,"issued_ns":10,"expires_ns":20,"revoked":false}]}"""),
+        )
+        assertEquals(1, fedList.bindings.size)
+        assertEquals(dev.sharbh.app.net.IdentityFederationKind.OIDC_JWKS, fedList.bindings[0].kind)
+
+        val profList = dev.sharbh.app.net.IdentityProfileListResponse.fromJson(
+            JSONObject("""{"profiles":[{"slug":"default","active":true,"is_default":true}]}"""),
+        )
+        assertEquals("default", profList.profiles[0].slug)
+        assertThrows(IllegalStateException::class.java) {
+            kiosk.bindIdentityFederation("a.b.c", "{}", "https://idp.example.com", "sharbh-cli")
+        }
+        assertThrows(IllegalStateException::class.java) { kiosk.revokeIdentityFederation("aa") }
     }
 
     @Test

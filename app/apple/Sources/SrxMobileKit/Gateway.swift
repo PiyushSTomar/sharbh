@@ -1602,6 +1602,52 @@ public final class GatewayClient: @unchecked Sendable {
         return try decoder.decode(IdentityPolicyApplyResponse.self, from: data)
     }
 
+    public func bindIdentityFederation(
+        jwt: String,
+        jwksJson: String,
+        expectedIssuer: String,
+        expectedAudience: String,
+        expectedDidWeb: String? = nil,
+        actorSurface: IdentitySurfaceKind? = .mobile,
+        sourceTrustRank: UInt8 = 4
+    ) async throws -> IdentityFederationBindResponse {
+        try ensureWritable()
+        var body: [String: Any] = [
+            "jwt": jwt,
+            "jwks_json": jwksJson,
+            "expected_issuer": expectedIssuer,
+            "expected_audience": expectedAudience,
+            "source_trust_rank": Int(sourceTrustRank),
+        ]
+        if let expectedDidWeb { body["expected_did_web"] = expectedDidWeb }
+        if let actorSurface { body["actor_surface"] = Int(actorSurface.rawValue) }
+        let data = try await postData("/api/v1/identity/federation/bind", body: body)
+        return try decoder.decode(IdentityFederationBindResponse.self, from: data)
+    }
+
+    public func listIdentityFederation() async throws -> IdentityFederationListResponse {
+        try decoder.decode(
+            IdentityFederationListResponse.self,
+            from: await getData("/api/v1/identity/federation/list")
+        )
+    }
+
+    public func revokeIdentityFederation(attestationIdHex: String) async throws -> IdentityFederationRevokeResponse {
+        try ensureWritable()
+        let data = try await postData(
+            "/api/v1/identity/federation/revoke",
+            body: ["attestation_id_hex": attestationIdHex]
+        )
+        return try decoder.decode(IdentityFederationRevokeResponse.self, from: data)
+    }
+
+    public func listIdentityProfiles() async throws -> IdentityProfileListResponse {
+        try decoder.decode(
+            IdentityProfileListResponse.self,
+            from: await getData("/api/v1/identity/profiles")
+        )
+    }
+
     public func getIdeState() async throws -> IdeStateSummary {
         let data = try await getData("/api/v1/ide/state")
         return try decoder.decode(IdeStateSummary.self, from: data)

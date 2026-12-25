@@ -2042,6 +2042,9 @@ public enum IdentityFailureCode: UInt8, Codable, Equatable, Sendable {
     case attestationRequired = 7
     case secretLeakBlocked = 8
     case purgedChunkRejected = 9
+    case envelopeDowngradeRejected = 10
+    case federationTokenInvalid = 11
+    case profileIsolationViolation = 12
 
     public var displayName: String {
         switch self {
@@ -2054,6 +2057,9 @@ public enum IdentityFailureCode: UInt8, Codable, Equatable, Sendable {
         case .attestationRequired: return "ID_ATTESTATION_REQUIRED"
         case .secretLeakBlocked: return "ID_SECRET_LEAK_BLOCKED"
         case .purgedChunkRejected: return "ID_PURGED_CHUNK_REJECTED"
+        case .envelopeDowngradeRejected: return "ID_ENVELOPE_DOWNGRADE_REJECTED"
+        case .federationTokenInvalid: return "ID_FEDERATION_TOKEN_INVALID"
+        case .profileIsolationViolation: return "ID_PROFILE_ISOLATION_VIOLATION"
         }
     }
 
@@ -2089,6 +2095,12 @@ public enum IdentityFailureCode: UInt8, Codable, Equatable, Sendable {
             self = .secretLeakBlocked
         case "9", "purgedchunkrejected", "purged_chunk_rejected", "id_purged_chunk_rejected":
             self = .purgedChunkRejected
+        case "10", "envelopedowngraderejected", "envelope_downgrade_rejected", "id_envelope_downgrade_rejected":
+            self = .envelopeDowngradeRejected
+        case "11", "federationtokeninvalid", "federation_token_invalid", "id_federation_token_invalid":
+            self = .federationTokenInvalid
+        case "12", "profileisolationviolation", "profile_isolation_violation", "id_profile_isolation_violation":
+            self = .profileIsolationViolation
         default:
             throw DecodingError.dataCorruptedError(
                 in: container,
@@ -2315,6 +2327,100 @@ public struct IdentityPolicyApplyResponse: Codable, Equatable, Sendable {
         case vaultEpoch = "vault_epoch"
         case failureCode = "failure_code"
     }
+}
+
+/// Canonical `serde_repr` `u8` federation kinds matching `srx-proto::identity::FederationKind`.
+public enum IdentityFederationKind: UInt8, Codable, Equatable, Sendable {
+    case oidcJwks = 1
+    case didWeb = 2
+    case sigstoreFulcio = 3
+
+    public var displayName: String {
+        switch self {
+        case .oidcJwks: return "OidcJwks"
+        case .didWeb: return "DidWeb"
+        case .sigstoreFulcio: return "SigstoreFulcio"
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// Verified federation binding record (`ADR-0028`).
+public struct FederatedAttestationRecordDto: Codable, Equatable, Sendable {
+    public let attestationIdHex: String
+    public let kind: IdentityFederationKind
+    public let issuer: String
+    public let subject: String
+    public let audience: String
+    public let jwksKid: String
+    public let didWeb: String?
+    public let issuedNs: Int64
+    public let expiresNs: Int64
+    public let revoked: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case attestationIdHex = "attestation_id_hex"
+        case kind
+        case issuer
+        case subject
+        case audience
+        case jwksKid = "jwks_kid"
+        case didWeb = "did_web"
+        case issuedNs = "issued_ns"
+        case expiresNs = "expires_ns"
+        case revoked
+    }
+}
+
+/// Response returned by `POST /api/v1/identity/federation/bind`.
+public struct IdentityFederationBindResponse: Codable, Equatable, Sendable {
+    public let bound: Bool
+    public let record: FederatedAttestationRecordDto?
+    public let failureCode: IdentityFailureCode?
+
+    enum CodingKeys: String, CodingKey {
+        case bound
+        case record
+        case failureCode = "failure_code"
+    }
+}
+
+/// Response returned by `GET /api/v1/identity/federation/list`.
+public struct IdentityFederationListResponse: Codable, Equatable, Sendable {
+    public let bindings: [FederatedAttestationRecordDto]
+}
+
+/// Response returned by `POST /api/v1/identity/federation/revoke`.
+public struct IdentityFederationRevokeResponse: Codable, Equatable, Sendable {
+    public let revoked: Bool
+    public let attestationIdHex: String
+
+    enum CodingKeys: String, CodingKey {
+        case revoked
+        case attestationIdHex = "attestation_id_hex"
+    }
+}
+
+/// Summary of one isolated local `SrxId` profile (`ADR-0028`).
+public struct IdentityProfileSummaryDto: Codable, Equatable, Sendable {
+    public let slug: String
+    public let active: Bool
+    public let isDefault: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case slug
+        case active
+        case isDefault = "is_default"
+    }
+}
+
+/// Response returned by `GET /api/v1/identity/profiles`.
+public struct IdentityProfileListResponse: Codable, Equatable, Sendable {
+    public let profiles: [IdentityProfileSummaryDto]
 }
 
 /// Summary returned by `GET /api/v1/ide/state`.

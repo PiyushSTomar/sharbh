@@ -1066,6 +1066,43 @@ final class SrxMobileKitTests: XCTestCase {
             approvalReceiptJson: nil
         )
         XCTAssertEqual((policyBody["vault_epoch"] as? NSNumber)?.uint64Value, 1)
+
+        // ADR-0028 v0.4.0 failure codes 10..=12, federation kind, DTOs, and TvKiosk guards.
+        XCTAssertEqual(try decoder.decode(IdentityFailureCode.self, from: Data("10".utf8)), .envelopeDowngradeRejected)
+        XCTAssertEqual(try decoder.decode(IdentityFailureCode.self, from: Data("11".utf8)), .federationTokenInvalid)
+        XCTAssertEqual(try decoder.decode(IdentityFailureCode.self, from: Data("12".utf8)), .profileIsolationViolation)
+        XCTAssertEqual(try decoder.decode(IdentityFederationKind.self, from: Data("2".utf8)), .didWeb)
+
+        let fedList = try decoder.decode(
+            IdentityFederationListResponse.self,
+            from: Data(#"{"bindings":[{"attestation_id_hex":"aa","kind":1,"issuer":"https://idp.example.com","subject":"alice","audience":"sharbh-cli","jwks_kid":"k1","did_web":null,"issued_ns":10,"expires_ns":20,"revoked":false}]}"#.utf8)
+        )
+        XCTAssertEqual(fedList.bindings.count, 1)
+        XCTAssertEqual(fedList.bindings[0].kind, .oidcJwks)
+
+        let profList = try decoder.decode(
+            IdentityProfileListResponse.self,
+            from: Data(#"{"profiles":[{"slug":"default","active":true,"is_default":true}]}"#.utf8)
+        )
+        XCTAssertEqual(profList.profiles.first?.slug, "default")
+
+        do {
+            _ = try await kiosk.bindIdentityFederation(
+                jwt: "a.b.c",
+                jwksJson: "{}",
+                expectedIssuer: "https://idp.example.com",
+                expectedAudience: "sharbh-cli"
+            )
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.revokeIdentityFederation(attestationIdHex: "aa")
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
     }
 
     func testAppearanceBridgeRoundTripDensityTvLockAndThemeCatalog() throws {
