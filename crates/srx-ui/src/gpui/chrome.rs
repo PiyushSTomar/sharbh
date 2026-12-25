@@ -3,7 +3,8 @@
 use crate::gpui::assets::{icon, icon_id_styled, resolve_icon_id};
 use crate::gpui::tokens::{
     MACOS_TRAFFIC_LIGHT_INSET, STATUSBAR_H, TITLEBAR_H, cedar_capsule, chrome_border,
-    morph_chip_radius_px, morph_chrome_bg, rgba8, tv_capsule, zone1_accent_border,
+    morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg, rgba8, tv_capsule,
+    zone1_accent_border,
 };
 use crate::gpui_app::{
     CenterSplitMode, InspectorTab, SettingsSection, SharbhDesktopView, native_backend_label,
@@ -28,6 +29,8 @@ pub fn render_titlebar(
     let chrome = spec.chrome();
     let border = chrome_border(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
+    let chip_r = morph_chip_radius_px(intent);
+    let pill_r = morph_card_radius_px(intent).min(8.0);
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
     let pending = live
@@ -95,7 +98,7 @@ pub fn render_titlebar(
                         .gap_1()
                         .px_2()
                         .py_1()
-                        .rounded_md()
+                        .rounded(px(pill_r))
                         .bg(rgba8(chrome.bg_elevated))
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
@@ -142,7 +145,7 @@ pub fn render_titlebar(
                 .w(px(320.0))
                 .h(px(28.0))
                 .px_3()
-                .rounded_md()
+                .rounded(px(pill_r))
                 .bg(rgba8(chrome.bg_elevated))
                 .border_1()
                 .border_color(rgba8(border))
@@ -192,7 +195,7 @@ pub fn render_titlebar(
                             .flex_row()
                             .items_center()
                             .p(px(2.0))
-                            .rounded_md()
+                            .rounded(px(pill_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))
@@ -202,7 +205,7 @@ pub fn render_titlebar(
                                     .debug_selector(|| "btn-mode-thread".to_owned())
                                     .px_2()
                                     .py(px(2.0))
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .bg(rgba8(if thread_active {
                                         chrome.bg_selection
                                     } else {
@@ -229,7 +232,7 @@ pub fn render_titlebar(
                                     .debug_selector(|| "btn-mode-ide".to_owned())
                                     .px_2()
                                     .py(px(2.0))
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .bg(rgba8(if ide_active {
                                         chrome.bg_selection
                                     } else {
@@ -284,6 +287,7 @@ pub fn render_titlebar(
                     "btn-rail-toggle",
                     "panel-left",
                     !view.sidebar_collapsed,
+                    pill_r,
                     chrome,
                     cx.listener(|this, _, _, cx| {
                         this.sidebar_collapsed = !this.sidebar_collapsed;
@@ -295,6 +299,7 @@ pub fn render_titlebar(
                     "btn-split-cycle",
                     split_icon,
                     view.center_split != CenterSplitMode::CodeOnly,
+                    pill_r,
                     chrome,
                     cx.listener(|this, _, _, cx| {
                         this.cycle_center_split();
@@ -306,6 +311,7 @@ pub fn render_titlebar(
                         "btn-new-pty",
                         "terminal",
                         false,
+                        pill_r,
                         chrome,
                         cx.listener(|this, _, _, cx| {
                             this.new_terminal_and_focus();
@@ -331,7 +337,7 @@ pub fn render_titlebar(
                         .gap_1()
                         .h(px(28.0))
                         .px_2()
-                        .rounded_md()
+                        .rounded(px(pill_r))
                         .bg(if active {
                             rgba8(chrome.bg_selection)
                         } else {
@@ -372,6 +378,7 @@ pub fn render_titlebar(
                     "btn-settings-toggle",
                     "settings",
                     view.settings_open,
+                    pill_r,
                     chrome,
                     cx.listener(|this, _, _, cx| {
                         this.open_settings();
@@ -385,6 +392,7 @@ fn icon_btn(
     id: &'static str,
     glyph: &'static str,
     active: bool,
+    radius_px: f32,
     chrome: &srx_icons::theme::ChromeTokens,
     handler: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
@@ -401,7 +409,7 @@ fn icon_btn(
         .justify_center()
         .w(px(28.0))
         .h(px(28.0))
-        .rounded_md()
+        .rounded(px(radius_px))
         .bg(if active {
             rgba8(chrome.bg_selection)
         } else {
@@ -433,6 +441,7 @@ pub fn render_status_bar(
     let chrome = spec.chrome();
     let border = chrome_border(theme_id, chrome);
     let status_intent = view.shell.active_effect_intent();
+    let status_chip_r = morph_chip_radius_px(status_intent);
     let live = view.shell.live_state();
     let mesh_badge = view.shell.mesh_banner.badge_label();
     let mesh_alert = view.shell.mesh_banner.is_alert();
@@ -525,7 +534,7 @@ pub fn render_status_bar(
                         .id("status-trust-badge")
                         .debug_selector(|| "status-trust-badge".to_owned())
                         .px_1()
-                        .rounded_sm()
+                        .rounded(px(status_chip_r))
                         .text_color(rgba8(if trust_trusted {
                             chrome.status_pass
                         } else {
@@ -548,7 +557,7 @@ pub fn render_status_bar(
                         .id("status-problems-count")
                         .debug_selector(|| "status-problems-count".to_owned())
                         .px_1()
-                        .rounded_sm()
+                        .rounded(px(status_chip_r))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_color(rgba8(if diag_err_count > 0 {
                             chrome.status_fail
@@ -614,7 +623,7 @@ pub fn render_status_bar(
                             .items_center()
                             .gap_1()
                             .px_2()
-                            .rounded_sm()
+                            .rounded(px(status_chip_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(chrome.status_warn))
@@ -638,7 +647,7 @@ pub fn render_status_bar(
                             .items_center()
                             .gap_1()
                             .px_2()
-                            .rounded_sm()
+                            .rounded(px(status_chip_r))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(chrome.fg_secondary))
                             .cursor_pointer()
@@ -659,7 +668,7 @@ pub fn render_status_bar(
                             .items_center()
                             .gap_1()
                             .px_2()
-                            .rounded_sm()
+                            .rounded(px(status_chip_r))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(if mesh_alert {
                                 chrome.status_warn
@@ -692,7 +701,7 @@ pub fn render_status_bar(
                             .items_center()
                             .gap_1()
                             .px_2()
-                            .rounded_sm()
+                            .rounded(px(status_chip_r))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(if id_airgap {
                                 chrome.status_warn
@@ -725,7 +734,7 @@ pub fn render_status_bar(
                             .items_center()
                             .gap_1()
                             .px_2()
-                            .rounded_sm()
+                            .rounded(px(status_chip_r))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(if alert {
                                 chrome.status_warn
@@ -745,7 +754,7 @@ pub fn render_status_bar(
                     div()
                         .id("status-profile-badge")
                         .px_1()
-                        .rounded_sm()
+                        .rounded(px(status_chip_r))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -768,7 +777,7 @@ pub fn render_status_bar(
                         .flex_row()
                         .items_center()
                         .px_2()
-                        .rounded(px(morph_chip_radius_px(status_intent)))
+                        .rounded(px(status_chip_r))
                         .when(
                             matches!(status_intent.profile, srx_proto::FidelityProfile::Full),
                             |el| {
@@ -809,7 +818,7 @@ pub fn render_status_bar(
                     div()
                         .id("status-zed-agent")
                         .px_1()
-                        .rounded_sm()
+                        .rounded(px(status_chip_r))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_color(rgba8(chrome.fg_secondary))
                         .when(!view.shell.is_kiosk_tv(), |el| {
@@ -825,7 +834,7 @@ pub fn render_status_bar(
                     div()
                         .id("status-zed-delta")
                         .px_1()
-                        .rounded_sm()
+                        .rounded(px(status_chip_r))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_color(rgba8(chrome.accent_primary))
                         .cursor_pointer()

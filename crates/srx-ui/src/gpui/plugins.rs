@@ -1,11 +1,11 @@
 //! Live `srxd` plugin catalog and fail-closed validated `UiSlotTree` renderer (`FF-169`, `INV-11b`).
 
 use crate::gpui::assets::icon;
-use crate::gpui::tokens::{chrome_border, rgba8};
+use crate::gpui::tokens::{chrome_border, morph_card_radius_px, morph_chip_radius_px, rgba8};
 use crate::gpui_app::SharbhDesktopView;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder,
+    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use srx_proto::{PluginLifecycleState, UiSlotNode, UiSlotTree};
 
@@ -30,6 +30,9 @@ pub fn render_live_daemon_plugins_section(
     let spec = view.shell.active_theme();
     let chrome = spec.chrome();
     let border = chrome_border(theme_id, chrome);
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let chip_r = morph_chip_radius_px(intent);
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
     let valid_slots = validated_plugin_slots(&live.plugin_slots);
@@ -70,7 +73,7 @@ pub fn render_live_daemon_plugins_section(
                             div()
                                 .px_1()
                                 .py(gpui::px(1.0))
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .bg(rgba8(chrome.bg_elevated))
                                 .border_1()
                                 .border_color(rgba8(chrome.status_warn))
@@ -86,7 +89,7 @@ pub fn render_live_daemon_plugins_section(
                     .id("insp-plugins-refresh")
                     .px_2()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(chip_r))
                     .bg(rgba8(chrome.bg_elevated))
                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                     .text_xs()
@@ -104,7 +107,7 @@ pub fn render_live_daemon_plugins_section(
         col = col.child(
             div()
                 .p_2()
-                .rounded_sm()
+                .rounded(px(card_r))
                 .bg(rgba8(chrome.bg_elevated))
                 .border_1()
                 .border_color(rgba8(border))
@@ -138,7 +141,7 @@ pub fn render_live_daemon_plugins_section(
                 .flex_col()
                 .gap_1()
                 .p_2()
-                .rounded_sm()
+                .rounded(px(card_r))
                 .bg(rgba8(chrome.bg_elevated))
                 .border_1()
                 .border_color(rgba8(border))
@@ -159,7 +162,7 @@ pub fn render_live_daemon_plugins_section(
                         .child(
                             div()
                                 .px_1()
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .border_1()
                                 .border_color(rgba8(state_col))
                                 .text_color(rgba8(state_col))
@@ -189,7 +192,7 @@ pub fn render_live_daemon_plugins_section(
                                     .id(SharedString::from(format!("plug-dis-{idx}")))
                                     .px_2()
                                     .py(gpui::px(2.0))
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .bg(rgba8(chrome.bg_recessed))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -224,7 +227,7 @@ pub fn render_live_daemon_plugins_section(
                                     .id(SharedString::from(format!("plug-rev-{idx}")))
                                     .px_2()
                                     .py(gpui::px(2.0))
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .bg(rgba8(chrome.bg_recessed))
                                     .border_1()
                                     .border_color(rgba8(chrome.status_fail))
@@ -273,7 +276,7 @@ pub fn render_live_daemon_plugins_section(
                                 .id(SharedString::from(format!("plug-app-{idx}")))
                                 .px_2()
                                 .py(gpui::px(2.0))
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .bg(rgba8(chrome.bg_recessed))
                                 .border_1()
                                 .border_color(rgba8(chrome.accent_primary))
@@ -341,7 +344,7 @@ pub fn render_live_daemon_plugins_section(
                                 .id(SharedString::from(format!("plug-en-{idx}")))
                                 .px_2()
                                 .py(gpui::px(2.0))
-                                .rounded_sm()
+                                .rounded(px(chip_r))
                                 .bg(rgba8(chrome.bg_recessed))
                                 .border_1()
                                 .border_color(rgba8(chrome.status_pass))
@@ -381,7 +384,7 @@ pub fn render_live_daemon_plugins_section(
                                     .id(SharedString::from(format!("plug-rev-{idx}")))
                                     .px_2()
                                     .py(gpui::px(2.0))
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .bg(rgba8(chrome.bg_recessed))
                                     .border_1()
                                     .border_color(rgba8(chrome.status_fail))
@@ -416,7 +419,7 @@ pub fn render_live_daemon_plugins_section(
                                     .id(SharedString::from(format!("plug-rm-{idx}")))
                                     .px_2()
                                     .py(gpui::px(2.0))
-                                    .rounded_sm()
+                                    .rounded(px(chip_r))
                                     .bg(rgba8(chrome.bg_recessed))
                                     .border_1()
                                     .border_color(rgba8(border))
@@ -456,7 +459,7 @@ pub fn render_live_daemon_plugins_section(
                             .id(SharedString::from(format!("plug-rm-{idx}")))
                             .px_2()
                             .py(gpui::px(2.0))
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_recessed))
                             .border_1()
                             .border_color(rgba8(border))
@@ -530,7 +533,7 @@ pub fn render_live_daemon_plugins_section(
                 .flex_col()
                 .gap_1()
                 .p_2()
-                .rounded_sm()
+                .rounded(px(card_r))
                 .bg(rgba8(chrome.bg_elevated))
                 .border_1()
                 .border_color(rgba8(border))
@@ -569,6 +572,7 @@ pub fn render_live_daemon_plugins_section(
                     kiosk,
                     chrome,
                     border,
+                    chip_r,
                     cx,
                 ));
             }
@@ -588,6 +592,7 @@ fn render_slot_node(
     kiosk: bool,
     chrome: &srx_icons::theme::ChromeTokens,
     border: srx_icons::theme::Rgba8,
+    chip_r: f32,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> gpui::AnyElement {
     match node {
@@ -699,7 +704,7 @@ fn render_slot_node(
                 .child(
                     div()
                         .px_1()
-                        .rounded_sm()
+                        .rounded(px(chip_r))
                         .border_1()
                         .border_color(rgba8(sev_col))
                         .text_color(rgba8(sev_col))
@@ -726,7 +731,7 @@ fn render_slot_node(
                 div()
                     .px_2()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(chip_r))
                     .bg(rgba8(chrome.bg_recessed))
                     .border_1()
                     .border_color(rgba8(border))
@@ -742,7 +747,7 @@ fn render_slot_node(
                     )))
                     .px_2()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(chip_r))
                     .bg(rgba8(chrome.bg_recessed))
                     .border_1()
                     .border_color(rgba8(accent))
