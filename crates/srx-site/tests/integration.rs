@@ -4700,6 +4700,7 @@ fn website_emits_zed_migration_hub_and_design_guide_zero_js() {
         "zed/index.html",
         "migrate/zed/index.html",
         "docs/guides/zed/index.html",
+        "config/index.html",
     ] {
         let html =
             fs::read_to_string(out.join(rel)).unwrap_or_else(|e| panic!("read {rel} failed: {e}"));
@@ -4711,6 +4712,56 @@ fn website_emits_zed_migration_hub_and_design_guide_zero_js() {
             !html.to_ascii_lowercase().contains("style=\""),
             "{rel} must contain zero inline styles"
         );
+        if rel != "docs/guides/zed/index.html" {
+            assert!(
+                html.contains("schema/zed-settings.json"),
+                "{rel} must link schema/zed-settings.json"
+            );
+            assert!(
+                html.contains("schema/delta-rpc.json"),
+                "{rel} must link schema/delta-rpc.json"
+            );
+        }
+    }
+    for schema_rel in ["schema/zed-settings.json", "schema/delta-rpc.json"] {
+        let raw = fs::read_to_string(out.join(schema_rel))
+            .unwrap_or_else(|e| panic!("read {schema_rel} failed: {e}"));
+        assert!(
+            raw.contains("\"$schema\": \"https://json-schema.org/draft/2020-12/schema\""),
+            "{schema_rel} must declare JSON Schema Draft 2020-12"
+        );
+        assert_eq!(
+            raw.matches('{').count(),
+            raw.matches('}').count(),
+            "unbalanced braces in {schema_rel}"
+        );
+        assert_eq!(
+            raw.matches('[').count(),
+            raw.matches(']').count(),
+            "unbalanced brackets in {schema_rel}"
+        );
+        if schema_rel == "schema/zed-settings.json" {
+            for key in [
+                "relative_line_numbers",
+                "workspace_trust_required",
+                "strip_unsafe_keys",
+            ] {
+                assert!(
+                    raw.contains(&format!("\"{key}\"")),
+                    "{schema_rel} missing property {key}"
+                );
+            }
+        }
+        if schema_rel == "schema/delta-rpc.json" {
+            assert!(
+                raw.contains("0x00B8") && raw.contains("0x00BF"),
+                "delta-rpc.json must include 0x00B8..0x00BF opcodes"
+            );
+            assert!(
+                raw.contains("delta_state.json") && raw.contains("delta.dev"),
+                "delta-rpc.json must document persistence and refused cloud hosts"
+            );
+        }
     }
     let llms = fs::read_to_string(out.join("llms.txt"))
         .unwrap_or_else(|e| panic!("read llms.txt failed: {e}"));

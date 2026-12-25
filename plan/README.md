@@ -13,7 +13,7 @@ Run `cargo xtask backlog sync` after editing files under `plan/epics/` or `plan/
 ## Summary
 
 <!-- srx:plan:start:summary -->
-* **Epics:** 20 | **Tasks:** 58 (`58` done, `0` in progress, `0` in review, `0` blocked, `0` todo, `0` backlog, `0` cancelled)
+* **Epics:** 20 | **Tasks:** 59 (`59` done, `0` in progress, `0` in review, `0` blocked, `0` todo, `0` backlog, `0` cancelled)
 * **Next Ready Feature:** none
 <!-- srx:plan:end:summary -->
 
@@ -29,7 +29,7 @@ Run `cargo xtask backlog sync` after editing files under `plan/epics/` or `plan/
 | [`e-cp0e-mobile`](./epics/e-cp0e-mobile.md) | `done` | `p1` | `v0.1.0-rc.1` | `1/1` | Mobile Companion and Self-Hosted Relay |
 | [`e-cp0f-verify`](./epics/e-cp0f-verify.md) | `done` | `p1` | `v0.1.0` | `1/1` | Verification, Oracle, and Semantic Index GA |
 | [`e-cp0g-rscode-parity`](./epics/e-cp0g-rscode-parity.md) | `done` | `p0` | `v0.1.0` | `6/6` | RSCode Complete Pure-Rust IDE Parity for v0.1.0 |
-| [`e-cp0h-zed-parity`](./epics/e-cp0h-zed-parity.md) | `done` | `p0` | `v0.1.0` | `8/8` | Complete Zed Editor Parity in v0.1.0 |
+| [`e-cp0h-zed-parity`](./epics/e-cp0h-zed-parity.md) | `done` | `p0` | `v0.1.0` | `9/9` | Complete Zed Editor Parity in v0.1.0 |
 | [`e-cp0j-t3code-parity`](./epics/e-cp0j-t3code-parity.md) | `done` | `p0` | `v0.1.0` | `2/2` | T3 Code Control-Plane and Multi-Surface Parity for v0.1.0 |
 | [`e-def-gates`](./epics/e-def-gates.md) | `done` | `p1` | `v0.1.0` | `2/2` | Close Deferred Enforcement Register (DEF-004 and DEF-005) |
 | [`e-v01-antigravity`](./epics/e-v01-antigravity.md) | `done` | `p0` | `v0.1.0` | `1/1` | Antigravity ADE, IDE, and CLI Parity for v0.1.0 |
@@ -164,6 +164,7 @@ Note: Mermaid DAG truncated to stay within 40 nodes and 32 KiB.
 | [`t-zed-wave6-delta`](./tasks/t-zed-wave6-delta.md) | `done` | `p0` | `e-cp0h-zed-parity` | `v0.1.0` | t-zed-wave5-configs | Implement clean-room Zed Delta provenance, web view, and website hub |
 | [`t-zed-wave7-live-parity`](./tasks/t-zed-wave7-live-parity.md) | `done` | `p0` | `e-cp0h-zed-parity` | `v0.1.0` | t-zed-wave6-delta | Live Zed Delta RPCs, GPUI, TUI, Web, Mobile, and design/zed.md |
 | [`t-zed-wave8-e2e-mobile-parity`](./tasks/t-zed-wave8-e2e-mobile-parity.md) | `done` | `p0` | `e-cp0h-zed-parity` | `v0.1.0` | t-zed-wave7-live-parity | Zed Delta Persistence, Live CLI/TUI/GPUI/Web RPCs, and Apple/Android Parity |
+| [`t-zed-wave9-ux-schemas-polish`](./tasks/t-zed-wave9-ux-schemas-polish.md) | `done` | `p0` | `e-cp0h-zed-parity` | `v0.1.0` | t-zed-wave8-e2e-mobile-parity | GPUI Delta Inspector Controls, Zero-JS Web Filters, and Zed/Delta JSON Schemas |
 | [`t-crate-srx-bots`](./tasks/t-crate-srx-bots.md) | `done` | `p1` | `e-v02-bots-dream` | `v0.2.0` | t-v02-schema-v2-loop | Implement srx-bots runtime, SOUL/MEMORY upkeep, HMAC webhooks, and bridges |
 | [`t-crate-srx-design`](./tasks/t-crate-srx-design.md) | `done` | `p1` | `e-v02-browser-design` | `v0.2.0` | t-crate-srx-webview | Implement srx-design overlays, workspace source-map inspect, and DOM scrubbing |
 | [`t-crate-srx-dream`](./tasks/t-crate-srx-dream.md) | `done` | `p1` | `e-v02-bots-dream` | `v0.2.0` | t-crate-srx-verify-index, t-v02-schema-v2-loop | Implement srx-dream offline self-refine worker with Bucket D admission gates |

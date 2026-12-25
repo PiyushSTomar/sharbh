@@ -3355,12 +3355,14 @@ fn build_website(
 <h2>Native IDE CLI Commands</h2>\n\
 <p class=\"prose\">Inspect and manage <a href=\"{}\">Native IDE &amp; RSCode Parity</a> settings with <code>srx ide status</code>, <code>srx ide import-vscode</code>, <code>srx ide tasks list|plan</code>, <code>srx ide settings</code>, <code>srx ide keybindings</code>, <code>srx ide profiles</code>, <code>srx ide trust</code>, and <code>srx ide i18n</code>.</p>\n\
 <h2>Static JSON Schemas</h2>\n\
-<p class=\"prose\"><a href=\"{}\"><code>/schema/sharbh.json</code></a> &middot; <a href=\"{}\"><code>/schema/cli.json</code></a> &middot; <a href=\"{}\"><code>/schema/ide.json</code></a> &middot; <a href=\"{}\"><code>/schema/t3code.json</code></a> &middot; <a href=\"{}\"><code>/schema/antigravity-settings.json</code></a> &middot; <a href=\"{}\"><code>/schema/customizations.json</code></a> &middot; <a href=\"{}\"><code>/schema/hooks.json</code></a></p>\n",
+<p class=\"prose\"><a href=\"{}\"><code>/schema/sharbh.json</code></a> &middot; <a href=\"{}\"><code>/schema/cli.json</code></a> &middot; <a href=\"{}\"><code>/schema/ide.json</code></a> &middot; <a href=\"{}\"><code>/schema/t3code.json</code></a> &middot; <a href=\"{}\"><code>/schema/zed-settings.json</code></a> &middot; <a href=\"{}\"><code>/schema/delta-rpc.json</code></a> &middot; <a href=\"{}\"><code>/schema/antigravity-settings.json</code></a> &middot; <a href=\"{}\"><code>/schema/customizations.json</code></a> &middot; <a href=\"{}\"><code>/schema/hooks.json</code></a></p>\n",
         resolver.href("/ide/"),
         resolver.href("/schema/sharbh.json"),
         resolver.href("/schema/cli.json"),
         resolver.href("/schema/ide.json"),
         resolver.href("/schema/t3code.json"),
+        resolver.href("/schema/zed-settings.json"),
+        resolver.href("/schema/delta-rpc.json"),
         resolver.href("/schema/antigravity-settings.json"),
         resolver.href("/schema/customizations.json"),
         resolver.href("/schema/hooks.json"),
@@ -3694,6 +3696,14 @@ fn build_website(
     static_files.insert(
         "schema/hooks.json".to_owned(),
         "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Sharbh Lifecycle Hooks Configuration\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"hooks\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"PreToolUse\": { \"type\": \"array\" },\n        \"PostToolUse\": { \"type\": \"array\" },\n        \"SessionStart\": { \"type\": \"array\" },\n        \"SessionEnd\": { \"type\": \"array\" },\n        \"Stop\": { \"type\": \"array\" },\n        \"UserPromptSubmit\": { \"type\": \"array\" },\n        \"PreCompact\": { \"type\": \"array\" }\n      }\n    }\n  }\n}\n".to_owned(),
+    );
+    static_files.insert(
+        "schema/zed-settings.json".to_owned(),
+        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Sharbh Zed Compatibility Settings\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"theme\": { \"type\": \"string\" },\n    \"buffer_font_family\": { \"type\": \"string\" },\n    \"buffer_font_size\": { \"type\": \"number\", \"minimum\": 6, \"maximum\": 72 },\n    \"relative_line_numbers\": { \"enum\": [\"disabled\", \"enabled\", \"wrapped\"], \"default\": \"disabled\" },\n    \"tab_size\": { \"type\": \"integer\", \"minimum\": 1, \"maximum\": 16, \"default\": 4 },\n    \"soft_wrap\": { \"enum\": [\"none\", \"editor_width\", \"prefer_line\", \"bounded\"], \"default\": \"none\" },\n    \"vim_mode\": { \"type\": \"boolean\", \"default\": false },\n    \"edit_predictions_enabled\": { \"type\": \"boolean\", \"default\": true },\n    \"inline_blame_enabled\": { \"type\": \"boolean\", \"default\": true },\n    \"workspace_trust_required\": { \"type\": \"boolean\", \"default\": true },\n    \"strip_unsafe_keys\": { \"type\": \"boolean\", \"default\": true }\n  }\n}\n".to_owned(),
+    );
+    static_files.insert(
+        "schema/delta-rpc.json".to_owned(),
+        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Sharbh Delta Provenance RPC Contract (0x00B8..0x00BF)\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"opcodes\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"CMD_DELTA_SNAPSHOT\": { \"const\": \"0x00B8\" },\n        \"CMD_DELTA_RECORD_OP\": { \"const\": \"0x00B9\" },\n        \"CMD_DELTA_WORKTREE_FORK\": { \"const\": \"0x00BA\" },\n        \"CMD_DELTA_WORKTREE_SWITCH\": { \"const\": \"0x00BB\" },\n        \"CMD_DELTA_REWIND\": { \"const\": \"0x00BC\" },\n        \"CMD_DELTA_BLAME\": { \"const\": \"0x00BD\" },\n        \"CMD_DELTA_COMMENT\": { \"const\": \"0x00BE\" },\n        \"CMD_DELTA_SHARE\": { \"const\": \"0x00BF\" }\n      }\n    },\n    \"persistence\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"file\": { \"const\": \"delta_state.json\" },\n        \"mode\": { \"const\": \"0600\" },\n        \"open_flags\": { \"const\": \"O_NOFOLLOW | O_NONBLOCK\" },\n        \"prompt_storage\": { \"const\": \"keyed BLAKE3 HMAC key only; zero raw prompts on disk\" }\n      }\n    },\n    \"share_uri_scheme\": { \"const\": \"srx://thread/<id>?relay=<url>\" },\n    \"refused_cloud_hosts\": {\n      \"const\": [\"delta.dev\", \"zed.dev\", \"zed.industries\"]\n    }\n  }\n}\n".to_owned(),
     );
 
     let tools_body = render_tool_explorer(
@@ -4200,22 +4210,24 @@ fn build_website(
 <p class=\"lead\">Keep your modal workflows, <code>.zed/</code> configs, and sub-commit agent provenance while moving to pure Rust under <code>Apache-2.0</code> with zero proprietary cloud lock-in.</p>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Area</th><th>Zed &amp; Zed Delta</th><th>Sharbh Pure Rust (Checkpoint 0H)</th></tr></thead><tbody>\
 <tr><td>Configs &amp; Styles</td><td><code>settings.json</code>, <code>keymap.json</code>, <code>debug.json</code>, <code>snippets.json</code></td><td>Passive JSONC importers with tighten-only merge and unsafe-key stripping</td></tr>\
-<tr><td>Provenance</td><td>Closed <code>DeltaDB</code> + <code>AGPL-3.0</code> <code>delta-claude</code></td><td>Clean-room <code>DeltaLog</code> + <code>srxd</code> RPCs (<code>0x00B8..=0x00BF</code>) + keyed BLAKE3 prompt digests</td></tr>\
+<tr><td>Provenance</td><td>Closed <code>DeltaDB</code> + <code>AGPL-3.0</code> <code>delta-claude</code></td><td>Clean-room <code>DeltaLog</code> + <code>srxd</code> RPCs (<code>0x00B8..=0x00BF</code>) + atomic <code>delta_state.json</code> (<code>0600</code>, <code>O_NOFOLLOW</code>) + keyed BLAKE3 prompt digests</td></tr>\
 <tr><td>Collaboration</td><td><code>delta.dev</code> / <code>zed.dev</code> cloud links</td><td>Self-hosted <code>srx://thread/&lt;id&gt;?relay=&lt;url&gt;</code> (proprietary clouds refused)</td></tr>\
-<tr><td>CLI DX</td><td><code>zed [path:line:col]</code>, <code>--diff</code>, <code>--wait</code></td><td><code>srx [path:line:col]</code>, <code>srx zed import</code>, <code>srx delta audit</code>, <code>srx delta share</code></td></tr>\
-<tr><td>Surfaces</td><td>Desktop GUI, CLI</td><td>GPUI Desktop, Ratatui SSH TUI (<code>/zed</code>, <code>/delta</code>), zero-JS Web (<code>/delta</code>), Mobile, TV kiosk</td></tr>\
+<tr><td>CLI DX</td><td><code>zed [path:line:col]</code>, <code>--diff</code>, <code>--wait</code></td><td><code>srx [path:line:col]</code>, <code>srx zed import</code>, <code>srx delta {{status,log,blame,fork,switch,rewind,comment,audit,share}}</code></td></tr>\
+<tr><td>Surfaces</td><td>Desktop GUI, CLI</td><td>GPUI Desktop, Ratatui SSH TUI (<code>/zed</code>, <code>/delta</code>), zero-JS Web (<code>/delta?worktree=&amp;blame=</code>), native SwiftUI (<code>app/apple</code>) &amp; Jetpack Compose (<code>app/android</code>) Delta views, TV kiosk read-only mode</td></tr>\
 </tbody></table></div>\n\
 <h2>Quick Migration Checklist</h2>\n\
 <ol class=\"prose\">\
 <li>Import and audit configs passively: <code>srx zed import . --json</code> and <code>srx delta audit . --json</code></li>\
-<li>Inspect live provenance in TUI or Web: run <code>/delta status</code> or visit <code>/delta</code></li>\
+<li>Inspect live provenance in TUI or Web: run <code>/delta status</code> or visit <code>/delta?worktree=&amp;blame=</code></li>\
 <li>Share self-hosted threads safely: <code>srx delta share thread-1 --relay https://relay.example.org</code></li>\
 </ol>\n\
-<p><a class=\"btn\" href=\"{}\">Zed &amp; Delta Hub {}</a> <a class=\"btn\" href=\"{}\">Zed Parity Guide {}</a> <a class=\"btn\" href=\"{}\">Workflows {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
+<p><a class=\"btn\" href=\"{}\">Zed &amp; Delta Hub {}</a> <a class=\"btn\" href=\"{}\">Zed Parity Guide {}</a> <a class=\"btn\" href=\"{}\">Zed Settings Schema</a> <a class=\"btn\" href=\"{}\">Delta RPC Schema</a> <a class=\"btn\" href=\"{}\">Workflows {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
         resolver.href("/zed/"),
         icon("arrow-right"),
         resolver.href("/docs/guides/zed/"),
         icon("arrow-right"),
+        resolver.href("/schema/zed-settings.json"),
+        resolver.href("/schema/delta-rpc.json"),
         resolver.href("/workflows/"),
         icon("arrow-right"),
         resolver.href("/downloads/"),
@@ -6021,6 +6033,8 @@ fn render_zed_delta_page(resolver: &UrlResolver, p: &DocPrefix, mode: BuildMode)
     let freeze_href = html_escape(&resolver.href(&format!("{}/freeze/", p.features)));
     let migrate_zed_href = html_escape(&resolver.href("/migrate/zed/"));
     let zed_guide_href = html_escape(&resolver.href("/docs/guides/zed/"));
+    let zed_schema_href = html_escape(&resolver.href("/schema/zed-settings.json"));
+    let delta_schema_href = html_escape(&resolver.href("/schema/delta-rpc.json"));
     format!(
         "<h1>Zed &amp; Zed Delta Parity</h1>\n\
 <p class=\"prose\">Sharbh delivers clean-room <code>MIT</code>/<code>Apache-2.0</code> parity for both <strong>Zed Editor</strong> and <strong>Zed Delta</strong> (<code>DeltaDB</code>) with zero <code>GPL-3.0</code>/<code>AGPL-3.0</code> linkage and zero proprietary cloud dependency.</p>\n\
@@ -6049,7 +6063,7 @@ fn render_zed_delta_page(resolver: &UrlResolver, p: &DocPrefix, mode: BuildMode)
 <p class=\"prose\">Links use <code>srx://thread/</code> with your self-hosted relay. Proprietary <code>delta.dev</code>, <code>zed.dev</code>, and <code>zed.industries</code> endpoints are refused.</p>\n\
 </details>\n\
 <h2>References</h2>\n\
-<p><a class=\"btn\" href=\"{tools_href}\">Tool Explorer</a> <a class=\"btn\" href=\"{freeze_href}\">Feature Freeze (FF-155..FF-166, FF-204..FF-207)</a> {dossier_links} <a class=\"btn\" href=\"{migrate_zed_href}\">Migration Guide</a> <a class=\"btn\" href=\"{zed_guide_href}\">Design Guide</a> <a class=\"btn\" href=\"{matrix_href}\">Matrix</a> <a class=\"btn\" href=\"{bench_href}\">Benchmarks</a> <a class=\"btn\" href=\"{downloads_href}\">Downloads</a></p>\n"
+<p><a class=\"btn\" href=\"{tools_href}\">Tool Explorer</a> <a class=\"btn\" href=\"{freeze_href}\">Feature Freeze (FF-155..FF-166, FF-204..FF-207)</a> {dossier_links} <a class=\"btn\" href=\"{migrate_zed_href}\">Migration Guide</a> <a class=\"btn\" href=\"{zed_guide_href}\">Design Guide</a> <a class=\"btn\" href=\"{zed_schema_href}\">Zed Settings Schema</a> <a class=\"btn\" href=\"{delta_schema_href}\">Delta RPC Schema</a> <a class=\"btn\" href=\"{matrix_href}\">Matrix</a> <a class=\"btn\" href=\"{bench_href}\">Benchmarks</a> <a class=\"btn\" href=\"{downloads_href}\">Downloads</a></p>\n"
     )
 }
 
