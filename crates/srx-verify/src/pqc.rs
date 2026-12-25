@@ -62,6 +62,25 @@ const MAX_MANIFEST_VERSION_BYTES: usize = 128;
 const MAX_MANIFEST_ID_BYTES: usize = 256;
 const MAX_SLH_PARAM_SET_BYTES: usize = 64;
 
+fn is_unsafe_pqc_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
 fn validate_manifest_text(
     field: &str,
     value: &str,
@@ -78,12 +97,35 @@ fn validate_manifest_text(
             "manifest field '{field}' exceeds {max_len} bytes"
         )));
     }
-    if value.chars().any(char::is_control) {
+    if value.chars().any(is_unsafe_pqc_char) {
         return Err(SupplyChainError::SignatureInvalid(format!(
-            "manifest field '{field}' contains control characters"
+            "manifest field '{field}' contains unsafe control or invisible characters"
         )));
     }
     Ok(())
+}
+
+fn ct_bytes_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    core::hint::black_box(diff) == 0
+}
+
+fn fips205_slh_dsa_sizes(param_set: &str) -> Option<(usize, usize)> {
+    match param_set {
+        "SLH-DSA-SHA2-128s" | "SLH-DSA-SHAKE-128s" => Some((32, 7_856)),
+        "SLH-DSA-SHA2-128f" | "SLH-DSA-SHAKE-128f" => Some((32, 17_088)),
+        "SLH-DSA-SHA2-192s" | "SLH-DSA-SHAKE-192s" => Some((48, 16_224)),
+        "SLH-DSA-SHA2-192f" | "SLH-DSA-SHAKE-192f" => Some((48, 35_664)),
+        "SLH-DSA-SHA2-256s" | "SLH-DSA-SHAKE-256s" => Some((64, 29_792)),
+        "SLH-DSA-SHA2-256f" | "SLH-DSA-SHAKE-256f" => Some((64, 49_856)),
+        _ => None,
+    }
 }
 
 fn is_all_zero_bytes(bytes: &[u8]) -> bool {
@@ -195,6 +237,8 @@ pub struct HybridSignerKey {
     pub key_id: String,
     pub ed25519_vk: [u8; ED25519_VK_BYTES],
     pub mldsa65_vk: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slh_dsa_vk: Option<Vec<u8>>,
 }
 
 /// Constant-time verification evidence emitted by `ctgrind`, `Binsec`, `dudect`, and `DWT CYCCNT` (`G17.2`).
@@ -282,26 +326,24 @@ pub fn composite_mldsa65_ed25519_prehash(
 fn validate_artifact_rel_path(path: &str) -> Result<String, SupplyChainError> {
     if path.is_empty()
         || path.len() > MAX_MANIFEST_REL_PATH_BYTES
-        || path.chars().any(char::is_control)
+        || path.chars().any(is_unsafe_pqc_char)
         || path.starts_with('/')
-        || path.starts_with('\\')
+        || path.ends_with('/')
+        || path.contains('\\')
         || path.contains(':')
     {
         return Err(SupplyChainError::SignatureInvalid(format!(
             "invalid artifact path '{path}'"
         )));
     }
-    let normalized = path.replace('\\', "/");
     let mut clean_segments = Vec::new();
-    for seg in normalized.split('/') {
-        if seg == ".." {
+    for seg in path.split('/') {
+        if seg.is_empty() || seg == "." || seg == ".." {
             return Err(SupplyChainError::SignatureInvalid(format!(
-                "artifact path contains parent traversal: '{path}'"
+                "artifact path must be canonical without empty, '.', or '..' segments: '{path}'"
             )));
         }
-        if !seg.is_empty() && seg != "." {
-            clean_segments.push(seg);
-        }
+        clean_segments.push(seg);
     }
     if clean_segments.is_empty() {
         return Err(SupplyChainError::SignatureInvalid(format!(
@@ -336,7 +378,17 @@ pub fn canonical_manifest_signing_bytes(
         MAX_MANIFEST_VERSION_BYTES,
         false,
     )?;
+    if manifest.release_version.chars().any(char::is_whitespace) {
+        return Err(SupplyChainError::SignatureInvalid(
+            "manifest field 'release_version' must not contain whitespace".to_owned(),
+        ));
+    }
     validate_manifest_text("nonce", &manifest.nonce, MAX_MANIFEST_ID_BYTES, false)?;
+    if manifest.nonce.len() > 128 || !manifest.nonce.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(SupplyChainError::SignatureInvalid(
+            "manifest field 'nonce' must be 1..=128 ASCII graphic characters".to_owned(),
+        ));
+    }
     validate_manifest_text("context", &manifest.context, MAX_CTX_BYTES, true)?;
     validate_manifest_text("key_id", &manifest.key_id, MAX_MANIFEST_ID_BYTES, false)?;
 
@@ -449,6 +501,14 @@ pub fn verify_hybrid_release_manifest(
         ));
     }
 
+    if min_trust_root_version == 0 {
+        return Err(SupplyChainError::RollbackDetected { seen: 1, got: 0 });
+    }
+    if eval_now_ns < 0 {
+        return Err(SupplyChainError::ExpiredTrustRoot(format!(
+            "negative eval_now_ns={eval_now_ns}"
+        )));
+    }
     verify_trust_root(
         trust_root,
         min_trust_root_version,
@@ -465,7 +525,10 @@ pub fn verify_hybrid_release_manifest(
                 manifest.key_id
             ))
         })?;
-    if root_signer.public_key_bytes.as_slice() != signer_key.ed25519_vk.as_slice() {
+    if !ct_bytes_eq(
+        root_signer.public_key_bytes.as_slice(),
+        signer_key.ed25519_vk.as_slice(),
+    ) {
         return Err(SupplyChainError::SignatureInvalid(format!(
             "trust root Ed25519 key mismatch for '{}'",
             manifest.key_id
@@ -518,32 +581,47 @@ pub fn verify_hybrid_release_manifest(
         let verifier = slh_verifier.ok_or_else(|| {
             SupplyChainError::SignatureInvalid("SLH-DSA verifier backend unavailable".to_owned())
         })?;
-        if !slh.parameter_set.starts_with("SLH-DSA-")
-            || slh.parameter_set.len() > MAX_SLH_PARAM_SET_BYTES
-            || slh.parameter_set.chars().any(char::is_control)
+        let pinned_slh_vk = signer_key.slh_dsa_vk.as_deref().ok_or_else(|| {
+            SupplyChainError::SignatureInvalid(
+                "signer key missing pinned slh_dsa_vk for detached SLH-DSA verification".to_owned(),
+            )
+        })?;
+        if slh.parameter_set.len() > MAX_SLH_PARAM_SET_BYTES
+            || slh.parameter_set.chars().any(is_unsafe_pqc_char)
         {
             return Err(SupplyChainError::SignatureInvalid(format!(
                 "invalid SLH-DSA parameter set '{}'",
                 slh.parameter_set
             )));
         }
+        let (expected_pk_len, expected_sig_len) = fips205_slh_dsa_sizes(&slh.parameter_set)
+            .ok_or_else(|| {
+                SupplyChainError::SignatureInvalid(format!(
+                    "unrecognized FIPS 205 SLH-DSA parameter set '{}'",
+                    slh.parameter_set
+                ))
+            })?;
         let slh_vk = decode_base64_strict(&slh.vk_b64)?;
-        if slh_vk.is_empty() || is_all_zero_bytes(&slh_vk) {
+        if slh_vk.len() != expected_pk_len || is_all_zero_bytes(&slh_vk) {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "detached SLH-DSA verification key must be {expected_pk_len} non-zero bytes for {}",
+                slh.parameter_set
+            )));
+        }
+        if pinned_slh_vk.len() != expected_pk_len
+            || is_all_zero_bytes(pinned_slh_vk)
+            || !ct_bytes_eq(&slh_vk, pinned_slh_vk)
+        {
             return Err(SupplyChainError::SignatureInvalid(
-                "detached SLH-DSA verification key is empty or all zeros".to_owned(),
+                "detached SLH-DSA verification key does not match pinned signer key".to_owned(),
             ));
         }
         let slh_sig = decode_base64_strict(&slh.sig_b64)?;
-        if slh_sig.len() < SLH_DSA_MIN_SIG_BYTES {
+        if slh_sig.len() != expected_sig_len || is_all_zero_bytes(&slh_sig) {
             return Err(SupplyChainError::SignatureInvalid(format!(
-                "detached SLH-DSA signature length {} below minimum {SLH_DSA_MIN_SIG_BYTES}",
-                slh_sig.len()
+                "detached SLH-DSA signature must be {expected_sig_len} non-zero bytes for {}",
+                slh.parameter_set
             )));
-        }
-        if is_all_zero_bytes(&slh_sig) {
-            return Err(SupplyChainError::SignatureInvalid(
-                "detached SLH-DSA signature must not be all zeros".to_owned(),
-            ));
         }
         if !verifier.verify_slh_dsa(&slh_vk, &m_prime, &slh_sig) {
             return Err(SupplyChainError::SignatureInvalid(
@@ -850,9 +928,22 @@ pub fn evaluate_pqc_constant_time(
             sample.eval_utc
         )));
     }
-    if sample.target_arch.trim().is_empty() {
+    if sample.recorded_ns < 0 {
         return Err(VerifyError::InvalidInput(
-            "G17.2 target_arch must not be empty".to_owned(),
+            "G17.4 recorded_ns must not be negative".to_owned(),
+        ));
+    }
+    if sample.target_arch.trim().is_empty()
+        || sample.target_arch.len() > 128
+        || sample.target_arch.chars().any(is_unsafe_pqc_char)
+    {
+        return Err(VerifyError::InvalidInput(
+            "G17.2 target_arch must be 1..=128 safe characters".to_owned(),
+        ));
+    }
+    if sample.recorded_ns < 0 {
+        return Err(VerifyError::InvalidInput(
+            "G17.2 recorded_ns must not be negative".to_owned(),
         ));
     }
 
@@ -994,6 +1085,11 @@ pub fn evaluate_rp2350_pqc_budget(
             "invalid RFC 3339 UTC timestamp: {}",
             sample.eval_utc
         )));
+    }
+    if sample.recorded_ns < 0 {
+        return Err(VerifyError::InvalidInput(
+            "G17.4 recorded_ns must not be negative".to_owned(),
+        ));
     }
 
     let isa_label = match sample.isa {

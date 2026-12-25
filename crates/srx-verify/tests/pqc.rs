@@ -83,6 +83,7 @@ fn fixture(
         key_id: "rel-k1".to_owned(),
         ed25519_vk: ed_vk,
         mldsa65_vk: vec![0x77u8; MLDSA65_VK_BYTES],
+        slh_dsa_vk: None,
     };
     (manifest, key, trust_root, sk)
 }
@@ -264,10 +265,79 @@ fn g17_5_anti_downgrade_rejects_v1_wrong_oid_label_and_stripped_mldsa() {
 
 #[test]
 fn detached_slh_dsa_slot_enforced_when_required_or_present() {
-    let (mut manifest, key, root, _) = fixture("nonce-slh-1");
+    let (mut manifest, mut key, root, _) = fixture("nonce-slh-1");
     let mut replay = NonceReplayStore::new(16);
 
     // Required but missing.
+    assert!(matches!(
+        verify_hybrid_release_manifest(
+            &manifest,
+            &key,
+            "0.0.1",
+            500,
+            &root,
+            2,
+            true,
+            &StubMlDsa(true),
+            Some(&StubSlhDsa(true)),
+            &mut replay,
+        ),
+        Err(SupplyChainError::SignatureInvalid(_))
+    ));
+
+    // Unpinned signer key (slh_dsa_vk: None) must reject detached SLH-DSA even if verifier returns true.
+    manifest.slh_dsa = Some(DetachedSlhDsaSig {
+        parameter_set: "SLH-DSA-SHA2-128s".to_owned(),
+        vk_b64: encode_base64(&[0x11u8; 32]),
+        sig_b64: encode_base64(&vec![0x22u8; SLH_DSA_MIN_SIG_BYTES]),
+    });
+    assert!(matches!(
+        verify_hybrid_release_manifest(
+            &manifest,
+            &key,
+            "0.0.1",
+            500,
+            &root,
+            2,
+            true,
+            &StubMlDsa(true),
+            Some(&StubSlhDsa(true)),
+            &mut replay,
+        ),
+        Err(SupplyChainError::SignatureInvalid(_))
+    ));
+
+    // Pin SLH-DSA key on signer key.
+    key.slh_dsa_vk = Some(vec![0x11u8; 32]);
+
+    // Unrecognized parameter set fails closed.
+    manifest.slh_dsa = Some(DetachedSlhDsaSig {
+        parameter_set: "SLH-DSA-FAKE-128s".to_owned(),
+        vk_b64: encode_base64(&[0x11u8; 32]),
+        sig_b64: encode_base64(&vec![0x22u8; SLH_DSA_MIN_SIG_BYTES]),
+    });
+    assert!(matches!(
+        verify_hybrid_release_manifest(
+            &manifest,
+            &key,
+            "0.0.1",
+            500,
+            &root,
+            2,
+            true,
+            &StubMlDsa(true),
+            Some(&StubSlhDsa(true)),
+            &mut replay,
+        ),
+        Err(SupplyChainError::SignatureInvalid(_))
+    ));
+
+    // Substituted verification key fails closed even if verifier returns true.
+    manifest.slh_dsa = Some(DetachedSlhDsaSig {
+        parameter_set: "SLH-DSA-SHA2-128s".to_owned(),
+        vk_b64: encode_base64(&[0x99u8; 32]),
+        sig_b64: encode_base64(&vec![0x22u8; SLH_DSA_MIN_SIG_BYTES]),
+    });
     assert!(matches!(
         verify_hybrid_release_manifest(
             &manifest,
@@ -1025,6 +1095,10 @@ fn live_archive_hybrid_release_manifest_end_to_end() -> Result<(), String> {
     manifest.min_envelope_version = 2;
     manifest.nonce = "nonce-live-pqc-3".to_owned();
     let _ = sign_hybrid_manifest_live(&mut manifest, &ed_sk, &mldsa_sk, &rand32)?;
+    key.slh_dsa_vk = Some(vec![
+        0xA5u8;
+        srx_sandbox_sys::pqc::PQC_SLHDSA_SHAKE_192S_PK_BYTES
+    ]);
     manifest.slh_dsa = Some(DetachedSlhDsaSig {
         parameter_set: "SLH-DSA-SHAKE-192s".to_owned(),
         vk_b64: encode_base64(&[0xA5u8; srx_sandbox_sys::pqc::PQC_SLHDSA_SHAKE_192S_PK_BYTES]),
@@ -1398,4 +1472,176 @@ fn sqlite_nonce_replay_store_persists_across_reopen_and_rejects_poisoning() -> R
 
     let _ = std::fs::remove_dir_all(&tmp);
     Ok(())
+}
+
+#[test]
+fn pqc_hardening_rejects_unpinned_slh_bidi_noncanonical_paths_and_rollback() {
+    use srx_verify::verify_trust_root;
+
+    let (base, key, root, _) = fixture("nonce-harden-all");
+    let mut replay = NonceReplayStore::new(16);
+
+    // TrustRoot version 0 and negative timestamps rejected.
+    let mut root_v0 = root.clone();
+    root_v0.version = 0;
+    assert!(matches!(
+        verify_trust_root(&root_v0, 0, 500, &["rel-k1".to_owned()]),
+        Err(SupplyChainError::RollbackDetected { seen: 1, got: 0 })
+    ));
+    assert!(matches!(
+        verify_trust_root(&root, 1, -1, &["rel-k1".to_owned()]),
+        Err(SupplyChainError::ExpiredTrustRoot(_))
+    ));
+    let mut root_neg = root.clone();
+    root_neg.not_before_ns = -10;
+    assert!(matches!(
+        verify_trust_root(&root_neg, 1, 500, &["rel-k1".to_owned()]),
+        Err(SupplyChainError::ExpiredTrustRoot(_))
+    ));
+
+    // verify_hybrid_release_manifest rejects min_trust_root_version == 0 and negative eval_now_ns.
+    assert!(matches!(
+        verify_hybrid_release_manifest(
+            &base,
+            &key,
+            "0.0.1",
+            500,
+            &root,
+            0,
+            false,
+            &StubMlDsa(true),
+            None,
+            &mut replay,
+        ),
+        Err(SupplyChainError::RollbackDetected { seen: 1, got: 0 })
+    ));
+    assert!(matches!(
+        verify_hybrid_release_manifest(
+            &base,
+            &key,
+            "0.0.1",
+            -1,
+            &root,
+            2,
+            false,
+            &StubMlDsa(true),
+            None,
+            &mut replay,
+        ),
+        Err(SupplyChainError::ExpiredTrustRoot(_))
+    ));
+
+    // Non-canonical artifact paths rejected.
+    for bad_path in ["a//b", "./bin/srx", "bin\\srx", "bin/srx/"] {
+        let mut m = base.clone();
+        m.artifacts[0].rel_path = bad_path.to_owned();
+        assert!(
+            matches!(
+                canonical_manifest_signing_bytes(&m),
+                Err(SupplyChainError::SignatureInvalid(_))
+            ),
+            "expected rejection for path '{bad_path}'"
+        );
+    }
+
+    // BiDi / Trojan-Source invisible Unicode rejected across manifest fields.
+    let mut bad_ver = base.clone();
+    bad_ver.release_version = "0.0.\u{202E}1".to_owned();
+    assert!(canonical_manifest_signing_bytes(&bad_ver).is_err());
+
+    let mut bad_key_id = base.clone();
+    bad_key_id.key_id = "rel\u{200B}k1".to_owned();
+    assert!(canonical_manifest_signing_bytes(&bad_key_id).is_err());
+
+    let mut bad_rel = base.clone();
+    bad_rel.artifacts[0].rel_path = "bin/sr\u{202E}x".to_owned();
+    assert!(canonical_manifest_signing_bytes(&bad_rel).is_err());
+
+    // Whitespace in release_version and nonce rejected.
+    let mut ws_ver = base.clone();
+    ws_ver.release_version = "0.0.1 beta".to_owned();
+    assert!(canonical_manifest_signing_bytes(&ws_ver).is_err());
+
+    let mut ws_nonce = base.clone();
+    ws_nonce.nonce = "nonce with space".to_owned();
+    assert!(canonical_manifest_signing_bytes(&ws_nonce).is_err());
+
+    // Negative recorded_ns and BiDi target_arch rejected in G17.2 / G17.4 evaluators.
+    let ct_neg = PqcConstantTimeSample {
+        change_id: ChangeId([1u8; 16]),
+        tree_oid: sample_oid(1),
+        tree_sha384: Sha384Digest([3u8; 48]),
+        eval_utc: "2026-12-21T08:05:00Z".to_owned(),
+        duration_ms: 100,
+        target_arch: "aarch64".to_owned(),
+        ctgrind_secret_branches: 0,
+        binsec_secret_branches: 0,
+        dudect_traces: 1_000_000,
+        dudect_abs_t_milli: 1_000,
+        dwt_cyccnt_parity_ok: true,
+        recorded_ns: -1,
+    };
+    assert!(evaluate_pqc_constant_time(&ct_neg).is_err());
+    let mut ct_bidi = ct_neg;
+    ct_bidi.recorded_ns = 1;
+    ct_bidi.target_arch = "arm\u{202E}64".to_owned();
+    assert!(evaluate_pqc_constant_time(&ct_bidi).is_err());
+
+    let rp_neg = Rp2350BudgetSample {
+        change_id: ChangeId([2u8; 16]),
+        tree_oid: sample_oid(2),
+        tree_sha384: Sha384Digest([4u8; 48]),
+        eval_utc: "2026-12-21T08:06:00Z".to_owned(),
+        duration_ms: 90,
+        isa: Rp2350Isa::CortexM33Thumb2,
+        role: Rp2350PqcRole::FullSigner,
+        crypto_arena_sram_bytes: 16 * 1024,
+        flash_bytes: 32 * 1024,
+        slh_dsa_sign_symbol_count: 0,
+        trng_fault_fail_closed: true,
+        soak_secs: 3_600,
+        isolation_locks_active: true,
+        rv32imac_ct_kernel_verified: false,
+        latency_ms: 10,
+        energy_mj: 2,
+        recorded_ns: -5,
+    };
+    assert!(evaluate_rp2350_pqc_budget(&rp_neg).is_err());
+
+    // CLI rejects --min-trust-root-version 0, --eval-now-ns -1, and BiDi --slh-ctx.
+    let bin = env!("CARGO_BIN_EXE_srx-verify");
+    let tmp = std::env::temp_dir().join(format!("srx-verify-pqc-harden-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    assert!(std::fs::create_dir_all(&tmp).is_ok());
+    let mf = tmp.join("m.json");
+    let kf = tmp.join("k.json");
+    let tf = tmp.join("t.json");
+    assert!(std::fs::write(&mf, serde_json::to_vec(&base).unwrap_or_default()).is_ok());
+    assert!(std::fs::write(&kf, serde_json::to_vec(&key).unwrap_or_default()).is_ok());
+    assert!(std::fs::write(&tf, serde_json::to_vec(&root).unwrap_or_default()).is_ok());
+
+    for extra in [
+        vec!["--min-trust-root-version", "0"],
+        vec!["--eval-now-ns", "-1"],
+        vec!["--slh-ctx", "bad\u{202E}ctx"],
+    ] {
+        let out = std::process::Command::new(bin)
+            .args(["pqc", "--manifest-json"])
+            .arg(&mf)
+            .arg("--signer-key-json")
+            .arg(&kf)
+            .arg("--trust-root-json")
+            .arg(&tf)
+            .args(["--release-version", "0.0.1"])
+            .args(&extra)
+            .output()
+            .unwrap_or_else(|e| panic!("spawn srx-verify: {e}"));
+        assert!(
+            !out.status.success(),
+            "expected CLI rejection for {:?}",
+            extra
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&tmp);
 }

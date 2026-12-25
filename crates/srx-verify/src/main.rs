@@ -1187,6 +1187,7 @@ fn run_pqc_self_test() -> Result<(), String> {
         key_id: "pqc-k1".to_owned(),
         ed25519_vk: ed_vk,
         mldsa65_vk: vec![0x24u8; MLDSA65_VK_BYTES],
+        slh_dsa_vk: None,
     };
     let mut replay = NonceReplayStore::new(16);
     verify_hybrid_release_manifest(
@@ -2194,6 +2195,25 @@ impl MlDsa65Verifier for FailClosedMlDsa65Verifier {
     }
 }
 
+fn is_unsafe_pqc_cli_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
 fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
     let mut ct_path: Option<PathBuf> = None;
     let mut rp2350_path: Option<PathBuf> = None;
@@ -2247,6 +2267,9 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
                 let parsed = raw
                     .parse::<u64>()
                     .map_err(|e| format!("invalid --min-trust-root-version '{raw}': {e}"))?;
+                if parsed == 0 {
+                    return Err("--min-trust-root-version must be >= 1".to_owned());
+                }
                 set_once(
                     &mut min_trust_root_version,
                     parsed,
@@ -2258,6 +2281,9 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
                 let parsed = raw
                     .parse::<i64>()
                     .map_err(|e| format!("invalid --eval-now-ns '{raw}': {e}"))?;
+                if parsed < 0 {
+                    return Err("--eval-now-ns must be non-negative".to_owned());
+                }
                 set_once(&mut eval_now_ns, parsed, "--eval-now-ns")?;
             }
             "--require-slh-dsa" => require_slh_dsa = true,
@@ -2313,7 +2339,19 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
             .ok_or_else(|| "--manifest-json requires --trust-root-json".to_owned())?;
         let expected_ver = release_version
             .ok_or_else(|| "--manifest-json requires --release-version".to_owned())?;
-        let slh_ctx_bytes = slh_ctx.unwrap_or_default().into_bytes();
+        if expected_ver.is_empty()
+            || expected_ver.len() > 128
+            || expected_ver
+                .chars()
+                .any(|c| c.is_whitespace() || is_unsafe_pqc_cli_char(c))
+        {
+            return Err("invalid --release-version value".to_owned());
+        }
+        let slh_ctx_str = slh_ctx.unwrap_or_default();
+        if slh_ctx_str.chars().any(is_unsafe_pqc_cli_char) {
+            return Err("--slh-ctx contains unsafe control or invisible characters".to_owned());
+        }
+        let slh_ctx_bytes = slh_ctx_str.into_bytes();
         if slh_ctx_bytes.len() > 255 {
             return Err(format!(
                 "--slh-ctx length {} exceeds 255 bytes",
@@ -2337,6 +2375,14 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
 
         #[cfg(feature = "pqc-archive")]
         let verify_res = {
+            if let Some(ref slh) = manifest.slh_dsa
+                && slh.parameter_set != "SLH-DSA-SHAKE-192s"
+            {
+                return Err(format!(
+                    "unsupported detached SLH-DSA parameter set '{}' for archive verifier (expected SLH-DSA-SHAKE-192s)",
+                    slh.parameter_set
+                ));
+            }
             use srx_verify::{ArchiveMlDsa65Verifier, ArchiveSlhDsaShake192sVerifier};
             let slh = ArchiveSlhDsaShake192sVerifier::new(slh_ctx_bytes);
             if let Some(replay_path) = replay_db_path {

@@ -315,6 +315,12 @@ pub fn verify_trust_root(
     now_ns: i64,
     active_signer_key_ids: &[String],
 ) -> Result<(), SupplyChainError> {
+    if root.version == 0 {
+        return Err(SupplyChainError::RollbackDetected {
+            seen: last_seen_version.max(1),
+            got: 0,
+        });
+    }
     if root.version < last_seen_version {
         return Err(SupplyChainError::RollbackDetected {
             seen: last_seen_version,
@@ -325,6 +331,12 @@ pub fn verify_trust_root(
         return Err(SupplyChainError::SodViolation(
             "quorum_m must be at least 1".to_owned(),
         ));
+    }
+    if root.not_before_ns < 0 || root.expires_ns < 0 || now_ns < 0 {
+        return Err(SupplyChainError::ExpiredTrustRoot(format!(
+            "negative trust root timestamp (not_before_ns={}, expires_ns={}, now_ns={now_ns})",
+            root.not_before_ns, root.expires_ns
+        )));
     }
     if root.not_before_ns > root.expires_ns {
         return Err(SupplyChainError::ExpiredTrustRoot(format!(
