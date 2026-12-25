@@ -1536,6 +1536,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: clearml
+    name: ClearML
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/clearml/README.md
+    local_checkout: null
+    upstream_repo: clearml/clearml
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: clickhouse
     name: ClickHouse
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -2192,6 +2204,18 @@ sources:
     dossier_path: dossiers/cua/README.md
     local_checkout: null
     upstream_repo: trycua/cua
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: cube
+    name: Cube
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 default with selected packages MIT (LICENSE; GitHub API returns NOASSERTION due to..."
+    dossier_path: dossiers/cube/README.md
+    local_checkout: null
+    upstream_repo: cube-js/cube
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -2913,6 +2937,18 @@ sources:
     local_checkout: null
     upstream_repo: just-every/code
     poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: evidence
+    name: Evidence
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, MIT (LICENSE)"
+    dossier_path: dossiers/evidence/README.md
+    local_checkout: null
+    upstream_repo: evidence-dev/evidence
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -4968,6 +5004,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: lightdash
+    name: Lightdash
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Disqualified
+    license: "Split open-core: MIT outside ee/; Lightdash Source Available License (packages/backend/src/ee/LICENSE; GitHub API ret..."
+    dossier_path: dossiers/lightdash/README.md
+    local_checkout: null
+    upstream_repo: lightdash/lightdash
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: lima
     name: Lima
     track: "Section 5. Cloud ADEs, Sandboxes & Local OS Isolation Primitives"
@@ -5316,6 +5364,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: lucene
+    name: Apache Lucene
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE.txt)"
+    dossier_path: dossiers/lucene/README.md
+    local_checkout: null
+    upstream_repo: null
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: macos-seatbelt
     name: macOS Seatbelt
     track: "Section 5. Cloud ADEs, Sandboxes & Local OS Isolation Primitives"
@@ -5325,6 +5385,18 @@ sources:
     local_checkout: null
     upstream_repo: apple/containerization
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: mage
+    name: Mage
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/mage/README.md
+    local_checkout: null
+    upstream_repo: mage-ai/mage-ai
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -5433,6 +5505,18 @@ sources:
     local_checkout: null
     upstream_repo: meilisearch/meilisearch
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: meltano
+    name: Meltano
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, MIT (LICENSE)"
+    dossier_path: dossiers/meltano/README.md
+    local_checkout: null
+    upstream_repo: meltano/meltano
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -9504,6 +9588,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v0.46.1
     last_polled_at: 2026-12-20
+  - slug: zenml
+    name: ZenML
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE; note CLA.md)"
+    dossier_path: dossiers/zenml/README.md
+    local_checkout: null
+    upstream_repo: zenml-io/zenml
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: zenterm
     name: ZenTerm
     track: "Section 1. Agentic Terminals, Multiplexers & Persistent Session Daemons"
@@ -52101,6 +52197,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 54da6b313648d312
+  - id: FEAT-CLEARML-001
+    kind: feature
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Experiment tracking SDK (clearml/)
+    summary: "Intercepts metrics, logs, hyperparameters, models, and artifacts from PyTorch, TensorFlow, and scikit-learn scripts automatically."
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1fe5ce70f6a086d1
+  - id: FEAT-CLEARML-002
+    kind: feature
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Plaintext credential config (~/clearml.conf)
+    summary: Stores ClearML server API credentials locally in plaintext unless replaced by env injection from srx-vault.
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 80c4d9560d05a003
+  - id: FEAT-CLEARML-003
+    kind: feature
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Automatic git-diff & env capture
+    summary: Uploads uncommitted repository diffs and selected environment metadata to the remote tracking server.
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2805723a79e4d9cc
+  - id: FEAT-CLEARML-004
+    kind: feature
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Artifact & model registry
+    summary: Logs pickled/serialized Python outputs to external S3/GCS/server stores for remote reproduction.
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9eac672ee76f8b2b
+  - id: FEAT-CLEARML-005
+    kind: feature
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Remote agent execution
+    summary: Works with companion ClearML Agent workers that clone Git commits and replay environments automatically.
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2fbe8c41c4327bbe
+  - id: FEAT-CLEARML-006
+    kind: feature
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Packaging metadata (setup.py, setup.cfg, requirements.txt)"
+    summary: Manages Python SDK distribution on PyPI (PyPI v2.4.2).
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 56d8cc1ac1ecf1ee
+  - id: FEAT-CLEARML-007
+    kind: feature
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Dev & lint tooling (dev-requirements.txt, lint-requirements.txt, .flake8)"
+    summary: Configures CI testing and style checks.
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bcc5dde90e456c10
+  - id: FEAT-CLEARML-008
+    kind: feature
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Examples & docs (examples/, docs/, _config.yml)"
+    summary: "Demonstrates pipelines, data versioning, hyperparameter optimization, and serving hooks."
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ff89a6589c1aeda3
+  - id: FEAT-CLEARML-009
+    kind: feature
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Governance & security (SECURITY.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md)"
+    summary: Documents issue reporting and disclosure process.
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4f031685dc3a8ea8
+  - id: FEAT-CLEARML-010
+    kind: feature
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Fast patch cadence (v2.4.0 -> v2.4.1 -> v2.4.2)
+    summary: Ships multiple December 2026 PyPI updates within a single week.
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ac88bbc4a94df9cb
+  - id: FEAT-CLEARML-011
+    kind: feature
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh dispatches ClearML runs via srx-exec with secret-scrubbed environments (srx-vault instead of ~/clearml.conf), disables unreviewed remote pickle artifact execution inside ..."
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bc197875184303db
+  - id: FEAT-CLEARML-012
+    kind: feature
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Offers a mature Apache-2.0 Python MLOps/LLMOps SDK (6,990 stars, v2.4.2) with low-frict..."
+    summary: "Offers a mature Apache-2.0 Python MLOps/LLMOps SDK (6,990 stars, v2.4.2) with low-friction experiment tracking and rapid PyPI updates."
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L197
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 066f100306775af4
   - id: FEAT-CLICKHOUSE-001
     kind: feature
     source_slug: clickhouse
@@ -69761,6 +70097,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 6e7b94744f15ccf9
+  - id: FEAT-CUBE-001
+    kind: feature
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Rust Cube Store engine (rust/)
+    summary: Accelerates pre-aggregations and serves distributed SQL cache queries in native Rust.
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 54677dd6a19137f0
+  - id: FEAT-CUBE-002
+    kind: feature
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: TypeScript semantic layer (packages/)
+    summary: "Exposes REST, GraphQL, and SQL APIs backed by unified metric and dimension definitions."
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2e0656f12a77b3b
+  - id: FEAT-CUBE-003
+    kind: feature
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Pinot, Dremio & JDBC SQLi (GHSA-q3h3-j3ww-q67p, 2026-12-23)"
+    summary: "High advisory disclosed SQL injection across Pinot, Dremio, and JDBC drivers via crafted requests."
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c05de2f61360e883
+  - id: FEAT-CUBE-004
+    kind: feature
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Athena SQLi (GHSA-2292-gf72-4xc6, 2026-12-23)"
+    summary: High advisory disclosed SQL injection inside the Athena driver.
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 25e861f33b49c7dd
+  - id: FEAT-CUBE-005
+    kind: feature
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Remote code execution (GHSA-q52x-4825-g48q, 2026-12-18)"
+    summary: High advisory disclosed RCE via a specially crafted request.
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7193af140e058059
+  - id: FEAT-CUBE-006
+    kind: feature
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "GraphQL cache poisoning (GHSA-xm7g-v6qf-7j45, 2026-12-18)"
+    summary: Low advisory disclosed GraphQL query conversion cache poisoning.
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f5079ef90051c824
+  - id: FEAT-CUBE-007
+    kind: feature
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "WebSocket DoS (GHSA-p6ff-53r8-cwxp, 2026-12-18)"
+    summary: Medium advisory disclosed denial of service via crafted WebSocket messages.
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d26c1deef17748e6
+  - id: FEAT-CUBE-008
+    kind: feature
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Agent & editor files (.claude/, .cursor/, CLAUDE.md)"
+    summary: Documents AI coding conventions inside the monorepo.
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 831d821975daa8c0
+  - id: FEAT-CUBE-009
+    kind: feature
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Monorepo & lint setup (lerna.json, yarn.lock, .oxlintrc.json, rollup.config.mjs)"
+    summary: Coordinates multi-package JS/TS and Rust releases.
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8b46ae76f0260b2d
+  - id: FEAT-CUBE-010
+    kind: feature
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Governance & docs (DCO.md, DEPRECATION.md, SECURITY.md, docs-mintlify/)"
+    summary: Aligns DCO contribution policy and deprecation schedules.
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 995d32a733ce917b
+  - id: FEAT-CUBE-011
+    kind: feature
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh pins v1.8.47+ (or v1.6.80 LTS+), consumes Cube semantic SQL/REST/GraphQL read-only via srx-mcp and srx-policy, keeps read-only warehouse creds inside srx-vault, and audit..."
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 151e7e88a74b5bac
+  - id: FEAT-CUBE-012
+    kind: feature
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Combines a permissive Apache-2.0 / MIT license (21,790 stars, v1.8.47), Rust-accelerate..."
+    summary: "Combines a permissive Apache-2.0 / MIT license (21,790 stars, v1.8.47), Rust-accelerated Cube Store, and REST/GraphQL/SQL semantic APIs."
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L200
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 71e16cb6707ba608
   - id: FEAT-CURSOR-001
     kind: feature
     source_slug: cursor
@@ -88841,6 +89417,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: ad72d5006abcd53e
+  - id: FEAT-EVIDENCE-001
+    kind: feature
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: BI-as-code core (core/)
+    summary: Compiles Markdown documents with embedded SQL queries into fast interactive web reports.
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fd66fff65a552a3c
+  - id: FEAT-EVIDENCE-002
+    kind: feature
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Universal SQL engine (@evidence-dev/universal-sql@3.0.1)
+    summary: Runs client-side analytical queries in browser memory over pre-built static Parquet assets.
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3ab33004d7b27b38
+  - id: FEAT-EVIDENCE-003
+    kind: feature
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Build CLI (cli/)
+    summary: "Executes source connectors at build time, materializes snapshots, and bundles static site artifacts."
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5445335d9766f96e
+  - id: FEAT-EVIDENCE-004
+    kind: feature
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Connector packages (@evidence-dev/trino@1.0.11)
+    summary: Links SQL warehouses and Trino endpoints during report generation.
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cd4873b95ccf3135
+  - id: FEAT-EVIDENCE-005
+    kind: feature
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Static bundle exposure risk
+    summary: Exporting unredacted warehouse rows into public static sites leaks private data to any browser client.
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 63ed63b8a65d5b3c
+  - id: FEAT-EVIDENCE-006
+    kind: feature
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Tailwind styling (@evidence-dev/tailwind@3.1.4)
+    summary: Provides consistent responsive chart and report layouts.
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a4f745ecbfc26908
+  - id: FEAT-EVIDENCE-007
+    kind: feature
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Workspace management (package.json, pnpm-lock.yaml, pnpm-workspace.yaml, .npmrc)"
+    summary: Pins JS/TS dependencies deterministically.
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f68eff9ecf82dc2e
+  - id: FEAT-EVIDENCE-008
+    kind: feature
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Patches directory (patches/)
+    summary: Tracks local upstream package fixes applied during pnpm installs.
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a4f3e0a98c640dd9
+  - id: FEAT-EVIDENCE-009
+    kind: feature
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Testing harness (vitest.config.ts)
+    summary: Runs unit and rendering checks across Evidence packages.
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9532a8fb045d8224
+  - id: FEAT-EVIDENCE-010
+    kind: feature
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Agent & contributor docs (AGENTS.md, CLAUDE.md, CONTRIBUTING.md, docs/)"
+    summary: Guides human and AI contributors editing reports.
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f29c22f06c8e01bb
+  - id: FEAT-EVIDENCE-011
+    kind: feature
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh runs Evidence BI-as-code builds inside srx-sandbox using read-only warehouse credentials from srx-vault, scanning generated static bundles inside srx-verify so private ta..."
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6c93e8b1889fa334
+  - id: FEAT-EVIDENCE-012
+    kind: feature
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Offers a clean MIT BI-as-code workflow (7,226 stars, 64 open issues) combining SQL, Mar..."
+    summary: "Offers a clean MIT BI-as-code workflow (7,226 stars, 64 open issues) combining SQL, Markdown, Git PR reviews, and zero always-on BI servers."
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L196
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 98512329c4223936
   - id: FEAT-EXO-001
     kind: feature
     source_slug: exo
@@ -140721,6 +141537,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a96f1fc2745acb85
+  - id: FEAT-LIGHTDASH-001
+    kind: feature
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Split open-core repository (LICENSE, packages/backend/src/ee/LICENSE)"
+    summary: "Mixes MIT community code with proprietary-gated ee/ code inside one monorepo, blocking Sharbh linkage."
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a509c8edf5008925
+  - id: FEAT-LIGHTDASH-002
+    kind: feature
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "BI monorepo (packages/, turbo.json, pnpm-workspace.yaml)"
+    summary: "Orchestrates backend API, CLI, frontend dashboards, and semantic dbt-driven models."
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 96b64ffb520ef08f
+  - id: FEAT-LIGHTDASH-003
+    kind: feature
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "CLI download traversal (GHSA-gh7h-7hm2-x9q5, 2026-12-22)"
+    summary: Medium advisory disclosed CLI download could write or delete files outside the target folder.
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b187b754c8f11cc2
+  - id: FEAT-LIGHTDASH-004
+    kind: feature
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Warehouse catalog validation (GHSA-wj85-7fg6-8q8m, 2026-12-22)"
+    summary: Medium advisory disclosed incomplete catalog-name validation while building project catalogs.
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d1fc9005375bb5ee
+  - id: FEAT-LIGHTDASH-005
+    kind: feature
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Data-app route bypass (GHSA-xw89-rpp9-8xr5, 2026-12-22)"
+    summary: Low advisory disclosed data apps reaching API routes outside the allowlist with the viewer session.
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dc66dfb31106ede5
+  - id: FEAT-LIGHTDASH-006
+    kind: feature
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Markdown raw HTML preview (GHSA-4638-557h-5mv4, 2026-12-22)"
+    summary: Medium advisory disclosed Markdown previews failing to restrict raw HTML consistently.
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 935f0dcac71a5cfd
+  - id: FEAT-LIGHTDASH-007
+    kind: feature
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Unsigned dbt Cloud webhooks (GHSA-m3qf-9qjp-gwf2, 2026-12-22)"
+    summary: Low advisory disclosed webhooks processed without signature verification when no secret was configured.
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9fcd7d61585fba12
+  - id: FEAT-LIGHTDASH-008
+    kind: feature
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: "Sandboxes & skills (sandboxes/, skills/)"
+    summary: Packages AI/agent helpers and isolated preview tooling.
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 22335688a31f30e7
+  - id: FEAT-LIGHTDASH-009
+    kind: feature
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Release-safety controls (release-safety.json, release-safety.overrides.json)"
+    summary: Tracks rollout flags and retired config checks across frequent 3.x builds.
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 05e101c5764595c3
+  - id: FEAT-LIGHTDASH-010
+    kind: feature
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Nix & container packaging (flake.nix, docker/, docker-compose.yml, dockerfile)"
+    summary: Supports reproducible dev shells and self-hosted stacks.
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1d73802894e804fc
+  - id: FEAT-LIGHTDASH-011
+    kind: feature
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Why Sharbh marks it Disqualified
+    summary: "Source-available terms inside packages/backend/src/ee/LICENSE violate Sharbh's clean-room Apache-2.0 boundary; Sharbh routes permissive BI workloads to Apache Superset (Apache-2..."
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4277a45ef71402ec
+  - id: FEAT-LIGHTDASH-012
+    kind: feature
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Connects dbt models directly to fast self-serve dashboards, CLI previews, and agentic B..."
+    summary: "Connects dbt models directly to fast self-serve dashboards, CLI previews, and agentic BI UX (6,308 stars, 3.554.0)."
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L199
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 59d325b0e6a470c2
   - id: FEAT-LIMA-001
     kind: feature
     source_slug: lima
@@ -149901,6 +150957,246 @@ items:
     approved_at: 2026-12-20
     decision_note: Approved Foundation capability reused behind a first-party Sharbh trait.
     fingerprint: 7054e60c5190be0b
+  - id: FEAT-LUCENE-001
+    kind: feature
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Inverted & HNSW vector engine (lucene/)
+    summary: "Implements immutable segment storage, BM25 full-text scoring, faceting, doc values, and HNSW nearest-neighbor vector search."
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4dd36417489721c1
+  - id: FEAT-LUCENE-002
+    kind: feature
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Memory-mapped IO & off-heap risk
+    summary: Relies heavily on MMapDirectory and JVM memory tuning for predictable read latency across large indexes.
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a305e216ea4c1f9d
+  - id: FEAT-LUCENE-003
+    kind: feature
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Query-parser DoS exposure
+    summary: "Unbounded RegExp, wildcard, or fuzzy queries can exhaust CPU and memory inside host search services."
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 54319ec06c2b21c3
+  - id: FEAT-LUCENE-004
+    kind: feature
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Deterministic build lock (versions.lock, build.gradle, settings.gradle)"
+    summary: Pins JVM build and test dependencies explicitly.
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f7115ce3d1675bed
+  - id: FEAT-LUCENE-005
+    kind: feature
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Build & developer tooling (build-tools/, dev-tools/, dev-docs/, build-options.properties)"
+    summary: "Coordinates release checks, forbidden-API rules, and nightly benchmarks."
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 93da9db6f17a2fd3
+  - id: FEAT-LUCENE-006
+    kind: feature
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Security & static scanning (.oss-scanner/, .lift.toml, SECURITY.md)"
+    summary: Integrates automated static checks alongside ASF vulnerability triage.
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 75b6bade0fafddc9
+  - id: FEAT-LUCENE-007
+    kind: feature
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: AI contribution policy (AI_POLICY.md)
+    summary: Documents expectations for AI-assisted patches submitted to the ASF repository.
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2af58f75df3565f6
+  - id: FEAT-LUCENE-008
+    kind: feature
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Attribution & licensing (LICENSE.txt, NOTICE.txt, CONTRIBUTING.md)"
+    summary: Maintains strict Apache-2.0 clean-IP provenance across modules.
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 65f6a8a5f42cf220
+  - id: FEAT-LUCENE-009
+    kind: feature
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Editor & dev containers (.devcontainer/, .vscode/, .idea/, .dir-locals.el)"
+    summary: Supports consistent JVM development environments.
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0c700926b91af0c8
+  - id: FEAT-LUCENE-010
+    kind: feature
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Lint configs (.ruff.toml, .rumdl.toml, .groovyfmt.toml, .typos.toml)"
+    summary: Enforces style rules across Python/Markdown/Groovy helper scripts.
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 47e3edc28762e7ce
+  - id: FEAT-LUCENE-011
+    kind: feature
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh never embeds JVM Lucene inside srxd (local search runs pure-Rust srx-index); it treats Lucene strictly as an external Interop library ecosystem powering Apache Solr and O...
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3af454d563e04ccf
+  - id: FEAT-LUCENE-012
+    kind: feature
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Sets the Apache-2.0 industry benchmark for BM25 inverted indexes, faceting, and HNSW ve..."
+    summary: "Sets the Apache-2.0 industry benchmark for BM25 inverted indexes, faceting, and HNSW vector search (releases/lucene/10.6.1, 3,639 stars)."
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L194
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 43afd1164dff9607
   - id: FEAT-MACOS-SEATBELT-001
     kind: feature
     source_slug: macos-seatbelt
@@ -150241,6 +151537,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 03198cc16aa18ebd
+  - id: FEAT-MAGE-001
+    kind: feature
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Notebook-style pipeline runtime (mage_ai/)
+    summary: "Chains Python, SQL, and R blocks into executable DAGs with live output inspection."
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d4a4ec382b1f0a0b
+  - id: FEAT-MAGE-002
+    kind: feature
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Data integration library (mage_integrations/, integrations/)"
+    summary: "Bundles source and destination connectors for warehouses, APIs, and databases."
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5f2f7ffec9cdffba
+  - id: FEAT-MAGE-003
+    kind: feature
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Embedded web terminal (CVE-2023-31143)
+    summary: Exposes shell access inside the browser UI; weak auth caused GHSA-c6mm-2g84-v4m7 and demands strict disablement or gating.
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a530ea89d6b6e020
+  - id: FEAT-MAGE-004
+    kind: feature
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Optional LSP server (lsp.Dockerfile)
+    summary: Powers language completion inside the web block editor via a separate container.
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fbad6216c4b485a2
+  - id: FEAT-MAGE-005
+    kind: feature
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Spark development image (dev.spark.Dockerfile)
+    summary: Packages local PySpark integration testing alongside docker-compose.yml.
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 99a001eeb9b586a4
+  - id: FEAT-MAGE-006
+    kind: feature
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Infrastructure templates (aws/, kube/, templates/)"
+    summary: Supplies starter Terraform/Kubernetes deployment definitions and pipeline blueprints.
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9717affec193297c
+  - id: FEAT-MAGE-007
+    kind: feature
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Python packaging (pyproject.toml, poetry.lock, setup.py, requirements.txt)"
+    summary: Pins core dependencies and dev extras (dev.requirements.txt).
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ccf0d93c1f0c075e
+  - id: FEAT-MAGE-008
+    kind: feature
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Database backend profile (pg-docker-compose.yml)
+    summary: Configures PostgreSQL metadata storage for multi-user or production deployments.
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 457a82e824d5f4d2
+  - id: FEAT-MAGE-009
+    kind: feature
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Automation scripts (scripts/, Makefile, .pre-commit-config.yaml)"
+    summary: "Coordinates Docker builds, formatting, and test checks."
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 00fdda1efe39aaa7
+  - id: FEAT-MAGE-010
+    kind: feature
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Security & docs (SECURITY.md, docs/, README_dev.md, SUMMARY.md)"
+    summary: Documents disclosure contacts and architecture guides.
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a8f1aa2aeb61f94d
+  - id: FEAT-MAGE-011
+    kind: feature
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh disables Mage's embedded web terminal (CVE-2023-31143), enforces auth/TLS on the UI, and runs external mage_ai/ blocks inside srx-sandbox or remote clusters with credenti..."
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 58030eea675817e3
+  - id: FEAT-MAGE-012
+    kind: feature
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Offers a friendly Apache-2.0 Python notebook-to-DAG pipeline studio (8,871 stars, 0.9.8..."
+    summary: "Offers a friendly Apache-2.0 Python notebook-to-DAG pipeline studio (8,871 stars, 0.9.81) with bundled mage_integrations/ and cloud templates."
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L195
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f16150fd30987c2c
   - id: FEAT-MAKI-001
     kind: feature
     source_slug: maki
@@ -152961,6 +154497,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 86bf081d3d46eacc
+  - id: FEAT-MELTANO-001
+    kind: feature
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Declarative ELT engine (src/)
+    summary: "Orchestrates Singer taps, targets, mappers, and utilities from version-controlled meltano.yml files."
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 44d90fc21835bec0
+  - id: FEAT-MELTANO-002
+    kind: feature
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Plugin isolation & pip_url risk
+    summary: Installs each connector into a separate virtual environment; unreviewed pip_url strings introduce Python supply-chain risk.
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 994339753719be3d
+  - id: FEAT-MELTANO-003
+    kind: feature
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: State backend & migrations (alembic.ini)
+    summary: "Persists incremental bookmark state across local files, DBs, or remote object storage."
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a9fc66f9c24b4c8a
+  - id: FEAT-MELTANO-004
+    kind: feature
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Reproducible Python locks (uv.lock, pyproject.toml, noxfile.py)"
+    summary: Modernizes dependency locking and multi-version CI testing.
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5e1942c0f703c861
+  - id: FEAT-MELTANO-005
+    kind: feature
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Supply-chain scanning (.grype.yaml)
+    summary: Integrates vulnerability scanning directly into upstream release hygiene.
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d403f6fa47fa14cc
+  - id: FEAT-MELTANO-006
+    kind: feature
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Performance benchmarks (codspeed.yml)
+    summary: Tracks CLI and runtime overhead regressions continuously in CI.
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e10b834469361d1e
+  - id: FEAT-MELTANO-007
+    kind: feature
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Integration & unit tests (integration/, tests/)"
+    summary: "Validates end-to-end tap/target piping, state merges, and plugin install logic."
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a859f3be2656c44f
+  - id: FEAT-MELTANO-008
+    kind: feature
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Docker & scripts (docker/, scripts/, docs/)"
+    summary: "Packages lightweight container builds for Airflow, Kubernetes, or CI runners."
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b1aaff3abb5518b2
+  - id: FEAT-MELTANO-009
+    kind: feature
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Changelog history (changelogs/, CHANGELOG.md)"
+    summary: Documents v4.x improvements and breaking behavior shifts cleanly.
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d7a18b485e2380cf
+  - id: FEAT-MELTANO-010
+    kind: feature
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Agent instructions (AGENTS.md, CLAUDE.md)"
+    summary: Provides structured context for AI coding assistants editing pipelines.
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 253f29f08e159073
+  - id: FEAT-MELTANO-011
+    kind: feature
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh runs Meltano Singer pipelines inside srx-sandbox with pinned lockfile hashes, injects tap/target secrets from srx-vault, and audits third-party pip_url provenance inside ..."
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d8f4ad267b986751
+  - id: FEAT-MELTANO-012
+    kind: feature
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Delivers a clean MIT, code-first ELT engine (2,707 stars, v4.5.0) with modern uv.lock, ..."
+    summary: "Delivers a clean MIT, code-first ELT engine (2,707 stars, v4.5.0) with modern uv.lock, .grype.yaml, and Git-native meltano.yml workflows."
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L197
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 162b2c35f515fe4e
   - id: FEAT-MEM0-001
     kind: feature
     source_slug: mem0
@@ -262181,6 +263957,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 38dab0789e3fb3b4
+  - id: FEAT-ZENML-001
+    kind: feature
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Pipeline & stack framework (src/)
+    summary: "Decouples @pipeline/@step Python code from pluggable orchestrators, artifact stores, and secret stores."
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bc7dff837b58590b
+  - id: FEAT-ZENML-002
+    kind: feature
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Artifact materializers
+    summary: Serializes Python objects across remote buckets; custom or pickle materializers pose deserialization risks on shared storage.
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dcd759bc3a75a5a7
+  - id: FEAT-ZENML-003
+    kind: feature
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Database migrations (alembic.ini)
+    summary: Tracks server metadata schema upgrades across rapid 0.98 -> 0.100 minor releases.
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d0d5027dc7cb796a
+  - id: FEAT-ZENML-004
+    kind: feature
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Deployment charts (helm/, docker/, infra/)"
+    summary: Packages self-hosted ZenML server deployments for Kubernetes and Docker.
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d77c2dc4679396eb
+  - id: FEAT-ZENML-005
+    kind: feature
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Secret scanning config (trivy-secret.yaml, .trivyignore)"
+    summary: Documents repository secret-scan rules and container vulnerability suppressions.
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 05f1ac8a6eebeb69
+  - id: FEAT-ZENML-006
+    kind: feature
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Agent context files (.agents/, .claude/, .cursor/, AGENTS.md, CLAUDE.md)"
+    summary: Guides coding agents editing pipelines and docs.
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9c2a451f7dde940e
+  - id: FEAT-ZENML-007
+    kind: feature
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Docs & link hygiene (docs/, lychee.toml, RELEASE_NOTES.md, ROADMAP.md)"
+    summary: "Tracks documentation links, release notes, and agentic roadmap milestones."
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 518b5bb0441877da
+  - id: FEAT-ZENML-008
+    kind: feature
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Dev & test harnesses (zen-dev/, zen-test/, tests/, .test_durations)"
+    summary: Coordinates integration matrices and test-timing shards.
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 186132d81ed47faf
+  - id: FEAT-ZENML-009
+    kind: feature
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Examples & scripts (examples/, scripts/, pyproject.toml, changelog.json)"
+    summary: Provides starter AI/agent pipeline blueprints and packaging metadata.
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a595514ac9d999e7
+  - id: FEAT-ZENML-010
+    kind: feature
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Installer scripts (install.sh, install-zenml.sh)"
+    summary: Convenience bootstrap scripts that should be bypassed in favor of pinned PyPI wheel installs.
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b6c16b5a628d4add
+  - id: FEAT-ZENML-011
+    kind: feature
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh dispatches ZenML runs via srx-exec, isolates custom materializers inside srx-sandbox, brokers stack secrets through srx-vault, and installs pinned PyPI wheels rather than..."
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 704f70a25ca526eb
+  - id: FEAT-ZENML-012
+    kind: feature
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Offers a flexible Apache-2.0 ML/agent stack abstraction (5,674 stars, 0.100.0) separati..."
+    summary: "Offers a flexible Apache-2.0 ML/agent stack abstraction (5,674 stars, 0.100.0) separating pipeline code from orchestrator and storage backends."
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L197
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eec3de1fa4794fd3
   - id: FEAT-ZENTERM-001
     kind: feature
     source_slug: zenterm
@@ -288421,6 +290437,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 55f21b5519f25926
+  - id: PAIN-CLEARML-001
+    kind: pain-point
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Zero-boilerplate auto-logging vs. implicit secret capture
+    summary: "Intercepting training runs in two lines simplifies experimentation, yet automatic git diff/env logging and plaintext ~/clearml.conf demand strict scrubbing."
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L105
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 89879e6a21532781
+  - id: PAIN-CLEARML-002
+    kind: pain-point
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External MLOps SDK
+    summary: Sharbh keeps ClearML strictly outside srxd as an Interop target.
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L106
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4eeab0a53aa59dba
+  - id: PAIN-CLEARML-003
+    kind: pain-point
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Storing unencrypted API credentials in plaintext ~/clearml.conf.
+    summary: Storing unencrypted API credentials in plaintext ~/clearml.conf.
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L207
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fa16f9ac8ec4a171
+  - id: PAIN-CLEARML-004
+    kind: pain-point
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Auto-capturing uncommitted git diff patches and ambient environment variables to remote...
+    summary: Auto-capturing uncommitted git diff patches and ambient environment variables to remote servers.
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L208
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d378ccbad9da048c
+  - id: PAIN-CLEARML-005
+    kind: pain-point
+    source_slug: clearml
+    source_name: ClearML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Passing pickled Python artifacts blindly across shared remote workers.
+    summary: Passing pickled Python artifacts blindly across shared remote workers.
+    origin: dossier
+    origin_ref: dossiers/clearml/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 041f75d1ebc7f2cb
   - id: PAIN-CLICKHOUSE-001
     kind: pain-point
     source_slug: clickhouse
@@ -298641,6 +300757,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 9be5a022bcb9da42
+  - id: PAIN-CUBE-001
+    kind: pain-point
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Rust-accelerated semantic layer vs. multi-driver SQLi surface
+    summary: "Combining packages/ semantic modeling with rust/ Cube Store delivers fast AI/BI metrics, yet broad driver adapters expanded critical SQLi and RCE exposure in December 2026."
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L108
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8be5eeb59a550463
+  - id: PAIN-CUBE-002
+    kind: pain-point
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External semantic layer
+    summary: Sharbh keeps Cube strictly outside srxd as an Interop target.
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L109
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0d9460acc3e1020f
+  - id: PAIN-CUBE-003
+    kind: pain-point
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "String-interpolated SQL driver adapters vulnerable to injection (GHSA-q3h3-j3ww-q67p, G..."
+    summary: "String-interpolated SQL driver adapters vulnerable to injection (GHSA-q3h3-j3ww-q67p, GHSA-2292-gf72-4xc6)."
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2df3d66ac2cfd851
+  - id: PAIN-CUBE-004
+    kind: pain-point
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Request handling paths vulnerable to RCE or WebSocket DoS (GHSA-q52x-4825-g48q, GHSA-p6..."
+    summary: "Request handling paths vulnerable to RCE or WebSocket DoS (GHSA-q52x-4825-g48q, GHSA-p6ff-53r8-cwxp)."
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L211
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e8189546494842f5
+  - id: PAIN-CUBE-005
+    kind: pain-point
+    source_slug: cube
+    source_name: Cube
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Shared GraphQL conversion caches leaking across security contexts (GHSA-xm7g-v6qf-7j45).
+    summary: Shared GraphQL conversion caches leaking across security contexts (GHSA-xm7g-v6qf-7j45).
+    origin: dossier
+    origin_ref: dossiers/cube/README.md#L212
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 90f910675f8fed29
   - id: PAIN-CURSOR-001
     kind: pain-point
     source_slug: cursor
@@ -308241,6 +310457,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e5bb03bb8c0538c5
+  - id: PAIN-EVIDENCE-001
+    kind: pain-point
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Git-native MIT static BI vs. bundle size & RLS
+    summary: "Precomputing SQL into static sites eliminates always-on BI servers and ee/ licensing, yet breaks real-time freshness and embeds raw query results in client artifacts."
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L104
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ecdcff2f5e44c740
+  - id: PAIN-EVIDENCE-002
+    kind: pain-point
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External static BI tool
+    summary: Sharbh keeps Evidence strictly outside srxd as an Interop build target.
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L105
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0cca993bae1252d9
+  - id: PAIN-EVIDENCE-003
+    kind: pain-point
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Publishing raw query outputs inside unauthenticated static web bundles.
+    summary: Publishing raw query outputs inside unauthenticated static web bundles.
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L206
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8b764eaeec7d51ff
+  - id: PAIN-EVIDENCE-004
+    kind: pain-point
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Pulling heavy transitive npm/pnpm toolchains into local ADE binaries.
+    summary: Pulling heavy transitive npm/pnpm toolchains into local ADE binaries.
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L207
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ef12d971b79d84ec
+  - id: PAIN-EVIDENCE-005
+    kind: pain-point
+    source_slug: evidence
+    source_name: Evidence
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Missing native row-level security for multi-tenant static artifacts.
+    summary: Missing native row-level security for multi-tenant static artifacts.
+    origin: dossier
+    origin_ref: dossiers/evidence/README.md#L208
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6abe30703cf3d1bd
   - id: PAIN-EXO-001
     kind: pain-point
     source_slug: exo
@@ -337081,6 +339397,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e31775589c24d0e8
+  - id: PAIN-LIGHTDASH-001
+    kind: pain-point
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Tight dbt/agentic BI workflow vs. source-available ee/ & auth risk
+    summary: "Integrated semantic BI and data apps appeal to dbt shops, yet mixed ee/ licensing and five 2026-12-22 advisories raise legal and security friction."
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L107
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1fd61b2cc637fff3
+  - id: PAIN-LIGHTDASH-002
+    kind: pain-point
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Hard disqualification
+    summary: "Sharbh excludes Lightdash strictly from code, prompt, schema, and runtime linkage."
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L108
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fac5f1fb7853ab64
+  - id: PAIN-LIGHTDASH-003
+    kind: pain-point
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Mixing MIT files with a source-available ee/LICENSE requiring paid production rights an...
+    summary: Mixing MIT files with a source-available ee/LICENSE requiring paid production rights and modification assignment.
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bf659196dd0fee84
+  - id: PAIN-LIGHTDASH-004
+    kind: pain-point
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Processing webhooks silently without signatures when secrets are unset (GHSA-m3qf-9qjp-...
+    summary: Processing webhooks silently without signatures when secrets are unset (GHSA-m3qf-9qjp-gwf2).
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L210
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 44afb73b8da2efe4
+  - id: PAIN-LIGHTDASH-005
+    kind: pain-point
+    source_slug: lightdash
+    source_name: Lightdash
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Allowing CLI download commands or embedded data apps to escape target paths or route al...
+    summary: "Allowing CLI download commands or embedded data apps to escape target paths or route allowlists (GHSA-gh7h-7hm2-x9q5, GHSA-xw89-rpp9-8xr5)."
+    origin: dossier
+    origin_ref: dossiers/lightdash/README.md#L211
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 77b9b857f1bfca4c
   - id: PAIN-LIMA-001
     kind: pain-point
     source_slug: lima
@@ -342381,6 +344797,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 1883cce70f8bb074
+  - id: PAIN-LUCENE-001
+    kind: pain-point
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Gold-standard BM25 + HNSW search library vs. JVM footprint
+    summary: "Lucene powers the largest search engines on earth under Apache-2.0, yet requires a JVM runtime that exceeds Sharbh's lightweight pure-Rust ADE budget."
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L102
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d9d7b7c7024461c9
+  - id: PAIN-LUCENE-002
+    kind: pain-point
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External ecosystem dependency
+    summary: Sharbh keeps Lucene strictly as an Interop foundation behind external search servers.
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L103
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2245b5acf16600cc
+  - id: PAIN-LUCENE-003
+    kind: pain-point
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring a heavy JVM runtime and GC tuning for local developer code search.
+    summary: Requiring a heavy JVM runtime and GC tuning for local developer code search.
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L204
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8e0daa7f4d2e7624
+  - id: PAIN-LUCENE-004
+    kind: pain-point
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Allowing unbounded regex, fuzzy, or wildcard queries to stall shared search workers."
+    summary: "Allowing unbounded regex, fuzzy, or wildcard queries to stall shared search workers."
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L205
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 23f4054422e05664
+  - id: PAIN-LUCENE-005
+    kind: pain-point
+    source_slug: lucene
+    source_name: Apache Lucene
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Coupling local workspaces to fragile multi-version on-disk segment formats.
+    summary: Coupling local workspaces to fragile multi-version on-disk segment formats.
+    origin: dossier
+    origin_ref: dossiers/lucene/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a5f66e4298a56741
   - id: PAIN-MACOS-SEATBELT-001
     kind: pain-point
     source_slug: macos-seatbelt
@@ -342621,6 +345137,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 76db488b6d8ed7d2
+  - id: PAIN-MAGE-001
+    kind: pain-point
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Notebook-first visual DX vs. browser shell blast radius
+    summary: "Combining interactive Python blocks, LSP, and an embedded terminal accelerates prototyping, yet raises serious auth and code-execution risk if exposed loosely."
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L103
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b958a1f032741524
+  - id: PAIN-MAGE-002
+    kind: pain-point
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External pipeline engine
+    summary: Sharbh keeps Mage strictly outside srxd as an Interop target.
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L104
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3247d4343d46fd9b
+  - id: PAIN-MAGE-003
+    kind: pain-point
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Bundling an interactive browser shell terminal prone to auth bypass (CVE-2023-31143).
+    summary: Bundling an interactive browser shell terminal prone to auth bypass (CVE-2023-31143).
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L205
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 10e88df41b9c0bc8
+  - id: PAIN-MAGE-004
+    kind: pain-point
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Executing untrusted Python blocks directly on shared orchestration hosts.
+    summary: Executing untrusted Python blocks directly on shared orchestration hosts.
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L206
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7f5a6ea2dd0d4180
+  - id: PAIN-MAGE-005
+    kind: pain-point
+    source_slug: mage
+    source_name: Mage
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Heavy multi-image LSP/Spark/studio containers inside local developer tooling.
+    summary: Heavy multi-image LSP/Spark/studio containers inside local developer tooling.
+    origin: dossier
+    origin_ref: dossiers/mage/README.md#L207
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 36d474c95c267b1e
   - id: PAIN-MAKI-001
     kind: pain-point
     source_slug: maki
@@ -343741,6 +346357,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 95f3cae91d2e680f
+  - id: PAIN-MELTANO-001
+    kind: pain-point
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Code-first MIT portability vs. third-party tap curation
+    summary: "Pure Git-backed meltano.yml avoids ELv2 and heavy web UIs, yet depends on community Singer connector reliability and supply-chain discipline."
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L105
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 23ff03c00b069f30
+  - id: PAIN-MELTANO-002
+    kind: pain-point
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External ELT CLI
+    summary: Sharbh keeps Meltano strictly outside srxd as an Interop runner.
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L106
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 497c4420b7800d82
+  - id: PAIN-MELTANO-003
+    kind: pain-point
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Installing unpinned third-party pip_url Python packages onto ambient developer hosts.
+    summary: Installing unpinned third-party pip_url Python packages onto ambient developer hosts.
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L207
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4f7e6334ad788e0d
+  - id: PAIN-MELTANO-004
+    kind: pain-point
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Token Optimization
+    title: Relying on plaintext .env files for long-lived warehouse and API tokens.
+    summary: Relying on plaintext .env files for long-lived warehouse and API tokens.
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L208
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d777cd887a75ac47
+  - id: PAIN-MELTANO-005
+    kind: pain-point
+    source_slug: meltano
+    source_name: Meltano
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Per-plugin Python virtual environment disk sprawl inside local tooling.
+    summary: Per-plugin Python virtual environment disk sprawl inside local tooling.
+    origin: dossier
+    origin_ref: dossiers/meltano/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0a85aa7afedd59d5
   - id: PAIN-MEM0-001
     kind: pain-point
     source_slug: mem0
@@ -406961,6 +409677,106 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 9648bff3643391e5
+  - id: PAIN-ZENML-001
+    kind: pain-point
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Portable ML/agent stacks vs. 0.x churn & pickle risk
+    summary: "Swapping orchestrators and artifact stores cleanly speeds experimentation, yet frequent 0.x updates and pickle materializers demand version pinning and sandboxing."
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L105
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c1af19cf6f2c69b4
+  - id: PAIN-ZENML-002
+    kind: pain-point
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External MLOps platform
+    summary: Sharbh keeps ZenML strictly outside srxd as an Interop target.
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L106
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 21e1843c8eab9429
+  - id: PAIN-ZENML-003
+    kind: pain-point
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Default pickle-based artifact serialization across shared remote buckets.
+    summary: Default pickle-based artifact serialization across shared remote buckets.
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L207
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e6686d7c6da82e59
+  - id: PAIN-ZENML-004
+    kind: pain-point
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Convenience curl-pipe shell installers (install.sh, install-zenml.sh)."
+    summary: "Convenience curl-pipe shell installers (install.sh, install-zenml.sh)."
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L208
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e7c3c55941a53e9a
+  - id: PAIN-ZENML-005
+    kind: pain-point
+    source_slug: zenml
+    source_name: ZenML
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Rapid pre-1.0 server/client breaking upgrades inside core ADE runtimes.
+    summary: Rapid pre-1.0 server/client breaking upgrades inside core ADE runtimes.
+    origin: dossier
+    origin_ref: dossiers/zenml/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-25
+    last_seen: 2026-12-25
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 798410e3fb386abe
   - id: PAIN-ZENTERM-001
     kind: pain-point
     source_slug: zenterm

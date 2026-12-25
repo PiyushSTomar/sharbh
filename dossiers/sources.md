@@ -230,6 +230,9 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `NVIDIA/tensorrt-inference-server` | [triton](./triton/README.md) | Renamed and transferred to `triton-inference-server/server` (verified 2026-12-26) |
 | `lyft/flyte` | [flyte](./flyte/README.md) | Transferred to `flyteorg/flyte` (verified 2026-12-26) |
 | `apache/incubator-nifi` | [nifi](./nifi/README.md) | Graduated to `apache/nifi` (verified 2026-12-26) |
+| `cube-js/cube.js` | [cube](./cube/README.md) | Renamed to `cube-js/cube` (verified 2026-12-26) |
+| `allegroai/clearml` | [clearml](./clearml/README.md) | Transferred to `clearml/clearml` (verified 2026-12-26) |
+| `allegroai/trains` | [clearml](./clearml/README.md) | Renamed and transferred to `clearml/clearml` (verified 2026-12-26) |
 
 ---
 

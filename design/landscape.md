@@ -694,6 +694,14 @@
 | **Apache NiFi** (`nifi`) | Open-source, **Apache-2.0** | Java visual dataflow | FlowFiles + provenance (`rel/nifi-2.13.0`, `6,381` stars). | **Interop** | Block script/shell processors; strip secrets (see [nifi](../dossiers/nifi/README.md)). |
 | **Apache Solr** (`solr`) | Open-source, **Apache-2.0** | Java Lucene search | SolrCloud + `ui/` (`releases/solr/10.1.0`, `1,719` stars). | **Interop** | Isolate Admin/ConfigSet (`THREAT_MODEL.md`) (see [solr](../dossiers/solr/README.md)). |
 | **Typesense** (`typesense`) | Copyleft, **`GPL-3.0`** | C++ in-memory search | Fuzzy + vector (`v30.2`, `27,294` stars). | **Disqualified** | Excluded by `GPL-3.0`; route to `srx-index`/`Solr`/`Vespa` (see [typesense](../dossiers/typesense/README.md)). |
+| **Cube** (`cube`) | Open-source, **Apache-2.0 / MIT** | Rust + TypeScript | Semantic layer + Cube Store (`v1.8.47`, `21,790` stars). | **Interop** | Pin `v1.8.47+` / `v1.6.80+`; lock Store ports (see [cube](../dossiers/cube/README.md)). |
+| **Lightdash** (`lightdash`) | Split: **`MIT`** / `ee/` SA | TypeScript BI | Agentic dbt-first BI (`3.554.0`, `6,308` stars). | **Disqualified** | Excluded by `ee/LICENSE`; use `Superset`/`Evidence` (see [lightdash](../dossiers/lightdash/README.md)). |
+| **Mage** (`mage`) | Open-source, **Apache-2.0** | Python + Web UI | Notebook DAGs (`0.9.81`, `8,871` stars). | **Interop** | Disable web terminal (`CVE-2023-31143`) (see [mage](../dossiers/mage/README.md)). |
+| **Meltano** (`meltano`) | Open-source, **MIT** | Python CLI ELT | Code-first Singer ELT (`v4.5.0`, `2,707` stars). | **Interop** | Sandbox `pip_url`; vault creds (see [meltano](../dossiers/meltano/README.md)). |
+| **ZenML** (`zenml`) | Open-source, **Apache-2.0** | Python + server | Pluggable ML/agent stacks (`0.100.0`, `5,674` stars). | **Interop** | Pin PyPI wheels; isolate materializers (see [zenml](../dossiers/zenml/README.md)). |
+| **ClearML** (`clearml`) | Open-source, **Apache-2.0** | Python MLOps SDK | Auto-logging tracker (`v2.4.2`, `6,990` stars). | **Interop** | Scrub env/diffs; replace `clearml.conf` (see [clearml](../dossiers/clearml/README.md)). |
+| **Evidence** (`evidence`) | Open-source, **MIT** | TypeScript + SQL | Static BI as code (`universal-sql@3.0.1`, `7,226` stars). | **Interop** | Scan static bundles; gate behind SSO (see [evidence](../dossiers/evidence/README.md)). |
+| **Apache Lucene** (`lucene`) | Open-source, **Apache-2.0** | Java search library | BM25 + HNSW (`releases/lucene/10.6.1`, `3,639` stars). | **Interop** | External JVM lib; run `srx-index` locally (see [lucene](../dossiers/lucene/README.md)). |
 
 ---
 

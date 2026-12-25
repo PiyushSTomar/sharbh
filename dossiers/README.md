@@ -737,6 +737,14 @@
 | Apache NiFi | [nifi](./nifi/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Apache Solr | [solr](./solr/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Typesense | [typesense](./typesense/README.md) | Copyleft, **`GPL-3.0`** | **Disqualified** |
+| Cube | [cube](./cube/README.md) | Open-source, **`Apache-2.0`** / **`MIT`** | **Interop** |
+| Lightdash | [lightdash](./lightdash/README.md) | Split: **`MIT`** / source-available `ee/` | **Disqualified** |
+| Mage | [mage](./mage/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Meltano | [meltano](./meltano/README.md) | Open-source, **MIT** | **Interop** |
+| ZenML | [zenml](./zenml/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| ClearML | [clearml](./clearml/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Evidence | [evidence](./evidence/README.md) | Open-source, **MIT** | **Interop** |
+| Apache Lucene | [lucene](./lucene/README.md) | Open-source, **Apache-2.0** | **Interop** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 
