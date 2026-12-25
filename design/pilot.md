@@ -160,7 +160,7 @@ srx audit roi --rate-card ./srx-pricing.yaml --signing-key ./org-audit.seed --ke
 srx audit verify-bundle roi.dsse.json --verifying-key-hex "$ORG_PK_HEX" --json
 ```
 
-Add `--cost-center <id>` to filter `SEAM-04` `srx_finops_v1` rows locally before you sign the receipt. Pass `--markdown` to `srx audit verify-bundle` to emit a sanitized FinOps summary table for CI or CFO review. The signed receipt separates three buckets: `measured_direct_api_avoidance` (`API-Only Avoided Spend; Excludes Local Hardware/Power`), `measured_context_pruning_delta`, and unpriced `prevented_runaway_events_unpriced` (`spend_lease_halts`). Omit `--rate-card` to emit exact token and turn counts at zero assumed price (`P-06`).
+Add `--cost-center <id>` to filter `SEAM-04` `srx_finops_v1` rows locally before you sign the receipt. Add `--pricing-card <path> --pricing-roots <path>` (with optional `--pricing-model <id>` and `--min-pricing-epoch <n>`) to apply a signed `PricingRateCardV1` per model; `srx-llm catalog` accepts the same flags. Pass `--markdown` to `srx audit verify-bundle` to emit a sanitized FinOps summary table for CI or CFO review. The signed receipt separates three buckets: `measured_direct_api_avoidance` (`API-Only Avoided Spend; Excludes Local Hardware/Power`), `measured_context_pruning_delta`, and unpriced `prevented_runaway_events_unpriced` (`spend_lease_halts`). Omit `--rate-card` to emit exact token and turn counts at zero assumed price (`P-06`).
 
 ---
 
