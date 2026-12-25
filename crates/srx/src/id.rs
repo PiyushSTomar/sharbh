@@ -40,6 +40,7 @@ fn is_unsafe_identity_char(c: char) -> bool {
                 | '\u{202A}'..='\u{202E}'
                 | '\u{2066}'..='\u{2069}'
                 | '\u{FEFF}'
+                | '\u{E0000}'..='\u{E007F}'
         )
 }
 
@@ -391,6 +392,32 @@ pub enum IdPolicyAction {
 }
 
 const MAX_RECEIPT_FILE_BYTES: usize = 16 * 1024;
+const MAX_ROTATION_PROVIDERS: usize = 32;
+const MAX_PROVIDER_NAME_BYTES: usize = 64;
+
+fn validate_rotation_providers(providers: &[String]) -> Result<(), String> {
+    if providers.len() > MAX_ROTATION_PROVIDERS {
+        return Err(ste_err(
+            "Too many secret providers",
+            "At most 32 --provider entries are permitted",
+            "Pass 32 or fewer --provider names",
+        ));
+    }
+    for p in providers {
+        if p.is_empty()
+            || p.len() > MAX_PROVIDER_NAME_BYTES
+            || p.chars()
+                .any(|c| c.is_whitespace() || is_unsafe_identity_char(c))
+        {
+            return Err(ste_err(
+                "Invalid secret provider name",
+                "Provider names must be 1..=64 bytes without whitespace, control, or BiDi characters",
+                "Pass clean --provider names",
+            ));
+        }
+    }
+    Ok(())
+}
 
 fn load_approval_receipt_file(path: &Path) -> Result<ApprovalReceipt, String> {
     let raw = path.to_string_lossy();
@@ -1399,30 +1426,39 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                 offline,
                 json,
             } => {
+                if min_envelope_ver == 0 {
+                    return Err(ste_err(
+                        "Invalid min_envelope_ver",
+                        "min_envelope_ver must be greater than zero",
+                        "Pass --min-envelope-ver with a positive integer",
+                    ));
+                }
+                validate_rotation_providers(&providers)?;
                 let dir = state_dir.unwrap_or(default_dir);
                 validate_id_state_dir(&dir)?;
-                let (new_pk, generated_kit): ([u8; 32], Option<String>) = if generate_kit {
-                    let seed = fill_random_32()?;
-                    let kit = (*encode_recovery_kit(&seed)).clone();
-                    let pk = derive_recovery_x25519_keypair(&seed).public_key();
-                    (pk, Some(kit))
-                } else if let Some(hex) = pk_rec_hex {
-                    let pk = decode_hex_32(&hex)?;
-                    if pk == [0u8; 32] {
+                let (new_pk, generated_kit): ([u8; 32], Option<zeroize::Zeroizing<String>>) =
+                    if generate_kit {
+                        let seed = zeroize::Zeroizing::new(fill_random_32()?);
+                        let kit = encode_recovery_kit(&seed);
+                        let pk = derive_recovery_x25519_keypair(&seed).public_key();
+                        (pk, Some(kit))
+                    } else if let Some(hex) = pk_rec_hex {
+                        let pk = decode_hex_32(&hex)?;
+                        if pk == [0u8; 32] {
+                            return Err(ste_err(
+                                "Invalid recovery public key",
+                                "pk_rec_x25519 must not be all-zero",
+                                "Pass a non-zero 64-character hex --pk-rec-hex value",
+                            ));
+                        }
+                        (pk, None)
+                    } else {
                         return Err(ste_err(
-                            "Invalid recovery public key",
-                            "pk_rec_x25519 must not be all-zero",
-                            "Pass a non-zero 64-character hex --pk-rec-hex value",
+                            "Missing recovery key input",
+                            "Neither --pk-rec-hex nor --generate-kit was supplied",
+                            "Pass --pk-rec-hex <64-hex> or --generate-kit",
                         ));
-                    }
-                    (pk, None)
-                } else {
-                    return Err(ste_err(
-                        "Missing recovery key input",
-                        "Neither --pk-rec-hex nor --generate-kit was supplied",
-                        "Pass --pk-rec-hex <64-hex> or --generate-kit",
-                    ));
-                };
+                    };
                 let new_pk_hex = encode_hex(&new_pk);
                 if should_use_daemon(&dir, via_daemon, offline)? {
                     let req = IdRecoveryRotateReq {
@@ -1445,7 +1481,8 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                             "rotation_checklist": resp.rotation_checklist,
                         });
                         if let Some(kit) = generated_kit {
-                            doc["recovery_kit"] = serde_json::Value::String(kit);
+                            doc["recovery_kit"] =
+                                serde_json::Value::String(kit.as_str().to_owned());
                         }
                         println!(
                             "{}",
@@ -1455,7 +1492,7 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                         println!("pk_rec_x25519:    {}", resp.new_pk_rec_x25519_hex);
                         println!("min_envelope_ver: {}", resp.min_envelope_ver);
                         if let Some(kit) = generated_kit {
-                            println!("recovery_kit:     {kit}");
+                            println!("recovery_kit:     {}", kit.as_str());
                         }
                         for item in &resp.rotation_checklist {
                             println!("checklist:        {item}");
@@ -1499,7 +1536,7 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                         "rotation_checklist": checklist,
                     });
                     if let Some(kit) = generated_kit {
-                        doc["recovery_kit"] = serde_json::Value::String(kit);
+                        doc["recovery_kit"] = serde_json::Value::String(kit.as_str().to_owned());
                     }
                     println!(
                         "{}",
@@ -1509,7 +1546,7 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     println!("pk_rec_x25519:    {new_pk_hex}");
                     println!("min_envelope_ver: {min_envelope_ver}");
                     if let Some(kit) = generated_kit {
-                        println!("recovery_kit:     {kit}");
+                        println!("recovery_kit:     {}", kit.as_str());
                     }
                     for item in &checklist {
                         println!("checklist:        {item}");
@@ -1622,6 +1659,13 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     ));
                 }
                 let expected_digest = decode_hex_32(&policy_digest)?;
+                if expected_digest == [0u8; 32] {
+                    return Err(ste_err(
+                        "Invalid policy digest",
+                        "policy_digest must not be all-zero",
+                        "Pass a non-zero 64-character hex --policy-digest value",
+                    ));
+                }
                 let digest_hex = encode_hex(&expected_digest);
                 let approval_receipt = match receipt_file.as_deref() {
                     Some(path) => Some(load_approval_receipt_file(path)?),
@@ -1668,18 +1712,20 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     ));
                 }
                 let approver_pk = load_or_create_admin_key(&dir)?.verifying_key().to_bytes();
-                let resp = match verify_policy_vault_apply(&req, &expected_digest, &approver_pk, now_ns()) {
-                    Ok(()) => PolicyVaultApplyResp {
-                        applied: true,
-                        vault_epoch: epoch,
-                        failure_code: None,
-                    },
-                    Err(_) => PolicyVaultApplyResp {
-                        applied: false,
-                        vault_epoch: epoch,
-                        failure_code: Some(IdentityFailureCode::ApprovalReceiptRequired),
-                    },
-                };
+                let resp =
+                    match verify_policy_vault_apply(&req, &expected_digest, &approver_pk, now_ns())
+                    {
+                        Ok(()) => PolicyVaultApplyResp {
+                            applied: true,
+                            vault_epoch: epoch,
+                            failure_code: None,
+                        },
+                        Err(_) => PolicyVaultApplyResp {
+                            applied: false,
+                            vault_epoch: epoch,
+                            failure_code: Some(IdentityFailureCode::ApprovalReceiptRequired),
+                        },
+                    };
                 if json {
                     println!(
                         "{}",
@@ -2322,5 +2368,24 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn validate_rotation_providers_rejects_oversize_whitespace_ansi_bidi_and_tags() {
+        assert!(validate_rotation_providers(&["openai".to_owned(), "gemini".to_owned()]).is_ok());
+        let too_many: Vec<String> = (0..33).map(|i| format!("p{i}")).collect();
+        assert!(validate_rotation_providers(&too_many).is_err());
+        for bad in [
+            "",
+            "open ai",
+            "bad\x1b[31m",
+            "bad\u{202E}name",
+            "bad\u{E0061}tag",
+        ] {
+            assert!(
+                validate_rotation_providers(&[bad.to_owned()]).is_err(),
+                "expected rejection for {bad:?}"
+            );
+        }
     }
 }
