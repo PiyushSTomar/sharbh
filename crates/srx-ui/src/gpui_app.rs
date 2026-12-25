@@ -1190,6 +1190,8 @@ impl SharbhDesktopView {
                     self.selected_session = state.sessions.first().map(|s| s.session_id.clone());
                 }
                 self.ag.threads = state.threads.clone();
+                self.ag.thread_checkpoints = state.thread_checkpoints.clone();
+                self.ag.thread_queue = state.thread_queue.clone();
                 if let Some(id) = &self.ag.active_thread_id
                     && !self.ag.threads.iter().any(|t| &t.id == id)
                 {

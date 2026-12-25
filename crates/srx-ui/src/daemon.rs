@@ -32,12 +32,13 @@ use srx_proto::{
     CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN,
     CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
     CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_THREAD_ARCHIVE,
-    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE,
-    CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL,
-    CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_WORKTREE_APPLY_PATCH,
-    CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
-    CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD,
-    GateStatus, LocalRpcClient, SocketPlane, rpc_kind,
+    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
+    CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
+    CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
+    CMD_VERIFY_STATUS, CMD_WORKTREE_APPLY_PATCH, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE,
+    CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH,
+    CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD, GateStatus, LocalRpcClient, SocketPlane,
+    rpc_kind,
 };
 use std::path::{Path, PathBuf};
 
@@ -671,6 +672,10 @@ pub struct DesktopLiveState {
     pub gates: Vec<GateRecord>,
     pub paired_devices: Vec<PairedDeviceRecord>,
     pub threads: Vec<srx_proto::ThreadRecord>,
+    #[serde(default)]
+    pub thread_checkpoints: Vec<srx_proto::ThreadCheckpointRecord>,
+    #[serde(default)]
+    pub thread_queue: Vec<srx_proto::ThreadQueueItem>,
     pub pending_approval_count: usize,
     pub open_gate_count: usize,
     pub egress_tier: Option<srx_proto::EgressTier>,
@@ -699,6 +704,8 @@ impl Default for DesktopLiveState {
             gates: Vec::new(),
             paired_devices: Vec::new(),
             threads: Vec::new(),
+            thread_checkpoints: Vec::new(),
+            thread_queue: Vec::new(),
             pending_approval_count: 0,
             open_gate_count: 0,
             egress_tier: None,
@@ -1347,6 +1354,34 @@ fn refresh_on_client(client: &mut LocalRpcClient) -> Result<DesktopLiveState, Su
         .count();
     let threads: Vec<srx_proto::ThreadRecord> =
         call_empty(client, CMD_THREAD_LIST).unwrap_or_default();
+    let mut thread_checkpoints: Vec<srx_proto::ThreadCheckpointRecord> = Vec::new();
+    let mut thread_queue: Vec<srx_proto::ThreadQueueItem> = Vec::new();
+    for t in threads.iter().take(6) {
+        if thread_checkpoints.len() < 16
+            && let Ok(cps) = call_json::<_, Vec<srx_proto::ThreadCheckpointRecord>>(
+                client,
+                CMD_THREAD_CHECKPOINT_LIST,
+                &srx_proto::ThreadCheckpointListReq {
+                    thread_id: t.id.clone(),
+                },
+            )
+        {
+            thread_checkpoints.extend(cps);
+        }
+        if thread_queue.len() < 16
+            && let Ok(items) = call_json::<_, Vec<srx_proto::ThreadQueueItem>>(
+                client,
+                CMD_THREAD_QUEUE_LIST,
+                &srx_proto::ThreadQueueListReq {
+                    thread_id: t.id.clone(),
+                },
+            )
+        {
+            thread_queue.extend(items);
+        }
+    }
+    thread_checkpoints.truncate(16);
+    thread_queue.truncate(16);
     let proximity_view = match client.call_raw(rpc_kind::CMD_PROXIMITY_STATUS, Vec::new()) {
         Ok(bytes) => serde_json::from_slice::<ProximityStatusWire>(&bytes)
             .map(|wire| proximity_wire_to_view(&wire, egress_tier))
@@ -1375,6 +1410,8 @@ fn refresh_on_client(client: &mut LocalRpcClient) -> Result<DesktopLiveState, Su
         gates,
         paired_devices,
         threads,
+        thread_checkpoints,
+        thread_queue,
         pending_approval_count,
         open_gate_count,
         egress_tier,

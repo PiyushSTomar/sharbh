@@ -1576,6 +1576,22 @@ fn t3code_palette_entries_and_offline_actions_work() {
     assert!(!view.ag.settings_model.search_settings("3773").is_empty());
     assert!(!view.ag.settings_model.search_settings("t3.json").is_empty());
     assert!(!view.ag.settings_model.search_settings("steer").is_empty());
+
+    let default_live = crate::daemon::DesktopLiveState::default();
+    assert!(default_live.thread_checkpoints.is_empty());
+    assert!(default_live.thread_queue.is_empty());
+    let populated_live = crate::daemon::DesktopLiveState {
+        connected: true,
+        thread_checkpoints: view.ag.thread_checkpoints.clone(),
+        thread_queue: view.ag.thread_queue.clone(),
+        ..Default::default()
+    };
+    let roundtrip_json =
+        serde_json::to_string(&populated_live).unwrap_or_else(|e| panic!("ser: {e}"));
+    let roundtrip: crate::daemon::DesktopLiveState =
+        serde_json::from_str(&roundtrip_json).unwrap_or_else(|e| panic!("de: {e}"));
+    assert_eq!(roundtrip.thread_checkpoints.len(), 1);
+    assert_eq!(roundtrip.thread_queue, populated_live.thread_queue);
 }
 
 #[test]

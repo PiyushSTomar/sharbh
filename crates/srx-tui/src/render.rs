@@ -859,7 +859,7 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     app.settings_model.show_byo_quota_telemetry
                 )),
                 Line::from(
-                    "Edit: /set <provider|env|delivery|autockpt|pr_base|port|port_offset|hooks|device_approval|quota> <val>",
+                    "Edit: /settings set <thread_provider|thread_env|prompt_delivery|auto_checkpoint|pr_base|port|port_offset|hooks_blocked|device_approval|byo_quota> <val>",
                 ),
             ],
         ),
