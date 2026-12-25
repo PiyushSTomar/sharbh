@@ -47,7 +47,7 @@ All three repositories keep sole `Apache-2.0` licensing (`sn-base` adds `LLVM-ex
 * **`Core 6 runtimes`:** Claude Code, Codex, Cursor, Gemini, OpenCode, and Antigravity.
 * **`crate tier`:** Closed risk classification across all `58` first-party `sharbh` crates:
   * **`Tier 1` (default):** Every crate not listed in `Tier 2` requires external `tests/*.rs` Red-First replay. Includes `srx-pqc-sys` and all runtime, security, IPC, daemon, and surface crates.
-  * **`Tier 2` (closed allowlist):** Inline `#[cfg(test)]` tests suffice for `srx-docgen`, `srx-dossier`, `srx-font`, `srx-icons`, `srx-pitch`, `srx-site`, `srx-track`, `srx-xtask`, non-crypto `*-sys` bindings (excluding `srx-pqc-sys`), and pure math helpers with zero `fs`, `net`, `process`, or `unsafe`.
+  * **`Tier 2` (closed allowlist):** Inline `#[cfg(test)]` tests suffice for these exact crates only: `srx-docgen`, `srx-dossier`, `srx-font`, `srx-icons`, `srx-pitch`, `srx-site`, `srx-track`, `srx-xtask`, `srx-arcade-sys`, and `srx-island-sys`. Security and OS FFI crates (`srx-pqc-sys`, `srx-sandbox-sys`, `srx-pty-sys`, `srx-proto-sys`, `srx-index-sys`) stay in `Tier 1`.
 * **`CSP`:** Content Security Policy HTTP header. `srx-web` document routes enforce `script-src 'self' 'wasm-unsafe-eval'`; static `0 B` JavaScript routes enforce `script-src 'none'`.
 * **`doors`:** Short Markdown agent commands under `.agents/doors/*.md` (`/ship`, `/fix`, `/land`, `/promote`). `MAX_DOOR_BYTES = 3,500` limits prompt size (`ADR-0024` caps `/fix` at `<= 2,800 B`).
 * **`IME`:** Input Method Editor for composed text such as CJK (Chinese, Japanese, Korean) and preedit strings.
@@ -63,7 +63,7 @@ All three repositories keep sole `Apache-2.0` licensing (`sn-base` adds `LLVM-ex
 * **`SecretDigest`:** Constant-time, zeroizing byte-digest wrapper placed in `crates/srx-proto` (`subtle::ConstantTimeEq` and `zeroize::ZeroizeOnDrop`).
 * **`T1`:** Prefix for `CiTier 1` diagnostic codes (for example, `[T1:TDD]`, `[T1:CLIPPY]`, `[T1:TRUST]`).
 * **`TOCTOU`:** Time-of-check to time-of-use race between inspecting a path and opening it.
-* **`unverified main landing`:** Any commit on `refs/heads/main` whose `(tree_oid, parent_oid)` lacked passing `CiTier 1` checks on an external PR or `refs/heads/refinery/verified`.
+* **`unverified main landing`:** Any commit on `refs/heads/main` whose `(tree_oid, base_oid)` lacked passing `CiTier 1` checks on an external PR or `refs/heads/refinery/verified`.
 * **`V-INV-17` to `V-INV-21` / `VerifyLane`:** Verification invariants in [specs/verify.md](../specs/verify.md): diff scope (`17`), assertion balance (`18`), mutation testing in `Lane2` (`19`), policy gates (`20`), and Red-to-Green bug refutation (`21`). `Lane0` is fast static checks, `Lane1` is runtime tests, and `Lane2` is async deep checks.
 
 Other acronyms expanded on first use: `ASAN` (AddressSanitizer), `DCO` (Developer Certificate of Origin), `DPI` (dots per inch), `LOC` (lines of code), `MSVC` (Microsoft Visual C++), `p95` (95th percentile), `RAII` (resource acquisition is initialization), `RTL` (right-to-left text), `SSA IR` (Static Single Assignment Intermediate Representation), `TLA+` (Temporal Logic of Actions).
@@ -79,7 +79,7 @@ Desktop Phase 0 fixes and accepted [ADR-0026](../adr/0026-tdd.md) landed on `ori
 * `crates/srx-ui/tests/gpui_headless_e2e.rs` tests click isolation and IME input.
 * `crates/srx-ui/src/gpui/palette.rs:115` (`palette-card`) and `crates/srx-ui/src/gpui/code.rs:100-106` (`code-tab-close-{rel}`) call `cx.stop_propagation()`.
 * `crates/srx-xtask/src/gui.rs:275` (`check_gpui_native_features_text`) rejects `test-support` in `srx-ui[gpui-native]`, and `gui.rs:124-126` bans `postage` and `futures-concurrency`.
-* `.github/workflows/ci.yml:419-425` checks `srx-ui --features gpui-headless` against root `deny.toml`.
+* `.github/workflows/ci.yml:418-424` checks `srx-ui --features gpui-headless` against root `deny.toml`.
 
 Four root causes remain outside accepted [ADR-0026](../adr/0026-tdd.md), which also cites occupied `shulni/adr/0007-testing.md` (taken by `shulni/adr/0007-seam-contracts.md`) and `DeterministicMutationRunner`:
 
@@ -93,7 +93,7 @@ Four root causes remain outside accepted [ADR-0026](../adr/0026-tdd.md), which a
 2. **Live CI and multi-crate gaps.**
    `.github/workflows/ci.yml:356-359` runs `gpui-headless`, `journeys_desktop`, and `journeys verify --surface desktop --surface tv` only on `macos-latest`.
    Private PRs run only `ubuntu-latest` (`ci.yml:29`), so those checks never run on private PRs.
-   `.github/workflows/ci.yml:250-335` duplicates dependency walls in bash across roughly `20` non-GUI crates.
+   `.github/workflows/ci.yml:173-348` duplicates dependency walls in bash across all `44` workspace crates plus feature and env checks.
    `deny.toml` checks in `ci.yml` omit excluded crates such as `srx-arcade*` and `srx-island*`.
    `track-b-sn` keeps `continue-on-error: true` (`.github/workflows/ci.yml:481-484`).
    Root `Cargo.toml` covers `44` workspace members and excludes `14` standalone crates, `prangri`, and `shulni` from root lint configs.
@@ -101,8 +101,10 @@ Four root causes remain outside accepted [ADR-0026](../adr/0026-tdd.md), which a
 3. **Class 1 defects depend on manual discipline.**
    No root `clippy.toml` exists to ban unsafe `std::fs` or permission calls.
    `clippy::disallowed_methods` cannot detect binary `==` or `!=` operators on digests or tokens.
-   `crates/srx-sys/src/fs.rs:171-225` already implements `open_read_nofollow_under`, `read_capped_under`, and `0o600` `write_atomic_under` (`pub(super)`), and `lib.rs:51-62` exports `depot` helpers.
-   Yet `crates/srx-verify/src/main.rs:138-203,241-275` duplicates raw `O_NOFOLLOW`/`O_NONBLOCK` helpers even though `crates/srx-verify/Cargo.toml:21` already depends on `srx-sys`.
+   `crates/srx-sys/src/fs.rs:385-409` already exports `NativeFs::open_read_nofollow_under` and `OsFs::{read_capped_under, write_atomic_under}`, and `srx-verify/src/main.rs:301` already calls `write_atomic_under`.
+   However, `read_capped_under` (`fs.rs:195`) truncates silently at `max_bytes`, whereas `srx-verify/src/main.rs:241-285` (`read_capped_file`) fails closed with an error.
+   `depot::{open_new_private_file, read_regular_file_capped}` (`lib.rs:51-62`) sit behind `feature = "depot"`, which pulls `blake3`, `serde`, `sha2`, and `toml` and stays off in `srx-verify` and `srxd`.
+   So `crates/srx-verify/src/main.rs:125-204,241-285` still duplicates raw `O_NOFOLLOW`/`O_NONBLOCK` and fail-closed read helpers even though `srx-verify` already depends on `srx-sys`.
 
 4. **Unwired assertion-integrity scanners and missing surface oracles.**
    `crates/srx-verify/src/lanes.rs` already defines `StructuralAssertionScanner` (`403-409`), `find_assert_eq_tautology` (`411-442`), `is_real_assertion_line` (`444-450`), `scan_blocked_patterns` (`452-484`), `compute_file_assertion_delta` (`561-588`), and `evaluate_bug_refutation` (`843-900`).
@@ -155,7 +157,7 @@ Four root causes remain outside accepted [ADR-0026](../adr/0026-tdd.md), which a
 
 * **Given:** A contributor works in a dedicated worktree on a `Tier 1` crate (`srxd`, `srx-collab`, or `srx-ui`).
 * **When:** The contributor adds a failing test in `tests/*.rs`, fixes the code with `srx-sys` and `SecretDigest`, runs the `< 30 s` local check, and pushes the unsigned commit to `refs/heads/refinery/verified`.
-* **Then:** `CiTier 1` passes on that commit. `/promote` adds one SSH signature and fast-forwards `origin/main` after `check_pre_push` matches `(tree_oid, parent_oid)` to the passing staging run.
+* **Then:** `CiTier 1` passes on that commit. `/promote` adds one SSH signature and fast-forwards `origin/main` after `check_pre_push` matches `(tree_oid, base_oid)` to the passing `origin/refinery/verified` tip.
 
 ### CUJ 2: External PR or Staging Push Fails a Defect Gate
 
@@ -166,7 +168,7 @@ Four root causes remain outside accepted [ADR-0026](../adr/0026-tdd.md), which a
 ### CUJ 3: `pure refactor` or `Tier 2` Helper Change
 
 * **Given:** A contributor refactors `Tier 1` internals (`ΔP != ∅`, `ΔT == ∅`) or edits a `Tier 2` math helper.
-* **When:** The contributor adds the `Refactor-Only` maintainer label for `Tier 1`, or adds an inline `#[cfg(test)]` test for `Tier 2`.
+* **When:** The contributor adds the `Refactor-Only` maintainer label for `Tier 1`, or adds an inline `#[cfg(test)]` test for an allowlisted `Tier 2` crate.
 * **Then:** CI checks that unchanged `tests/*.rs` pass with zero dropped assertions. Zero artificial `pub` exports are needed.
 
 ### CUJ 4: Parallel `Refinery` Wave and `AirgapLocal` Offline Staging
@@ -192,7 +194,7 @@ flowchart LR
     AIR["AirgapLocal refs/refinery/staging/*"] --> STG
     STG --> CI
     CI -->|"PR passing and reviewed"| EXT_OK["Rebased and SSH-signed locally"]
-    CI -->|"Passing (tree_oid, parent_oid)"| PROMOTE["SSH-signed /promote + pre-push check"]
+    CI -->|"Passing (tree_oid, base_oid)"| PROMOTE["SSH-signed /promote + pre-push check"]
     EXT_OK --> PROMOTE
     CI -->|"Fail"| REPORT["Counterexample under 20 lines"]
     REPORT -.->|"Fix or halt after 2"| DEV
@@ -204,39 +206,41 @@ flowchart LR
 ### 1. Landing Boundary, Signing Identity, and Local Hooks
 
 * **External contributor PRs:** A GitHub ruleset on `refs/heads/main` blocks non-maintainer direct pushes. Maintainer approval gates CI on first-time or untrusted forks. After code-review approval, the maintainer rebases and SSH-signs commits locally.
-* **Staging branch (`refs/heads/refinery/verified`) and Option (a) signing match:**
-  * Update `crates/srx-flow/src/guard.rs:446-455` (`check_pre_push`): keep `refs/refinery/staging/*` blocked from remote push, and allow unsigned atomic per-task commits on `refs/heads/refinery/verified`.
-  * Do not squash multi-task waves before remote CI finishes. Remote CI evaluates every non-merge commit in `base..head` so one passing test cannot mask weak tasks.
-  * Add `push: branches: [refinery/verified]` to `.github/workflows/ci.yml`. Key `concurrency.group` on `${{ github.ref }}-${{ github.sha }}` (`cancel-in-progress: false` for `refinery/verified`) so concurrent pushes do not cancel each other.
-  * During `/promote`, the maintainer adds one SSH signature (`gpgsig` header). Because `gpgsig` does not change `tree_oid` or `parent_oid`, `check_pre_push` (`guard.rs:431-483`) queries GitHub check runs through the existing `gh` adapter and matches passing runs by `(tree_oid, parent_oid)` logged by CI.
+* **Staging branch (`refs/heads/refinery/verified`) and `(tree_oid, base_oid)` matching:**
+  * Update `check_pre_push` in `crates/srx-flow/src/guard.rs` and `VERIFIED_REF` in `crates/srx-flow/src/queue.rs`: keep `refs/refinery/staging/*` blocked from remote push, and serialize pushes of unsigned atomic per-task commits onto `refs/heads/refinery/verified` through `Refinery` (single writer prevents Git non-fast-forward collisions).
+  * Do not squash multi-task waves before remote CI finishes. Remote CI evaluates every non-merge commit in `base_oid..staging_tip` so one passing test cannot mask weak tasks.
+  * Add `push: branches: [refinery/verified]` to `.github/workflows/ci.yml`. Key `concurrency.group` on `${{ github.ref }}-${{ github.sha }}` (`cancel-in-progress: false` for `refinery/verified`) so concurrent runs do not cancel each other.
+  * During `/promote`, `queue.rs` creates one SSH-signed wave commit (`git commit-tree {tree} -p origin/main -S`). That works for both single commits (`N = 1`) and multi-commit waves (`N >= 2`) because `local_oid^{tree} == staging_tip^{tree}` and `local_oid^ == base_oid == origin/main`.
+  * `check_pre_push` resolves the remote `refs/heads/refinery/verified` tip SHA with `git ls-remote` or `gh api`, checks that `(tree_oid, base_oid)` matches `local_oid`, and queries GitHub check runs by that `staging_tip` `head_sha` (zero log scraping).
   * **Check-run rule:** Every required `CiTier 1` job must report `conclusion == "success"`. Path-scoped jobs may report `skipped` only when listed in the explicit path-filter allowlist.
   * **Fail closed:** If `gh` is missing, unauthenticated, offline, or rate-limited, `check_pre_push` refuses pushes to `refs/heads/main`.
-* **Post-push audit (`audit-main.yml`):** Run on `push: branches: [main]` with scoped `issues: write` permission. Flag any commit whose `(tree_oid, parent_oid)` lacked passing `refinery/verified` or external-PR checks by opening a GitHub tracking issue.
+* **Post-push audit (`audit-main.yml`):** Run on `push: branches: [main]` with scoped `issues: write` permission. Flag any commit whose `(tree_oid, base_oid)` lacked passing `refinery/verified` or external-PR checks by opening a GitHub tracking issue.
 * **`AirgapLocal` offline profile:** Add `cargo xtask check --offline --base <sha>`, invoking `cargo` with `--offline --locked`. It runs the offline-safe subset of local lints, unit tests, and `tdd verify-range`. When cargo caches, `srx-verify`, Chromium, or `gh` are absent, it emits `UnknownReason::AvailabilityHold` or `Skipped` (matching [specs/verify.md](../specs/verify.md)). Verified offline commits stay on local `refs/refinery/staging/*`, rebase onto `origin/main` when online, and push to `refs/heads/refinery/verified`.
 * **Local hook boundaries:** `eval_hook_guard` (`guard.rs:216-255`) checks worktree ownership and optional `SRX_FLOW_GUARD=1` primary-checkout writes; it is not a fail-closed security boundary. Keep `pre-commit` under `30 s` (docs, agents, and metadata only). Preserve `SRX_WORKER=1`, which skips global `srx-docgen sync` on parallel worker commits so `Refinery` runs sync once per batch.
 
 ### 2. Class 1 Security, I/O, and Constant-Time Hardening
 
-* **Reuse `crates/srx-sys`:** Expose existing `open_read_nofollow_under`, `read_capped_under`, and `0o600` `write_atomic_under` (`crates/srx-sys/src/fs.rs:171-225`) plus `depot` exports (`lib.rs:51-62`: `open_new_private_file`, `read_regular_file_capped`) for general workspace use instead of creating duplicate wrappers.
-* **Constant-time `SecretDigest` in `crates/srx-proto`:** `crates/srx-proto/Cargo.toml:35-36` already depends on `subtle` and `zeroize` and stays `no_std`-compatible. Place `SecretDigest` there with private inner bytes, redacted `Debug`, zero `PartialEq`, `Eq`, `Ord`, `PartialOrd`, `Hash`, `Deref`, `AsRef<[u8]>`, or `Display`, plus `ct_eq(&self, other: &Self) -> bool` and explicit `expose_secret()`. Migrate existing raw `[u8; 32]` token/digest comparisons incrementally.
-* **Remove duplicates:** Delete raw `O_NOFOLLOW`/`O_NONBLOCK` helpers in `crates/srx-verify/src/main.rs:138-203,241-275` and route them through `srx-sys` (already a dependency at `crates/srx-verify/Cargo.toml:21`). Standardize Linux `O_NONBLOCK` notation to `0o4000` in `crates/srx-xtask/src/hook.rs:64`.
+* **Reuse `crates/srx-sys` (fix truncation and feature gate):** `NativeFs::open_read_nofollow_under` and `OsFs::{read_capped_under, write_atomic_under}` are already public, but `read_capped_under` truncates silently and `depot` helpers pull heavy deps. Move fail-closed `open_new_private_file` and `read_regular_file_capped` into core `crates/srx-sys/src/fs.rs` (outside `feature = "depot"`).
+* **Constant-time `SecretDigest` in `crates/srx-proto`:** `crates/srx-proto/Cargo.toml` already depends on `subtle` and `zeroize` and stays `no_std`-compatible. Place `SecretDigest` there with private inner bytes, redacted `Debug`, zero `PartialEq`, `Eq`, `Ord`, `PartialOrd`, `Hash`, `Deref`, `AsRef<[u8]>`, or `Display`, plus `ct_eq(&self, other: &Self) -> bool` and explicit `expose_secret()`. Migrate existing raw `[u8; 32]` token/digest comparisons incrementally.
+* **Remove duplicates:** Delete raw `O_NOFOLLOW`/`O_NONBLOCK` and fail-closed read helpers in `crates/srx-verify/src/main.rs` and route them through core `srx-sys`.
 * **Two `clippy.toml` profiles (no 17-file copy):**
-  * Keep `crates/srx-lint` strictly as the ASD-STE100 Markdown prose linter (`harper-core`).
+  * Keep `crates/srx-lint` strictly as the ASD-STE100 Markdown prose linter (zero Rust AST parsing).
   * Maintain root `clippy.toml` for the `44` workspace members (`reason` strings cite `srx-sys` replacements).
-  * Maintain one standalone `std`-only profile (no `srx-sys` hints) supplied through `CLIPPY_CONF_DIR` for the `14` excluded crates.
+  * Maintain one standalone `std`-only profile at `.srx/clippy-std/clippy.toml` supplied through `CLIPPY_CONF_DIR=.srx/clippy-std` for the `14` excluded crates (Clippy loads only `clippy.toml` or `.clippy.toml` inside `CLIPPY_CONF_DIR`).
+  * Restrict `.srx/clippy-std/clippy.toml` to dangerous primitives with safe `std` alternatives (such as `Permissions::from_mode` and `symlink`); exempt `std`-only build/dev tools from blanket `std::fs::{read, write, OpenOptions::open, create_dir_all, rename}` bans because they cannot import `srx-sys`.
   * Define `prangri` and `shulni` parity by equivalent banned-API intent, not byte-identical files.
-* **Expanded banned calls:** Ban raw `std::fs::{File::open, File::create, File::create_new, OpenOptions::open, read, write, create_dir_all, remove_file, remove_dir_all, rename, copy, hard_link, set_permissions}`, `std::fs::Permissions::from_mode`, `std::os::unix::fs::symlink`, and `tokio::fs` equivalents outside `srx-sys` and tests. Do not attempt to ban `==` / `!=` operators in Clippy.
+* **Expanded workspace banned calls:** In root `clippy.toml` (for the `44` workspace members), ban raw `std::fs::{File::open, File::create, File::create_new, OpenOptions::open, read, write, create_dir_all, remove_file, remove_dir_all, rename, copy, hard_link, set_permissions}`, `std::fs::Permissions::from_mode`, `std::os::unix::fs::symlink`, and `tokio::fs` equivalents outside `srx-sys` and tests. Do not attempt to ban `==` / `!=` operators in Clippy.
 * **Conditional ratchet and `#[allow]` enforcement:** Measure exact Phase 0A violation counts first. If low, fix violations directly and enable `deny` with zero ratchet file. Otherwise track counts **per crate and per rule** in `.srx/lint-baseline.yaml` (never a single global sum that allows shifting violations between crates). Enforce `#[allow(clippy::disallowed_methods)]` restrictions through Clippy `forbid` / `allow_attributes` or a `srx-verify` lexical scan across `src/`, not whitespace-stripped text matching in `validate.rs`.
 
 ### 3. Trusted `srx-verify` Execution and Diff-Shape Replay (`Tier 1`)
 
-* **Separate judge from code under test:** Build `srx-xtask` and `srx-verify` from trusted `merge_base` into `$RUNNER_TEMP/srx-gate/`, never from PR `HEAD`. Pre-build gate binaries on `main` pushes keyed by full local dependency cone (`Cargo.lock`, `rustc --version`, `srx-verify`, `srx-proto`, `srx-policy`, `srx-sys`, `srx-lint`) and download read-only on PRs (`save-if: false`). Flag edits to `.cargo/config.toml`, `build.rs`, `crates/srx-xtask/`, and `crates/srx-verify/` as `[T1:TRUST]`, requiring explicit maintainer review before fork CI runs.
-* **Fix all three `srx-verify/src/lanes.rs` scanners and expose CLIs:** Replace single-line substring matching in `find_assert_eq_tautology` (`411-442`), `is_real_assertion_line` (`444-450`), and `scan_blocked_patterns` (`452-484`) with `ast-grep-core` (`specs/verify.md` `W-05`) or a ~150-line Rust lexical scanner that skips `//`, nested `/* */`, `"..."`, and `r#"..."#`. Validate with a `V-INV-04` clean-twin fixture containing doc strings `"assert!(true)"` and multi-line tautologies. Expose assertion-delta, balance, and `evaluate_bug_refutation` (`V-INV-21`) as `srx-verify` CLI subcommands.
+* **Separate judge from code under test:** Build `srx-xtask` and the `srx-verify` assertion-scanner CLI from trusted `merge_base` into `$RUNNER_TEMP/srx-gate/`, never from PR `HEAD`. Pre-build gate binaries on `main` pushes keyed by full local dependency cone (`Cargo.lock`, `rustc --version`, `srx-verify`, `srx-proto`, `srx-proto-sys`, `srx-policy`, `srx-sys`, `srx-lint`, `srx-xtask`) — or expose the scanner behind a minimal `--no-default-features` target to skip compiling `cedar-policy`, bundled SQLite, and `ed25519-dalek` — and download read-only on PRs (`save-if: false`). Flag edits to `.cargo/config.toml`, `build.rs`, `crates/srx-xtask/`, and `crates/srx-verify/` as `[T1:TRUST]`, requiring explicit maintainer review before fork CI runs.
+* **Fix all three `srx-verify` scanners and expose CLIs:** Replace single-line substring matching in `find_assert_eq_tautology`, `is_real_assertion_line`, and `scan_blocked_patterns` with a ~150-line zero-dependency Rust lexical scanner that skips `//`, nested `/* */`, `"..."`, and `r#"..."#`. Validate with a `V-INV-04` clean-twin fixture containing doc strings `"assert!(true)"` and multi-line tautologies. Expose assertion-delta, balance, and `evaluate_bug_refutation` (`V-INV-21`) as `srx-verify` CLI subcommands.
 * **Diff-shape replay contract (`cargo xtask tdd verify-range --base <sha>`):**
   * Compute `merge_base` with `git merge-base <base> <head>`. Track renames with `git diff -M`.
   * Exempt doc-only edits, `plan/`, `CHANGELOG.d/`, `dossiers/`, `srx-docgen sync` output, and `Cargo.lock`-only bumps.
   * Derive minimum checks from diff shape (`ΔP`, `ΔT`, `crate tier`), never from commit prefix. Prefixes may only raise strictness (for example, `fix:` forbids exemptions).
-  * **`Tier 1` + `ΔP != ∅` + `ΔT != ∅` (external `tests/*.rs`):** Copy `merge_base` into a temporary worktree, apply only `ΔT` (and matching `tests/common/` or fixtures), strip `.git`, scrub `CI` and `GITHUB_*` env vars, and run affected crate tests with `--offline` (isolated egress). Require test failure (`Verdict::Fail` from `cargo test` exit `101` assertion/panic). Then run on `HEAD` and require exit `0`.
+  * **`Tier 1` + `ΔP != ∅` + `ΔT != ∅` (external `tests/*.rs`):** Copy `merge_base` into a temporary worktree, apply only `ΔT` (and matching `tests/common/` or fixtures), strip `.git`, scrub `CI` and `GITHUB_*` env vars, and run affected crate tests with `--offline` (Cargo skips registry fetches; note `--offline` does not block arbitrary outbound TCP from test/build code). Require test failure (`Verdict::Fail` from `cargo test` exit `101` assertion/panic). Then run on `HEAD` and require exit `0`.
   * **Quarantine `[dev-dependencies]`:** Do not splice PR `[dev-dependencies]` changes into `merge_base`. When `Cargo.toml` changes dependencies, require `HEAD` pass, assertion-balance pass, and `[T1:TRUST]` review.
   * **`Tier 1` + `ΔP != ∅` + `ΔT == ∅`:** Require unchanged `tests/*.rs` pass with zero dropped assertions plus a maintainer `Refactor-Only` label.
   * **Deleted `tests/*.rs`:** Treat removed test files as `after_assertions = 0`.
@@ -248,13 +252,13 @@ flowchart LR
 
 ### 4. Real-Surface Oracles, Dependency Walls, and Nightly Mutation (`CiTier 2`)
 
-* **Desktop (`srx-ui`):** Move `gpui-headless`, `journeys_desktop`, and `journeys verify --surface desktop --surface tv` (`.github/workflows/ci.yml:356-359`) onto `ubuntu-latest` PR and staging CI once Phase 0A passes. Do not duplicate the existing `gpui-headless` `cargo deny` job (`ci.yml:419-425`).
-* **Dependency walls and `deny.toml`:** Move the ~20 non-GUI crate walls from `.github/workflows/ci.yml:250-335` into `crates/srx-xtask/src/validate.rs` (keeping GUI surface walls in `gui.rs`). Add excluded crates `srx-arcade*` and `srx-island*` to `supply-chain` `cargo deny` checks. Set `persist-credentials: false` on touched `ci.yml` checkouts.
+* **Desktop (`srx-ui`):** Move `gpui-headless`, `journeys_desktop`, and `journeys verify --surface desktop --surface tv` onto `ubuntu-latest` PR and staging CI once Phase 0A passes. Do not duplicate the existing `gpui-headless` `cargo deny` job.
+* **Dependency walls and `deny.toml`:** Move the full `44`-crate bash `K-INV-15` wall (plus feature and env walls) from `.github/workflows/ci.yml` into `crates/srx-xtask/src/validate.rs` (keeping GUI surface walls in `gui.rs`). Add excluded crates `srx-arcade*` and `srx-island*` to `supply-chain` `cargo deny` checks. Set `persist-credentials: false` on touched `ci.yml` checkouts.
 * **CI topology:** Keep existing job topology until Phase 0A timing data identifies lanes exceeding `4 min` p95; split only slow or path-scoped jobs afterward.
-* **Terminal (`srx-tui`):** Add `srx-pty` and `srx-pty-sys` to `crates/srx-tui/Cargo.toml` `[dev-dependencies]` (checked against `FORBIDDEN_TUI_CRATES` at `gui.rs:167`). Run `TestBackend` cell checks plus `2–3` Unix real-PTY `AlacrittyVtBackend` smoke tests with predicate waits and process-group cleanup.
-* **Web and Arcades (`crates/srx-xtask/src/cdp.rs`):** Verify exact `srx-web` CSP headers in a `< 1 s` Rust integration test first. Keep one `std`-only `cdp.rs` runner (`--remote-debugging-port=0` reading `DevToolsActivePort` from a `0700` temp profile dir — zero `unsafe` pipe FDs) for interactive checks later. Resolve Chromium from `SRX_CHROMIUM_BIN`, pinned Chrome-for-Testing (SHA-256 checked), or system Chromium (document `--no-sandbox` for unprivileged CI containers). Start with `CDP_GATE_MODE=warn`; enforce only when flake rate stays `< 2%` over `50` consecutive runs.
-* **Prangri and Shulni:** Add `OverlayDispatcher` hit-tests in `prangri/crates/pn-shell/tests/hittest_and_overlay.rs`, replace hardcoded `SHULNI_SHA` with `prangri/.srx/shulni.lock`, and remove the duplicate cache key (verify exact lines once submodule is checked out). Extend `shulni/crates/sn-xtask/src/sn_diff.rs` with SSA IR (Static Single Assignment Intermediate Representation) comparison where absent, target-triple and compiler tags, OS-gated sanitizers (`ASAN` omitted on `MSVC`, `ASAN_OPTIONS=detect_leaks=0` where unsupported), and `10 s` timeouts. Keep `shulni` `hook pre-tool` intact. In `sharbh` CI, `sharbh-sn-differential` replaces `track-b-sn`'s `continue-on-error: true` job (`ci.yml:481-484`) after `14` consecutive passing runs.
-* **Nightly Mutation (`CiTier 2`, `VerifyLane::Lane2`, `V-INV-19`):** Run external MIT-licensed `cargo-mutants` (registered in `specs/verify.md` Gate 3) nightly or on opt-in labels across `srx-policy`, `srx-sandbox`, `srx-proto`, and `srxd`. Feed JSON reports into `srx-verify lane2 --mutation-json` (`crates/srx-verify/src/main.rs:1932-1938`). Deprecate or remove `DeterministicMutationRunner` (`lanes.rs:954-1051`) after moving any `MutationReport` unit tests to static JSON fixtures.
+* **Terminal (`srx-tui`):** Add `srx-pty` and `srx-pty-sys` to `crates/srx-tui/Cargo.toml` `[dev-dependencies]` (checked against `FORBIDDEN_TUI_CRATES`). Run `TestBackend` cell checks plus `2–3` Unix real-PTY `AlacrittyVtBackend` smoke tests with predicate waits and process-group cleanup.
+* **Web and Arcades:** Verify exact `srx-web` CSP headers in a `< 1 s` Rust integration test during Phase 1. Defer building `std`-only `crates/srx-xtask/src/cdp.rs` (`--remote-debugging-port=0` reading `DevToolsActivePort` from a `0700` temp profile dir, pinned Chromium, `--no-sandbox` CI note, `CDP_GATE_MODE=warn` until flake rate stays `< 2%` over `50` runs) until interactive DOM and WebGL2 tests land.
+* **Prangri and Shulni:** Add `OverlayDispatcher` hit-tests in `prangri/crates/pn-shell/tests/hittest_and_overlay.rs`, replace hardcoded `SHULNI_SHA` with `prangri/.srx/shulni.lock`, and remove the duplicate cache key (verify exact lines once submodule is checked out). Extend `shulni/crates/sn-xtask/src/sn_diff.rs` with SSA IR (Static Single Assignment Intermediate Representation) comparison where absent, target-triple and compiler tags, OS-gated sanitizers (`ASAN` omitted on `MSVC`, `ASAN_OPTIONS=detect_leaks=0` where unsupported), and `10 s` timeouts. Keep `shulni` `hook pre-tool` intact. In `sharbh` CI, `sharbh-sn-differential` replaces `track-b-sn`'s `continue-on-error: true` job after `14` consecutive passing runs.
+* **Nightly Mutation (`CiTier 2`, `VerifyLane::Lane2`, `V-INV-19`):** Run external MIT-licensed `cargo-mutants` (registered in `specs/verify.md` Gate 3) nightly or on opt-in labels across `srx-policy`, `srx-sandbox`, `srx-proto`, and `srxd`. Feed JSON reports into `srx-verify lane2 --mutation-json`. Deprecate or remove `DeterministicMutationRunner` after moving any `MutationReport` unit tests to static JSON fixtures.
 
 ### 5. External Templates, Failure Envelope, Controls, and Metrics
 
@@ -312,7 +316,7 @@ flowchart LR
 ### Alternative H: `clippy::disallowed_methods` for `==` and Rust Rules in `srx-lint`
 
 * **Pros:** Aims to place all Class 1 checks in one tool.
-* **Cons:** `disallowed_methods` cannot match binary `==` / `!=`, and `srx-lint` is the ASD-STE100 Markdown prose linter (`harper-core`).
+* **Cons:** `disallowed_methods` cannot match binary `==` / `!=`, and `srx-lint` is the ASD-STE100 Markdown prose linter with zero Rust parser.
 * **Reason for Rejection:** `SecretDigest` in `crates/srx-proto` enforces constant-time equality at compile time; `srx-lint` stays prose-only.
 
 ### Alternative I: Whole-Screen PNG Diffs, Node/Playwright, and Separate Submodule CDP Clients
@@ -349,7 +353,7 @@ flowchart LR
 
 * **Pros:** `/promote` fast-forwards the exact signed commit SHA that passed CI.
 * **Cons:** Requires the maintainer to SSH-sign twice on every failed CI run and adds ref-deletion cleanup for every wave.
-* **Reason for Rejection:** Matching `(tree_oid, parent_oid)` across unsigned staging CI and a single SSH-signed `/promote` eliminates double-signing while preserving rebase safety.
+* **Reason for Rejection:** Matching `(tree_oid, base_oid)` across unsigned staging CI and one SSH-signed `/promote` wave commit eliminates double-signing while preserving rebase safety.
 
 ---
 
@@ -360,8 +364,8 @@ Strategic frameworks (`SWOT`, `TCO`, `JTBD`, `GTM`) live in [sharbh.md](./sharbh
 | Risk / Failure Mode | Class | Impact / Limit | Mitigation |
 | :--- | :--- | :--- | :--- |
 | PR edits `srx-verify` or `srx-xtask` to self-pass replay | `STRIDE: Elevation` | Defeats all TDD and assertion checks | Build judge strictly from `merge_base` in `$RUNNER_TEMP/srx-gate/`; tag `[T1:TRUST]`. |
-| Fork `build.rs` or proc-macro exfiltrates code during replay | `STRIDE: Info Disclosure` | Network egress in private repo CI | Require maintainer approval on forks, `--offline`, stripped `.git`, scrubbed `CI`/`GITHUB_*`, quarantine `[dev-dependencies]`. |
-| Maintainer runs `git push --no-verify` straight to `main` | `STRIDE: Repudiation` | Server ruleset cannot stop maintainer key | `audit-main.yml` (`issues: write`) opens a tracking issue on any unverified `(tree_oid, parent_oid)`. |
+| Fork `build.rs` or proc-macro exfiltrates code during replay | `STRIDE: Info Disclosure` | Cargo `--offline` does not block arbitrary outbound TCP | Require maintainer fork approval, zero secrets, `persist-credentials: false`, stripped `.git`, scrubbed `CI`/`GITHUB_*`, and `[dev-dependencies]`/`[T1:TRUST]` quarantine. |
+| Maintainer runs `git push --no-verify` straight to `main` | `STRIDE: Repudiation` | Server ruleset cannot stop maintainer key | `audit-main.yml` (`issues: write`) opens a tracking issue on any unverified `(tree_oid, base_oid)`. |
 | `refinery/verified` CI cancellations under parallel pushes | `FMEA: Availability` | Drops valid CI results | Key concurrency on `${{ github.ref }}-${{ github.sha }}`; keep `cancel-in-progress: false`. |
 | `gh` API lag, outage, or rate limit during `/promote` | `FMEA: Deadlock` | Blocks legitimate promotion | `check_pre_push` fails closed with clear retry message; never silently permits push. |
 | GitHub `10 GB` cache eviction or cold `srx-ui` replay > `4 min` | `FMEA: Latency` | Exceeds `CiTier 1` budget | `main` warms read-only caches; Phase 0A measures timings and moves slow crates to nightly if needed. |
@@ -422,12 +426,12 @@ Land cross-repository changes inside-out (`shulni`, then `prangri`, then `sharbh
 
 ### Landed Baseline (Desktop Phase 0 — Complete under [ADR-0026](../adr/0026-tdd.md))
 
-* `crates/srx-ui/Cargo.toml:25,48`, `src/lib.rs:10-13`, `src/gpui/{palette.rs:115,code.rs:100-106}`, `tests/gpui_headless_e2e.rs`, `crates/srx-xtask/src/gui.rs:124-126,275`, and `.github/workflows/ci.yml:419-425`.
+* `crates/srx-ui/Cargo.toml:25,48`, `src/lib.rs:10-13`, `src/gpui/{palette.rs:115,code.rs:100-106}`, `tests/gpui_headless_e2e.rs`, `crates/srx-xtask/src/gui.rs:124-126,275`, and `.github/workflows/ci.yml:418-424`.
 
 ### Phase 0A — Amendment Prep, Reconciliation, and Baselines (Zero Breaking Changes)
 
 1. **`adr/0027-testing.md` (Create), `adr/0026-tdd.md`, `adr/README.md` (Modify):** Record amendment (`Amends: ADR-0026`), mark superseded clauses (`shulni/adr/0007-testing.md`, `DeterministicMutationRunner`) in `ADR-0026`, and run `cargo xtask docs sync`.
-2. **`design/workflows.md` (Modify):** Reconcile remote `refs/heads/refinery/verified` atomic per-task push and `(tree_oid, parent_oid)` matching during `/promote`.
+2. **`design/workflows.md` (Modify):** Reconcile single-writer `refs/heads/refinery/verified` atomic per-task push and `(tree_oid, base_oid)` matching during `/promote`.
 3. **`shulni/adr/0008-testing.md` (Create), `shulni/adr/README.md`, `shulni/specs/sn.md`, `shulni/.srx/ste-glossary.toml` (Modify):** Thin adoption ADR referencing `sharbh/adr/0027-testing.md`. Keep `gates.yaml` (`18` core + `7` extra adoption gates) and `tasks.yaml` (`30` tracked tasks) unchanged.
 4. **`prangri/adr/0008-testing.md` (Create), `prangri/adr/README.md`, `prangri/specs/renderer.md`, `prangri/.srx/shulni.lock` (Create), `prangri/.srx/ste-glossary.toml` (Modify):** Thin adoption ADR referencing `sharbh/adr/0027-testing.md` and `shulni.lock` (`sha=<40-hex>`). Keep `gates.yaml` (`20` core + `8` extra adoption gates) unchanged.
 5. **`specs/verify.md`, `specs/surfaces.md`, `principles/determinism.md`, `principles/toolkit.md`, `.srx/ste-glossary.toml` (Modify):** Add adversarial test templates and register `cargo-mutants` (`MIT`) in Gate 3 of `specs/verify.md`. Align `V-INV-17` to `V-INV-21` and register `CiTier`, `CdpOracle`, `TddReplay`, and `SecretDigest`.
@@ -435,29 +439,29 @@ Land cross-repository changes inside-out (`shulni`, then `prangri`, then `sharbh
 
 ### Phase 1 — Proactive Safety, CI Fixes, and Reusable Engines (`warn`-First)
 
-7. **`crates/srx-proto/src/lib.rs` (and `secret.rs`, Create/Modify):** Add `SecretDigest` (`subtle::ConstantTimeEq`, `zeroize::ZeroizeOnDrop`, private bytes, redacted `Debug`, forbidden comparison/deref traits, `ct_eq`, `expose_secret()`). Add property tests.
-8. **`crates/srx-sys/src/fs.rs` and `crates/srx-sys/src/lib.rs` (Modify):** Expose existing `open_read_nofollow_under`, `read_capped_under`, `0o600` `write_atomic_under`, and `depot` helpers for general workspace reuse. Add property tests in `crates/srx-sys/tests/` for symlink swaps, `0644` rejections, and oversized reads.
-9. **`crates/srx-verify/src/main.rs` and `crates/srx-verify/src/lanes.rs` (Modify):** Delete raw `O_NOFOLLOW`/`O_NONBLOCK` helpers (`main.rs:138-203,241-275`) and use `srx-sys`. Upgrade `find_assert_eq_tautology` (`411-442`), `is_real_assertion_line` (`444-450`), and `scan_blocked_patterns` (`452-484`) using `ast-grep-core` (`W-05`) or a ~150-line Rust lexical scanner with `V-INV-04` clean-twin tests. Expose assertion-delta (`after_assertions = 0` for deleted files), balance, and `evaluate_bug_refutation` CLI subcommands.
-10. **`clippy.toml` (Create), `.srx/clippy-std.toml` (Create), optional `.srx/lint-baseline.yaml` (Create), `crates/srx-xtask/src/hook.rs` (Modify):** Create workspace `clippy.toml` (citing `srx-sys`) and `std`-only `.srx/clippy-std.toml` (passed through `CLIPPY_CONF_DIR` for excluded crates). Use `forbid`/`allow_attributes` or `srx-verify` scan for `#[allow(clippy::disallowed_methods)]`. If Phase 0A finds non-zero violations, seed per-crate/per-rule `.srx/lint-baseline.yaml`. Standardize `O_NONBLOCK` to `0o4000` in `hook.rs:64`.
-11. **`crates/srx-xtask/src/validate.rs` (Modify):** Move the ~20 non-GUI crate dependency walls from `.github/workflows/ci.yml:250-335` into `validate.rs` (keep GUI walls in `gui.rs`). Add `clippy-std.toml` parity checks for the `14` excluded crates and intent checks for `prangri`/`shulni`.
+7. **`crates/srx-proto/src/lib.rs` (and `secret.rs`, Create/Modify):** Add `SecretDigest` (`crates/srx-proto/Cargo.toml:38-39` already has `subtle` and `zeroize`; private bytes, redacted `Debug`, forbidden comparison/deref traits, `ct_eq`, `expose_secret()`). Add property tests.
+8. **`crates/srx-sys/src/fs.rs` and `crates/srx-sys/src/lib.rs` (Modify):** Move fail-closed `open_new_private_file` and `read_regular_file_capped` into core `crates/srx-sys/src/fs.rs` (outside `feature = "depot"`, since `read_capped_under` at `fs.rs:195` silently truncates). Add property tests in `crates/srx-sys/tests/` for symlink swaps, `0644` rejections, and oversized reads.
+9. **`crates/srx-verify/src/main.rs` and `crates/srx-verify/src/lanes.rs` (Modify):** Delete raw `O_NOFOLLOW`/`O_NONBLOCK` and fail-closed read helpers (`main.rs:125-204,241-285`) and route them through core `srx-sys`. Upgrade `find_assert_eq_tautology` (`lanes.rs:411-442`), `is_real_assertion_line` (`lanes.rs:444-450`), and `scan_blocked_patterns` (`lanes.rs:452-484`) with a ~150-line zero-dep Rust lexical scanner plus `V-INV-04` clean-twin tests. Expose assertion-delta (`after_assertions = 0` for deleted files), balance (`gates.rs:180-230`), and `evaluate_bug_refutation` (`lanes.rs:843-900`) CLI subcommands (prefer a minimal `--no-default-features` target).
+10. **`clippy.toml` (Create), `.srx/clippy-std/clippy.toml` (Create), and optional `.srx/lint-baseline.yaml` (Create):** Create workspace `clippy.toml` (citing `srx-sys`) and `std`-only `.srx/clippy-std/clippy.toml` (passed through `CLIPPY_CONF_DIR=.srx/clippy-std`; limited to dangerous primitives with safe `std` alternatives like `Permissions::from_mode` and `symlink`). Verify firing with a planted-positive test. Use `forbid`/`allow_attributes` or `srx-verify` scan for `#[allow(clippy::disallowed_methods)]`. If Phase 0A finds non-zero violations, seed per-crate/per-rule `.srx/lint-baseline.yaml`.
+11. **`crates/srx-xtask/src/validate.rs` (Modify):** Move the full `44`-crate bash `K-INV-15` wall (plus feature and env walls) from `.github/workflows/ci.yml:173-348` into `validate.rs` (keep GUI walls in `gui.rs`). Add `.srx/clippy-std/clippy.toml` parity checks for the `14` excluded crates and intent checks for `prangri`/`shulni`.
 12. **`crates/srx-tui/Cargo.toml` (Modify) and `crates/srx-tui/tests/grid_and_pty.rs` (Create):** Add `srx-pty` and `srx-pty-sys` in `[dev-dependencies]` (checked against `FORBIDDEN_TUI_CRATES` at `gui.rs:167`). Add `TestBackend` cell checks and `2–3` Unix real-PTY `AlacrittyVtBackend` smoke tests.
-13. **`crates/srx-web/tests/csp_headers.rs` (Create), `crates/srx-xtask/src/cdp.rs` (Create), `crates/srx-xtask/src/{main.rs,lib.rs}` (Modify):** Add `< 1 s` Rust CSP header test for `DOCUMENT_CSP` and `script-src 'none'`. Add `std`-only `cdp.rs` using `--remote-debugging-port=0` and `DevToolsActivePort` in a `0700` temp dir (`CDP_GATE_MODE=warn`, pinned Chromium, `--no-sandbox` CI note).
+13. **`crates/srx-web/tests/csp_headers.rs` (Create):** Add `< 1 s` Rust CSP header test for `DOCUMENT_CSP` and `script-src 'none'`. Defer `crates/srx-xtask/src/cdp.rs` (`--remote-debugging-port=0` and `DevToolsActivePort` in a `0700` temp dir, `CDP_GATE_MODE=warn`, pinned Chromium, `--no-sandbox` CI note) to the phase that adds interactive DOM and WebGL2 tests.
 14. **`prangri/crates/pn-shell/tests/hittest_and_overlay.rs` (Create) and `prangri/.github/workflows/ci.yml` (Modify):** Add `OverlayDispatcher` hit-tests against `pn-render::SoftwareCompositor` and `pn-diff`. Read `prangri/.srx/shulni.lock` instead of hardcoded `SHULNI_SHA` and remove duplicate cache key (verify lines in `prangri` checkout).
 15. **`shulni/crates/sn-xtask/src/sn_diff.rs` and `shulni/.github/workflows/ci.yml` (Modify):** Add SSA IR comparison where absent, target-triple/compiler tags, OS-gated `ASAN` (`MSVC` exempt), `10 s` timeouts, and `[T1:SHULNI]` reproducers. Keep `hook pre-tool` (pre-edit safety guard in `shulni`) intact. Afterward, refresh `prangri/.srx/shulni.lock` if required.
-16. **`.agents/doors/{fix.md,ship.md,land.md,promote.md}` (Modify):** Add `1–2` line pointers to `specs/verify.md` templates and the `2`-failure human-escalation rule. Update `land.md`, `ship.md`, and `promote.md` for unsigned `refs/heads/refinery/verified` plus Option (a) `/promote`. Run `cargo xtask flow agents render` and `cargo xtask flow agents check`.
+16. **`.agents/doors/{fix.md,ship.md,land.md,promote.md}` (Modify):** Add `1–2` line pointers to `specs/verify.md` templates and the `2`-failure human-escalation rule. Update `land.md`, `ship.md`, and `promote.md` for unsigned `refs/heads/refinery/verified` plus `(tree_oid, base_oid)` `/promote`. Run `cargo xtask flow agents render` and `cargo xtask flow agents check`.
 
-### Phase 2 — Trusted Replay, `guard.rs` Option (a), and CI Workflows (`14` Runs)
+### Phase 2 — Trusted Replay, `guard.rs` / `queue.rs`, and CI Workflows (`14` Runs)
 
-17. **`crates/srx-flow/src/guard.rs` (Modify):** Update `check_pre_push` (`431-483`): keep `refs/refinery/staging/*` blocked, allow unsigned pushes to `refs/heads/refinery/verified`, and verify passing `(tree_oid, parent_oid)` check runs through `gh` (fail closed on missing/offline/rate-limited `gh`, explicit `skipped` allowlist) before fast-forwarding `refs/heads/main`.
+17. **`crates/srx-flow/src/guard.rs` and `crates/srx-flow/src/queue.rs` (Modify):** Update `VERIFIED_REF` (`queue.rs:18`) and `promote_manifest` (`queue.rs:975`) to push unsigned atomic per-task commits to `refs/heads/refinery/verified` (single writer) and emit one SSH-signed wave commit on `/promote`. Update `check_pre_push` (`guard.rs:431-483`): keep `refs/refinery/staging/*` blocked, allow `Refinery` pushes to `refs/heads/refinery/verified`, resolve `origin/refinery/verified` tip SHA with `git ls-remote` or `gh api`, match `(tree_oid, base_oid)` to `local_oid`, and verify passing check runs on that `staging_tip` SHA (fail closed on missing/offline/rate-limited `gh`, explicit `skipped` allowlist).
 18. **`crates/srx-xtask/src/tdd.rs` (Create) and `crates/srx-xtask/src/{main.rs,lib.rs}` (Modify):** Thin `std`-only runner calling trusted `merge_base` `srx-verify` from `$RUNNER_TEMP/srx-gate/` (zero `srx-verify` linkage). Implement `git merge-base`, `git diff -M`, diff-shape routing, `[T1:TRUST]`, `--offline`, stripped `.git`, scrubbed `CI`/`GITHUB_*`, `[dev-dependencies]` quarantine, `[T1:TDD]` vs `[T1:TDD-INFRA]`, and `cargo xtask check --offline --base <sha>`.
 19. **`.github/workflows/ci.yml` (Modify) and `.github/workflows/audit-main.yml` (Create):**
     * Add `push: branches: [refinery/verified]` with concurrency `${{ github.ref }}-${{ github.sha }}` (`cancel-in-progress: false` on `refinery/verified`).
-    * Pre-build trusted gate artifacts on `main` (full dependency-cone key); download read-only on PRs (`save-if: false`, `permissions: contents: read`, `persist-credentials: false`).
+    * Pre-build trusted gate artifacts on `main` (full dependency-cone key including `srx-proto-sys` and `srx-xtask`); download read-only on PRs (`save-if: false`, `permissions: contents: read`, `persist-credentials: false`).
     * Move `gpui-headless`, `journeys_desktop`, and `journeys verify` (`ci.yml:356-359`) onto `ubuntu-latest` once Phase 0A passes.
-    * Add `srx-arcade*` and `srx-island*` to `supply-chain` `cargo deny` checks; replace bash `K-INV-15` with `cargo xtask validate` + `gui wall`.
+    * Add `srx-arcade*` and `srx-island*` to `supply-chain` `cargo deny` checks; replace bash `K-INV-15` (`ci.yml:173-348`) with `cargo xtask validate` + `gui wall`.
     * Split slow shards only where Phase 0A timings exceed `4 min` p95.
     * Deploy `tdd-replay` with `TDD_GATE_MODE=warn`, and `audit-main.yml` (`permissions: issues: write`) on `push: branches: [main]`.
-20. **`.github/workflows/nightly-mutants.yml` (Create) and `crates/srx-verify/src/lanes.rs` (Cleanup):** Schedule nightly `cargo-mutants` across `srx-policy`, `srx-sandbox`, `srx-proto`, and `srxd` feeding `srx-verify lane2 --mutation-json` (`MUTATION_GATE_MODE=warn`). Audit callers of `DeterministicMutationRunner` (`lanes.rs:954-1051`), migrate `MutationReport` tests to JSON fixtures, and deprecate or remove it.
+20. **`.github/workflows/nightly-mutants.yml` (Create) and `crates/srx-verify/src/lanes.rs` (Cleanup):** Schedule nightly `cargo-mutants` across `srx-policy`, `srx-sandbox`, `srx-proto`, and `srxd` feeding `srx-verify lane2 --mutation-json` (`main.rs:1923-1931`, `MUTATION_GATE_MODE=warn`). Audit callers of `DeterministicMutationRunner` (`lanes.rs:954-1051`), migrate `MutationReport` tests to JSON fixtures, and deprecate or remove it.
 
 ### Phase 3 — Staged Enforcement Cutover
 
@@ -482,11 +486,11 @@ Land cross-repository changes inside-out (`shulni`, then `prangri`, then `sharbh
   * `cargo test --manifest-path shulni/Cargo.toml -p srx-sn --offline`
   * `cargo test --manifest-path shulni/crates/sn-xtask/Cargo.toml --offline`
   * `cargo test --manifest-path shulni/crates/sn-arcade/Cargo.toml --offline`
-* **Static & policy:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --offline -- -D warnings`, `CLIPPY_CONF_DIR=.srx cargo clippy --manifest-path crates/srx-xtask/Cargo.toml -- -D warnings`, `cargo deny check --config deny.toml --manifest-path crates/srx-ui/Cargo.toml --features gpui-headless`, `cargo xtask gui wall`, `cargo xtask validate`, `cargo xtask docs check`, `cargo xtask research check --strict`, `cargo xtask backlog check` (validates `plan/` Git-native backlog), `cargo xtask flow agents check`.
+* **Static & policy:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --offline -- -D warnings`, `CLIPPY_CONF_DIR=.srx/clippy-std cargo clippy --manifest-path crates/srx-xtask/Cargo.toml -- -D warnings`, `cargo deny check --config deny.toml --manifest-path crates/srx-ui/Cargo.toml --features gpui-headless`, `cargo xtask gui wall`, `cargo xtask validate`, `cargo xtask docs check`, `cargo xtask research check --strict`, `cargo xtask backlog check` (validates `plan/` Git-native backlog), `cargo xtask flow agents check`.
 * **Submodule gates:**
   * `cargo run --manifest-path prangri/crates/pn-xtask/Cargo.toml -- docs check && cargo run --manifest-path prangri/crates/pn-xtask/Cargo.toml -- gates check`
   * `cargo run --manifest-path shulni/crates/sn-xtask/Cargo.toml -- docs check && cargo run --manifest-path shulni/crates/sn-xtask/Cargo.toml -- gates check`
-* **End-to-end replay & promotion:** Reject `1` tautological test, `1` assertion drop, `1` deleted `tests/*.rs`, `1` `[T1:TRUST]` self-edit, and `1` unverified `main` push; pass `1` real `Tier 1` fix, `1` `Refactor-Only` change, `1` new crate, `1` doc-sync commit, `1` submodule bump, and `1` unsigned-to-signed Option (a) `/promote`. Confirm `CiTier 1` stays `<= 4 min` p95 and `< 5 min` total across `20` runs.
+* **End-to-end replay & promotion:** Reject `1` tautological test, `1` assertion drop, `1` deleted `tests/*.rs`, `1` `[T1:TRUST]` self-edit, and `1` unverified `main` push; pass `1` real `Tier 1` fix, `1` `Refactor-Only` change, `1` new crate, `1` doc-sync commit, `1` submodule bump, `1` single-commit `/promote`, and `1` multi-commit (`N >= 2`) `(tree_oid, base_oid)` wave `/promote`. Confirm `CiTier 1` stays `<= 4 min` p95 and `< 5 min` total across `20` runs.
 
 ---
 
