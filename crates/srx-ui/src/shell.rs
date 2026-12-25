@@ -315,6 +315,55 @@ impl DesktopShell {
         self.proximity_view.dtn_spool_summary()
     }
 
+    /// Formats the single ambient quota pill label and alert flag for desktop chrome.
+    pub fn format_quota_pill_label(summary: &srx_proto::QuotaSummaryResp) -> (String, bool) {
+        let alert = summary.quarantined_accounts > 0 || summary.draining_accounts > 0;
+        let Some(win) = summary.windows.first() else {
+            if summary.quarantined_accounts > 0 {
+                return (
+                    format!("Quota: {} quarantined", summary.quarantined_accounts),
+                    true,
+                );
+            }
+            if summary.draining_accounts > 0 {
+                return (
+                    format!("Quota: {} draining", summary.draining_accounts),
+                    true,
+                );
+            }
+            return ("Quota: ready".to_owned(), false);
+        };
+        let short_kind = match win.window_kind.as_str() {
+            "rolling_5h" => "5h",
+            "rolling_7d" => "7d",
+            "rolling_30d" => "30d",
+            _ => "burst",
+        };
+        let provenance = match win.source.as_str() {
+            "official_header" => "Measured",
+            "local_ledger" => "Estimated",
+            "reconciled" => "Reconciled",
+            _ => "Estimated",
+        };
+        let remaining = match (win.remaining_tokens, win.remaining_requests) {
+            (Some(t), _) if t >= 1_000 => format!("{}k tok", t / 1_000),
+            (Some(t), _) => format!("{t} tok"),
+            (None, Some(r)) => format!("{r} req"),
+            (None, None) => "active".to_owned(),
+        };
+        let suffix = if summary.quarantined_accounts > 0 {
+            format!(" · {}!", summary.quarantined_accounts)
+        } else if summary.draining_accounts > 0 {
+            " · drain".to_owned()
+        } else {
+            String::new()
+        };
+        (
+            format!("{short_kind}: {remaining} ({provenance}){suffix}"),
+            alert,
+        )
+    }
+
     /// Returns mandatory sanitized proximity disclosure lines while active outside `AirgapLocal`.
     pub fn proximity_disclosures(&self) -> Vec<String> {
         if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal
@@ -1498,5 +1547,71 @@ mod sublime_shell_tests {
         assert!(shell.quit_requires_wait_confirmation());
         assert!(shell.release_wait_handle(handle));
         assert!(!shell.quit_requires_wait_confirmation());
+    }
+
+    #[test]
+    fn format_quota_pill_label_covers_provenance_drain_and_quarantine() {
+        let base = |source: &str, kind: &str, rem: Option<u64>, q: u32, d: u32| {
+            srx_proto::QuotaSummaryResp {
+                quota_revision: 1,
+                active_provider: Some("openai".to_owned()),
+                active_account_fp: Some("a1b2c3d4e5f6".to_owned()),
+                quarantined_accounts: q,
+                draining_accounts: d,
+                windows: vec![srx_proto::QuotaWindowStatusDto {
+                    account_fp: "a1b2c3d4e5f6".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "work".to_owned(),
+                    window_kind: kind.to_owned(),
+                    billing_class: "quota_pack".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    source: source.to_owned(),
+                    draining: d > 0,
+                    limit_requests: Some(100),
+                    remaining_requests: Some(50),
+                    limit_tokens: Some(100_000),
+                    remaining_tokens: rem,
+                    reset_at_ns: None,
+                    staleness_ms: 100,
+                    updated_ns: 1,
+                }],
+            }
+        };
+        assert_eq!(
+            DesktopShell::format_quota_pill_label(&base(
+                "official_header",
+                "rolling_5h",
+                Some(42_000),
+                0,
+                0
+            )),
+            ("5h: 42k tok (Measured)".to_owned(), false)
+        );
+        assert_eq!(
+            DesktopShell::format_quota_pill_label(&base(
+                "local_ledger",
+                "rolling_7d",
+                Some(500),
+                0,
+                1
+            )),
+            ("7d: 500 tok (Estimated) · drain".to_owned(), true)
+        );
+        assert_eq!(
+            DesktopShell::format_quota_pill_label(&base("reconciled", "rolling_30d", None, 2, 0)),
+            ("30d: 50 req (Reconciled) · 2!".to_owned(), true)
+        );
+        let empty = srx_proto::QuotaSummaryResp {
+            quota_revision: 1,
+            active_provider: None,
+            active_account_fp: None,
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: Vec::new(),
+        };
+        assert_eq!(
+            DesktopShell::format_quota_pill_label(&empty),
+            ("Quota: ready".to_owned(), false)
+        );
     }
 }

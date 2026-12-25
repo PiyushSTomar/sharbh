@@ -17,8 +17,9 @@ use crate::shell::DesktopShell;
 use crate::state::{
     DEFAULT_INSPECTOR_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_SPLIT_RATIO, MAX_INSPECTOR_WIDTH_PX,
     MAX_RAIL_WIDTH_PX, MAX_SPLIT_RATIO, MIN_INSPECTOR_WIDTH_PX, MIN_RAIL_WIDTH_PX, MIN_SPLIT_RATIO,
-    SrxCapWriteReport, WORKBENCH_LAYOUT_FILENAME, WorkbenchLayoutV1,
-    load_or_rotate_workbench_layout_file, save_workbench_layout_file,
+    QUOTA_PANEL_FILENAME, QuotaPanelStateV1, SrxCapWriteReport, WORKBENCH_LAYOUT_FILENAME,
+    WorkbenchLayoutV1, load_or_default_quota_panel_file, load_or_rotate_workbench_layout_file,
+    save_quota_panel_file, save_workbench_layout_file,
 };
 use crate::terminal::{
     DEFAULT_TERM_COLS, DEFAULT_TERM_ROWS, MAX_TERM_COLS, MAX_TERM_ROWS, MIN_TERM_COLS,
@@ -395,6 +396,7 @@ pub struct SharbhDesktopView {
     pub inspector_open: bool,
     pub inspector_tab: InspectorTab,
     pub bottom_drawer_tab: BottomDrawerTab,
+    pub quota_panel: QuotaPanelStateV1,
     pub minimap_visible: bool,
     pub breadcrumbs_visible: bool,
     pub sticky_scroll_visible: bool,
@@ -550,11 +552,16 @@ impl SharbhDesktopView {
             .map(|s| s.session_id.clone());
 
         let mut layout = WorkbenchLayoutV1::default();
-        if let Some(dir) = shell.daemon_state_dir()
-            && let Ok(outcome) =
+        let mut quota_panel = QuotaPanelStateV1::default();
+        if let Some(dir) = shell.daemon_state_dir() {
+            if let Ok(outcome) =
                 load_or_rotate_workbench_layout_file(&dir.join(WORKBENCH_LAYOUT_FILENAME))
-        {
-            layout = outcome.layout;
+            {
+                layout = outcome.layout;
+            }
+            if let Ok(qp) = load_or_default_quota_panel_file(&dir.join(QUOTA_PANEL_FILENAME)) {
+                quota_panel = qp;
+            }
         }
         let center_split = match layout.center_split.as_str() {
             "stacked" => CenterSplitMode::Stacked,
@@ -688,6 +695,7 @@ impl SharbhDesktopView {
             center_stage_size_px: (900.0, 600.0),
             inspector_open: layout.inspector_open,
             inspector_tab,
+            quota_panel,
             bottom_drawer_tab,
             minimap_visible: true,
             breadcrumbs_visible: true,
@@ -2494,6 +2502,17 @@ impl SharbhDesktopView {
             &dir.join(WORKBENCH_LAYOUT_FILENAME),
             &self.workbench_layout_snapshot(),
         );
+    }
+
+    /// Persists sidecar `quota-panel.v1.json` atomically without touching `WorkbenchLayoutV1`.
+    pub fn persist_quota_panel(&self) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            return;
+        };
+        let _ = save_quota_panel_file(&dir.join(QUOTA_PANEL_FILENAME), &self.quota_panel);
     }
 
     pub(crate) fn begin_resize(
@@ -5412,14 +5431,14 @@ impl SharbhDesktopView {
         for (byte_pos, _) in diff_text.match_indices("\ndiff --git ") {
             let sec = &diff_text[start..=byte_pos];
             if !sec.trim().is_empty() {
-                sections.push((diff_section_risk_tier(sec), idx, sec));
+                sections.push((Self::diff_section_risk_tier(sec), idx, sec));
                 idx += 1;
             }
             start = byte_pos + 1;
         }
         let tail = &diff_text[start..];
         if !tail.trim().is_empty() {
-            sections.push((diff_section_risk_tier(tail), idx, tail));
+            sections.push((Self::diff_section_risk_tier(tail), idx, tail));
         }
         sections.sort_by_key(|(tier, orig, _)| (*tier, *orig));
 

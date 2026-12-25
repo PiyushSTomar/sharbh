@@ -691,6 +691,10 @@ pub struct DesktopLiveState {
     pub plugins: Vec<srx_proto::PluginSummaryDto>,
     #[serde(default)]
     pub plugin_slots: Vec<srx_proto::UiSlotTree>,
+    #[serde(default)]
+    pub quota_summary: Option<srx_proto::QuotaSummaryResp>,
+    #[serde(default)]
+    pub pool_status: Option<srx_proto::PoolStatusResp>,
 }
 
 impl Default for DesktopLiveState {
@@ -716,6 +720,8 @@ impl Default for DesktopLiveState {
             plugins_safe_mode: false,
             plugins: Vec::new(),
             plugin_slots: Vec::new(),
+            quota_summary: None,
+            pool_status: None,
         }
     }
 }
@@ -854,6 +860,7 @@ pub enum DesktopLiveAction {
     SettingsGet,
     SettingsUpdate(srx_proto::AntigravitySettingsUpdateReq),
     MeshIntent(srx_kit::MeshUiIntent),
+    PoolAction(srx_proto::PoolActionReq),
 }
 
 impl DesktopLiveAction {
@@ -935,7 +942,8 @@ impl DesktopLiveAction {
             | Self::PushWorktree(_)
             | Self::ApprovePairDevice(_)
             | Self::SettingsUpdate(_)
-            | Self::MeshIntent(_) => true,
+            | Self::MeshIntent(_)
+            | Self::PoolAction(_) => true,
         }
     }
 
@@ -1277,6 +1285,7 @@ pub enum DesktopLiveResult {
     WorktreePrDraft(srx_proto::WorktreePrDraftResp),
     Settings(srx_proto::AntigravitySettingsDto),
     MeshBanner(srx_kit::MeshBannerState),
+    PoolAction(srx_proto::PoolActionResp),
     Ack,
 }
 
@@ -1759,6 +1768,13 @@ fn refresh_on_client(client: &mut LocalRpcClient) -> Result<DesktopLiveState, Su
         .ok()
         .and_then(|bytes| serde_json::from_slice::<srx_proto::PluginUiSlotListResp>(&bytes).ok())
         .map_or_else(Vec::new, |resp| resp.slots);
+    let quota_summary: Option<srx_proto::QuotaSummaryResp> =
+        call_empty(client, rpc_kind::CMD_QUOTA_SUMMARY).ok();
+    let pool_status: Option<srx_proto::PoolStatusResp> = if quota_summary.is_some() {
+        call_empty(client, rpc_kind::CMD_POOL_STATUS).ok()
+    } else {
+        None
+    };
     Ok(DesktopLiveState {
         connected: true,
         daemon_proto,
@@ -1780,6 +1796,8 @@ fn refresh_on_client(client: &mut LocalRpcClient) -> Result<DesktopLiveState, Su
         plugins_safe_mode,
         plugins,
         plugin_slots,
+        quota_summary,
+        pool_status,
     })
 }
 
@@ -2193,6 +2211,11 @@ fn execute_on_client(
                 egress_tier,
             )))
         }
+        DesktopLiveAction::PoolAction(req) => Ok(DesktopLiveResult::PoolAction(call_json(
+            client,
+            rpc_kind::CMD_POOL_ACTION,
+            &req,
+        )?)),
     }
 }
 

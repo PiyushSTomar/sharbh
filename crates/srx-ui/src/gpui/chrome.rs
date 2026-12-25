@@ -7,7 +7,8 @@ use crate::gpui::tokens::{
     zone1_accent_border,
 };
 use crate::gpui_app::{
-    CenterSplitMode, InspectorTab, SettingsSection, SharbhDesktopView, native_backend_label,
+    CenterSplitMode, DesktopTab, InspectorTab, SettingsSection, SharbhDesktopView,
+    native_backend_label,
 };
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -254,6 +255,50 @@ pub fn render_titlebar(
                                     .child("IDE"),
                             ),
                     )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .p(px(2.0))
+                            .rounded(px(pill_r))
+                            .bg(rgba8(chrome.bg_elevated))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .child(canvas_tool_btn(
+                                "btn-tool-terminal",
+                                "Terminal",
+                                view.active_tab == DesktopTab::Sessions,
+                                chip_r,
+                                chrome,
+                                cx.listener(|this, _, _, cx| {
+                                    this.select_tab(DesktopTab::Sessions);
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(canvas_tool_btn(
+                                "btn-tool-review",
+                                "Review",
+                                view.active_tab == DesktopTab::Diff,
+                                chip_r,
+                                chrome,
+                                cx.listener(|this, _, _, cx| {
+                                    this.select_tab(DesktopTab::Diff);
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(canvas_tool_btn(
+                                "btn-tool-files",
+                                "Files",
+                                view.active_tab == DesktopTab::Editor,
+                                chip_r,
+                                chrome,
+                                cx.listener(|this, _, _, cx| {
+                                    this.select_tab(DesktopTab::Editor);
+                                    cx.notify();
+                                }),
+                            )),
+                    )
                 })
                 .when(pending > 0, |el| {
                     let cap = cedar_capsule(spec);
@@ -491,6 +536,19 @@ pub fn render_status_bar(
             &u.circuit_breaker_state,
         )
     });
+    let quota_chip = live
+        .quota_summary
+        .as_ref()
+        .map(crate::shell::DesktopShell::format_quota_pill_label);
+    let alert_slot_label: Option<String> = if let Some(ref q) = live.quota_summary
+        && q.quarantined_accounts > 0
+    {
+        Some(format!("{} acct quarantined", q.quarantined_accounts))
+    } else if live.egress_tier == Some(srx_proto::EgressTier::AirgapLocal) {
+        Some("AirgapLocal".to_owned())
+    } else {
+        None
+    };
     let shell_meta = view
         .selected_session
         .as_deref()
@@ -725,10 +783,36 @@ pub fn render_status_bar(
                             .child(label),
                     )
                 })
-                .when_some(usage_chip, |el, (label, alert)| {
+                .when_some(alert_slot_label, |el, label| {
                     el.child(
                         div()
-                            .id("status-usage-gauge")
+                            .id("status-alert-slot")
+                            .debug_selector(|| "status-alert-slot".to_owned())
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .rounded(px(status_chip_r))
+                            .bg(rgba8(chrome.bg_elevated))
+                            .border_1()
+                            .border_color(rgba8(chrome.status_warn))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba8(chrome.status_warn))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_settings_section(SettingsSection::Diagnostics);
+                                cx.notify();
+                            }))
+                            .child(icon("shield", 11.0, chrome.status_warn))
+                            .child(label),
+                    )
+                })
+                .when_some(quota_chip.or(usage_chip), |el, (label, alert)| {
+                    el.child(
+                        div()
+                            .id("status-quota-pill")
+                            .debug_selector(|| "status-quota-pill".to_owned())
                             .flex()
                             .flex_row()
                             .items_center()
@@ -744,6 +828,8 @@ pub fn render_status_bar(
                             .when(alert, |b| b.font_weight(FontWeight::SEMIBOLD))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
+                                this.quota_panel.popover_open = !this.quota_panel.popover_open;
+                                this.persist_quota_panel();
                                 this.open_settings_section(SettingsSection::Diagnostics);
                                 cx.notify();
                             }))
@@ -856,4 +942,36 @@ pub fn render_status_bar(
                     "Ctrl+K  Ctrl+\\"
                 }),
         )
+}
+
+fn canvas_tool_btn(
+    id: &'static str,
+    label: &'static str,
+    active: bool,
+    chip_r: f32,
+    chrome: &srx_icons::theme::ChromeTokens,
+    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .px_2()
+        .py(px(2.0))
+        .rounded(px(chip_r))
+        .bg(rgba8(if active {
+            chrome.bg_selection
+        } else {
+            chrome.bg_elevated
+        }))
+        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+        .text_xs()
+        .when(active, |b| b.font_weight(FontWeight::SEMIBOLD))
+        .text_color(rgba8(if active {
+            chrome.accent_primary
+        } else {
+            chrome.fg_muted
+        }))
+        .cursor_pointer()
+        .on_click(on_click)
+        .child(label)
 }
