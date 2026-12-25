@@ -887,9 +887,19 @@ where
                         "/metrics histogram srx_gateway_upstream_latency_ms_bucket has non-integer count".to_owned()
                     })?;
                     if le_raw == "+Inf" {
-                        inf_bucket = Some(count);
+                        if inf_bucket.replace(count).is_some() {
+                            return Err(
+                                "/metrics histogram srx_gateway_upstream_latency_ms_bucket has duplicate +Inf bucket"
+                                    .to_owned(),
+                            );
+                        }
                     } else if let Some(le_ms) = parse_prometheus_bucket_le_ms(&le_raw) {
-                        finite_buckets.insert(le_ms, count);
+                        if finite_buckets.insert(le_ms, count).is_some() {
+                            return Err(
+                                "/metrics histogram srx_gateway_upstream_latency_ms_bucket has duplicate le bucket"
+                                    .to_owned(),
+                            );
+                        }
                     } else {
                         return Err(
                             "/metrics histogram srx_gateway_upstream_latency_ms_bucket has invalid le bound"
@@ -936,6 +946,12 @@ where
                 return Err("/metrics response contained no Prometheus metric lines".to_owned());
             }
             if !finite_buckets.is_empty() || inf_bucket.is_some() {
+                if inf_bucket.is_none() {
+                    return Err(
+                        "/metrics histogram srx_gateway_upstream_latency_ms_bucket missing +Inf bucket"
+                            .to_owned(),
+                    );
+                }
                 let mut prev = 0u64;
                 for &count in finite_buckets.values() {
                     if count < prev {
@@ -979,9 +995,14 @@ where
             if let (Some(sum), Some(count)) = (
                 summary.upstream_latency_ms_sum,
                 summary.upstream_latency_ms_count,
-            ) && count > 0
-            {
-                summary.upstream_latency_ms_avg = Some(sum / count);
+            ) {
+                if count == 0 && sum > 0 {
+                    return Err(
+                        "/metrics histogram srx_gateway_upstream_latency_ms has non-zero _sum with zero _count"
+                            .to_owned(),
+                    );
+                }
+                summary.upstream_latency_ms_avg = sum.checked_div(count);
             }
             summary.metric_lines = Some(metric_lines);
             summary.ok = !summary.quarantined.unwrap_or(false);
@@ -2338,5 +2359,65 @@ gw-1 = "{GOLDEN_PUBKEY}"
         let ok = parse_header_lines(&["X-Srx-Route-Attestation: abc123".to_owned()])
             .unwrap_or_else(|e| panic!("valid attestation header should parse: {e}"));
         assert_eq!(ok.route_attestation_raw.as_deref(), Some("abc123"));
+    }
+
+    #[test]
+    fn gateway_probe_metrics_rejects_duplicate_truncated_and_inconsistent_histograms() {
+        let metrics_fetch = |body: &'static str| {
+            move |_dir: &Path, spec: &crate::hub::ProxyHubFetchSpec| {
+                std::fs::write(&spec.dest_path, body.as_bytes())
+                    .map_err(|e| format!("write metrics stub: {e}"))?;
+                Ok(crate::hub::ProxyFetchSummary {
+                    mode: spec.mode.to_owned(),
+                    dest_path: spec.dest_path.clone(),
+                    sha256: srx_policy::sha256_hex_lower(body.as_bytes()),
+                    bytes_written: body.len() as u64,
+                    chunks_verified: 0,
+                    chunks_resumed: 0,
+                    redirects_followed: 0,
+                    final_origin: "https://api.sharbh.dev".to_owned(),
+                })
+            }
+        };
+
+        for (label, payload, expected) in [
+            (
+                "duplicate finite le",
+                "srx_gateway_upstream_latency_ms_bucket{le=\"50\"} 2\nsrx_gateway_upstream_latency_ms_bucket{le=\"50\"} 3\nsrx_gateway_upstream_latency_ms_bucket{le=\"+Inf\"} 3\n",
+                "duplicate le bucket",
+            ),
+            (
+                "duplicate +Inf",
+                "srx_gateway_upstream_latency_ms_bucket{le=\"50\"} 2\nsrx_gateway_upstream_latency_ms_bucket{le=\"+Inf\"} 2\nsrx_gateway_upstream_latency_ms_bucket{le=\"+Inf\"} 3\n",
+                "duplicate +Inf bucket",
+            ),
+            (
+                "missing +Inf",
+                "srx_gateway_upstream_latency_ms_bucket{le=\"50\"} 2\nsrx_gateway_upstream_latency_ms_count 2\n",
+                "missing +Inf bucket",
+            ),
+            (
+                "non-zero sum with zero count",
+                "srx_gateway_upstream_latency_ms_sum 42\nsrx_gateway_upstream_latency_ms_count 0\n",
+                "non-zero _sum with zero _count",
+            ),
+        ] {
+            let err = match run_gateway_probe_with(
+                &GatewayProbeParams {
+                    base_url: "https://api.sharbh.dev",
+                    endpoint: "metrics",
+                    egress_tier: "internet_relay",
+                    allow_lan_rfc1918: false,
+                },
+                metrics_fetch(payload),
+            ) {
+                Err(e) => e,
+                Ok(ok) => panic!("{label}: expected metrics rejection, got {ok:?}"),
+            };
+            assert!(
+                err.contains(expected),
+                "{label}: expected '{expected}' in '{err}'"
+            );
+        }
     }
 }
