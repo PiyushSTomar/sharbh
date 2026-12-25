@@ -396,6 +396,16 @@ All changes run in phased order (Phase 0 -> Phase 1 in `sharbh` first, then Phas
 
 ---
 
+## Research Evidence Base
+
+| Paper | Relation | Domain | Grounding in This Design |
+| :--- | :--- | :--- | :--- |
+| [`10.1145/1476589.1476628`](https://doi.org/10.1145/1476589.1476628) | `adopt` | [editor](../research/editor.md) | Miller response-time thresholds ground the 60 FPS (`< 13.5 ms` p90) frame budget, coyote time, and under-60 ms startup bake. |
+| [`2503.18813v2`](https://arxiv.org/abs/2503.18813v2) | `adopt` | [security](../research/security.md) | CaMeL capability isolation grounds the airlocked `assets/flagship/` boundary and keeps untrusted web scripts out of privileged surfaces. |
+| [`10.1109/proc.1975.9939`](https://doi.org/10.1109/proc.1975.9939) | `baseline` | [security](../research/security.md) | Saltzer and Schroeder fail-safe defaults and least privilege ground `gh-pages` rejection, hub `script-src 'none'`, and SRI tamper checks. |
+
+---
+
 <!-- Provenance: Indicates initial structural drafting via EGM. -->
 
 *Drafted with EGM*

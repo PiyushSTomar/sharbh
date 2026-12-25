@@ -5143,6 +5143,9 @@ fn dual_targets_emit_shell_opencode_and_unified_design_guides() {
         "guides/shell/index.html",
         "guides/opencode/index.html",
         "guides/unified/index.html",
+        "guides/pillars/index.html",
+        "guides/flagship/index.html",
+        "guides/antigravity/index.html",
     ] {
         let html = fs::read_to_string(gh_out.join(rel))
             .unwrap_or_else(|e| panic!("read gh-pages {rel} failed: {e}"));
@@ -5161,6 +5164,9 @@ fn dual_targets_emit_shell_opencode_and_unified_design_guides() {
         "Guide &middot; Minimal 2-Zone Shell",
         "Guide &middot; OpenCode Surfaces",
         "Guide &middot; Unified Workbench",
+        "Guide &middot; Public Pillars",
+        "Guide &middot; Flagship Arcade",
+        "Guide &middot; Antigravity Workbench",
     ] {
         assert!(
             gh_docs.contains(eyebrow),
@@ -5191,6 +5197,9 @@ fn dual_targets_emit_shell_opencode_and_unified_design_guides() {
         "docs/guides/shell/index.html",
         "docs/guides/opencode/index.html",
         "docs/guides/unified/index.html",
+        "docs/guides/pillars/index.html",
+        "docs/guides/flagship/index.html",
+        "docs/guides/antigravity/index.html",
     ] {
         let html = fs::read_to_string(web_out.join(rel))
             .unwrap_or_else(|e| panic!("read website {rel} failed: {e}"));
@@ -5209,6 +5218,9 @@ fn dual_targets_emit_shell_opencode_and_unified_design_guides() {
         "Guide &middot; Minimal 2-Zone Shell",
         "Guide &middot; OpenCode Surfaces",
         "Guide &middot; Unified Workbench",
+        "Guide &middot; Public Pillars",
+        "Guide &middot; Flagship Arcade",
+        "Guide &middot; Antigravity Workbench",
     ] {
         assert!(
             web_docs.contains(eyebrow),

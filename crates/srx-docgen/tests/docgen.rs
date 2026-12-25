@@ -853,12 +853,15 @@ fn readme_and_support_sync_blocks_link_remaining_design_specs() {
         "design/settings.md",
         "design/journeys.md",
         "design/portal.md",
+        "design/pillars.md",
         "design/arcade.md",
+        "design/flagship.md",
         "design/icons.md",
         "design/workbench.md",
         "design/shell.md",
         "design/unified.md",
         "design/opencode.md",
+        "design/antigravity.md",
     ] {
         let needle = format!("[{doc}](./{doc})");
         assert!(

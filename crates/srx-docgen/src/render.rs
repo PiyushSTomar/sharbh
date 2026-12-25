@@ -93,7 +93,9 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/journeys.md](./design/journeys.md) — End-to-end developer workflow and journey analysis.\n\
              * [journeys/README.md](./journeys/README.md) — Executable developer journeys, 6-surface contracts, and SVG wireframe atlases.\n\
              * [design/portal.md](./design/portal.md) — Unified web platform design (`sharbhdev.github.io/sharbh`, `sharbh.dev`, `app.sharbh.dev`).\n\
+             * [design/pillars.md](./design/pillars.md) — Trika `VERSION 0.0.1` public-pillars design, two-tier CSP parity, and zero-telemetry funnel.\n\
              * [design/arcade.md](./design/arcade.md) — Procedural 3D developer arcade (`srx-arcade`, `ADR-0013`).\n\
+             * [design/flagship.md](./design/flagship.md) — Tier-2 Flagship Arcade (`srx-flagship`), WebGL2 PBR engine, and `assets/flagship/` airlock.\n\
              * [design/icons.md](./design/icons.md) — Clean-room `Apache-2.0` vector icon system (`srx-icons` and `srx-font`).\n\
              * [design/workbench.md](./design/workbench.md) — Native GPUI desktop workbench redesign RFC.\n\
              * [design/shell.md](./design/shell.md) — Minimal 2-zone resting shell, unconditional `srx-kit::tools` contract, and lazy out-of-process `srx-webview` supervision.\n\
@@ -112,6 +114,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/t3code.md](./design/t3code.md) — `0.1.0` T3 Code full parity specification.\n\
              * [design/zed.md](./design/zed.md) — `0.1.0` Zed Editor and Zed Delta full parity specification.\n\
              * [design/opencode.md](./design/opencode.md) — Minimal session-first OpenCode Desktop and Mobile surfaces (`0I`, `FF-179`–`FF-186`) and five isolated internal tools.\n\
+             * [design/antigravity.md](./design/antigravity.md) — Minimalist high-speed Antigravity workbench, 4-tool contextual pane, and 7-surface rollout.\n\
              * [design/showcase.md](./design/showcase.md) — \"Attack vs. Contain\" live showcase (`sharbh.dev/contain/` and `srx demo`).\n\
              * [design/replay.md](./design/replay.md) — Phase 2 RFC for `srx demo --card` proof cards and isolated `/contain/replay/` DSSE receipt verification.\n\
              * [design/demo.md](./design/demo.md) — Phases 3-6 RFC for hero containment teaser, 2026 threat permalinks, live `srx demo`, Replay tamper demo, and offline HTML reports.\n\
@@ -179,7 +182,9 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Developer workflows and journeys:** [design/journeys.md](./design/journeys.md)\n\
              * **Executable journeys and wireframes:** [journeys/README.md](./journeys/README.md)\n\
              * **Web platform design:** [design/portal.md](./design/portal.md)\n\
+             * **Trika public pillars:** [design/pillars.md](./design/pillars.md)\n\
              * **Procedural 3D arcade (`srx-arcade`):** [design/arcade.md](./design/arcade.md)\n\
+             * **Tier-2 Flagship Arcade (`srx-flagship`):** [design/flagship.md](./design/flagship.md)\n\
              * **Apache-2.0 icon system (`srx-icons`):** [design/icons.md](./design/icons.md)\n\
              * **GPUI desktop workbench RFC:** [design/workbench.md](./design/workbench.md)\n\
              * **Minimal 2-zone shell and unified tools:** [design/shell.md](./design/shell.md)\n\
@@ -198,6 +203,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **T3 Code full parity:** [design/t3code.md](./design/t3code.md)\n\
              * **Zed Editor and Zed Delta full parity:** [design/zed.md](./design/zed.md)\n\
              * **Minimal OpenCode Desktop and Mobile surfaces:** [design/opencode.md](./design/opencode.md)\n\
+             * **Minimalist Antigravity workbench and 4-tool pane:** [design/antigravity.md](./design/antigravity.md)\n\
              * **\"Attack vs. Contain\" live showcase:** [design/showcase.md](./design/showcase.md)\n\
              * **Containment receipt replay RFC (Phase 2):** [design/replay.md](./design/replay.md)\n\
              * **Containment demo and proof funnel RFC (Phases 3-6):** [design/demo.md](./design/demo.md)\n\

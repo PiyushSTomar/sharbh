@@ -5,7 +5,7 @@
 * **Status:** Draft
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Date:** `2026-12-24`
-* **Scope:** Pure-Rust read-only `srx-ptc` `Code Mode` inside `crates/srx-wasm/src/ptc/` (`v0.1.0` Checkpoint `0G`, `FF-039`, proposed `ADR-0026`), hybrid `Zone 0` discovery, `Cedar` `AgentPolicyGate` with `srxd`-owned `Origin` taint, and staged `v0.2.0` / `v0.4.0` evolution.
+* **Scope:** Pure-Rust read-only `srx-ptc` `Code Mode` inside `crates/srx-wasm/src/ptc/` (`v0.1.0` Checkpoint `0G`, `FF-039`, proposed `ADR-0027`), hybrid `Zone 0` discovery, `Cedar` `AgentPolicyGate` with `srxd`-owned `Origin` taint, and staged `v0.2.0` / `v0.4.0` evolution.
 * **Cross-References:** [ADR-0007: PTC and Extension Boundary](../adr/0007-sandbox.md) | [ADR-0015: Unified Plugin Ecosystem](../adr/0015-plugin.md) | [Design Index](./README.md) | [Roadmap](./roadmap.md) | [Feature Freeze](../features/freeze.md) | [Sandbox Spec](../specs/sandbox.md) | [Agent Spec](../specs/agent.md) | [Proto Spec](../specs/proto.md) | [Surfaces Spec](../specs/surfaces.md)
 
 ---
@@ -115,7 +115,7 @@ Sharbh users face four concrete problems on multi-tool and large-catalog workflo
 
 ## Resolved Decisions
 
-* **RD-1 (ADR Numbering):** Claim proposed `adr/0026-ptc.md`. `ADR-0021` (`morph`), `ADR-0022` (`mesh`), `ADR-0023` (`benchmarks`), `ADR-0024` (`fix`), and `ADR-0025` (`identity`) are merged on `origin/main`.
+* **RD-1 (ADR Numbering):** Claim proposed `adr/0027-ptc.md`. `ADR-0021` (`morph`), `ADR-0022` (`mesh`), `ADR-0023` (`benchmarks`), `ADR-0024` (`fix`), `ADR-0025` (`identity`), and `ADR-0026` (`tdd`) are merged on `origin/main`.
 * **RD-2 (Single `0G` Engine):** Lower `CodemodePlan` JSON directly into `srx-ptc` bytecode IR (~50 LOC) and delete `CodemodeRunner` so zero dual-engine drift or `PtcOutcome::Suspended` path exists in `0G`.
 * **RD-3 (`srxd`-Owned `Origin` Taint):** Replace the 64-slot bitmask with `Origin = Clean | Single(u32) | Multi` plus `min_trust_rank` and an authoritative `srxd`-owned `slot_id -> (ContentDigest, TrustRank)` table.
 * **RD-4 (Zero-Dependency Untyped JS Parser):** Build an explicit-stack iterative recursive-descent parser for untyped `ptc-js/v1` inside `crates/srx-wasm/src/ptc/` (`#![forbid(unsafe_code)]`, zero external crates).
@@ -147,7 +147,7 @@ Sharbh users face four concrete problems on multi-tool and large-catalog workflo
 
 ## Technical Plan (Architecture)
 
-This plan defines the `v0.1.0` Checkpoint `0G` architecture for read-only `srx-ptc` `Code Mode` (`FF-039`, proposed `ADR-0026`). Exhaustive wire byte layouts and stale `v0.4.0` PTC notes sync into [specs/proto.md](../specs/proto.md), [specs/sandbox.md](../specs/sandbox.md), and [specs/agent.md](../specs/agent.md).
+This plan defines the `v0.1.0` Checkpoint `0G` architecture for read-only `srx-ptc` `Code Mode` (`FF-039`, proposed `ADR-0027`). Exhaustive wire byte layouts and stale `v0.4.0` PTC notes sync into [specs/proto.md](../specs/proto.md), [specs/sandbox.md](../specs/sandbox.md), and [specs/agent.md](../specs/agent.md).
 
 ### 1. Process Topology and Unidirectional Data Flow
 
@@ -170,7 +170,7 @@ flowchart LR
 * **Daemon-owned supervision:** `srx-agent` sends `CMD_PTC_RUN` over `SocketPlane::Worker` to `srxd` and never spawns `srx-wasm`. `srxd` enforces a daemon-wide `tokio::sync::Semaphore` cap on concurrent `srx-wasm` PTC workers (default `4`, ceiling `8`).
 * **No standby worker pool:** `srxd` spawns one disposable `srx-wasm` worker per `execute_code` run and reaps it on exit (`0 MiB` idle RSS; zero standby CRL-revoke race window).
 * **Anonymous FD inheritance:** `srxd` creates an anonymous Unix `socketpair` (it clears `FD_CLOEXEC` only on the single `worker_fd` passed to `srx-jail`) or Windows anonymous pipe (`STARTUPINFOEXW` plus `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` via `CreateProcessW` with `Win32_System_Threading` and `JailPlan::inherit_handles`). Inside `srx-wasm`, `srx_proto::ipc::adopt_inherited_worker_fd(raw_fd: u64)` wraps `srx-proto-sys` so `crates/srx-wasm/src/main.rs` keeps `#![forbid(unsafe_code)]` with zero added crate dependencies.
-* **Unidirectional host tool execution:** Pure read-only workspace tools (`read_file` with `.env`/`.git/`/keychain deny, `glob_files`, `grep_search`, `list_dir`) live in `crates/srx-sys/src/workspace_ro.rs`. Both `srxd` and `srx-agent::BuiltinWorkspaceTools` call `srx_sys::workspace_ro`, which avoids any reverse callback RPC (`srxd -> srx-agent`). `srxd` calls pinned MCP tools via existing `CMD_MCP_CALL (0x0345)` (`crates/srx-proto/src/daemon_rpc.rs:149,793-816`) through `McpRouter`. `ADR-0026` records reconciliation of `crates/srxd/Cargo.toml:26` (`srx-mcp`) with `ADR-0015` Decision 4.
+* **Unidirectional host tool execution:** Pure read-only workspace tools (`read_file` with `.env`/`.git/`/keychain deny, `glob_files`, `grep_search`, `list_dir`) live in `crates/srx-sys/src/workspace_ro.rs`. Both `srxd` and `srx-agent::BuiltinWorkspaceTools` call `srx_sys::workspace_ro`, which avoids any reverse callback RPC (`srxd -> srx-agent`). `srxd` calls pinned MCP tools via existing `CMD_MCP_CALL (0x0345)` (`crates/srx-proto/src/daemon_rpc.rs:149,793-816`) through `McpRouter`. `ADR-0027` records reconciliation of `crates/srxd/Cargo.toml:26` (`srx-mcp`) with `ADR-0015` Decision 4.
 * **Three-OS confinement:**
   * Linux: `srx-jail` applies `Landlock`, `seccompiler`, `CLONE_NEWNET`, and `CLONE_NEWPID` (`deny_network = true`, zero writable dirs).
   * macOS: Seatbelt (`/usr/bin/sandbox-exec`) plus `responsibility_spawnattrs_setdisclaim`. `process.rs:130-143` already passes `writable_dirs` and `allow_unix_socket_dir` into `sbpl.rs`; update `srx_jail.rs:321-331`, `SandboxSpec`, and `LocalSandboxProvider::spawn`.
@@ -535,7 +535,7 @@ All `PTC` wire structs, `HARD_MAX_PTC_*` constants, and `PtcScriptLimits::{valid
 
 ## Detailed Implementation Plan
 
-This list names every file to create or modify for `v0.1.0` Checkpoint `0G` (`FF-039`, proposed `ADR-0026`). Relative links resolve from `design/ptc.md`. Unrelated housekeeping (`design/roadmap.md` `0F -> 0J` GA typo and `dossiers/psychoscript/README.md` `Foundation` cleanup) runs in a separate hygiene commit outside Phase 4.
+This list names every file to create or modify for `v0.1.0` Checkpoint `0G` (`FF-039`, proposed `ADR-0027`). Relative links resolve from `design/ptc.md`. Unrelated housekeeping (`design/roadmap.md` `0F -> 0J` GA typo and `dossiers/psychoscript/README.md` `Foundation` cleanup) runs in a separate hygiene commit outside Phase 4.
 
 ### Target Files to Create or Modify
 
@@ -572,10 +572,10 @@ This list names every file to create or modify for `v0.1.0` Checkpoint `0G` (`FF
 
 21. **`../crates/srx-wasm/Cargo.toml` (Modify), `../crates/srx-wasm/tests/ptc_vm.rs`, `../crates/srx-wasm/tests/ptc_confinement.rs`, `../fuzz/Cargo.toml` (Modify), `../fuzz/fuzz_targets/ptc_parser.rs`, and `../fuzz/fuzz_targets/ptc_vm.rs` (Create):** Add `proptest` dev-dependency to `srx-wasm/Cargo.toml` and register `ptc_parser` and `ptc_vm` in `fuzz/Cargo.toml`. Cover infinite loops, O(n²) string/DAG bombs, deep AST, banned globals, `tools[expr]`, `Origin` taint laundering, `.env`/`.git/` deny, spoofed `readOnlyHint`, full-payload redaction before spill, 10-permutation `Promise.all` determinism (zeroed `wall_ms`, `exec_id`, and timestamps), and 3-OS confinement probes (FS escape, `.env` read, network deny, FD leak, `<= 1 s` cancel, CRL revoke).
 22. **`../crates/srx-agent/tests/codemode_bench.rs` (Create), `../crates/srx-agent/tests/fixtures/codemode/{multi_read,mcp60_filter,log_agg,dep_chain,small_core}.json` (Create), `../crates/srx-xtask/src/bench.rs`, and `../crates/srx-xtask/src/main.rs` (Modify):** Add offline pure-Rust `cargo xtask bench codemode` across the five golden fixtures. Compare native parallel JSON tool calls against hybrid `srx-ptc`. Assert `total_tokens_codemode <= 0.50 * total_tokens_baseline` and `llm_round_trips_codemode <= 0.50 * llm_round_trips_baseline` on multi-tool/60-tool fixtures, and `total_tokens_codemode <= 1.00 * total_tokens_baseline` on `small_core.json`.
-23. **`../adr/0026-ptc.md` (Create), `../adr/0007-sandbox.md`, `../adr/0015-plugin.md`, and `../adr/README.md` (Modify):** Write `ADR-0026` (`Amends: ADR-0007, ADR-0015`; record `srxd/Cargo.toml:26` `srx-mcp` reconciliation). Add short addenda to `ADR-0007` and `ADR-0015`, and sync `../adr/README.md` via `cargo xtask docs sync`.
+23. **`../adr/0027-ptc.md` (Create), `../adr/0007-sandbox.md`, `../adr/0015-plugin.md`, and `../adr/README.md` (Modify):** Write `ADR-0027` (`Amends: ADR-0007, ADR-0015`; record `srxd/Cargo.toml:26` `srx-mcp` reconciliation). Add short addenda to `ADR-0007` and `ADR-0015`, and sync `../adr/README.md` via `cargo xtask docs sync`.
 24. **Normative spec and ledger sync (Modify):**
     * `./ptc.md` (Modify): Set `Status: Accepted` once `0G` lands.
-    * `./README.md` (Modify): Keep `ptc.md` index entry aligned with `ADR-0026`.
+    * `./README.md` (Modify): Keep `ptc.md` index entry aligned with `ADR-0027`.
     * `./roadmap.md` (Modify): Add `0G` `FF-039` gate.
     * `./landscape.md` (Modify): Mirror new `PTC` Technical Names in §20 (already registered in `../.srx/ste-glossary.toml`).
     * `../features/freeze.md`, `../features/security.md`, `../features/tokens.md` (Modify): Promote `FF-039` to `0G`, document `Origin` taint and `Zone 0` token budget.

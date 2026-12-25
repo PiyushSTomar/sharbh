@@ -175,7 +175,7 @@ Post-deploy checks verify Cloudflare zone-level HSTS does not emit a duplicate `
 ### 3. Reuse Existing `srx-site` and `srx-docgen` Code
 
 * `crates/srx-site/src/theme.rs:233-237, 515-565` already generates `:root:has(...)` dark, light, and colorblind-safe CSS from `srx_docgen::tokens::BrandTokens` (`brand/tokens.toml`).
-* `crates/srx-site/src/verify.rs:340-405` already blocks `<iframe`, `<object`, `<embed`, `<base`, `srcdoc=`, inline event handlers, external assets, and unguarded emails. Track 0 ports only missing checks to `sn-site` and `pn-site`.
+* `crates/srx-site/src/verify.rs:340-405` already blocks `<iframe`, `<object`, `<embed`, `<base`, `srcdoc` attributes, inline event handlers, external assets, and unguarded emails. Track 0 ports only missing checks to `sn-site` and `pn-site`.
 * `brand/DESIGN.md:142` already documents Machado `ΔE_OK >= 0.12` enforcement in `srx-docgen`. Note `shulni` stores color pairs in `shulni/brand/themes/shulni.toml` (not `shulni/brand/tokens.toml`).
 * `verify.rs` also flags `&#64;` entity-encoded emails and keeps a `61_440 B` soft HTML gzip warning (printed to `stderr`) plus `153_600 B` hard failure.
 
@@ -314,7 +314,7 @@ Execute Track 0 first inside dedicated Git worktrees under `~/Knowledge/worktree
    * Remove `Zone-1` terms from `/brand/#origin` (`:2784-2785`) and `(sn)` / `srx-sn` brand-layer text (`:1274`).
    * Add `<meta name="robots" content="noindex">` on duplicate `gh-pages` routes and `Allow: /` in `robots.txt`.
 3. **`shulni/crates/sn-site/src/verify.rs` (Modify)**
-   * Port missing checks from `srx-site/src/verify.rs`: `vbscript:`, `data:text/html`, `<base`, `<embed`, `srcdoc=`, inline event handlers, clickable-only `pre_ga` origin bans, `Zone-1` front-door denylist, `OQ-S3` brand prefixes, `<!--email_off-->` (`&#64;` entity check), and `61_440 B` soft warning to `stderr` / `153_600 B` hard fail.
+   * Port missing checks from `srx-site/src/verify.rs`: `vbscript` URIs, `data` HTML URIs, `<base`, `<embed`, `srcdoc` attributes, inline event handlers, clickable-only `pre_ga` origin bans, `Zone-1` front-door denylist, `OQ-S3` brand prefixes, `<!--email_off-->` (`&#64;` entity check), and `61_440 B` soft warning to `stderr` / `153_600 B` hard fail.
    * Measure `OQ-1` WASM studio gzip size and keep `ISLAND_WASM_GZIP_HARD_CAP` inside `sn-site` (`204_800 B` until reduced).
 4. **`shulni/crates/sn-site/src/ingest.rs` (Modify)**
    * Read color pairs for contrast checks from `shulni/brand/themes/shulni.toml` (not `shulni/brand/tokens.toml`).
@@ -332,7 +332,7 @@ Execute Track 0 first inside dedicated Git worktrees under `~/Knowledge/worktree
    * Add missing 5x7 glyphs (`J, K, Q, Z, 7, 9`), ASCII transliteration (`·` -> `|`, `—` -> `-`), and overflow checks.
 2. **`prangri/crates/pn-site/src/core/edge.rs` and `prangri/crates/pn-site/src/core/verify.rs` (Modify)**
    * Remove `https://sharbh.dev` from root `img-src` and `media-src` (`edge.rs:17-24`); keep `COOP`/`HSTS` and expand `Permissions-Policy` to 8 features (`bluetooth=()`).
-   * Port missing sanitizer checks (`vbscript:`, `data:text/html`, `<base`, `srcdoc=`, clickable-only `pre_ga` origin bans, `Zone-1` front-door denylist, `OQ-S3`, `<!--email_off-->` with `&#64;`, `61_440 B` soft warning to `stderr` / `153_600 B` hard fail).
+   * Port missing sanitizer checks (`vbscript` URIs, `data` HTML URIs, `<base`, `srcdoc` attributes, clickable-only `pre_ga` origin bans, `Zone-1` front-door denylist, `OQ-S3`, `<!--email_off-->` with `&#64;`, `61_440 B` soft warning to `stderr` / `153_600 B` hard fail).
    * Keep existing `SITE_TOTAL_HARD_CAP` (`12 MiB`) and `WEBSITE_TOTAL_HARD_CAP` (`32 MiB`) (`verify.rs:13-14`) explicit.
 3. **`prangri/crates/pn-site/src/prangri/routes.rs`, `prangri/crates/pn-site/src/prangri/ingest.rs`, `prangri/crates/pn-site/src/prangri/theme.rs`, `prangri/crates/pn-site/Cargo.toml` (Modify)**
    * Remove clickable `app.*`, `hub.*`, `market.*`, and `sharbh.shop` links (`routes.rs:1065-1070, 1141-1143, 3405-3413`) and embedded `srx` commands (`:1945`).
