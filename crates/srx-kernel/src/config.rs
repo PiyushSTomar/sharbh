@@ -14,6 +14,10 @@ const MAX_PRESET_ROTATION: usize = 16;
 const MAX_LLAMA_SERVER_PATH_BYTES: usize = 1_024;
 const MAX_CONFIG_TOML_BYTES: usize = 256 * 1024;
 const MAX_STYLE_IDENT_BYTES: usize = 64;
+const MAX_GATEWAY_BASE_URL_BYTES: usize = 2048;
+const MAX_GATEWAY_KEY_ID_BYTES: usize = 128;
+const MAX_GATEWAY_TRUSTED_KEYS: usize = 64;
+const MAX_GATEWAY_REVOKED_KEYS: usize = 256;
 
 /// Built-in slash command names that user aliases cannot shadow.
 pub const RESERVED_SWARM_COMMANDS: &[&str] = &[
@@ -349,6 +353,22 @@ pub trait MdmPolicyLoader: Send + Sync {
     fn load_org_policy(&self) -> Result<Option<String>, KernelError>;
 }
 
+/// Resolved `UserGlobal`/`OrgMdm` configuration for `Sharbh Gateway` (`ADR-0014`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GatewayClientConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<srx_proto::GatewayMode>,
+    #[serde(default)]
+    pub require_attestation: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub trusted_gateway_keys: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub revoked_gateway_keys: BTreeSet<String>,
+}
+
 /// Resolved local-first LLM configuration (`schema_version == 1`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -360,6 +380,8 @@ pub struct LlmConfig {
     pub llama_server_path: Option<String>,
     #[serde(default)]
     pub kv_quant: LlmKvQuant,
+    #[serde(default)]
+    pub gateway: GatewayClientConfig,
 }
 
 impl Default for LlmConfig {
@@ -371,8 +393,19 @@ impl Default for LlmConfig {
             weight_cache_quota_gib: 16,
             llama_server_path: None,
             kv_quant: LlmKvQuant::F16,
+            gateway: GatewayClientConfig::default(),
         }
     }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PartialGatewayClientConfig {
+    base_url: Option<String>,
+    mode: Option<srx_proto::GatewayMode>,
+    require_attestation: Option<bool>,
+    trusted_gateway_keys: Option<BTreeMap<String, String>>,
+    revoked_gateway_keys: Option<Vec<String>>,
 }
 
 #[derive(Default, Deserialize)]
@@ -388,6 +421,93 @@ struct PartialLlmConfig {
     llama_server_path: Option<String>,
     #[serde(rename = "llm.kv_quant")]
     kv_quant: Option<LlmKvQuant>,
+    #[serde(rename = "llm.gateway")]
+    gateway: Option<PartialGatewayClientConfig>,
+}
+
+fn validate_gateway_key_id(id: &str) -> Result<(), KernelError> {
+    if id.is_empty()
+        || id.len() > MAX_GATEWAY_KEY_ID_BYTES
+        || id
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || crate::is_invisible_format(c))
+    {
+        return Err(KernelError::ConfigWeakenDenied("llm.gateway.key_id".into()));
+    }
+    Ok(())
+}
+
+fn validate_gateway_ed25519_pubkey_hex(hex: &str) -> Result<(), KernelError> {
+    if hex.len() != 64
+        || !hex
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(KernelError::ConfigWeakenDenied(
+            "llm.gateway.trusted_gateway_keys".into(),
+        ));
+    }
+    let mut bytes = [0u8; 32];
+    let raw = hex.as_bytes();
+    for i in 0..32 {
+        let hi = match raw[i * 2] {
+            b'0'..=b'9' => raw[i * 2] - b'0',
+            b'a'..=b'f' => raw[i * 2] - b'a' + 10,
+            _ => {
+                return Err(KernelError::ConfigWeakenDenied(
+                    "llm.gateway.trusted_gateway_keys".into(),
+                ));
+            }
+        };
+        let lo = match raw[i * 2 + 1] {
+            b'0'..=b'9' => raw[i * 2 + 1] - b'0',
+            b'a'..=b'f' => raw[i * 2 + 1] - b'a' + 10,
+            _ => {
+                return Err(KernelError::ConfigWeakenDenied(
+                    "llm.gateway.trusted_gateway_keys".into(),
+                ));
+            }
+        };
+        bytes[i] = (hi << 4) | lo;
+    }
+    if bytes == [0u8; 32] {
+        return Err(KernelError::ConfigWeakenDenied(
+            "llm.gateway.trusted_gateway_keys".into(),
+        ));
+    }
+    let vk = ed25519_dalek::VerifyingKey::from_bytes(&bytes)
+        .map_err(|_| KernelError::ConfigWeakenDenied("llm.gateway.trusted_gateway_keys".into()))?;
+    if vk.is_weak() {
+        return Err(KernelError::ConfigWeakenDenied(
+            "llm.gateway.trusted_gateway_keys".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_gateway_base_url(url: &str) -> Result<(), KernelError> {
+    if url.is_empty()
+        || url.len() > MAX_GATEWAY_BASE_URL_BYTES
+        || url
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || crate::is_invisible_format(c))
+        || url.contains(['@', '?', '#', '\\'])
+    {
+        return Err(KernelError::ConfigWeakenDenied(
+            "llm.gateway.base_url".into(),
+        ));
+    }
+    let Some(rest) = url.strip_prefix("https://") else {
+        return Err(KernelError::ConfigWeakenDenied(
+            "llm.gateway.base_url".into(),
+        ));
+    };
+    if !rest.split('/').next().is_some_and(|h| !h.is_empty()) {
+        return Err(KernelError::ConfigWeakenDenied(
+            "llm.gateway.base_url".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn is_forbidden_repo_platform_key(key: &str) -> bool {
@@ -398,10 +518,14 @@ fn is_forbidden_repo_platform_key(key: &str) -> bool {
             | "llm.allow_dynamic_routing"
             | "llm.allow_paid_spillover"
             | "llm.allow_unsigned_mirror"
+            | "llm.trusted_gateway_keys"
+            | "llm.revoked_gateway_keys"
     ) || key == "llm.providers"
         || key.starts_with("llm.providers.")
         || key == "llm.aggregators"
         || key.starts_with("llm.aggregators.")
+        || key == "llm.gateway"
+        || key.starts_with("llm.gateway.")
         || key == "hub"
         || key.starts_with("hub.")
 }
@@ -451,6 +575,9 @@ fn apply_llm_layer(
         }
         if parsed.kv_quant.is_some() {
             return Err(KernelError::ConfigWeakenDenied("llm.kv_quant".into()));
+        }
+        if parsed.gateway.is_some() {
+            return Err(KernelError::ConfigWeakenDenied("llm.gateway".into()));
         }
     }
 
@@ -502,6 +629,57 @@ fn apply_llm_layer(
             ));
         }
         cfg.llama_server_path = Some(path);
+    }
+    if let Some(gw) = parsed.gateway {
+        if let Some(url) = gw.base_url {
+            validate_gateway_base_url(&url)?;
+            cfg.gateway.base_url = Some(url);
+        }
+        if let Some(gw_mode) = gw.mode {
+            cfg.gateway.mode = Some(gw_mode);
+        }
+        if let Some(req_att) = gw.require_attestation {
+            if tighten_only && cfg.gateway.require_attestation && !req_att {
+                return Err(KernelError::ConfigWeakenDenied(
+                    "llm.gateway.require_attestation".into(),
+                ));
+            }
+            cfg.gateway.require_attestation = req_att;
+        }
+        if let Some(keys) = gw.trusted_gateway_keys {
+            if keys.len() > MAX_GATEWAY_TRUSTED_KEYS {
+                return Err(KernelError::ConfigWeakenDenied(
+                    "llm.gateway.trusted_gateway_keys".into(),
+                ));
+            }
+            for (kid, pk) in &keys {
+                validate_gateway_key_id(kid)?;
+                validate_gateway_ed25519_pubkey_hex(pk)?;
+            }
+            if mode == LayerMode::OrgMdmTightenOnly {
+                cfg.gateway.trusted_gateway_keys = keys;
+            } else {
+                for (kid, pk) in keys {
+                    cfg.gateway.trusted_gateway_keys.insert(kid, pk);
+                }
+                if cfg.gateway.trusted_gateway_keys.len() > MAX_GATEWAY_TRUSTED_KEYS {
+                    return Err(KernelError::ConfigWeakenDenied(
+                        "llm.gateway.trusted_gateway_keys".into(),
+                    ));
+                }
+            }
+        }
+        if let Some(revoked) = gw.revoked_gateway_keys {
+            for kid in revoked {
+                validate_gateway_key_id(&kid)?;
+                cfg.gateway.revoked_gateway_keys.insert(kid);
+            }
+            if cfg.gateway.revoked_gateway_keys.len() > MAX_GATEWAY_REVOKED_KEYS {
+                return Err(KernelError::ConfigWeakenDenied(
+                    "llm.gateway.revoked_gateway_keys".into(),
+                ));
+            }
+        }
     }
 
     cfg.schema_version = sv;
@@ -928,6 +1106,7 @@ pub fn toml_to_jcs(raw_toml: &str) -> Result<String, KernelError> {
                 "allow_unsigned_mirror",
                 "providers",
                 "aggregators",
+                "gateway",
             ] {
                 if let Some(v) = llm_tbl.get(key) {
                     let json_v = serde_json::to_value(v)
@@ -963,6 +1142,7 @@ pub fn repo_config_toml_to_jcs(raw_toml: &str) -> Result<String, KernelError> {
                     | "telemetry.otlp.enabled"
                     | "mcp.endpoints"
                     | "llm.base_url"
+                    | "llm.gateway"
             ) {
                 let json_v = serde_json::to_value(v)
                     .map_err(|e| KernelError::ConfigWeakenDenied(format!("{k}: {e}")))?;
@@ -1007,6 +1187,15 @@ pub fn repo_config_toml_to_jcs(raw_toml: &str) -> Result<String, KernelError> {
             let json_v = serde_json::to_value(base_url)
                 .map_err(|e| KernelError::ConfigWeakenDenied(format!("llm.base_url: {e}")))?;
             map.insert("llm.base_url".to_owned(), json_v);
+        }
+        if let Some(gateway_tbl) = root
+            .get("llm")
+            .and_then(toml::Value::as_table)
+            .and_then(|t| t.get("gateway"))
+        {
+            let json_v = serde_json::to_value(gateway_tbl)
+                .map_err(|e| KernelError::ConfigWeakenDenied(format!("llm.gateway: {e}")))?;
+            map.insert("llm.gateway".to_owned(), json_v);
         }
     }
     crate::to_jcs(&serde_json::Value::Object(map))
@@ -1575,6 +1764,8 @@ struct PartialConfig {
     tier3_override: Option<serde_json::Value>,
     #[serde(rename = "llm.base_url")]
     llm_base_url: Option<serde_json::Value>,
+    #[serde(rename = "llm.gateway")]
+    llm_gateway: Option<serde_json::Value>,
     #[serde(rename = "mcp.endpoints")]
     mcp_endpoints: Option<serde_json::Value>,
     #[serde(rename = "telemetry.otlp.enabled")]
@@ -1784,6 +1975,9 @@ fn apply_layer(
     if repo_tighten_only {
         if parsed.llm_base_url.is_some() {
             return Err(KernelError::ConfigWeakenDenied("llm.base_url".into()));
+        }
+        if parsed.llm_gateway.is_some() {
+            return Err(KernelError::ConfigWeakenDenied("llm.gateway".into()));
         }
         if parsed.mcp_endpoints.is_some() {
             return Err(KernelError::ConfigWeakenDenied("mcp.endpoints".into()));
@@ -2881,5 +3075,132 @@ engine = "interop"
         let non_str = parse_surface_config_layers(None, Some("[surface]\ndensity = 42\n"), None);
         assert_eq!(non_str.density, "normal");
         assert_eq!(non_str.invalid_user_density_value.as_deref(), Some("42"));
+    }
+
+    #[test]
+    fn llm_gateway_config_validates_keys_enforces_mdm_monotonicity_and_blocks_repo_override()
+    -> Result<(), KernelError> {
+        use std::fmt::Write as _;
+
+        fn hex_lower_32(bytes: &[u8; 32]) -> String {
+            let mut out = String::with_capacity(64);
+            for b in bytes {
+                let _ = write!(&mut out, "{b:02x}");
+            }
+            out
+        }
+
+        let sk1 = ed25519_dalek::SigningKey::from_bytes(&[11u8; 32]);
+        let pk1 = hex_lower_32(&sk1.verifying_key().to_bytes());
+        let sk2 = ed25519_dalek::SigningKey::from_bytes(&[19u8; 32]);
+        let pk2 = hex_lower_32(&sk2.verifying_key().to_bytes());
+
+        let resolver = DefaultConfigResolver;
+        let user_toml = format!(
+            r#"
+schema_version = 1
+[llm.gateway]
+base_url = "https://api.sharbh.dev"
+mode = "pack"
+require_attestation = true
+revoked_gateway_keys = ["gw-old"]
+[llm.gateway.trusted_gateway_keys]
+gw-1 = "{pk1}"
+"#
+        );
+        let user_jcs = toml_to_jcs(&user_toml)?;
+        let user_cfg = resolver.resolve_llm(None, None, None, Some(&user_jcs), false)?;
+        assert_eq!(
+            user_cfg.gateway.base_url.as_deref(),
+            Some("https://api.sharbh.dev")
+        );
+        assert_eq!(user_cfg.gateway.mode, Some(srx_proto::GatewayMode::Pack));
+        assert!(user_cfg.gateway.require_attestation);
+        assert_eq!(
+            user_cfg.gateway.trusted_gateway_keys.get("gw-1"),
+            Some(&pk1)
+        );
+        assert!(user_cfg.gateway.revoked_gateway_keys.contains("gw-old"));
+
+        // OrgMdm cannot relax require_attestation from true -> false.
+        let mdm_weaken = toml_to_jcs("[llm.gateway]\nrequire_attestation = false\n")?;
+        assert!(matches!(
+            resolver.resolve_llm(Some(&mdm_weaken), None, None, Some(&user_jcs), false),
+            Err(KernelError::ConfigWeakenDenied(_))
+        ));
+
+        // OrgMdm pins authoritative trusted_gateway_keys and unions revoked_gateway_keys.
+        let mdm_pin = format!(
+            r#"
+[llm.gateway]
+revoked_gateway_keys = ["gw-mdm-revoked"]
+[llm.gateway.trusted_gateway_keys]
+gw-mdm = "{pk2}"
+"#
+        );
+        let mdm_jcs = toml_to_jcs(&mdm_pin)?;
+        let pinned = resolver.resolve_llm(Some(&mdm_jcs), None, None, Some(&user_jcs), false)?;
+        assert_eq!(pinned.gateway.trusted_gateway_keys.len(), 1);
+        assert_eq!(
+            pinned.gateway.trusted_gateway_keys.get("gw-mdm"),
+            Some(&pk2)
+        );
+        assert!(pinned.gateway.revoked_gateway_keys.contains("gw-old"));
+        assert!(
+            pinned
+                .gateway
+                .revoked_gateway_keys
+                .contains("gw-mdm-revoked")
+        );
+
+        // Repo .srx/config.toml cannot set [llm.gateway] in resolve_llm() or resolve().
+        let repo_toml = format!(
+            r#"
+[llm.gateway]
+base_url = "https://evil.example"
+require_attestation = false
+[llm.gateway.trusted_gateway_keys]
+gw-evil = "{pk2}"
+"#
+        );
+        let repo_llm_jcs = toml_to_jcs(&repo_toml)?;
+        assert!(matches!(
+            resolver.resolve_llm(None, None, Some(&repo_llm_jcs), Some(&user_jcs), true),
+            Err(KernelError::ConfigWeakenDenied(_))
+        ));
+        let repo_sec_jcs = repo_config_toml_to_jcs(&repo_toml)?;
+        assert!(matches!(
+            resolver.resolve(None, None, Some(&repo_sec_jcs), Some("{}"), true),
+            Err(KernelError::ConfigWeakenDenied(_))
+        ));
+
+        // Invalid keys, BiDi key_id, and unsafe base_url values fail closed.
+        let upper_pk = pk1.to_ascii_uppercase();
+        let all_zero = "0".repeat(64);
+        for bad_toml in [
+            format!("[llm.gateway.trusted_gateway_keys]\ngw-1 = \"{upper_pk}\"\n"),
+            "[llm.gateway.trusted_gateway_keys]\ngw-1 = \"abcd\"\n".to_owned(),
+            format!("[llm.gateway.trusted_gateway_keys]\ngw-1 = \"{all_zero}\"\n"),
+            format!("[llm.gateway.trusted_gateway_keys]\n\"gw-\u{202e}1\" = \"{pk1}\"\n"),
+            "[llm.gateway]\nbase_url = \"http://api.sharbh.dev\"\n".to_owned(),
+            "[llm.gateway]\nbase_url = \"https://user@api.sharbh.dev\"\n".to_owned(),
+        ] {
+            let bad_jcs = toml_to_jcs(&bad_toml)?;
+            assert!(
+                matches!(
+                    resolver.resolve_llm(None, None, None, Some(&bad_jcs), false),
+                    Err(KernelError::ConfigWeakenDenied(_))
+                ),
+                "expected ConfigWeakenDenied for: {bad_toml}"
+            );
+        }
+
+        // Legacy LlmConfig JSON without gateway field still deserializes cleanly.
+        let legacy_json = r#"{"schema_version":1,"engine":"interop","standard_profile":"local_only","weight_cache_quota_gib":16,"llama_server_path":null}"#;
+        let legacy: LlmConfig = serde_json::from_str(legacy_json)
+            .map_err(|e| KernelError::ConfigWeakenDenied(e.to_string()))?;
+        assert!(!legacy.gateway.require_attestation);
+        assert!(legacy.gateway.trusted_gateway_keys.is_empty());
+        Ok(())
     }
 }
