@@ -2,6 +2,7 @@ package dev.sharbh.app.ui
 
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -98,6 +100,11 @@ import dev.sharbh.app.ffi.getAppearance
 import dev.sharbh.app.ffi.listThemes
 import dev.sharbh.app.ffi.setAppearance
 import dev.sharbh.app.ffi.setSurface
+import dev.sharbh.app.theme.SrxMorphEffectIntent
+import dev.sharbh.app.theme.SrxMorphPolicy
+import dev.sharbh.app.theme.SrxMorphProfile
+import dev.sharbh.app.theme.SrxMorphSliderMode
+import dev.sharbh.app.theme.SrxMorphTelemetry
 import dev.sharbh.app.theme.SrxPalette
 import dev.sharbh.app.theme.SrxThemeId
 import dev.sharbh.app.theme.rgbaToComposeColor
@@ -140,6 +147,7 @@ fun SharbhApp(
     swarmEvents: List<SwarmEventRecord> = emptyList(),
     onConnectionSaved: (String, String) -> Unit = { _, _ -> },
     onRefresh: () -> Unit = {},
+    morphTelemetry: SrxMorphTelemetry = SrxMorphTelemetry(),
 ) {
     val bridge = remember { runCatching { SrxMobileBridge() }.getOrNull() }
     var appearance by remember {
@@ -158,6 +166,11 @@ fun SharbhApp(
     DisposableEffect(bridge) {
         onDispose { bridge?.close() }
     }
+    var morphMode by remember { mutableStateOf<SrxMorphSliderMode>(SrxMorphSliderMode.Auto) }
+    val morphIntent = SrxMorphPolicy.evaluate(
+        mode = morphMode,
+        telemetry = morphTelemetry.copy(tvKiosk = client.tvKiosk),
+    )
 
     var themeId by remember {
         mutableStateOf(appearance?.let { SrxThemeId.fromSlug(it.themeSlug) } ?: SrxThemeId.SHARBH_DARK)
@@ -196,7 +209,7 @@ fun SharbhApp(
 
     MaterialTheme(colorScheme = colorScheme) {
         if (client.tvKiosk) {
-            TvWallboardScreen(worktrees, runs, approvals, daemonConnected, appearance)
+            TvWallboardScreen(worktrees, runs, approvals, daemonConnected, appearance, morphIntent)
             return@MaterialTheme
         }
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -219,10 +232,13 @@ fun SharbhApp(
                         appearance = appearance,
                         themeCatalog = themeCatalog,
                         settings = settings,
+                        morphMode = morphMode,
+                        morphIntent = morphIntent,
                         onThemeChange = { applyAppearance(nextSlug = it.slug) },
                         onCvdChange = { applyAppearance(nextCvd = it) },
                         onDensityChange = { applyAppearance(nextDensity = it) },
                         onSettingsChange = { settings = it },
+                        onMorphModeChange = { morphMode = it },
                     )
                 }
             }
@@ -278,8 +294,8 @@ fun SharbhApp(
                     val sheetMod = Modifier.fillMaxWidth().weight(1f, fill = false)
                     when (activeRoute) {
                         "Board" -> BoardScreen(sheetMod, client, worktrees, runs, onRefresh)
-                        "Diff" -> DiffScreen(sheetMod, client, worktrees)
-                        "Terminal" -> TerminalScreen(sheetMod, client, sessions, onRefresh)
+                        "Diff" -> DiffScreen(sheetMod, client, worktrees, morphIntent)
+                        "Terminal" -> TerminalScreen(sheetMod, client, sessions, morphIntent, onRefresh)
                         "Roadmap" -> RoadmapScreen(sheetMod, client, planItems, planMermaid, swarmEvents)
                         "ADE" -> AdeScreen(sheetMod, client)
                         "Pair" -> PairScreen(
@@ -341,6 +357,7 @@ private fun TvWallboardScreen(
     approvals: List<PendingApprovalRecord>,
     connected: Boolean,
     appearance: MobileAppearanceDto? = null,
+    morphIntent: SrxMorphEffectIntent,
 ) {
     // Enforce >= 5% overscan safe area margin for 10-foot Android TV displays.
     val minTarget = (appearance?.tvTouchTargetPt ?: 64).coerceAtLeast(64).dp
@@ -353,6 +370,12 @@ private fun TvWallboardScreen(
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Sharbh Wallboard", fontSize = 40.sp)
             Spacer(Modifier.weight(1f))
+            Text(
+                "FX ${morphIntent.profile.shortLabel} · ${morphIntent.targetRefreshHz} Hz",
+                fontSize = 20.sp,
+                fontFamily = FontFamily.Monospace,
+            )
+            Spacer(Modifier.size(12.dp))
             if (appearance != null) {
                 Box(
                     modifier = Modifier
@@ -377,16 +400,24 @@ private fun TvWallboardScreen(
             fontSize = 24.sp,
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            WallboardCard(Modifier.weight(1f), "Worktrees (${worktrees.size})", worktrees.map { "${it.slug} [${it.cardState}]" })
-            WallboardCard(Modifier.weight(1f), "Runs (${runs.size})", runs.map { "${it.name} (${it.status})" })
-            WallboardCard(Modifier.weight(1f), "Approvals (${approvals.size})", approvals.map { "${it.title} [${it.status}]" })
+            WallboardCard(Modifier.weight(1f), "Worktrees (${worktrees.size})", worktrees.map { "${it.slug} [${it.cardState}]" }, morphIntent)
+            WallboardCard(Modifier.weight(1f), "Runs (${runs.size})", runs.map { "${it.name} (${it.status})" }, morphIntent)
+            WallboardCard(Modifier.weight(1f), "Approvals (${approvals.size})", approvals.map { "${it.title} [${it.status}]" }, morphIntent)
         }
     }
 }
 
 @Composable
-private fun WallboardCard(modifier: Modifier, title: String, lines: List<String>) {
-    Card(modifier = modifier) {
+private fun WallboardCard(
+    modifier: Modifier,
+    title: String,
+    lines: List<String>,
+    morphIntent: SrxMorphEffectIntent,
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(morphIntent.cardCornerRadiusDp.dp),
+    ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, fontSize = 28.sp)
             lines.take(6).forEach { Text(it, fontSize = 24.sp) }
@@ -700,6 +731,7 @@ private fun TerminalScreen(
     modifier: Modifier,
     client: GatewayClient,
     sessions: List<LiveSessionInfo>,
+    morphIntent: SrxMorphEffectIntent,
     onRefresh: () -> Unit,
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
@@ -825,6 +857,8 @@ private fun TerminalScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { selectedId = s.sessionId },
+                    shape = RoundedCornerShape(morphIntent.cardCornerRadiusDp.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = morphIntent.cardElevationDp.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -838,7 +872,11 @@ private fun TerminalScreen(
                 }
             }
         }
-        Card(modifier = Modifier.weight(0.65f).fillMaxWidth()) {
+        Card(
+            modifier = Modifier.weight(0.65f).fillMaxWidth(),
+            shape = RoundedCornerShape(morphIntent.cardCornerRadiusDp.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = morphIntent.cardElevationDp.dp),
+        ) {
             LazyColumn(modifier = Modifier.fillMaxSize().padding(10.dp)) {
                 item {
                     Text(
@@ -891,6 +929,7 @@ private fun DiffScreen(
     modifier: Modifier,
     client: GatewayClient,
     worktrees: List<WorktreeRecord>,
+    morphIntent: SrxMorphEffectIntent,
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var selectedWorktreeId by remember(worktrees) {
@@ -961,6 +1000,8 @@ private fun DiffScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { selectedWorktreeId = wt.id },
+                    shape = RoundedCornerShape(morphIntent.cardCornerRadiusDp.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = morphIntent.cardElevationDp.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -987,7 +1028,11 @@ private fun DiffScreen(
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        Card(modifier = Modifier.weight(0.72f).fillMaxWidth()) {
+        Card(
+            modifier = Modifier.weight(0.72f).fillMaxWidth(),
+            shape = RoundedCornerShape(morphIntent.cardCornerRadiusDp.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = morphIntent.cardElevationDp.dp),
+        ) {
             val raw = diffResp?.diffUtf8.orEmpty()
             val lines = if (raw.isEmpty()) emptyList() else raw.lines().take(MAX_DIFF_LINES)
             LazyColumn(modifier = Modifier.fillMaxSize().padding(10.dp)) {
@@ -2375,10 +2420,13 @@ private fun SettingsScreen(
     appearance: MobileAppearanceDto?,
     themeCatalog: List<MobileThemeEntry>,
     settings: MobileSettingsState,
+    morphMode: SrxMorphSliderMode,
+    morphIntent: SrxMorphEffectIntent,
     onThemeChange: (SrxThemeId) -> Unit,
     onCvdChange: (Boolean) -> Unit,
     onDensityChange: (SrxUiDensity) -> Unit,
     onSettingsChange: (MobileSettingsState) -> Unit,
+    onMorphModeChange: (SrxMorphSliderMode) -> Unit,
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var showThemePicker by remember { mutableStateOf(false) }
@@ -2553,6 +2601,47 @@ private fun SettingsScreen(
                                     ThemePickerRow(entry, entry.slug == (appearance?.themeSlug ?: themeId.slug), minTouchDp) {
                                         onThemeChange(SrxThemeId.fromSlug(entry.slug))
                                         showThemePicker = false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            val morphBorder = when (morphIntent.profile) {
+                SrxMorphProfile.F4 -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                SrxMorphProfile.F0 -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                else -> null
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(morphIntent.cardCornerRadiusDp.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = morphIntent.cardElevationDp.dp),
+                border = morphBorder,
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Adaptive Fidelity (Morph Level)", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Active: ${morphIntent.profile.displayName} · ${morphIntent.targetRefreshHz} Hz",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        "Glass=${morphIntent.glassBlurEnabled} · Glow=${morphIntent.specularGlowEnabled} · Anim=${morphIntent.animationsEnabled} · Zone-0=OPAQUE LOCKED",
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (!client.tvKiosk) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(SrxMorphSliderMode.allSteps) { step ->
+                                if (step == morphMode) {
+                                    Button(onClick = { onMorphModeChange(step) }) {
+                                        Text(step.shortLabel)
+                                    }
+                                } else {
+                                    OutlinedButton(onClick = { onMorphModeChange(step) }) {
+                                        Text(step.shortLabel)
                                     }
                                 }
                             }

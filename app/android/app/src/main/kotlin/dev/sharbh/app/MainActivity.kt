@@ -1,9 +1,12 @@
 package dev.sharbh.app
 
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,10 +25,13 @@ import dev.sharbh.app.net.RunRecord
 import dev.sharbh.app.net.SwarmEventRecord
 import dev.sharbh.app.net.WorktreeRecord
 import dev.sharbh.app.security.HardwareSecurity
+import dev.sharbh.app.theme.SrxMorphTelemetry
+import dev.sharbh.app.theme.SrxMorphThermalLevel
 import dev.sharbh.app.ui.SharbhApp
 import okhttp3.Call
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 private const val PREFS_NAME = "sharbh_prefs"
 private const val PREF_GATEWAY_URL = "gateway_url"
@@ -48,6 +54,7 @@ class MainActivity : FragmentActivity() {
     private var planMermaid by mutableStateOf("")
     private var swarmEvents by mutableStateOf<List<SwarmEventRecord>>(emptyList())
     private var daemonConnected by mutableStateOf(false)
+    private var morphTelemetry by mutableStateOf(SrxMorphTelemetry())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,11 +68,15 @@ class MainActivity : FragmentActivity() {
             ?.let { sealed -> runCatching { HardwareSecurity.decryptToken(sealed) }.getOrNull() }
             .orEmpty()
         client = GatewayClient(baseUrl = savedUrl, token = savedToken)
+        morphTelemetry = readMorphTelemetry()
 
         lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
                 val phase = when (event) {
-                    Lifecycle.Event.ON_RESUME -> LifecyclePhase.FOREGROUND
+                    Lifecycle.Event.ON_RESUME -> {
+                        morphTelemetry = readMorphTelemetry()
+                        LifecyclePhase.FOREGROUND
+                    }
                     Lifecycle.Event.ON_PAUSE -> LifecyclePhase.BACKGROUND_GRACE
                     Lifecycle.Event.ON_STOP -> LifecyclePhase.SUSPEND_NOW
                     else -> null
@@ -90,6 +101,7 @@ class MainActivity : FragmentActivity() {
                 planMermaid = planMermaid,
                 swarmEvents = swarmEvents,
                 daemonConnected = daemonConnected,
+                morphTelemetry = morphTelemetry,
                 onApproveBiometric = { approvalId, allow ->
                     if (allow) {
                         HardwareSecurity.promptBiometric(this) { ok, _ ->
@@ -156,6 +168,39 @@ class MainActivity : FragmentActivity() {
             )
         }
     }
+
+    private fun readMorphTelemetry(): SrxMorphTelemetry = runCatching {
+        val rawHz = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display?.mode?.refreshRate ?: 60f
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay?.refreshRate ?: 60f
+            }
+        }.getOrDefault(60f)
+        val refreshHz = if (rawHz > 0f) rawHz.roundToInt() else 60
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val lowPower = pm?.isPowerSaveMode ?: false
+        val thermal = if (pm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            SrxMorphThermalLevel.fromAndroidThermalStatus(pm.currentThermalStatus)
+        } else {
+            SrxMorphThermalLevel.NOMINAL
+        }
+        val animScale = runCatching {
+            Settings.Global.getFloat(
+                contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            )
+        }.getOrDefault(1f)
+        SrxMorphTelemetry(
+            refreshHz = refreshHz,
+            lowPowerMode = lowPower,
+            thermal = thermal,
+            reduceMotion = animScale == 0f,
+            tvKiosk = client.tvKiosk,
+        )
+    }.getOrDefault(SrxMorphTelemetry(tvKiosk = client.tvKiosk))
 
     private fun refreshSnapshot() {
         Thread {
