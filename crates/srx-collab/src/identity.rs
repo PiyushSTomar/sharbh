@@ -250,8 +250,35 @@ pub fn sign_id_log_entry(
             "role {signer_role:?} cannot sign {kind:?}"
         )));
     }
+    if kind == IdLogKind::Genesis && !parent_hashes.is_empty() {
+        return Err(IdentityError::InvalidInput(
+            "Genesis entry must not have parent_hashes".to_owned(),
+        ));
+    }
+    if parent_hashes.contains(&[0u8; 32]) {
+        return Err(IdentityError::InvalidInput(
+            "IdLogEntry parent_hashes must not contain all-zero hash".to_owned(),
+        ));
+    }
     parent_hashes.sort_unstable();
     parent_hashes.dedup();
+    if parent_hashes.len() > MAX_IDLOG_PARENTS {
+        return Err(IdentityError::InvalidInput(format!(
+            "IdLogEntry parent count {} exceeds {MAX_IDLOG_PARENTS}",
+            parent_hashes.len()
+        )));
+    }
+    if payload_jcs.trim().is_empty() {
+        return Err(IdentityError::InvalidInput(
+            "IdLogEntry payload_jcs must not be empty".to_owned(),
+        ));
+    }
+    if payload_jcs.len() > MAX_IDLOG_PAYLOAD_BYTES {
+        return Err(IdentityError::InvalidInput(format!(
+            "IdLogEntry payload length {} exceeds {MAX_IDLOG_PAYLOAD_BYTES}",
+            payload_jcs.len()
+        )));
+    }
     let signer_pk = signing_key.verifying_key().to_bytes().to_vec();
     let msg = id_log_signing_bytes(&parent_hashes, kind, signer_role, &signer_pk, &payload_jcs);
     let sig = signing_key.sign(&msg).to_bytes().to_vec();
@@ -282,17 +309,32 @@ pub fn verify_id_log_entry(entry: &IdLogEntry) -> Result<(), IdentityError> {
             entry.signer_role, entry.kind
         )));
     }
+    if entry.kind == IdLogKind::Genesis && !entry.parent_hashes.is_empty() {
+        return Err(IdentityError::InvalidInput(
+            "Genesis entry must not have parent_hashes".to_owned(),
+        ));
+    }
     if entry.parent_hashes.len() > MAX_IDLOG_PARENTS {
         return Err(IdentityError::InvalidInput(format!(
             "IdLogEntry parent count {} exceeds {MAX_IDLOG_PARENTS}",
             entry.parent_hashes.len()
         )));
     }
+    if entry.payload_jcs.trim().is_empty() {
+        return Err(IdentityError::InvalidInput(
+            "IdLogEntry payload_jcs must not be empty".to_owned(),
+        ));
+    }
     if entry.payload_jcs.len() > MAX_IDLOG_PAYLOAD_BYTES {
         return Err(IdentityError::InvalidInput(format!(
             "IdLogEntry payload length {} exceeds {MAX_IDLOG_PAYLOAD_BYTES}",
             entry.payload_jcs.len()
         )));
+    }
+    if entry.parent_hashes.contains(&[0u8; 32]) {
+        return Err(IdentityError::InvalidInput(
+            "IdLogEntry parent_hashes must not contain all-zero hash".to_owned(),
+        ));
     }
     let mut seen_parents = BTreeSet::new();
     for parent in &entry.parent_hashes {
@@ -306,6 +348,11 @@ pub fn verify_id_log_entry(entry: &IdLogEntry) -> Result<(), IdentityError> {
                 "IdLogEntry contains duplicate parent_hashes".to_owned(),
             ));
         }
+    }
+    if !entry.parent_hashes.windows(2).all(|w| w[0] < w[1]) {
+        return Err(IdentityError::InvalidInput(
+            "IdLogEntry parent_hashes must be strictly ascending and unique".to_owned(),
+        ));
     }
     let pk_bytes: [u8; 32] =
         entry.signer_pk.as_slice().try_into().map_err(|_| {
@@ -383,6 +430,11 @@ pub fn sign_bind_intent(srx_id: [u8; 32], host_signing_key: &SigningKey) -> Bind
 
 /// Verifies a [`BindIntent`] cross-signature.
 pub fn verify_bind_intent(intent: &BindIntent) -> Result<(), IdentityError> {
+    if intent.srx_id == [0u8; 32] {
+        return Err(IdentityError::InvalidInput(
+            "BindIntent srx_id must not be all-zero".to_owned(),
+        ));
+    }
     let vk = VerifyingKey::from_bytes(&intent.node_id)
         .map_err(|_| IdentityError::InvalidSignature("invalid BindIntent node_id".to_owned()))?;
     if vk.is_weak() {
@@ -478,9 +530,38 @@ pub fn merge_id_log_dag(entries: &[IdLogEntry]) -> Result<IdLogDagState, Identit
         by_hash.insert(entry.entry_hash, entry);
     }
 
+    if has_dag_cycle(&by_hash) {
+        return Err(IdentityError::InvalidInput(
+            "IdLog DAG contains a cycle".to_owned(),
+        ));
+    }
+
+    let genesis_entries: Vec<&&IdLogEntry> = by_hash
+        .values()
+        .filter(|e| e.kind == IdLogKind::Genesis)
+        .collect();
+    if genesis_entries.len() > 1 {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::KeyEquivocationDetected,
+            "multiple distinct Genesis entries in IdLog DAG".to_owned(),
+        ));
+    }
+    let genesis_root_pk: Option<&[u8]> = genesis_entries.first().map(|e| e.signer_pk.as_slice());
+    if let Some(root_pk) = genesis_root_pk {
+        for entry in by_hash.values() {
+            if entry.signer_role == SignerRole::OfflineRoot && entry.signer_pk.as_slice() != root_pk
+            {
+                return Err(IdentityError::InvalidSignature(
+                    "OfflineRoot entry signed by foreign root key".to_owned(),
+                ));
+            }
+        }
+    }
+
     let mut revoked_nodes: BTreeSet<[u8; 32]> = BTreeSet::new();
+    // Phase 1: OfflineRoot revocations always apply first.
     for entry in by_hash.values() {
-        if entry.kind == IdLogKind::DeviceRevoke {
+        if entry.kind == IdLogKind::DeviceRevoke && entry.signer_role == SignerRole::OfflineRoot {
             let payload: DeviceRevokePayload = serde_json::from_str(&entry.payload_jcs)
                 .map_err(|e| IdentityError::InvalidInput(format!("DeviceRevoke payload: {e}")))?;
             if let Some(reason) = payload.reason.as_deref() {
@@ -491,7 +572,45 @@ pub fn merge_id_log_dag(entries: &[IdLogEntry]) -> Result<IdLogDagState, Identit
                     true,
                 )?;
             }
-            revoked_nodes.insert(decode_hex_32(&payload.node_id_hex)?);
+            let target = decode_hex_32(&payload.node_id_hex)?;
+            if target == [0u8; 32] {
+                return Err(IdentityError::InvalidInput(
+                    "DeviceRevoke node_id must not be all-zero".to_owned(),
+                ));
+            }
+            revoked_nodes.insert(target);
+        }
+    }
+    // Phase 2: DeviceAdmin revocations apply only if signer is not revoked and target is not OfflineRoot.
+    for entry in by_hash.values() {
+        if entry.kind == IdLogKind::DeviceRevoke && entry.signer_role == SignerRole::DeviceAdmin {
+            let payload: DeviceRevokePayload = serde_json::from_str(&entry.payload_jcs)
+                .map_err(|e| IdentityError::InvalidInput(format!("DeviceRevoke payload: {e}")))?;
+            if let Some(reason) = payload.reason.as_deref() {
+                validate_identity_text(
+                    "DeviceRevoke reason",
+                    reason,
+                    MAX_REVOKE_REASON_BYTES,
+                    true,
+                )?;
+            }
+            let target = decode_hex_32(&payload.node_id_hex)?;
+            if target == [0u8; 32] {
+                return Err(IdentityError::InvalidInput(
+                    "DeviceRevoke node_id must not be all-zero".to_owned(),
+                ));
+            }
+            if genesis_root_pk.is_some_and(|root_pk| root_pk == target.as_slice()) {
+                return Err(IdentityError::InvalidSignature(
+                    "DeviceAdmin cannot revoke OfflineRoot key".to_owned(),
+                ));
+            }
+            let signer_pk_arr: [u8; 32] = entry.signer_pk.as_slice().try_into().map_err(|_| {
+                IdentityError::InvalidSignature("signer_pk must be 32 bytes".to_owned())
+            })?;
+            if !revoked_nodes.contains(&signer_pk_arr) {
+                revoked_nodes.insert(target);
+            }
         }
     }
 
@@ -505,7 +624,12 @@ pub fn merge_id_log_dag(entries: &[IdLogEntry]) -> Result<IdLogDagState, Identit
     for entry in &rec_entries {
         let payload: RecoveryKeySetPayload = serde_json::from_str(&entry.payload_jcs)
             .map_err(|e| IdentityError::InvalidInput(format!("RecoveryKeySet payload: {e}")))?;
-        let _ = decode_hex_32(&payload.pk_rec_x25519_hex)?;
+        let pk_bytes = decode_hex_32(&payload.pk_rec_x25519_hex)?;
+        if pk_bytes == [0u8; 32] {
+            return Err(IdentityError::InvalidInput(
+                "RecoveryKeySet pk_rec_x25519 must not be all-zero".to_owned(),
+            ));
+        }
         if payload.min_envelope_ver < IDENTITY_ENVELOPE_VER_V1 {
             return Err(IdentityError::InvalidInput(format!(
                 "RecoveryKeySet min_envelope_ver {} below minimum {IDENTITY_ENVELOPE_VER_V1}",
@@ -566,6 +690,22 @@ pub fn merge_id_log_dag(entries: &[IdLogEntry]) -> Result<IdLogDagState, Identit
             false,
         )?;
         let node_id = decode_hex_32(&payload.node_id_hex)?;
+        if node_id == [0u8; 32] {
+            return Err(IdentityError::InvalidInput(
+                "DeviceAdd node_id must not be all-zero".to_owned(),
+            ));
+        }
+        if VerifyingKey::from_bytes(&node_id).is_ok_and(|vk| vk.is_weak()) {
+            return Err(IdentityError::InvalidInput(
+                "DeviceAdd node_id must not be a weak Ed25519 key".to_owned(),
+            ));
+        }
+        if payload.role == SignerRole::DeviceAdmin && !is_valid_ed25519_pk(&node_id) {
+            return Err(IdentityError::InvalidInput(
+                "DeviceAdmin DeviceAdd node_id must be a valid non-weak Ed25519 public key"
+                    .to_owned(),
+            ));
+        }
         let revoked = revoked_nodes.contains(&node_id);
         devices.insert(
             node_id,
@@ -604,6 +744,48 @@ pub fn merge_id_log_dag(entries: &[IdLogEntry]) -> Result<IdLogDagState, Identit
         recovery_key_hex,
         min_envelope_ver: max_min_envelope_ver,
     })
+}
+
+fn is_valid_ed25519_pk(bytes: &[u8; 32]) -> bool {
+    VerifyingKey::from_bytes(bytes).is_ok_and(|vk| !vk.is_weak())
+}
+
+fn has_dag_cycle(by_hash: &BTreeMap<[u8; 32], &IdLogEntry>) -> bool {
+    // 0 = unvisited, 1 = visiting, 2 = visited
+    let mut color: BTreeMap<[u8; 32], u8> = BTreeMap::new();
+    for &start in by_hash.keys() {
+        if color.get(&start).copied().unwrap_or(0) != 0 {
+            continue;
+        }
+        let mut stack: Vec<([u8; 32], usize)> = vec![(start, 0)];
+        color.insert(start, 1);
+        while let Some((node, idx)) = stack.last_mut() {
+            let Some(entry) = by_hash.get(node) else {
+                color.insert(*node, 2);
+                stack.pop();
+                continue;
+            };
+            if *idx >= entry.parent_hashes.len() {
+                color.insert(*node, 2);
+                stack.pop();
+                continue;
+            }
+            let parent = entry.parent_hashes[*idx];
+            *idx += 1;
+            if !by_hash.contains_key(&parent) {
+                continue;
+            }
+            match color.get(&parent).copied().unwrap_or(0) {
+                1 => return true,
+                0 => {
+                    color.insert(parent, 1);
+                    stack.push((parent, 0));
+                }
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 fn is_ancestor(
@@ -667,6 +849,16 @@ pub fn verify_vault_writer_sig(
         return Err(IdentityError::Failure(
             IdentityFailureCode::TvWriteRejected,
             "TvKiosk peers cannot sign vault updates".to_owned(),
+        ));
+    }
+    if header.srx_id == [0u8; 32] {
+        return Err(IdentityError::InvalidInput(
+            "VaultEpochHeader srx_id must not be all-zero".to_owned(),
+        ));
+    }
+    if header.vault_epoch == 0 {
+        return Err(IdentityError::InvalidInput(
+            "VaultEpochHeader vault_epoch must be non-zero".to_owned(),
         ));
     }
     if header.envelope_ver < IDENTITY_ENVELOPE_VER_V1 {
@@ -757,8 +949,9 @@ mod envelope {
     }
 
     fn vault_payload_aad(header: &VaultEpochHeader) -> Vec<u8> {
-        let mut aad = Vec::with_capacity(32 + 1 + 8 + 2);
+        let mut aad = Vec::with_capacity(32 + 32 + 1 + 8 + 2);
         aad.extend_from_slice(&header.srx_id);
+        aad.extend_from_slice(&header.writer_node_id);
         aad.push(header.vault_id as u8);
         aad.extend_from_slice(&header.vault_epoch.to_le_bytes());
         aad.extend_from_slice(&header.envelope_ver.to_le_bytes());
@@ -773,6 +966,21 @@ mod envelope {
         dek: &[u8; 32],
         recipients: &[([u8; 32], [u8; 32])],
     ) -> Result<Vec<RecipientStanza>, IdentityError> {
+        if srx_id == [0u8; 32] {
+            return Err(IdentityError::InvalidInput(
+                "srx_id must not be all-zero".to_owned(),
+            ));
+        }
+        if vault_epoch == 0 {
+            return Err(IdentityError::InvalidInput(
+                "vault_epoch must be non-zero".to_owned(),
+            ));
+        }
+        if *dek == [0u8; 32] {
+            return Err(IdentityError::InvalidInput(
+                "dek must not be all-zero".to_owned(),
+            ));
+        }
         if recipients.is_empty() || recipients.len() > MAX_RECIPIENT_STANZAS {
             return Err(IdentityError::InvalidInput(format!(
                 "recipient count {} must be in 1..={MAX_RECIPIENT_STANZAS}",
@@ -786,6 +994,11 @@ mod envelope {
             if *recipient_id == [0u8; 32] {
                 return Err(IdentityError::InvalidInput(
                     "recipient_id must not be all-zero".to_owned(),
+                ));
+            }
+            if *recipient_pk == [0u8; 32] {
+                return Err(IdentityError::InvalidInput(
+                    "recipient_pk must not be all-zero".to_owned(),
                 ));
             }
             if !seen_ids.insert(*recipient_id) {
@@ -844,6 +1057,21 @@ mod envelope {
         recipient_key: &X25519Key,
         stanzas: &[RecipientStanza],
     ) -> Result<Zeroizing<[u8; 32]>, IdentityError> {
+        if srx_id == [0u8; 32] {
+            return Err(IdentityError::InvalidInput(
+                "srx_id must not be all-zero".to_owned(),
+            ));
+        }
+        if vault_epoch == 0 {
+            return Err(IdentityError::InvalidInput(
+                "vault_epoch must be non-zero".to_owned(),
+            ));
+        }
+        if recipient_id == [0u8; 32] {
+            return Err(IdentityError::InvalidInput(
+                "recipient_id must not be all-zero".to_owned(),
+            ));
+        }
         if stanzas.len() > MAX_RECIPIENT_STANZAS {
             return Err(IdentityError::InvalidInput(format!(
                 "stanza count {} exceeds {MAX_RECIPIENT_STANZAS}",
@@ -856,6 +1084,14 @@ mod envelope {
                 "no DEK stanzas present".to_owned(),
             ));
         }
+        let mut seen_ids = BTreeSet::new();
+        for stanza in stanzas {
+            if !seen_ids.insert(stanza.recipient_id) {
+                return Err(IdentityError::InvalidInput(
+                    "duplicate recipient_id in DEK stanza list".to_owned(),
+                ));
+            }
+        }
         let Some(stanza) = stanzas.iter().find(|s| s.recipient_id == recipient_id) else {
             return Err(IdentityError::Failure(
                 IdentityFailureCode::AeadTagMismatch,
@@ -867,6 +1103,11 @@ mod envelope {
             .as_slice()
             .try_into()
             .map_err(|_| IdentityError::InvalidInput("encap_pk must be 32 bytes".to_owned()))?;
+        if ephem_pk == [0u8; 32] {
+            return Err(IdentityError::InvalidInput(
+                "encap_pk must not be all-zero".to_owned(),
+            ));
+        }
         if stanza.wrapped_dek.len() != 12 + 32 + 16 {
             return Err(IdentityError::Failure(
                 IdentityFailureCode::AeadTagMismatch,
@@ -988,6 +1229,16 @@ mod envelope {
         recipient_key: &X25519Key,
         min_expected_epoch: u64,
     ) -> Result<Vec<u8>, IdentityError> {
+        if env.header.srx_id == [0u8; 32] {
+            return Err(IdentityError::InvalidInput(
+                "envelope srx_id must not be all-zero".to_owned(),
+            ));
+        }
+        if env.header.vault_epoch == 0 {
+            return Err(IdentityError::InvalidInput(
+                "envelope vault_epoch must be non-zero".to_owned(),
+            ));
+        }
         if env.header.envelope_ver < IDENTITY_ENVELOPE_VER_V1 {
             return Err(IdentityError::InvalidInput(format!(
                 "envelope_ver {} below minimum {IDENTITY_ENVELOPE_VER_V1}",
@@ -999,6 +1250,11 @@ mod envelope {
                 "envelope stanza count {} must be in 1..={MAX_RECIPIENT_STANZAS}",
                 env.header.stanzas.len()
             )));
+        }
+        if env.ciphertext.len() < 16 {
+            return Err(IdentityError::InvalidInput(
+                "vault ciphertext shorter than Poly1305 tag".to_owned(),
+            ));
         }
         if env.ciphertext.len() > MAX_VAULT_SNAPSHOT_BYTES + 16 {
             return Err(IdentityError::InvalidInput(format!(

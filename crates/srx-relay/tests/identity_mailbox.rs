@@ -37,6 +37,19 @@ fn mailbox_padding_uses_4k_and_64k_buckets_and_rejects_tamper() -> Result<(), Re
     bad_pad[MAILBOX_PAD_SMALL_BYTES - 1] = 1;
     assert!(unpad_mailbox_ciphertext(&bad_pad).is_err());
 
+    // Zero identifiers and non-positive expiry rejected by new_padded.
+    assert!(
+        BlindMailboxEnvelope::new_padded([0u8; 16], [2u8; 32], [3u8; 32], 1_000, &small).is_err()
+    );
+    assert!(
+        BlindMailboxEnvelope::new_padded([1u8; 16], [0u8; 32], [3u8; 32], 1_000, &small).is_err()
+    );
+    assert!(
+        BlindMailboxEnvelope::new_padded([1u8; 16], [2u8; 32], [0u8; 32], 1_000, &small).is_err()
+    );
+    assert!(BlindMailboxEnvelope::new_padded([1u8; 16], [2u8; 32], [3u8; 32], 0, &small).is_err());
+    assert!(BlindMailboxEnvelope::new_padded([1u8; 16], [2u8; 32], [3u8; 32], -5, &small).is_err());
+
     let mut mailbox = BlindMailbox::new();
     let env = BlindMailboxEnvelope::new_padded([1u8; 16], [2u8; 32], [3u8; 32], 1_000, &small)?;
     assert_eq!(env.mls_ciphertext.len(), MAILBOX_PAD_SMALL_BYTES);

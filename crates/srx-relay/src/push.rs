@@ -1134,6 +1134,26 @@ impl BlindMailboxEnvelope {
         expires_ns: i64,
         raw_ciphertext: &[u8],
     ) -> Result<Self, RelayError> {
+        if envelope_id == [0u8; 16] {
+            return Err(RelayError::ConfigInvalid {
+                detail: "mailbox envelope_id must not be all-zero".to_owned(),
+            });
+        }
+        if recipient_node_id == [0u8; 32] {
+            return Err(RelayError::ConfigInvalid {
+                detail: "mailbox recipient_node_id must not be all-zero".to_owned(),
+            });
+        }
+        if sender_node_id == [0u8; 32] {
+            return Err(RelayError::ConfigInvalid {
+                detail: "mailbox sender_node_id must not be all-zero".to_owned(),
+            });
+        }
+        if expires_ns <= 0 {
+            return Err(RelayError::ConfigInvalid {
+                detail: "mailbox expires_ns must be positive".to_owned(),
+            });
+        }
         Ok(Self {
             envelope_id,
             recipient_node_id,

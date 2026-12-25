@@ -471,7 +471,6 @@ impl LocalCrdtStore {
         #[serde(deny_unknown_fields)]
         struct LegacyShallowSnapshot {
             doc_id: String,
-            #[allow(dead_code)]
             change_id: String,
             entries: BTreeMap<String, String>,
         }
@@ -482,6 +481,16 @@ impl LocalCrdtStore {
                 "shallow snapshot doc_id mismatch".to_owned(),
             ));
         }
+        if snap.change_id.len() > 256
+            || snap
+                .change_id
+                .chars()
+                .any(|c| c.is_control() || crate::is_invisible_format(c))
+        {
+            return Err(CollabError::Transport(
+                "invalid shallow snapshot change_id".to_owned(),
+            ));
+        }
         if snap.entries.len() > MAX_DELTA_OPS {
             return Err(CollabError::Transport(format!(
                 "shallow snapshot entry count {} exceeds {MAX_DELTA_OPS}",
@@ -489,12 +498,22 @@ impl LocalCrdtStore {
             )));
         }
         let mut incoming = Vec::with_capacity(snap.entries.len());
+        let mut total_bytes = 0usize;
         for (key, value) in snap.entries {
             validate_crdt_key(&key)?;
             if value.len() > MAX_CRDT_VALUE_BYTES {
                 return Err(CollabError::CrdtRssBudgetExceeded {
                     rss_bytes: value.len(),
                     limit_bytes: MAX_CRDT_VALUE_BYTES,
+                });
+            }
+            total_bytes = total_bytes
+                .saturating_add(key.len())
+                .saturating_add(value.len());
+            if total_bytes > MAX_DELTA_FRAME_BYTES {
+                return Err(CollabError::CrdtRssBudgetExceeded {
+                    rss_bytes: total_bytes,
+                    limit_bytes: MAX_DELTA_FRAME_BYTES,
                 });
             }
             let op_id = *blake3::hash(format!("{doc_id}\0{key}\0{value}").as_bytes()).as_bytes();
