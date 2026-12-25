@@ -138,6 +138,41 @@ pub const fn zone1_accent_border(
 
 /// Maps a non-alarm [`FileTint`] role onto [`SyntaxTokens`] (`INV-SURF-13`, zero alarm colors).
 #[must_use]
+pub const fn morph_card_radius_px(intent: srx_kit::EffectIntent) -> f32 {
+    match intent.profile {
+        srx_proto::FidelityProfile::Terminal => 0.0,
+        srx_proto::FidelityProfile::Embedded => 2.0,
+        srx_proto::FidelityProfile::Flat => 6.0,
+        srx_proto::FidelityProfile::Balanced => 10.0,
+        srx_proto::FidelityProfile::Full => 14.0,
+    }
+}
+
+/// Returns the status-chip corner radius for the active [`srx_kit::EffectIntent`].
+#[must_use]
+pub const fn morph_chip_radius_px(intent: srx_kit::EffectIntent) -> f32 {
+    match intent.profile {
+        srx_proto::FidelityProfile::Terminal | srx_proto::FidelityProfile::Embedded => 0.0,
+        srx_proto::FidelityProfile::Flat => 4.0,
+        srx_proto::FidelityProfile::Balanced => 6.0,
+        srx_proto::FidelityProfile::Full => 999.0,
+    }
+}
+
+/// Computes Zone-1 chrome bar background fill with linear-light WCAG scrim clamping.
+///
+/// Stays strictly opaque outside verified `F4` blur or on high-contrast/OLED themes.
+pub fn morph_chrome_bg(theme_id: ThemeId, spec: &ThemeSpec, intent: srx_kit::EffectIntent) -> Rgba {
+    let base = spec.chrome().bg_recessed;
+    if !intent.blur_enabled || theme_id.is_high_contrast() || theme_id.true_black_canvas() {
+        return rgba8(base);
+    }
+    let alpha_f = srx_icons::theme::zone1_scrim_alpha_min(spec, 4.5);
+    let alpha_u8 = (alpha_f * 255.0).ceil().clamp(0.0, 255.0) as u8;
+    with_alpha(base, alpha_u8)
+}
+
+#[must_use]
 pub const fn file_tint_color(tint: FileTint, syn: &SyntaxTokens) -> Rgba8 {
     match tint {
         FileTint::Keyword => syn.keyword,
@@ -153,5 +188,106 @@ pub const fn file_tint_color(tint: FileTint, syn: &SyntaxTokens) -> Rgba8 {
         FileTint::Attribute => syn.attribute,
         FileTint::MacroCall => syn.macro_call,
         FileTint::Tag => syn.tag,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use srx_icons::theme::spec_for;
+    use srx_kit::EffectIntent;
+    use srx_proto::FidelityProfile;
+
+    fn intent_for(profile: FidelityProfile, blur_enabled: bool) -> EffectIntent {
+        EffectIntent {
+            profile,
+            effect_mix_bps: 0,
+            blur_enabled,
+            shadow_enabled: false,
+            motion_horizon_ms: 0,
+            shader_pass: srx_kit::ShaderPassId::None,
+        }
+    }
+
+    #[test]
+    fn morph_tokens_scale_radii_and_preserve_opaque_safety_floors() {
+        assert_eq!(
+            morph_card_radius_px(intent_for(FidelityProfile::Terminal, false)),
+            0.0
+        );
+        assert_eq!(
+            morph_card_radius_px(intent_for(FidelityProfile::Embedded, false)),
+            2.0
+        );
+        assert_eq!(
+            morph_card_radius_px(intent_for(FidelityProfile::Flat, false)),
+            6.0
+        );
+        assert_eq!(
+            morph_card_radius_px(intent_for(FidelityProfile::Balanced, false)),
+            10.0
+        );
+        assert_eq!(
+            morph_card_radius_px(intent_for(FidelityProfile::Full, true)),
+            14.0
+        );
+
+        assert_eq!(
+            morph_chip_radius_px(intent_for(FidelityProfile::Terminal, false)),
+            0.0
+        );
+        assert_eq!(
+            morph_chip_radius_px(intent_for(FidelityProfile::Embedded, false)),
+            0.0
+        );
+        assert_eq!(
+            morph_chip_radius_px(intent_for(FidelityProfile::Flat, false)),
+            4.0
+        );
+        assert_eq!(
+            morph_chip_radius_px(intent_for(FidelityProfile::Balanced, false)),
+            6.0
+        );
+        assert_eq!(
+            morph_chip_radius_px(intent_for(FidelityProfile::Full, true)),
+            999.0
+        );
+
+        let sharbh = spec_for(ThemeId::SharbhDark, false);
+        let hc = spec_for(ThemeId::HcDark, false);
+        let oled = spec_for(ThemeId::ShunyaDark, false);
+
+        assert_eq!(
+            morph_chrome_bg(
+                ThemeId::SharbhDark,
+                sharbh,
+                intent_for(FidelityProfile::Balanced, false)
+            )
+            .a,
+            1.0
+        );
+        assert_eq!(
+            morph_chrome_bg(ThemeId::HcDark, hc, intent_for(FidelityProfile::Full, true)).a,
+            1.0
+        );
+        assert_eq!(
+            morph_chrome_bg(
+                ThemeId::ShunyaDark,
+                oled,
+                intent_for(FidelityProfile::Full, true)
+            )
+            .a,
+            1.0
+        );
+
+        let expected_alpha = (srx_icons::theme::zone1_scrim_alpha_min(sharbh, 4.5) * 255.0)
+            .ceil()
+            .clamp(0.0, 255.0) as u8;
+        let full_bg = morph_chrome_bg(
+            ThemeId::SharbhDark,
+            sharbh,
+            intent_for(FidelityProfile::Full, true),
+        );
+        assert!((full_bg.a - f32::from(expected_alpha) / 255.0).abs() < 1e-6);
     }
 }

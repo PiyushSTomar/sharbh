@@ -2,8 +2,8 @@
 
 use crate::gpui::assets::{icon, icon_id_styled, resolve_icon_id};
 use crate::gpui::tokens::{
-    MACOS_TRAFFIC_LIGHT_INSET, STATUSBAR_H, TITLEBAR_H, cedar_capsule, chrome_border, rgba8,
-    tv_capsule,
+    MACOS_TRAFFIC_LIGHT_INSET, STATUSBAR_H, TITLEBAR_H, cedar_capsule, chrome_border,
+    morph_chip_radius_px, morph_chrome_bg, rgba8, tv_capsule, zone1_accent_border,
 };
 use crate::gpui_app::{
     CenterSplitMode, InspectorTab, SettingsSection, SharbhDesktopView, native_backend_label,
@@ -27,6 +27,7 @@ pub fn render_titlebar(
     let spec = view.shell.active_theme();
     let chrome = spec.chrome();
     let border = chrome_border(theme_id, chrome);
+    let intent = view.shell.active_effect_intent();
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
     let pending = live
@@ -68,9 +69,9 @@ pub fn render_titlebar(
         .h(px(TITLEBAR_H))
         .pl(px(left_pad))
         .pr_3()
-        .bg(rgba8(chrome.bg_recessed))
+        .bg(morph_chrome_bg(theme_id, spec, intent))
         .border_b_1()
-        .border_color(rgba8(border))
+        .border_color(rgba8(zone1_accent_border(theme_id, chrome, intent)))
         .window_control_area(WindowControlArea::Drag)
         .child(
             div()
@@ -425,6 +426,7 @@ pub fn render_status_bar(
     let spec = view.shell.active_theme();
     let chrome = spec.chrome();
     let border = chrome_border(theme_id, chrome);
+    let status_intent = view.shell.active_effect_intent();
     let live = view.shell.live_state();
     let mesh_badge = view.shell.mesh_banner.badge_label();
     let mesh_alert = view.shell.mesh_banner.is_alert();
@@ -757,7 +759,23 @@ pub fn render_status_bar(
                         .flex_row()
                         .items_center()
                         .px_2()
-                        .rounded_sm()
+                        .rounded(px(morph_chip_radius_px(status_intent)))
+                        .when(
+                            matches!(status_intent.profile, srx_proto::FidelityProfile::Full),
+                            |el| {
+                                el.bg(rgba8(chrome.accent_primary))
+                                    .text_color(rgba8(chrome.accent_on_primary))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            },
+                        )
+                        .when(
+                            matches!(status_intent.profile, srx_proto::FidelityProfile::Balanced),
+                            |el| {
+                                el.bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                            },
+                        )
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {

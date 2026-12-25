@@ -467,6 +467,24 @@ fn morph_popover_renders_persists_surface_config_and_restores_focus_in_headless_
     assert!(is_open, "morph popover must be open");
     assert_eq!(active_input, InputTarget::None);
 
+    for (profile, pct) in [
+        (srx_proto::FidelityProfile::Terminal, 0),
+        (srx_proto::FidelityProfile::Embedded, 20),
+        (srx_proto::FidelityProfile::Flat, 40),
+        (srx_proto::FidelityProfile::Balanced, 60),
+        (srx_proto::FidelityProfile::Full, 100),
+    ] {
+        view.update(vcx, |v, cx| {
+            v.apply_morph_slider_change(false, pct, Some(profile));
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(
+            vcx.refresh().is_ok(),
+            "morph sweep render must succeed for {profile:?}"
+        );
+    }
+
     view.update(vcx, |v, cx| {
         v.apply_morph_slider_change(false, 80, Some(srx_proto::FidelityProfile::Balanced));
         v.apply_backdrop_mode_change(srx_kit::BackdropMode::Opaque);

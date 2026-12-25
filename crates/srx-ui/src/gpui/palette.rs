@@ -3,7 +3,8 @@
 use crate::fonts::default_sidecar_font_dirs;
 use crate::gpui::assets::icon;
 use crate::gpui::tokens::{
-    allows_elevation_shadow_for_intent, chrome_border, rgba8, zone1_accent_border, zone1_overlay_bg,
+    allows_elevation_shadow_for_intent, chrome_border, morph_card_radius_px, rgba8,
+    zone1_accent_border, zone1_overlay_bg,
 };
 use crate::gpui_app::{DesktopTab, SettingsSection, SharbhDesktopView};
 use gpui::{
@@ -22,7 +23,6 @@ pub fn render_palette(
     let theme_id = view.shell.theme_id();
     let spec = view.shell.active_theme();
     let chrome = spec.chrome();
-    let border = chrome_border(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
     let shadows_allowed = allows_elevation_shadow_for_intent(theme_id, intent);
     let hc = theme_id.is_high_contrast();
@@ -104,11 +104,11 @@ pub fn render_palette(
                 .flex()
                 .flex_col()
                 .w(px(560.0))
-                .rounded_lg()
+                .rounded(px(morph_card_radius_px(intent)))
                 .bg(zone1_overlay_bg(theme_id, spec, intent))
                 .when(hc, |el| el.border_2())
                 .when(!hc, |el| el.border_1())
-                .border_color(rgba8(border))
+                .border_color(rgba8(zone1_accent_border(theme_id, chrome, intent)))
                 .when(shadows_allowed, |el| el.shadow_lg())
                 .overflow_hidden()
                 .on_click(|_, _, cx| {
@@ -2019,11 +2019,11 @@ pub fn render_settings(
                 .flex_col()
                 .w(px(680.0))
                 .h(px(440.0))
-                .rounded_lg()
+                .rounded(px(morph_card_radius_px(intent)))
                 .bg(zone1_overlay_bg(theme_id, spec, intent))
                 .when(hc, |el| el.border_2())
                 .when(!hc, |el| el.border_1())
-                .border_color(rgba8(border))
+                .border_color(rgba8(zone1_accent_border(theme_id, chrome, intent)))
                 .when(shadows_allowed, |el| el.shadow_lg())
                 .overflow_hidden()
                 .on_click(|_, _, cx| {
@@ -2236,7 +2236,7 @@ pub fn render_morph_popover(
         .flex_col()
         .gap_2()
         .p_3()
-        .rounded_lg()
+        .rounded(px(morph_card_radius_px(intent)))
         .bg(zone1_overlay_bg(theme_id, spec, intent))
         .border_1()
         .border_color(rgba8(border))
