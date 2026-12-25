@@ -253,5 +253,46 @@ fn safetensors_single_file_bundle_and_fail_closed_security_checks() {
         assert!(cas.import_safetensors_bundle(&sym_dir).is_err());
     }
 
+    // Zero-tensor safetensors shard rejected.
+    let zero_src = root.join("zero-tensor");
+    fs::create_dir_all(&zero_src).unwrap_or_else(|e| panic!("mkdir zero-tensor: {e}"));
+    let zero_header = r#"{"__metadata__":{"format":"pt"}}"#;
+    let mut zero_shard = Vec::new();
+    zero_shard.extend_from_slice(&(zero_header.len() as u64).to_le_bytes());
+    zero_shard.extend_from_slice(zero_header.as_bytes());
+    fs::write(zero_src.join("model.safetensors"), &zero_shard)
+        .unwrap_or_else(|e| panic!("write zero-tensor: {e}"));
+    assert!(cas.import_safetensors_bundle(&zero_src).is_err());
+
+    // Sidecar with more than MAX_BUNDLE_FILES (517) entries rejected before allocation.
+    let oversized_dir = root.join("oversized-sidecar");
+    fs::create_dir_all(&oversized_dir).unwrap_or_else(|e| panic!("mkdir oversized-sidecar: {e}"));
+    let files: Vec<serde_json::Value> = (0..518)
+        .map(|i| {
+            serde_json::json!({
+                "name": format!("model-{i:05}.safetensors"),
+                "sha256": "a".repeat(64),
+                "dev": 0,
+                "ino": 0,
+                "byte_size": 10,
+                "mtime_ns": 0
+            })
+        })
+        .collect();
+    let bad_sc = serde_json::json!({
+        "schema_version": 1,
+        "bundle_sha256": "a".repeat(64),
+        "total_bytes": 5180,
+        "shard_count": 512,
+        "index_file": null,
+        "files": files
+    });
+    fs::write(
+        oversized_dir.join("bundle_sidecar.json"),
+        serde_json::to_vec(&bad_sc).unwrap_or_else(|e| panic!("serialize bad_sc: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("write bad_sc: {e}"));
+    assert!(srx_llm::cas::verify_safetensors_bundle(&oversized_dir).is_err());
+
     let _ = fs::remove_dir_all(&root);
 }

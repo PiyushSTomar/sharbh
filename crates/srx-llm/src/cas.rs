@@ -29,6 +29,7 @@ const SAFETENSORS_COMPANION_FILES: &[(&str, u64)] = &[
     ("tokenizer_config.json", 1024 * 1024),
     ("generation_config.json", 1024 * 1024),
 ];
+const MAX_BUNDLE_FILES: usize = MAX_SAFETENSORS_SHARDS + SAFETENSORS_COMPANION_FILES.len() + 1;
 const HASH_BUF_BYTES: usize = 64 * 1024;
 const MAX_SIDECAR_BYTES: u64 = 64 * 1024;
 #[cfg(unix)]
@@ -1325,6 +1326,7 @@ fn validate_and_hash_safetensors_shard(path: &Path) -> Result<(String, u64), Llm
             actual: "non-object".to_owned(),
         })?;
     let data_len = file_len - header_end;
+    let mut tensor_count = 0usize;
     for (tensor_name, val) in header_obj {
         let obj = val
             .as_object()
@@ -1335,6 +1337,7 @@ fn validate_and_hash_safetensors_shard(path: &Path) -> Result<(String, u64), Llm
         if tensor_name == "__metadata__" {
             continue;
         }
+        tensor_count = tensor_count.saturating_add(1);
         if !obj
             .get("dtype")
             .and_then(|v| v.as_str())
@@ -1377,6 +1380,12 @@ fn validate_and_hash_safetensors_shard(path: &Path) -> Result<(String, u64), Llm
                 actual: format!("[{start}, {end}]"),
             });
         }
+    }
+    if tensor_count == 0 {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "at least one tensor entry in safetensors shard".to_owned(),
+            actual: "0 tensors".to_owned(),
+        });
     }
 
     let mut hasher = Sha256::new();
@@ -1660,7 +1669,19 @@ pub fn import_safetensors_bundle(
                     break;
                 }
                 hasher.update(&buf[..n]);
-                copied = copied.saturating_add(n as u64);
+                copied =
+                    copied
+                        .checked_add(n as u64)
+                        .ok_or_else(|| LlmError::WeightDigestMismatch {
+                            expected: format!("{expected_bytes} bytes"),
+                            actual: "overflow".to_owned(),
+                        })?;
+                if copied > *expected_bytes {
+                    return Err(LlmError::WeightDigestMismatch {
+                        expected: format!("{expected_bytes} bytes"),
+                        actual: format!("exceeded during copy ({copied} bytes)"),
+                    });
+                }
                 dst_file
                     .write_all(&buf[..n])
                     .map_err(|e| LlmError::TransportFailed {
@@ -1697,6 +1718,15 @@ pub fn import_safetensors_bundle(
                     detail: format!("chmod temp {name}: {e}"),
                 });
             }
+        }
+        if let Ok(meta) = std::fs::symlink_metadata(&dest)
+            && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+        {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(LlmError::WeightDigestMismatch {
+                expected: format!("regular or absent destination {name}"),
+                actual: "symlink or non-regular".to_owned(),
+            });
         }
         std::fs::rename(&tmp, &dest).map_err(|e| {
             let _ = std::fs::remove_file(&tmp);
@@ -1754,6 +1784,15 @@ pub fn import_safetensors_bundle(
                 detail: format!("chmod temp bundle_sidecar.json: {e}"),
             });
         }
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(&sidecar_dest)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        let _ = std::fs::remove_file(&tmp_sidecar);
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "regular or absent bundle_sidecar.json".to_owned(),
+            actual: "symlink or non-regular".to_owned(),
+        });
     }
     std::fs::rename(&tmp_sidecar, &sidecar_dest).map_err(|e| {
         let _ = std::fs::remove_file(&tmp_sidecar);
@@ -1845,10 +1884,10 @@ pub fn verify_safetensors_bundle(bundle_dir: &Path) -> Result<SafetensorsBundleS
             actual: sidecar.bundle_sha256,
         });
     }
-    if sidecar.files.is_empty() {
+    if sidecar.files.is_empty() || sidecar.files.len() > MAX_BUNDLE_FILES {
         return Err(LlmError::WeightDigestMismatch {
-            expected: "non-empty bundle files".to_owned(),
-            actual: "empty".to_owned(),
+            expected: format!("1..={MAX_BUNDLE_FILES} bundle files"),
+            actual: sidecar.files.len().to_string(),
         });
     }
 
@@ -1971,7 +2010,7 @@ fn sum_cas_model_bytes(weights_dir: &Path) -> u64 {
         } else if is_regular_non_symlink(&dir.join("bundle_sidecar.json"))
             && let Ok(sub_entries) = std::fs::read_dir(&dir)
         {
-            for sub in sub_entries.flatten() {
+            for sub in sub_entries.flatten().take(1024) {
                 if sub.file_name().to_str().is_some_and(|n| n.starts_with('.')) {
                     continue;
                 }
