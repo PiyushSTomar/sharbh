@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Accepted Records:** 26 | **Version:** `0.0.1`
+* **Accepted Records:** 27 | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -39,6 +39,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0024](./0024-fix.md) | Lean Unified /fix Workflow and Pure-Rust Issue/PR Pipeline | **Accepted** | Canonical zero-dependency `srx-flow` issue and read-only PR pipeline, multi-repo `doors.rs` and `worktree.rs` parameterization, `.github/` pure-Rust script policy, aligned Issue Forms, four upgraded front-doors (`/fix`, `/triage`, `/review`, `/land`), and preservation of `ADR-0019` Decision #6. |
 | [ADR-0025](./0025-identity.md) | Sharbh Identity Core and Two-Vault Sync | **Accepted** | Local `SrxId`, three-role key custody, causal DAG `IdLog`, `SRX-RK1-` Recovery Kit, two-vault `O(N)` `ChaCha20-Poly1305` sync, `srx-identity.db`, `Cedar` `inv-6`/`inv-16a`–`inv-16d`, `0x0D70..=0x0D78` RPCs, `srx id` CLI, `TvEnrollmentView`, and `FF-217`–`FF-222`. |
 | [ADR-0026](./0026-tdd.md) | Trinity TDD and Real-Surface UI Testing | **Accepted** | `gpui-headless` feature isolation (`K-INV-15` zero `test-support` in `gpui-native`), real-surface oracles (`VisualTestContext`, `srx-tui` `TestBackend` plus Unix PTY `AlacrittyVtBackend`, single `srx-xtask` headless-browser smoke runner, `prangri` `OverlayDispatcher` hit-tests, `shulni` `sn_diff.rs`), and stateless `tests/*.rs` CI Red-First gate. |
+| [ADR-0027](./0027-vaults.md) | Sensitive Identity Vaults and Recovery Rotation | **Accepted** | Vault `2` (`SecurityPolicy`), Vault `3` (`Secrets`), Vault `4` (`HistoryMemory`), `RecoveryKeySet` rotation, `VaultPurgeChunk` tombstones, `Cedar` `inv-16e`/`inv-16f`, `0x0D79..=0x0D7B` RPCs, and `FF-223`–`FF-225`. |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy
@@ -79,6 +80,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0024](./0024-fix.md) | Lean Unified /fix Workflow | **Accepted** | Canonical `srx-flow` issue/PR pipeline, multi-repo `doors.rs`, `.github/` script policy, aligned templates | `Apache-2.0` | [design/fix.md](../design/fix.md) |
 | [ADR-0025](./0025-identity.md) | Sharbh Identity Core and Two-Vault Sync | **Accepted** | Local `SrxId`, causal DAG `IdLog`, `SRX-RK1-`, `O(N)` `ChaCha20-Poly1305` two-vault sync, `Cedar` `inv-16a`–`inv-16d` | `Apache-2.0` | [design/identity.md](../design/identity.md) |
 | [ADR-0026](./0026-tdd.md) | Trinity TDD and Real-Surface UI Testing | **Accepted** | `gpui-headless` isolation (`K-INV-15`), `VisualTestContext`, Unix PTY oracle, single `srx-xtask` CDP runner, stateless CI Red-First gate | `Apache-2.0` | [design/testing.md](../design/testing.md) |
+| [ADR-0027](./0027-vaults.md) | Sensitive Identity Vaults | **Accepted** | Vault `2` `ApprovalReceipt`, Vault `3` static BYOK + rotation checklist, Vault `4` Merkle scrub + tombstones, `Cedar` `inv-16e`/`inv-16f` | `Apache-2.0` | [design/identity.md](../design/identity.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 
@@ -110,6 +112,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0024](./0024-fix.md) | External PRs wait on maintainer SSH-signed landing; lazy intake checks | Full-diff `Bucket D` scan, pinned `commit_id` review, static profile validator | Canonical zero-dep `crates/srx-flow` shared by `pn-xtask` and `sn-xtask` | Post-`v0.1.0` `pr merge`, `intake.yml`, Checkpoint `0C` `ForgeProvider` |
 | [ADR-0025](./0025-identity.md) | Static `PK_rec` lacks PCS; `X25519` interim wrap pre-`X-Wing` | Non-secret Vault `0`/`1` only, `SRX-RK1-` redaction, detached TV writer sigs | Optional `srx-collab` `--features identity-sync` + `srx-identity.db` | `v0.3.0` sensitive vaults, `v0.4.0` OIDC/JWKS + `X-Wing` `v2` |
 | [ADR-0026](./0026-tdd.md) | CI replay targets `tests/*.rs`; `CiTier 2` GPU runners deferred | `gui wall`, assertion-deletion checks, `VisualTestContext`, `DOCUMENT_CSP` assertions | Separate `std`-only `srx-xtask`/`pn-xtask`/`sn-xtask` + `gpui-headless` split | `CiTier 2` Lavapipe/WARP/macOS offscreen, off-Git baselines, ConPTY promotion |
+| [ADR-0027](./0027-vaults.md) | Manual BYOK provider rotation; software-only hosts blocked from Vault `3` | `ApprovalReceipt`, `inv-16e`/`inv-16f`, `StreamingSecretScrubber`, `VaultPurgeChunk` | Opt-in `vault-history-scrub` + `srx-identity.db` `v2` | `v0.4.0` `X-Wing` `v2` + OIDC/JWKS (`RFC 8628`) |
 
 ## Dependency Map to Normative Specs
 
@@ -141,6 +144,7 @@ flowchart LR
     ADR24["ADR-0024: Lean Unified /fix Workflow"] --> S24["Canonical srx-flow + Read-Only PR Audit + Script Policy"]
     ADR25["ADR-0025: Sharbh Identity Core"] --> S25["SrxId + DAG IdLog + Two-Vault Sync + FF-217..222"]
     ADR26["ADR-0026: Trinity TDD & UI Testing"] --> S26["gpui-headless + CDP Smoke + Stateless Red-First CI"]
+    ADR27["ADR-0027: Sensitive Identity Vaults"] --> S27["Vaults 2-4 + inv-16e/f + FF-223..225"]
 ```
 
 ## Cross-References

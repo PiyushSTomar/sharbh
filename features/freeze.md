@@ -14,7 +14,7 @@ The repository stays at the current `VERSION` until Checkpoint `0A` starts.
 
 ```mermaid
 flowchart LR
-    O["ORCA (MIT, 1.4.214)"] --> F["features/freeze.md (FF-001..FF-222)"]
+    O["ORCA (MIT, 1.4.214)"] --> F["features/freeze.md (FF-001..FF-225)"]
     R["RSCode (Apache-2.0, 1.151.0.4)"] --> F
     C["OpenCode v2.6.4 (MIT)"] --> F
     Z["Zed (Clean-Room Apache-2.0 Spec)"] --> F
@@ -396,6 +396,14 @@ Rows `FF-204`–`FF-207` cover Zed and Zed Delta parity. All rows below land cle
 | `FF-220` | Vault `0` (`AppearanceWallboard`) `O(N)` `ChaCha20-Poly1305` envelope, detached non-`TvKiosk` `Ed25519` writer sig, and `inv-6`/`inv-16b` | [ADR-0025](../adr/0025-identity.md), [specs/collab.md](../specs/collab.md) | `srx-policy`, `srx-collab`, `srx-relay` | `v0.2.0` | Supersede. Keep `ring` behind `identity-sync`; reject TV writes (`TvWriteRejected`). |
 | `FF-221` | Vault `1` (`Workspace`) sync, `4 KiB`/`64 KiB` padded `BlindMailboxEnvelope`, and opaque `IdentitySync` `EncryptedPushBox` | [ADR-0025](../adr/0025-identity.md), [specs/collab.md](../specs/collab.md) | `srx-collab`, `srx-relay`, `srx-policy` | `v0.2.0` | Supersede. Deny TV access (`inv-16a`) and `AirgapLocal` sync (`inv-16c`). |
 | `FF-222` | `srx id` CLI, `srx doctor --identity`, `0x0D70..=0x0D78` RPCs, `DaemonStatus::identity_active`, and `srx_kit::TvEnrollmentView` | [ADR-0025](../adr/0025-identity.md), [specs/surfaces.md](../specs/surfaces.md) | `srxd`, `srx`, `srx-kit` | `v0.2.0` | Supersede. Keep `K-INV-15` walls, `ConfigLayer`, and `SRX_MOBILE_ABI_VERSION = 1` intact. |
+
+### 10.13 Sensitive Identity Vaults and Recovery Rotation (`ADR-0027`, `FF-223`–`FF-225`)
+
+| ID | Capability | Source Lineage | Owner Crate(s) | Milestone | Reuse Posture & Security Rule |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `FF-223` | Vault `2` (`SecurityPolicy`) mandatory `Ed25519` `ApprovalReceipt` (`srx.bio.v1`) apply gate, `inv-16e`, and `CMD_ID_POLICY_APPLY` (`0x0D7B`) | [ADR-0027](../adr/0027-vaults.md), [design/identity.md](../design/identity.md) | `srx-proto`, `srx-policy`, `srx-collab`, `srxd` | `v0.3.0` | Supersede. Deny silent policy applies (`ApprovalReceiptRequired`); keep `TvKiosk` and `AirgapLocal` blocked. |
+| `FF-224` | Vault `3` (`Secrets`) static BYOK-only entries, JIT `<= 300 s` unwrap with two-tier attestation (`inv-16f`), `RecoveryKeySet` rotation checklist, and `CMD_ID_RECOVERY_ROTATE` (`0x0D79`) | [ADR-0027](../adr/0027-vaults.md), [design/identity.md](../design/identity.md) | `srx-proto`, `srx-policy`, `srx-store`, `srx-collab`, `srxd` | `v0.3.0` | Supersede. Reject OAuth cookies, `disk_persist`, and `min_envelope_ver` downgrade. |
+| `FF-225` | Vault `4` (`HistoryMemory`) Merkle chunks, `vault-history-scrub` `StreamingSecretScrubber` gate, quarantined `memory_facts`, signed `VaultPurgeChunk` tombstones, and `CMD_ID_VAULT_PURGE_CHUNK` (`0x0D7A`) | [ADR-0027](../adr/0027-vaults.md), [design/identity.md](../design/identity.md) | `srx-proto`, `srx-store`, `srx-collab`, `srxd` | `v0.3.0` | Supersede. Keep `srx-collab` `default = []`; enforce `ABORT` triggers on `vault_purge_tombstones`. |
 
 ---
 
