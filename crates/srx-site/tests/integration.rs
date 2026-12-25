@@ -2810,7 +2810,7 @@ fn dual_targets_emit_proof_showcase_testing_and_faq_guides() {
         (
             "testing",
             "Guide &middot; Trika TDD",
-            "Trika TDD and Real-Surface UI Testing",
+            "Trika TDD, Security Hardening, and Defect-Prevention Architecture",
         ),
     ];
 
