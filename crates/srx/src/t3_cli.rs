@@ -133,39 +133,7 @@ fn is_loopback_host(host: &str) -> bool {
     h.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
-/// Resolves `host`, `port`, and `instance` from explicit CLI flags and environment overrides
-/// (`SRX_HOST`, `SRX_PORT`, `SRX_PORT_OFFSET`, `SRX_INSTANCE`), failing closed on non-loopback
-/// bindings without `--lan` or `--allow-remote`.
-pub fn resolve_host_port(
-    cli_host: Option<&str>,
-    cli_port: Option<u16>,
-    allow_lan: bool,
-    connect: bool,
-) -> Result<ResolvedBind, String> {
-    let env_host = std::env::var("SRX_HOST")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
-    let env_port = std::env::var("SRX_PORT")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
-    let env_offset = std::env::var("SRX_PORT_OFFSET")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
-    let env_instance = std::env::var("SRX_INSTANCE")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
-    resolve_host_port_from(
-        cli_host,
-        cli_port,
-        env_host.as_deref(),
-        env_port.as_deref(),
-        env_offset.as_deref(),
-        env_instance.as_deref(),
-        allow_lan,
-        connect,
-    )
-}
-
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_host_port_from(
     cli_host: Option<&str>,
@@ -174,6 +142,35 @@ pub fn resolve_host_port_from(
     env_port: Option<&str>,
     env_offset: Option<&str>,
     env_instance: Option<&str>,
+    allow_lan: bool,
+    connect: bool,
+) -> Result<ResolvedBind, String> {
+    resolve_host_port_with_persisted(
+        cli_host,
+        cli_port,
+        env_host,
+        env_port,
+        env_offset,
+        env_instance,
+        None,
+        None,
+        allow_lan,
+        connect,
+    )
+}
+
+/// Resolves bind settings with precedence: explicit CLI flag > `SRX_*` env var >
+/// persisted `srxd` setting > built-in fail-closed default.
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_host_port_with_persisted(
+    cli_host: Option<&str>,
+    cli_port: Option<u16>,
+    env_host: Option<&str>,
+    env_port: Option<&str>,
+    env_offset: Option<&str>,
+    env_instance: Option<&str>,
+    persisted_port: Option<u16>,
+    persisted_offset: Option<u16>,
     allow_lan: bool,
     connect: bool,
 ) -> Result<ResolvedBind, String> {
@@ -191,7 +188,9 @@ pub fn resolve_host_port_from(
             .trim()
             .parse::<u16>()
             .map_err(|_| format!("invalid SRX_PORT '{raw}'"))?,
-        (None, None) => DEFAULT_SRX_PORT,
+        (None, None) => persisted_port
+            .filter(|&p| p > 0)
+            .unwrap_or(DEFAULT_SRX_PORT),
     };
     let offset = match env_offset {
         Some(raw) => {
@@ -206,7 +205,15 @@ pub fn resolve_host_port_from(
             }
             v
         }
-        None => 0,
+        None => match persisted_offset {
+            Some(v) if v > MAX_PORT_OFFSET => {
+                return Err(format!(
+                    "persisted control_plane_port_offset {v} exceeds maximum {MAX_PORT_OFFSET}"
+                ));
+            }
+            Some(v) => v,
+            None => 0,
+        },
     };
     let port = base_port
         .checked_add(offset)
@@ -249,6 +256,60 @@ pub fn resolve_host_port_from(
         allow_remote: allow_lan,
         egress: egress.to_owned(),
     })
+}
+
+fn resolve_host_port_for_state_dir(
+    cli_host: Option<&str>,
+    cli_port: Option<u16>,
+    allow_lan: bool,
+    connect: bool,
+    state_dir: Option<&Path>,
+) -> Result<
+    (
+        ResolvedBind,
+        PathBuf,
+        Option<srx_proto::AntigravitySettingsDto>,
+    ),
+    String,
+> {
+    let env_host = std::env::var("SRX_HOST")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let env_port = std::env::var("SRX_PORT")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let env_offset = std::env::var("SRX_PORT_OFFSET")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let env_instance = std::env::var("SRX_INSTANCE")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    if let Some(raw) = env_instance.as_deref() {
+        let t = raw.trim();
+        if !is_valid_instance_slug(t) {
+            return Err(format!(
+                "invalid SRX_INSTANCE '{t}' (expected 1..=32 ASCII [A-Za-z0-9_-])"
+            ));
+        }
+    }
+    let dir = instance_state_dir(
+        state_dir.map(Path::to_path_buf),
+        env_instance.as_deref().map(str::trim),
+    );
+    let persisted = fetch_persisted_settings(&dir);
+    let bind = resolve_host_port_with_persisted(
+        cli_host,
+        cli_port,
+        env_host.as_deref(),
+        env_port.as_deref(),
+        env_offset.as_deref(),
+        env_instance.as_deref(),
+        persisted.as_ref().map(|s| s.control_plane_port),
+        persisted.as_ref().map(|s| s.control_plane_port_offset),
+        allow_lan,
+        connect,
+    )?;
+    Ok((bind, dir, persisted))
 }
 
 fn instance_state_dir(base: Option<PathBuf>, instance: Option<&str>) -> PathBuf {
@@ -417,8 +478,8 @@ pub fn cmd_up(
     dry_run: bool,
     json: bool,
 ) -> Result<(), String> {
-    let bind = resolve_host_port(host.as_deref(), port, lan, connect)?;
-    let dir = instance_state_dir(state_dir, bind.instance.as_deref());
+    let (bind, dir, persisted) =
+        resolve_host_port_for_state_dir(host.as_deref(), port, lan, connect, state_dir.as_deref())?;
     let daemon_ok =
         rpc_call_empty::<serde_json::Value>(&dir, SocketPlane::Client, CMD_PING).is_ok();
     let pairing = if connect && daemon_ok && !dry_run {
@@ -437,6 +498,12 @@ pub fn cmd_up(
     };
 
     if dry_run {
+        let t3_untrusted_hooks_blocked = persisted
+            .as_ref()
+            .is_none_or(|s| s.t3_untrusted_hooks_blocked);
+        let require_approval_for_new_devices = persisted
+            .as_ref()
+            .is_none_or(|s| s.require_approval_for_new_devices);
         let val = serde_json::json!({
             "mode": "up",
             "bind_addr": bind.bind_addr,
@@ -447,8 +514,8 @@ pub fn cmd_up(
             "non_interactive": yes,
             "fail_closed_defaults": {
                 "sandbox_enabled": true,
-                "t3_untrusted_hooks_blocked": true,
-                "require_approval_for_new_devices": true,
+                "t3_untrusted_hooks_blocked": t3_untrusted_hooks_blocked,
+                "require_approval_for_new_devices": require_approval_for_new_devices,
             },
             "state_dir": dir.display().to_string(),
             "daemon_reachable": daemon_ok,
@@ -491,8 +558,8 @@ pub fn cmd_serve(
     state_dir: Option<PathBuf>,
     workspace: Option<PathBuf>,
 ) -> Result<(), String> {
-    let bind = resolve_host_port(host.as_deref(), port, lan, false)?;
-    let dir = instance_state_dir(state_dir, bind.instance.as_deref());
+    let (bind, dir, _persisted) =
+        resolve_host_port_for_state_dir(host.as_deref(), port, lan, false, state_dir.as_deref())?;
     let _ = no_browser;
     cmd_serve_inner(bind, dir, workspace)
 }
@@ -542,11 +609,21 @@ pub fn cmd_status(state_dir: Option<PathBuf>, json: bool) -> Result<(), String> 
         rpc_call_empty(&dir, SocketPlane::Client, CMD_USAGE_SUMMARY).ok();
     let relay: Option<RelayStatusResp> =
         rpc_call_empty(&dir, SocketPlane::Client, CMD_RELAY_STATUS).ok();
+    let settings = fetch_persisted_settings(&dir);
+    let base_port = settings
+        .as_ref()
+        .map(|s| s.control_plane_port)
+        .filter(|&p| p > 0)
+        .unwrap_or(DEFAULT_SRX_PORT);
+    let eff_port = settings.as_ref().map_or(base_port, |s| {
+        base_port.saturating_add(s.control_plane_port_offset)
+    });
     let pending_approvals = pairs.iter().filter(|p| !p.revoked && !p.approved).count();
     let t3_json_detected = Path::new("t3.json").is_file();
     let val = serde_json::json!({
         "daemon_online": ping.is_some(),
         "state_dir": dir.display().to_string(),
+        "control_plane_port": eff_port,
         "threads": threads.len(),
         "worktrees": worktrees.len(),
         "sessions": sessions.len(),
@@ -555,6 +632,7 @@ pub fn cmd_status(state_dir: Option<PathBuf>, json: bool) -> Result<(), String> 
         "t3_json_detected": t3_json_detected,
         "usage": usage,
         "relay": relay,
+        "settings": settings,
     });
     let mut human = format!(
         "daemon: {}\nstate_dir: {}\nthreads: {}\nworktrees: {}\nsessions: {}\ndevices: {} (pending approval: {})",
@@ -566,6 +644,16 @@ pub fn cmd_status(state_dir: Option<PathBuf>, json: bool) -> Result<(), String> 
         pairs.len(),
         pending_approvals
     );
+    if let Some(s) = &settings {
+        human.push_str(&format!(
+            "\ncontrol_plane: 127.0.0.1:{eff_port} (provider={}, env={}, delivery={}, auto_ckpt={}, pr_base={})",
+            s.default_thread_provider,
+            s.default_thread_env_mode,
+            s.default_prompt_delivery,
+            s.auto_checkpoint_per_turn,
+            s.default_pr_base_branch
+        ));
+    }
     if let Some(hint) = status_dx_hints(pending_approvals, t3_json_detected) {
         human.push('\n');
         human.push_str(&hint);
@@ -1382,5 +1470,100 @@ mod tests {
             Some(ThreadQueueMode::Queue)
         );
         assert!(resolve_thread_queue_mode(Some("bogus"), Some("steer")).is_err());
+    }
+
+    #[test]
+    fn resolve_bind_honors_persisted_port_and_offset_below_cli_and_env() {
+        let from_persisted = resolve_host_port_with_persisted(
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(4100),
+            Some(10),
+            false,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("persisted fallback failed: {e}"));
+        assert_eq!(from_persisted.port, 4110);
+        assert_eq!(from_persisted.bind_addr, "127.0.0.1:4110");
+
+        let zero_port = resolve_host_port_with_persisted(
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(0),
+            Some(5),
+            false,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("zero persisted port fallback failed: {e}"));
+        assert_eq!(zero_port.port, DEFAULT_SRX_PORT + 5);
+
+        let env_port_keeps_offset = resolve_host_port_with_persisted(
+            None,
+            None,
+            None,
+            Some("4200"),
+            None,
+            None,
+            Some(4100),
+            Some(10),
+            false,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("env port override failed: {e}"));
+        assert_eq!(env_port_keeps_offset.port, 4210);
+
+        let env_offset_overrides = resolve_host_port_with_persisted(
+            None,
+            None,
+            None,
+            Some("4200"),
+            Some("5"),
+            None,
+            Some(4100),
+            Some(10),
+            false,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("env offset override failed: {e}"));
+        assert_eq!(env_offset_overrides.port, 4205);
+
+        let cli_port_wins = resolve_host_port_with_persisted(
+            None,
+            Some(4300),
+            None,
+            Some("4200"),
+            Some("5"),
+            None,
+            Some(4100),
+            Some(10),
+            false,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("cli port precedence failed: {e}"));
+        assert_eq!(cli_port_wins.port, 4305);
+
+        assert!(
+            resolve_host_port_with_persisted(
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(3773),
+                Some(MAX_PORT_OFFSET + 1),
+                false,
+                false,
+            )
+            .is_err()
+        );
     }
 }
