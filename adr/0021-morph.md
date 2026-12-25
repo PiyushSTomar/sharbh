@@ -25,13 +25,15 @@ At the same time, visual effects must never lower security contrast, starve acti
    * **Terminal border parity:** `srx-tui` scales pane border glyphs from `Plain` to `Rounded` and `Double` across `F0`–`F4`. ASCII `NoColor` mode clamps borders to `Plain`.
    * **Apple SwiftUI parity:** `SrxMorphSurfaceModifier` applies corner radius, border stroke, and shadow on `TerminalScreen`, `DiffScreen`, and the Settings preview card. `TvWallboardView` shows a read-only `FX` badge.
    * **Live `srxd` web parity:** `srx-web` renders a zero-JS CSS active tier readout, tier captions, dashed `F0` wireframe, and specular `F4` glass. Zone-0 badges stay solid and unblurred.
-6. **Clean Stage-2 `Prangri` boundary:** Keep zero Cargo dependency on `./prangri/` per [ADR-0009](./0009-shulini.md). Replicate `srx-kit::morph` into `SharbhDev/prangri` only after `G14` and `M4` proof gates pass.
+   * **Android Compose parity:** `app/android` defines `SrxMorphPolicy` in `Morph.kt`, reads refresh rate, battery saver, thermal status, and reduce-motion in `MainActivity.kt`, adds a Settings slider, and locks TV wallboards read-only.
+6. **Phase-B foundations (`0x032B`):** `srx-proto` defines `CMD_UI_EFFECTS_YIELD` (`0x032B`), `UiEffectsYieldRequest`, and `UiEffectsYieldAck`. `srx-kit::morph` defines `DualKawaseModalBlurQuarterRes` (`APCA Lc >= 75`), `ShaderFaultBreaker`, `OffscreenTargetBudget`, and `VrrTearingMode`. `srx-ui` `DesktopShell` exposes `handle_ui_effects_yield` to reclaim offscreen bytes.
+7. **Stage-2 `Prangri` boundary:** Keep zero Cargo dependency on `./prangri/` per [ADR-0009](./0009-shulini.md). `SharbhDev/prangri` `ADR-0009` (`fe7f419`) ports `pn-core::morph` with 18-vector parity, uncapped VRR `InteractiveNative` pacing, `pn-seam`/`pn-shell` hooks, and `pn-ffi` `#[repr(C)]` pods.
 
 ## Consequences
 
 * **Positive:** Low-resource systems stay responsive with zero effect overhead. High-refresh systems scale smoothly above `120 Hz` without hard ceilings. Safety chrome remains opaque and legible across all 22 themes.
 * **Trade-off:** Unprobed OS APIs report `ProbeHealth::Unsupported` and fail closed to `<= Balanced`. `BackdropMode` changes take effect on the next window creation instead of flipping mid-session.
-* **Deferred:** Phase-B shader catalog (`ShaderPassId`), Windows DXGI `ALLOW_TEARING`, Wayland tearing protocols, and Stage-2 `Prangri` migration stay deferred until Phase-0 measurements finish.
+* **Deferred:** Runtime GPU execution of `DualKawaseModalBlurQuarterRes`, OS tearing swapchains (`DXGI` and Wayland), and physical multi-OS benchmarks wait for Phase-0 hardware measurements.
 
 ## Alternatives Rejected
 
