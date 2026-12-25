@@ -1162,13 +1162,18 @@ fn validate_rejects_benches_scripts_cleanroom_assets_and_unsafe_drift() {
         dir.join("Cargo.toml"),
         "[workspace]\n[workspace.package]\nedition = \"2024\"\nrust-version = \"1.92.0\"\nlicense = \"Apache-2.0\"\n[workspace.lints.rust]\nunsafe_code = \"forbid\"\n",
     );
+    let _ = fs::create_dir_all(dir.join(".github"));
+    let _ = fs::write(
+        dir.join(".github/CODEOWNERS"),
+        "/LICENSE @sarvex\n/NOTICE @sarvex\n/DCO @sarvex\n/TRADEMARKS.md @sarvex\n/REUSE.toml @sarvex\n/SECURITY.md @sarvex\n/GOVERNANCE.md @sarvex\n/.srx/allowed_signers @sarvex\n/.github/workflows/ @sarvex\n/vendor/ @sarvex\n**/build.rs @sarvex\n* @sarvex\n",
+    );
     let _ = fs::write(
         dir.join("crates/srx-demo/Cargo.toml"),
-        "[package]\nname = \"srx-demo\"\n[lints]\nworkspace = true\n",
+        "[package]\nname = \"srx-demo\"\nlicense.workspace = true\n[lints]\nworkspace = true\n",
     );
     let _ = fs::write(
         dir.join("crates/srx-mobile/Cargo.toml"),
-        "[package]\nname = \"srx-mobile\"\n[lints.rust]\nunsafe_code = \"deny\"\n",
+        "[package]\nname = \"srx-mobile\"\nlicense.workspace = true\n[lints.rust]\nunsafe_code = \"deny\"\n",
     );
     assert!(validate::run(&dir).is_ok());
 

@@ -14,6 +14,7 @@ pub fn run(repo_root: &Path) -> Result<(), String> {
     check_shop_catalog(repo_root, &mut errors);
     check_git_hooks(repo_root, &mut errors);
     check_allowed_signers(repo_root, &mut errors);
+    check_codeowners(repo_root, &mut errors);
     check_gitmodules_allowlist(repo_root, &mut errors);
     check_zero_entitlement_boundary(repo_root, &mut errors);
     check_trinity_nx_parity(repo_root, &mut errors);
@@ -310,6 +311,54 @@ fn check_workspace_hygiene(repo_root: &Path, errors: &mut Vec<String>) {
                 ));
             }
         }
+        if !has_apache2_license(&normalized) {
+            errors.push(format!(
+                "Crate 'crates/{crate_name}/Cargo.toml' must declare `license.workspace = true` or `license = \"Apache-2.0\"`."
+            ));
+        }
+    }
+
+    check_fuzz_manifest_license(repo_root, errors);
+}
+
+fn has_apache2_license(normalized: &str) -> bool {
+    normalized.contains("license.workspace=true")
+        || normalized.contains("license=\"Apache-2.0\"")
+        || normalized.contains("license='Apache-2.0'")
+}
+
+fn check_fuzz_manifest_license(repo_root: &Path, errors: &mut Vec<String>) {
+    let fuzz_manifest = repo_root.join("fuzz/Cargo.toml");
+    let meta = match fs::symlink_metadata(&fuzz_manifest) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => {
+            errors.push(format!("Cannot inspect fuzz/Cargo.toml: {e}."));
+            return;
+        }
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        errors.push("fuzz/Cargo.toml must be a regular non-symlink file.".to_owned());
+        return;
+    }
+    let Ok(content) = crate::dispatch::read_regular_utf8_capped(&fuzz_manifest, MAX_MANIFEST_BYTES)
+    else {
+        errors.push("Cannot read fuzz/Cargo.toml.".to_owned());
+        return;
+    };
+    let normalized: String = content
+        .lines()
+        .map(strip_toml_comment)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    if !has_apache2_license(&normalized) {
+        errors.push(
+            "fuzz/Cargo.toml must declare `license = \"Apache-2.0\"` or `license.workspace = true`."
+                .to_owned(),
+        );
     }
 }
 
@@ -1514,6 +1563,76 @@ fn check_allowed_signers(repo_root: &Path, errors: &mut Vec<String>) {
         if !content.contains(required) {
             errors.push(format!(
                 ".srx/allowed_signers missing required entry '{required}'."
+            ));
+        }
+    }
+    const RETIRED_CI_KEY: &str =
+        "AAAAC3NzaC1lZDI1NTE5AAAAIFT4YLf2P+HKJipB0rJGdey15CWgiO5mDYHEycHkpEXP";
+    let active_lines: String = content
+        .lines()
+        .map(|l| l.split('#').next().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if active_lines.contains(RETIRED_CI_KEY) {
+        errors.push(".srx/allowed_signers contains retired CI signing key.".to_owned());
+    }
+}
+
+fn check_codeowners(repo_root: &Path, errors: &mut Vec<String>) {
+    let co_path = repo_root.join(".github/CODEOWNERS");
+    let root_manifest = repo_root.join("Cargo.toml");
+    let is_workspace = fs::read_to_string(&root_manifest)
+        .map(|c| {
+            c.lines()
+                .map(strip_toml_comment)
+                .any(|l| l.trim() == "[workspace]")
+        })
+        .unwrap_or(false);
+    let meta = match fs::symlink_metadata(&co_path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if is_workspace {
+                errors.push("Missing required .github/CODEOWNERS file.".to_owned());
+            }
+            return;
+        }
+        Err(e) => {
+            errors.push(format!("Cannot inspect .github/CODEOWNERS: {e}."));
+            return;
+        }
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        errors.push(".github/CODEOWNERS must be a regular non-symlink file.".to_owned());
+        return;
+    }
+    let Ok(content) = crate::dispatch::read_regular_utf8_capped(&co_path, MAX_MANIFEST_BYTES)
+    else {
+        errors.push("Cannot read .github/CODEOWNERS.".to_owned());
+        return;
+    };
+    const REQUIRED_LOCKS: &[&str] = &[
+        "/LICENSE",
+        "/NOTICE",
+        "/DCO",
+        "/TRADEMARKS.md",
+        "/REUSE.toml",
+        "/SECURITY.md",
+        "/GOVERNANCE.md",
+        "/.srx/allowed_signers",
+        "/.github/workflows/",
+        "/vendor/",
+        "**/build.rs",
+    ];
+    let entries: Vec<&str> = content
+        .lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .filter(|l| !l.is_empty())
+        .filter_map(|l| l.split_whitespace().next())
+        .collect();
+    for lock in REQUIRED_LOCKS {
+        if !entries.contains(lock) {
+            errors.push(format!(
+                ".github/CODEOWNERS missing required sovereignty path lock '{lock}'."
             ));
         }
     }
@@ -2841,9 +2960,9 @@ pub fn bad() { unsafe { let _ = 1; } }\n",
 #[cfg(test)]
 mod validate_hardening_tests {
     use super::{
-        MAX_SVG_FILE_BYTES, check_allowed_signers, check_github_script_policy,
-        check_gitmodules_allowlist, check_journey_svgs, check_svg_dir, check_workspace_hygiene,
-        find_forbidden_interp, is_bidi_control,
+        MAX_SVG_FILE_BYTES, check_allowed_signers, check_codeowners, check_fuzz_manifest_license,
+        check_github_script_policy, check_gitmodules_allowlist, check_journey_svgs, check_svg_dir,
+        check_workspace_hygiene, find_forbidden_interp, is_bidi_control,
     };
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -3086,6 +3205,59 @@ mod validate_hardening_tests {
         let mut e = Vec::new();
         check_github_script_policy(&dir, &mut e);
         assert!(e.iter().any(|m| m.contains(".github/link.yml")));
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn sovereignty_guards_enforce_apache2_retired_key_and_codeowners()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-sov-guards-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir_all(dir.join("fuzz"))?;
+        fs::create_dir_all(dir.join(".srx"))?;
+        fs::create_dir_all(dir.join(".github"))?;
+
+        fs::write(
+            dir.join("fuzz/Cargo.toml"),
+            "[package]\nname = \"f\"\nlicense = \"MIT\"\n",
+        )?;
+        let mut e = Vec::new();
+        check_fuzz_manifest_license(&dir, &mut e);
+        assert!(e.iter().any(|m| m.contains("fuzz/Cargo.toml")));
+
+        fs::write(
+            dir.join("fuzz/Cargo.toml"),
+            "[package]\nname = \"f\"\nlicense = \"Apache-2.0\"\n",
+        )?;
+        let mut e = Vec::new();
+        check_fuzz_manifest_license(&dir, &mut e);
+        assert!(e.is_empty(), "expected clean fuzz manifest, got {e:?}");
+
+        fs::write(
+            dir.join(".srx/allowed_signers"),
+            "sarvex@sharbh namespaces=\"file,git\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFT4YLf2P+HKJipB0rJGdey15CWgiO5mDYHEycHkpEXP\n",
+        )?;
+        let mut e = Vec::new();
+        check_allowed_signers(&dir, &mut e);
+        assert!(e.iter().any(|m| m.contains("retired CI signing key")));
+
+        fs::write(dir.join(".github/CODEOWNERS"), "* @sarvex\n")?;
+        let mut e = Vec::new();
+        check_codeowners(&dir, &mut e);
+        assert!(e.iter().any(|m| m.contains("missing required sovereignty")));
+
+        fs::write(
+            dir.join(".github/CODEOWNERS"),
+            "/LICENSE @sarvex\n/NOTICE @sarvex\n/DCO @sarvex\n/TRADEMARKS.md @sarvex\n/REUSE.toml @sarvex\n/SECURITY.md @sarvex\n/GOVERNANCE.md @sarvex\n/.srx/allowed_signers @sarvex\n/.github/workflows/ @sarvex\n/vendor/ @sarvex\n**/build.rs @sarvex\n* @sarvex\n",
+        )?;
+        let mut e = Vec::new();
+        check_codeowners(&dir, &mut e);
+        assert!(e.is_empty(), "expected clean CODEOWNERS, got {e:?}");
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
