@@ -1975,6 +1975,12 @@ pub struct BtResumeOptions<'a> {
     pub cancel: Option<tokio::sync::watch::Receiver<bool>>,
 }
 
+/// Multi-file fast-resume and cooperative cancellation (`CMD_BLOB_WORKER_SOFT_UNLOAD`) options.
+pub struct BtMultiFileResumeOptions<'a> {
+    pub checkpoint_dir: &'a Path,
+    pub cancel: Option<tokio::sync::watch::Receiver<bool>>,
+}
+
 fn hex_lower_32(bytes: &[u8; 32]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(64);
@@ -2231,16 +2237,26 @@ pub struct StagedBtFile {
     pub staging_slot: PathBuf,
 }
 
-/// Outcome returned by [`BtLeechClient::fetch_torrent_files_to_staging_dir`].
+/// Outcome returned by [`BtLeechClient::fetch_torrent_files_to_staging_dir`] or
+/// [`BtLeechClient::fetch_torrent_files_to_staging_dir_resumable`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BtTorrentFetchOutcome {
     pub files: Vec<StagedBtFile>,
     pub bytes_downloaded: u64,
+    pub bytes_resumed: u64,
+    pub pieces_resumed: u32,
     pub bytes_uploaded: u64,
     pub upload_cap_chokes: u64,
     pub have_indices_broadcast: Vec<u32>,
     pub exited_at_completion: bool,
     pub audit: BlobAuditCounters,
+}
+
+impl BtTorrentFetchOutcome {
+    /// Returns total verified bytes staged across all files (`downloaded + resumed`).
+    pub const fn total_bytes_staged(&self) -> u64 {
+        self.bytes_downloaded.saturating_add(self.bytes_resumed)
+    }
 }
 
 fn open_staging_slot_file(
@@ -2364,6 +2380,7 @@ impl BtLeechClient {
             staging_slot,
             config,
             None,
+            false,
         )
         .await
     }
@@ -2392,6 +2409,7 @@ impl BtLeechClient {
             staging_slot,
             config,
             Some(resume),
+            false,
         )
         .await
     }
@@ -2405,6 +2423,50 @@ impl BtLeechClient {
         peers: &[SocketAddr],
         staging_dir: &Path,
         config: &BtSessionConfig,
+    ) -> Result<BtTorrentFetchOutcome, CollabError> {
+        Self::fetch_torrent_files_inner(
+            info_hash_v2,
+            piece_length,
+            files,
+            peers,
+            staging_dir,
+            config,
+            None,
+        )
+        .await
+    }
+
+    /// Downloads every file of a multi-file `BEP 52` torrent with per-file Merkle-verified
+    /// fast-resume checkpoints and cooperative `CMD_BLOB_WORKER_SOFT_UNLOAD` cancellation.
+    pub async fn fetch_torrent_files_to_staging_dir_resumable(
+        info_hash_v2: [u8; 32],
+        piece_length: u32,
+        files: &[BtTorrentFileSpec],
+        peers: &[SocketAddr],
+        staging_dir: &Path,
+        config: &BtSessionConfig,
+        resume: BtMultiFileResumeOptions<'_>,
+    ) -> Result<BtTorrentFetchOutcome, CollabError> {
+        Self::fetch_torrent_files_inner(
+            info_hash_v2,
+            piece_length,
+            files,
+            peers,
+            staging_dir,
+            config,
+            Some(resume),
+        )
+        .await
+    }
+
+    async fn fetch_torrent_files_inner(
+        info_hash_v2: [u8; 32],
+        piece_length: u32,
+        files: &[BtTorrentFileSpec],
+        peers: &[SocketAddr],
+        staging_dir: &Path,
+        config: &BtSessionConfig,
+        mut resume: Option<BtMultiFileResumeOptions<'_>>,
     ) -> Result<BtTorrentFetchOutcome, CollabError> {
         config.validate()?;
         let _ = bep52_piece_layer_index(piece_length)?;
@@ -2461,9 +2523,47 @@ impl BtLeechClient {
             }
         }
 
+        let mut cancel_rx = resume.as_mut().and_then(|r| r.cancel.take());
+        let checkpoint_dir = resume.as_ref().map(|r| r.checkpoint_dir);
+        if let Some(cp_dir) = checkpoint_dir {
+            validate_checkpoint_path(cp_dir)?;
+            match fs::symlink_metadata(cp_dir) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                        return Err(CollabError::Io(
+                            "fast-resume checkpoint dir must be a regular non-symlink directory"
+                                .to_owned(),
+                        ));
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    fs::create_dir_all(cp_dir).map_err(|err| {
+                        CollabError::Io(format!("create fast-resume checkpoint dir: {err}"))
+                    })?;
+                    let meta = fs::symlink_metadata(cp_dir).map_err(|err| {
+                        CollabError::Io(format!("stat fast-resume checkpoint dir: {err}"))
+                    })?;
+                    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                        return Err(CollabError::Io(
+                            "fast-resume checkpoint dir must be a regular non-symlink directory"
+                                .to_owned(),
+                        ));
+                    }
+                }
+                Err(e) => {
+                    return Err(CollabError::Io(format!(
+                        "stat fast-resume checkpoint dir: {e}"
+                    )));
+                }
+            }
+        }
+
         let mut piece_offset = 0u32;
         let mut staged_files = Vec::with_capacity(files.len());
+        let mut checkpoint_paths = Vec::with_capacity(files.len());
         let mut bytes_downloaded = 0u64;
+        let mut bytes_resumed = 0u64;
+        let mut pieces_resumed = 0u32;
         let mut bytes_uploaded = 0u64;
         let mut upload_cap_chokes = 0u64;
         let mut have_indices_broadcast = Vec::new();
@@ -2479,6 +2579,11 @@ impl BtLeechClient {
         };
 
         for (idx, spec) in files.iter().enumerate() {
+            if cancel_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
+                return Err(CollabError::Transport(
+                    "bt multi-file fetch soft-unloaded".to_owned(),
+                ));
+            }
             let clean_rel = validate_torrent_rel_path(&spec.rel_path)?;
             let slot = staging_dir.join(format!("{idx}.part"));
             let file_idx = u32::try_from(idx)
@@ -2513,16 +2618,23 @@ impl BtLeechClient {
                 )));
             }
             let piece_hashes = if spec.piece_hashes.is_empty() {
-                let layer_out = fetch_bep52_piece_layer_chunked_from_peers(
-                    info_hash_v2,
-                    file_root,
-                    spec.byte_len,
-                    piece_length,
-                    peers,
-                    BEP52_MAX_HASH_REQUEST_LEN,
-                    config,
-                )
-                .await?;
+                let layer_out = tokio::select! {
+                    biased;
+                    _ = wait_cancel(&mut cancel_rx) => {
+                        return Err(CollabError::Transport(
+                            "bt multi-file fetch soft-unloaded during piece-layer fetch".to_owned(),
+                        ));
+                    }
+                    res = fetch_bep52_piece_layer_chunked_from_peers(
+                        info_hash_v2,
+                        file_root,
+                        spec.byte_len,
+                        piece_length,
+                        peers,
+                        BEP52_MAX_HASH_REQUEST_LEN,
+                        config,
+                    ) => res?,
+                };
                 audit.ssrf_tracker_blocks = audit
                     .ssrf_tracker_blocks
                     .saturating_add(layer_out.ssrf_blocks);
@@ -2533,6 +2645,16 @@ impl BtLeechClient {
             } else {
                 spec.piece_hashes.clone()
             };
+            let cp_path = checkpoint_dir.map(|dir| {
+                let p = dir.join(format!(".resume-{file_idx}.json"));
+                checkpoint_paths.push(p.clone());
+                p
+            });
+            let file_resume = cp_path.as_deref().map(|p| BtResumeOptions {
+                file_idx,
+                checkpoint_path: p,
+                cancel: cancel_rx.clone(),
+            });
             let outcome = Self::fetch_file_at_piece_offset(
                 info_hash_v2,
                 file_root,
@@ -2543,11 +2665,14 @@ impl BtLeechClient {
                 peers,
                 &slot,
                 config,
-                None,
+                file_resume,
+                true,
             )
             .await?;
             let staged_total = outcome.total_bytes_staged();
-            bytes_downloaded = bytes_downloaded.saturating_add(staged_total);
+            bytes_downloaded = bytes_downloaded.saturating_add(outcome.bytes_downloaded);
+            bytes_resumed = bytes_resumed.saturating_add(outcome.bytes_resumed);
+            pieces_resumed = pieces_resumed.saturating_add(outcome.pieces_resumed);
             bytes_uploaded = bytes_uploaded.saturating_add(outcome.bytes_uploaded);
             upload_cap_chokes = upload_cap_chokes.saturating_add(outcome.upload_cap_chokes);
             exited_at_completion &= outcome.exited_at_completion;
@@ -2569,9 +2694,15 @@ impl BtLeechClient {
                 .ok_or_else(|| CollabError::Transport("piece index offset overflow".to_owned()))?;
         }
 
+        for cp in &checkpoint_paths {
+            let _ = fs::remove_file(cp);
+        }
+
         Ok(BtTorrentFetchOutcome {
             files: staged_files,
             bytes_downloaded,
+            bytes_resumed,
+            pieces_resumed,
             bytes_uploaded,
             upload_cap_chokes,
             have_indices_broadcast,
@@ -2592,6 +2723,7 @@ impl BtLeechClient {
         staging_slot: &Path,
         config: &BtSessionConfig,
         mut resume: Option<BtResumeOptions<'_>>,
+        keep_checkpoint_on_complete: bool,
     ) -> Result<BtFetchOutcome, CollabError> {
         config.validate()?;
         if piece_length == 0
@@ -2946,7 +3078,20 @@ impl BtLeechClient {
         }
 
         if let Some(opts) = resume.as_ref() {
-            let _ = fs::remove_file(opts.checkpoint_path);
+            if keep_checkpoint_on_complete && total_bytes > 0 {
+                let cp = BtFastResumeCheckpoint {
+                    schema_version: FAST_RESUME_SCHEMA_VERSION,
+                    info_hash_v2_hex: hex_lower_32(&info_hash_v2),
+                    pieces_root_hex: hex_lower_32(&pieces_root),
+                    file_idx: opts.file_idx,
+                    total_bytes,
+                    piece_length,
+                    completed_pieces: completed.iter().copied().collect(),
+                };
+                save_fast_resume_checkpoint(opts.checkpoint_path, &cp)?;
+            } else {
+                let _ = fs::remove_file(opts.checkpoint_path);
+            }
         }
 
         Ok(BtFetchOutcome {

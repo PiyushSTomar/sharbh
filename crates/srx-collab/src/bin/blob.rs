@@ -746,6 +746,105 @@ struct BtWorkerPeerHint {
     allow_loopback_for_tests: bool,
     #[serde(default)]
     resume_checkpoint_path: Option<String>,
+    #[serde(default)]
+    resume_checkpoint_dir: Option<String>,
+}
+
+#[cfg(feature = "blob-bt")]
+async fn wait_cancel_rx(rx: &mut tokio::sync::watch::Receiver<bool>) {
+    loop {
+        if *rx.borrow() {
+            return;
+        }
+        if rx.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+#[cfg(feature = "blob-bt")]
+fn count_resumed_bytes_in_dir(
+    checkpoint_dir: &Path,
+    file_count_hint: usize,
+    total_bytes_cap: u64,
+) -> u64 {
+    let mut sum = 0u64;
+    let max_idx = file_count_hint
+        .max(1)
+        .min(srx_proto::MAX_BLOB_FILE_COUNT as usize);
+    let mut seen = std::collections::BTreeSet::new();
+    for idx in 0..max_idx {
+        let name = format!(".resume-{idx}.json");
+        let path = checkpoint_dir.join(&name);
+        if let Ok(Some(cp)) = srx_collab::bt::load_fast_resume_checkpoint(&path) {
+            let file_done = (cp.completed_pieces.len() as u64)
+                .saturating_mul(u64::from(cp.piece_length))
+                .min(cp.total_bytes);
+            sum = sum.saturating_add(file_done);
+            seen.insert(name);
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(checkpoint_dir) {
+        let mut extra_seen = 0usize;
+        for entry in rd.flatten() {
+            if extra_seen >= srx_proto::MAX_BLOB_FILE_COUNT as usize {
+                break;
+            }
+            let file_name = entry.file_name();
+            let Some(name) = file_name.to_str() else {
+                continue;
+            };
+            if !name.starts_with(".resume-") || !name.ends_with(".json") || seen.contains(name) {
+                continue;
+            }
+            extra_seen += 1;
+            if let Ok(Some(cp)) = srx_collab::bt::load_fast_resume_checkpoint(&entry.path()) {
+                let file_done = (cp.completed_pieces.len() as u64)
+                    .saturating_mul(u64::from(cp.piece_length))
+                    .min(cp.total_bytes);
+                sum = sum.saturating_add(file_done);
+            }
+        }
+    }
+    if total_bytes_cap > 0 {
+        sum.min(total_bytes_cap)
+    } else {
+        sum
+    }
+}
+
+#[cfg(feature = "blob-bt")]
+#[allow(clippy::too_many_arguments)]
+fn emit_soft_unload_stopped_frame(
+    next_tx_seq: &mut u64,
+    transfer_id: [u8; 16],
+    bytes_done: u64,
+    total_bytes: u64,
+    peers: u32,
+    unload_ext_rx: &mut tokio::sync::oneshot::Receiver<Vec<u8>>,
+    default_ext: &[u8],
+) -> Result<(), String> {
+    let stop_ext = unload_ext_rx.try_recv().unwrap_or_default();
+    let emit_ext = if stop_ext.is_empty() {
+        default_ext
+    } else {
+        &stop_ext
+    };
+    let progress = BlobWorkerProgress {
+        transfer_id,
+        state: BlobStageState::Stopped,
+        bytes_done,
+        total_bytes,
+        peers,
+    };
+    let p_body = serde_json::to_vec(&progress).map_err(|e| format!("encode progress: {e}"))?;
+    emit_frame(
+        next_tx_seq,
+        FrameFlags::empty(),
+        CMD_BLOB_WORKER_PROGRESS,
+        emit_ext,
+        p_body,
+    )
 }
 
 #[cfg(feature = "blob-bt")]
@@ -1073,38 +1172,84 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
     });
 
     let mut report_manifest = req.manifest.clone();
+    let mut meta_cancel_rx = cancel_rx.clone();
     let (bytes_downloaded, staged_files, mut audit) = if req.fetch_metadata_via_ut_metadata {
-        let meta_outcome = srx_collab::bt::fetch_bep52_metadata_from_peers(root, &all_peers, &cfg)
-            .await
-            .map_err(|e| format!("bt ut_metadata fetch failed: {e}"))?;
-        if meta_outcome.parsed.private {
+        use subtle::ConstantTimeEq;
+        let checkpoint_dir = match &hint.resume_checkpoint_dir {
+            Some(d) => validate_cli_dir(d, "resume_checkpoint_dir")?,
+            None => staging_dir.to_path_buf(),
+        };
+        let meta_out_path = staging_dir.join(".ut_metadata.bencode");
+        let (parsed, meta_ssrf_blocks, meta_byzantine_drops) = match std::fs::symlink_metadata(
+            &meta_out_path,
+        ) {
+            Ok(_) => {
+                let existing = read_bounded_regular_file(
+                    &meta_out_path,
+                    srx_collab::bencode::MAX_BENCODE_METADATA_BYTES,
+                    "ut_metadata staging",
+                )?;
+                let p = srx_collab::bencode::parse_bep52_info_dict(&existing)
+                    .map_err(|e| format!("cached ut_metadata parse failed: {e}"))?;
+                if !bool::from(p.btmh_sha256.ct_eq(&root)) {
+                    return Err(
+                        "cached .ut_metadata.bencode hash mismatch against target btmh".to_owned(),
+                    );
+                }
+                (p, 0u64, 0u64)
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                let meta_res = tokio::select! {
+                    biased;
+                    _ = wait_cancel_rx(&mut meta_cancel_rx) => {
+                        return emit_soft_unload_stopped_frame(
+                            &mut next_tx_seq,
+                            req.transfer_id,
+                            0,
+                            req.manifest.total_bytes,
+                            all_peers.len() as u32,
+                            &mut unload_ext_rx,
+                            &env.ext_bytes,
+                        );
+                    }
+                    res = srx_collab::bt::fetch_bep52_metadata_from_peers(root, &all_peers, &cfg) => res,
+                };
+                let meta_outcome =
+                    meta_res.map_err(|err| format!("bt ut_metadata fetch failed: {err}"))?;
+                write_new_private_file(
+                    &meta_out_path,
+                    &meta_outcome.raw_info,
+                    "ut_metadata staging",
+                )?;
+                (
+                    meta_outcome.parsed,
+                    meta_outcome.ssrf_blocks,
+                    meta_outcome.byzantine_metadata_drops,
+                )
+            }
+            Err(e) => {
+                return Err(format!("stat cached ut_metadata staging: {e}"));
+            }
+        };
+        if parsed.private {
             return Err("ut_metadata returned private torrent for public bare magnet".to_owned());
         }
         let max_bytes = req
             .max_fetch_bytes
             .unwrap_or(DEFAULT_WORKER_MAX_FETCH_BYTES);
-        if meta_outcome.parsed.total_bytes == 0 || meta_outcome.parsed.total_bytes > max_bytes {
+        if parsed.total_bytes == 0 || parsed.total_bytes > max_bytes {
             return Err(format!(
                 "ut_metadata total_bytes {} outside 1..={max_bytes}",
-                meta_outcome.parsed.total_bytes
+                parsed.total_bytes
             ));
         }
-        if req.manifest.total_bytes > 0
-            && meta_outcome.parsed.total_bytes != req.manifest.total_bytes
-        {
+        if req.manifest.total_bytes > 0 && parsed.total_bytes != req.manifest.total_bytes {
             return Err(format!(
                 "ut_metadata total_bytes mismatch ({} != {})",
-                meta_outcome.parsed.total_bytes, req.manifest.total_bytes
+                parsed.total_bytes, req.manifest.total_bytes
             ));
         }
-        let meta_out_path = staging_dir.join(".ut_metadata.bencode");
-        write_new_private_file(
-            &meta_out_path,
-            &meta_outcome.raw_info,
-            "ut_metadata staging",
-        )?;
-        let specs: Vec<srx_collab::bt::BtTorrentFileSpec> = meta_outcome
-            .parsed
+        let specs: Vec<srx_collab::bt::BtTorrentFileSpec> = parsed
             .files
             .iter()
             .map(|f| srx_collab::bt::BtTorrentFileSpec {
@@ -1114,31 +1259,56 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
                 piece_hashes: Vec::new(),
             })
             .collect();
-        let mut outcome = srx_collab::bt::BtLeechClient::fetch_torrent_files_to_staging_dir(
-            root,
-            meta_outcome.parsed.piece_length,
-            &specs,
-            &all_peers,
-            staging_dir,
-            &cfg,
-        )
-        .await
-        .map_err(|e| format!("bt ut_metadata multi-file fetch failed: {e}"))?;
-        extra_ssrf_blocks = extra_ssrf_blocks.saturating_add(meta_outcome.ssrf_blocks);
+        let fetch_res =
+            srx_collab::bt::BtLeechClient::fetch_torrent_files_to_staging_dir_resumable(
+                root,
+                parsed.piece_length,
+                &specs,
+                &all_peers,
+                staging_dir,
+                &cfg,
+                srx_collab::bt::BtMultiFileResumeOptions {
+                    checkpoint_dir: &checkpoint_dir,
+                    cancel: Some(cancel_rx.clone()),
+                },
+            )
+            .await;
+        let mut outcome = match fetch_res {
+            Ok(o) => o,
+            Err(_) if *cancel_rx.borrow() => {
+                let bytes_done = count_resumed_bytes_in_dir(
+                    &checkpoint_dir,
+                    parsed.files.len(),
+                    parsed.total_bytes,
+                );
+                return emit_soft_unload_stopped_frame(
+                    &mut next_tx_seq,
+                    req.transfer_id,
+                    bytes_done,
+                    parsed.total_bytes,
+                    all_peers.len() as u32,
+                    &mut unload_ext_rx,
+                    &env.ext_bytes,
+                );
+            }
+            Err(e) => return Err(format!("bt ut_metadata multi-file fetch failed: {e}")),
+        };
+        extra_ssrf_blocks = extra_ssrf_blocks.saturating_add(meta_ssrf_blocks);
         outcome.audit.byzantine_pieces_dropped = outcome
             .audit
             .byzantine_pieces_dropped
-            .saturating_add(meta_outcome.byzantine_metadata_drops);
+            .saturating_add(meta_byzantine_drops);
         let root_hex = hex_lower(&root);
-        let file_count = u32::try_from(meta_outcome.parsed.files.len())
+        let file_count = u32::try_from(parsed.files.len())
             .map_err(|_| "ut_metadata file count overflow".to_owned())?;
-        report_manifest.name = meta_outcome.parsed.name;
+        report_manifest.name = parsed.name;
         report_manifest.private = false;
-        report_manifest.total_bytes = meta_outcome.parsed.total_bytes;
-        report_manifest.piece_length = meta_outcome.parsed.piece_length;
+        report_manifest.total_bytes = parsed.total_bytes;
+        report_manifest.piece_length = parsed.piece_length;
         report_manifest.file_count = file_count;
         report_manifest.digests.btmh_sha256 = root_hex.clone();
         report_manifest.digests.iroh_blake3 = root_hex;
+        let staged_total = outcome.total_bytes_staged();
         let report_files = outcome
             .files
             .into_iter()
@@ -1149,7 +1319,7 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
                 staging_slot: sf.staging_slot.to_string_lossy().into_owned(),
             })
             .collect();
-        (outcome.bytes_downloaded, report_files, outcome.audit)
+        (staged_total, report_files, outcome.audit)
     } else if !hint.files.is_empty() {
         if hint.files.len() != req.manifest.file_count as usize {
             return Err(format!(
@@ -1186,16 +1356,45 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
                 piece_hashes: f_hashes,
             });
         }
-        let outcome = srx_collab::bt::BtLeechClient::fetch_torrent_files_to_staging_dir(
-            root,
-            req.manifest.piece_length,
-            &specs,
-            &all_peers,
-            staging_dir,
-            &cfg,
-        )
-        .await
-        .map_err(|e| format!("bt multi-file fetch failed: {e}"))?;
+        let checkpoint_dir = match &hint.resume_checkpoint_dir {
+            Some(d) => validate_cli_dir(d, "resume_checkpoint_dir")?,
+            None => staging_dir.to_path_buf(),
+        };
+        let fetch_res =
+            srx_collab::bt::BtLeechClient::fetch_torrent_files_to_staging_dir_resumable(
+                root,
+                req.manifest.piece_length,
+                &specs,
+                &all_peers,
+                staging_dir,
+                &cfg,
+                srx_collab::bt::BtMultiFileResumeOptions {
+                    checkpoint_dir: &checkpoint_dir,
+                    cancel: Some(cancel_rx.clone()),
+                },
+            )
+            .await;
+        let outcome = match fetch_res {
+            Ok(o) => o,
+            Err(_) if *cancel_rx.borrow() => {
+                let bytes_done = count_resumed_bytes_in_dir(
+                    &checkpoint_dir,
+                    hint.files.len(),
+                    req.manifest.total_bytes,
+                );
+                return emit_soft_unload_stopped_frame(
+                    &mut next_tx_seq,
+                    req.transfer_id,
+                    bytes_done,
+                    req.manifest.total_bytes,
+                    all_peers.len() as u32,
+                    &mut unload_ext_rx,
+                    &env.ext_bytes,
+                );
+            }
+            Err(e) => return Err(format!("bt multi-file fetch failed: {e}")),
+        };
+        let staged_total = outcome.total_bytes_staged();
         let report_files = outcome
             .files
             .into_iter()
@@ -1206,7 +1405,7 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
                 staging_slot: sf.staging_slot.to_string_lossy().into_owned(),
             })
             .collect();
-        (outcome.bytes_downloaded, report_files, outcome.audit)
+        (staged_total, report_files, outcome.audit)
     } else {
         let mut piece_hashes = Vec::with_capacity(hint.piece_hashes_hex.len());
         for h in &hint.piece_hashes_hex {
@@ -1251,12 +1450,6 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
         let mut outcome = match fetch_res {
             Ok(o) => o,
             Err(_) if *cancel_rx.borrow() => {
-                let stop_ext = unload_ext_rx.try_recv().unwrap_or_default();
-                let emit_ext = if stop_ext.is_empty() {
-                    &env.ext_bytes
-                } else {
-                    &stop_ext
-                };
                 let done_pieces = srx_collab::bt::load_fast_resume_checkpoint(&checkpoint_path)
                     .ok()
                     .flatten()
@@ -1265,21 +1458,14 @@ async fn run_bt_worker_pipe_loop(staging_dir: &Path) -> Result<(), String> {
                 let bytes_done = done_pieces
                     .saturating_mul(u64::from(req.manifest.piece_length))
                     .min(req.manifest.total_bytes);
-                let progress = BlobWorkerProgress {
-                    transfer_id: req.transfer_id,
-                    state: BlobStageState::Stopped,
-                    bytes_done,
-                    total_bytes: req.manifest.total_bytes,
-                    peers: all_peers.len() as u32,
-                };
-                let p_body =
-                    serde_json::to_vec(&progress).map_err(|e| format!("encode progress: {e}"))?;
-                return emit_frame(
+                return emit_soft_unload_stopped_frame(
                     &mut next_tx_seq,
-                    FrameFlags::empty(),
-                    CMD_BLOB_WORKER_PROGRESS,
-                    emit_ext,
-                    p_body,
+                    req.transfer_id,
+                    bytes_done,
+                    req.manifest.total_bytes,
+                    all_peers.len() as u32,
+                    &mut unload_ext_rx,
+                    &env.ext_bytes,
                 );
             }
             Err(e) => return Err(format!("bt fetch failed: {e}")),

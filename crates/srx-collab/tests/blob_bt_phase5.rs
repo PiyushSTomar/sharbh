@@ -3568,3 +3568,621 @@ async fn worker_bt_public_soft_unload_flushes_checkpoint_and_second_worker_resum
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn bep52_multi_file_fast_resume_skips_completed_and_rejects_tampered_file() {
+    use srx_collab::bt::{BtMultiFileResumeOptions, load_fast_resume_checkpoint};
+
+    let dir = unique_temp_dir("multi-file-fast-resume");
+    let stage_dir = dir.join("stage");
+    let cp_dir = dir.join("checkpoints");
+    let seed_dir = dir.join("seed");
+    assert!(fs::create_dir_all(&stage_dir).is_ok());
+    assert!(fs::create_dir_all(&cp_dir).is_ok());
+    assert!(fs::create_dir_all(&seed_dir).is_ok());
+
+    let piece_len = srx_proto::MIN_BLOB_PIECE_LENGTH as usize;
+    let (alpha_bytes, alpha_hashes, alpha_root) = build_test_payload(piece_len, 2);
+    let mut beta_bytes = vec![0u8; piece_len * 2];
+    for (i, b) in beta_bytes.iter_mut().enumerate() {
+        *b = ((i * 53 + 7) & 0xFF) as u8;
+    }
+    let beta_hashes: Vec<[u8; 32]> = beta_bytes
+        .chunks(piece_len)
+        .map(compute_bep52_piece_hash)
+        .collect();
+    let beta_root = compute_bep52_merkle_root_from_pieces(&beta_hashes);
+
+    let alpha_path = seed_dir.join("alpha.bin");
+    let beta_path = seed_dir.join("beta.bin");
+    assert!(fs::write(&alpha_path, &alpha_bytes).is_ok());
+    assert!(fs::write(&beta_path, &beta_bytes).is_ok());
+
+    let entries = vec![
+        Bep52FileEntry {
+            rel_path: "alpha.bin".to_owned(),
+            byte_len: alpha_bytes.len() as u64,
+            pieces_root: Some(alpha_root),
+        },
+        Bep52FileEntry {
+            rel_path: "beta.bin".to_owned(),
+            byte_len: beta_bytes.len() as u64,
+            pieces_root: Some(beta_root),
+        },
+    ];
+    let mut piece_layers = std::collections::BTreeMap::new();
+    piece_layers.insert(alpha_root, alpha_hashes.clone());
+    piece_layers.insert(beta_root, beta_hashes.clone());
+    let torrent =
+        encode_bep52_torrent_v2("bundle", false, piece_len as u32, &entries, &piece_layers)
+            .unwrap_or_else(|e| panic!("encode torrent: {e}"));
+    let parsed = parse_bep52_torrent(&torrent).unwrap_or_else(|e| panic!("parse torrent: {e}"));
+    let info_hash_v2 = parsed.btmh_sha256;
+
+    // Peer A serves wire pieces 0, 1 (File 0) and 2 (File 1 piece 0), then drops on piece 3.
+    let listener_a = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind A: {e}"));
+    let addr_a = listener_a
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr A: {e}"));
+    let alpha_a = alpha_bytes.clone();
+    let beta_a = beta_bytes.clone();
+    let task_a = tokio::spawn(async move {
+        for _ in 0..2 {
+            let Ok((mut stream, _)) = listener_a.accept().await else {
+                break;
+            };
+            let mut hs = [0u8; BT_HANDSHAKE_LEN];
+            if stream.read_exact(&mut hs).await.is_err() {
+                continue;
+            }
+            let reply = BtHandshake::new_v2(info_hash_v2, *b"-MPEERA-000000000000");
+            if stream.write_all(&reply.encode()).await.is_err() {
+                continue;
+            }
+            while let Ok(msg) = read_bt_message(&mut stream).await {
+                match msg {
+                    BtMessage::Interested => {
+                        let _ = write_bt_message(&mut stream, &BtMessage::Unchoke).await;
+                    }
+                    BtMessage::Request {
+                        index,
+                        begin,
+                        length,
+                    } => {
+                        if index >= 3 {
+                            let _ = stream.shutdown().await;
+                            return;
+                        }
+                        let block = if index < 2 {
+                            let off = index as usize * piece_len + begin as usize;
+                            alpha_a[off..off + length as usize].to_vec()
+                        } else {
+                            let off = (index - 2) as usize * piece_len + begin as usize;
+                            beta_a[off..off + length as usize].to_vec()
+                        };
+                        let _ = write_bt_message(
+                            &mut stream,
+                            &BtMessage::Piece {
+                                index,
+                                begin,
+                                block,
+                            },
+                        )
+                        .await;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    });
+
+    let cfg = BtSessionConfig {
+        private: false,
+        ssrf_policy: SsrfPolicy::InternetRelay,
+        allow_loopback_for_tests: true,
+        io_timeout: Duration::from_secs(3),
+        ..BtSessionConfig::default()
+    };
+    let specs = vec![
+        BtTorrentFileSpec {
+            rel_path: "alpha.bin".to_owned(),
+            byte_len: alpha_bytes.len() as u64,
+            pieces_root: Some(alpha_root),
+            piece_hashes: alpha_hashes.clone(),
+        },
+        BtTorrentFileSpec {
+            rel_path: "beta.bin".to_owned(),
+            byte_len: beta_bytes.len() as u64,
+            pieces_root: Some(beta_root),
+            piece_hashes: beta_hashes.clone(),
+        },
+    ];
+
+    let first = BtLeechClient::fetch_torrent_files_to_staging_dir_resumable(
+        info_hash_v2,
+        piece_len as u32,
+        &specs,
+        &[addr_a],
+        &stage_dir,
+        &cfg,
+        BtMultiFileResumeOptions {
+            checkpoint_dir: &cp_dir,
+            cancel: None,
+        },
+    )
+    .await;
+    assert!(
+        first.is_err(),
+        "partial peer must fail incomplete multi-file fetch"
+    );
+    let _ = task_a.await;
+
+    let cp0_path = cp_dir.join(".resume-0.json");
+    let cp1_path = cp_dir.join(".resume-1.json");
+    let cp0 = load_fast_resume_checkpoint(&cp0_path)
+        .unwrap_or_else(|e| panic!("load cp0: {e}"))
+        .unwrap_or_else(|| panic!("missing cp0"));
+    let cp1 = load_fast_resume_checkpoint(&cp1_path)
+        .unwrap_or_else(|e| panic!("load cp1: {e}"))
+        .unwrap_or_else(|| panic!("missing cp1"));
+    assert_eq!(cp0.completed_pieces, vec![0, 1]);
+    assert_eq!(cp1.completed_pieces, vec![0]);
+
+    // Tamper 1 byte in File 1 piece 0; File 0 remains intact.
+    let slot1 = stage_dir.join("1.part");
+    let mut tampered = fs::read(&slot1).unwrap_or_else(|e| panic!("read slot1: {e}"));
+    tampered[128] ^= 0xFF;
+    assert!(fs::write(&slot1, &tampered).is_ok());
+
+    // Start full BtSeedServer (Peer B) and resume.
+    let sf0 = BtSeedFile::from_local_file("alpha.bin".to_owned(), alpha_path, piece_len as u32)
+        .unwrap_or_else(|e| panic!("sf0: {e}"));
+    let sf1 = BtSeedFile::from_local_file("beta.bin".to_owned(), beta_path, piece_len as u32)
+        .unwrap_or_else(|e| panic!("sf1: {e}"));
+    let server = Arc::new(
+        BtSeedServer::new(info_hash_v2, piece_len as u32, vec![sf0, sf1])
+            .unwrap_or_else(|e| panic!("seed server: {e}")),
+    );
+    let listener_b = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind B: {e}"));
+    let addr_b = listener_b
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr B: {e}"));
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let server_task =
+        tokio::spawn(server.serve_listener(listener_b, BtSeedConfig::default(), shutdown_rx));
+
+    let outcome = BtLeechClient::fetch_torrent_files_to_staging_dir_resumable(
+        info_hash_v2,
+        piece_len as u32,
+        &specs,
+        &[addr_b],
+        &stage_dir,
+        &cfg,
+        BtMultiFileResumeOptions {
+            checkpoint_dir: &cp_dir,
+            cancel: None,
+        },
+    )
+    .await
+    .unwrap_or_else(|e| panic!("resume multi-file fetch: {e}"));
+    let _ = shutdown_tx.send(true);
+    let _ = server_task.await;
+
+    assert_eq!(outcome.pieces_resumed, 2);
+    assert_eq!(outcome.bytes_resumed, (piece_len * 2) as u64);
+    assert_eq!(outcome.bytes_downloaded, (piece_len * 2) as u64);
+    assert_eq!(outcome.total_bytes_staged(), (piece_len * 4) as u64);
+    assert!(!cp0_path.exists(), "cp0 must be deleted on completion");
+    assert!(!cp1_path.exists(), "cp1 must be deleted on completion");
+    assert_eq!(fs::read(stage_dir.join("0.part")).ok(), Some(alpha_bytes));
+    assert_eq!(fs::read(stage_dir.join("1.part")).ok(), Some(beta_bytes));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[cfg(feature = "blob-iroh")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn worker_bt_public_multi_file_soft_unload_and_resume_with_ut_metadata() {
+    use srx_collab::bencode::extract_bep52_raw_info_dict;
+    use srx_collab::bt::load_fast_resume_checkpoint;
+    use srx_proto::rpc_kind::{
+        CMD_BLOB_WORKER_FETCH, CMD_BLOB_WORKER_PROGRESS, CMD_BLOB_WORKER_SOFT_UNLOAD,
+    };
+    use srx_proto::{
+        BLOB_POINTER_SCHEMA_VERSION, BlobArtifactKind, BlobDigestSet, BlobHints,
+        BlobPointerManifest, BlobStageState, BlobWorkerFetchRequest, BlobWorkerProgress,
+        EXT_TAG_TRACE_CTX, ExtTlvEntry, FRAME_HEADER_LEN, FrameFlags, ProtoVersion, RpcEnvelope,
+        SoftUnloadRequest, StagedBlobReport, StreamSeqTracker, decode_ext_tlv, decode_worker_frame,
+        decode_worker_frame_header, encode_ext_tlv, encode_worker_frame,
+    };
+    use std::io::{Read, Write};
+    use std::process::{Command, Stdio};
+
+    let hex_lower_bytes = |bytes: &[u8; 32]| -> String {
+        let mut s = String::with_capacity(64);
+        for b in bytes {
+            s.push_str(&format!("{b:02x}"));
+        }
+        s
+    };
+    let read_one_frame = |stdout: &mut std::process::ChildStdout,
+                          seq: &mut StreamSeqTracker|
+     -> Option<RpcEnvelope> {
+        let mut hdr = [0u8; FRAME_HEADER_LEN];
+        match stdout.read_exact(&mut hdr) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return None,
+            Err(e) => panic!("read frame hdr: {e}"),
+        }
+        let h = decode_worker_frame_header(&hdr).unwrap_or_else(|e| panic!("hdr: {e}"));
+        let total = FRAME_HEADER_LEN + h.payload_len as usize;
+        let mut fbuf = vec![0u8; total];
+        fbuf[..FRAME_HEADER_LEN].copy_from_slice(&hdr);
+        stdout
+            .read_exact(&mut fbuf[FRAME_HEADER_LEN..])
+            .unwrap_or_else(|e| panic!("read frame body: {e}"));
+        let (_h, env) =
+            decode_worker_frame(&fbuf, seq).unwrap_or_else(|e| panic!("dec frame: {e}"));
+        Some(env)
+    };
+
+    let dir = unique_temp_dir("worker-multi-soft-unload-ut");
+    let stage_dir = dir.join("stage");
+    let cp_dir = dir.join("checkpoints");
+    let cas_dir = dir.join("cas");
+    let seed_dir = dir.join("seed");
+    assert!(fs::create_dir_all(&stage_dir).is_ok());
+    assert!(fs::create_dir_all(&cp_dir).is_ok());
+    assert!(fs::create_dir_all(&cas_dir).is_ok());
+    assert!(fs::create_dir_all(&seed_dir).is_ok());
+
+    let piece_len = srx_proto::MIN_BLOB_PIECE_LENGTH as usize;
+    let (alpha_bytes, alpha_hashes, alpha_root) = build_test_payload(piece_len, 2);
+    let mut beta_bytes = vec![0u8; piece_len * 2];
+    for (i, b) in beta_bytes.iter_mut().enumerate() {
+        *b = ((i * 71 + 13) & 0xFF) as u8;
+    }
+    let beta_hashes: Vec<[u8; 32]> = beta_bytes
+        .chunks(piece_len)
+        .map(compute_bep52_piece_hash)
+        .collect();
+    let beta_root = compute_bep52_merkle_root_from_pieces(&beta_hashes);
+
+    let alpha_path = seed_dir.join("a.bin");
+    let beta_path = seed_dir.join("b.bin");
+    assert!(fs::write(&alpha_path, &alpha_bytes).is_ok());
+    assert!(fs::write(&beta_path, &beta_bytes).is_ok());
+
+    let entries = vec![
+        Bep52FileEntry {
+            rel_path: "dir/a.bin".to_owned(),
+            byte_len: alpha_bytes.len() as u64,
+            pieces_root: Some(alpha_root),
+        },
+        Bep52FileEntry {
+            rel_path: "dir/b.bin".to_owned(),
+            byte_len: beta_bytes.len() as u64,
+            pieces_root: Some(beta_root),
+        },
+    ];
+    let mut piece_layers = std::collections::BTreeMap::new();
+    piece_layers.insert(alpha_root, alpha_hashes);
+    piece_layers.insert(beta_root, beta_hashes);
+    let torrent = encode_bep52_torrent_v2("dir", false, piece_len as u32, &entries, &piece_layers)
+        .unwrap_or_else(|e| panic!("encode torrent: {e}"));
+    let raw_info =
+        extract_bep52_raw_info_dict(&torrent).unwrap_or_else(|e| panic!("extract raw_info: {e}"));
+    let parsed = parse_bep52_torrent(&torrent).unwrap_or_else(|e| panic!("parse torrent: {e}"));
+    let info_hash_v2 = parsed.btmh_sha256;
+    let root_hex = hex_lower_bytes(&info_hash_v2);
+
+    let sf0 = BtSeedFile::from_local_file("dir/a.bin".to_owned(), alpha_path, piece_len as u32)
+        .unwrap_or_else(|e| panic!("sf0: {e}"));
+    let sf1 = BtSeedFile::from_local_file("dir/b.bin".to_owned(), beta_path, piece_len as u32)
+        .unwrap_or_else(|e| panic!("sf1: {e}"));
+    let server = Arc::new(
+        BtSeedServer::new(info_hash_v2, piece_len as u32, vec![sf0, sf1])
+            .and_then(|s| s.with_raw_info_dict(raw_info))
+            .unwrap_or_else(|e| panic!("seed server: {e}")),
+    );
+    let seeder_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind seeder: {e}"));
+    let seeder_addr = seeder_listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("seeder addr: {e}"));
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let server_task =
+        tokio::spawn(server.serve_listener(seeder_listener, BtSeedConfig::default(), shutdown_rx));
+
+    // Stalling TCP proxy in front of BtSeedServer: forwards ut_metadata, HashRequest/Hashes,
+    // and wire pieces 0..=2; notifies once client sends Have(2); stalls on Request(3).
+    let proxy_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind proxy: {e}"));
+    let proxy_addr = proxy_listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("proxy addr: {e}"));
+    let served_three = Arc::new(tokio::sync::Notify::new());
+    let served_three_sig = Arc::clone(&served_three);
+    let proxy_task = tokio::spawn(async move {
+        let mut conns = tokio::task::JoinSet::new();
+        loop {
+            let Ok((mut client, _)) = proxy_listener.accept().await else {
+                break;
+            };
+            let sig = Arc::clone(&served_three_sig);
+            conns.spawn(async move {
+                let Ok(mut upstream) = tokio::net::TcpStream::connect(seeder_addr).await else {
+                    return;
+                };
+                let mut c_hs = [0u8; BT_HANDSHAKE_LEN];
+                if client.read_exact(&mut c_hs).await.is_err() {
+                    return;
+                }
+                if upstream.write_all(&c_hs).await.is_err() {
+                    return;
+                }
+                let mut s_hs = [0u8; BT_HANDSHAKE_LEN];
+                if upstream.read_exact(&mut s_hs).await.is_err() {
+                    return;
+                }
+                if client.write_all(&s_hs).await.is_err() {
+                    return;
+                }
+                loop {
+                    tokio::select! {
+                        c_msg = read_bt_message(&mut client) => {
+                            let Ok(msg) = c_msg else { break };
+                            match msg {
+                                BtMessage::Have { piece_index: 2 } => {
+                                    sig.notify_waiters();
+                                    if write_bt_message(&mut upstream, &msg).await.is_err() {
+                                        break;
+                                    }
+                                }
+                                BtMessage::Request { index: 3, .. } => {
+                                    // Stall client waiting for piece 3 until SOFT_UNLOAD arrives.
+                                    continue;
+                                }
+                                other => {
+                                    if write_bt_message(&mut upstream, &other).await.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        s_msg = read_bt_message(&mut upstream) => {
+                            let Ok(msg) = s_msg else { break };
+                            if write_bt_message(&mut client, &msg).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        while conns.join_next().await.is_some() {}
+    });
+
+    let bin = env!("CARGO_BIN_EXE_srx-blob");
+    let trace_val = vec![0xCA, 0xFE, 0xBA, 0xBE, 9, 8, 7, 6];
+    let ext_bytes = encode_ext_tlv(&[ExtTlvEntry {
+        tag: EXT_TAG_TRACE_CTX,
+        flags: 0,
+        value: trace_val.clone(),
+    }])
+    .unwrap_or_else(|e| panic!("encode_ext_tlv: {e}"));
+
+    let bare_manifest = BlobPointerManifest {
+        schema_version: BLOB_POINTER_SCHEMA_VERSION,
+        name: "dir".to_owned(),
+        private: false,
+        total_bytes: 0,
+        piece_length: piece_len as u32,
+        file_count: 0,
+        artifact_kind: BlobArtifactKind::Dataset,
+        digests: BlobDigestSet {
+            btmh_sha256: root_hex.clone(),
+            iroh_blake3: root_hex,
+            btih_sha1: None,
+            file_sha256: None,
+        },
+        torrent_meta_blake3: None,
+        hints: BlobHints::default(),
+        sshsig: None,
+    };
+
+    // Worker 1: fetches ut_metadata + pieces 0..=2 through stalling proxy, then receives SOFT_UNLOAD.
+    let mut w1 = Command::new(bin)
+        .args([
+            "--mode",
+            "bt-public",
+            "--staging-dir",
+            &stage_dir.to_string_lossy(),
+            "--cas-dir",
+            &cas_dir.to_string_lossy(),
+        ])
+        .env("SRX_BLOB_BT_ALLOW_LOOPBACK", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("spawn w1: {e}"));
+    let mut w1_in = w1.stdin.take().unwrap_or_else(|| panic!("w1_in"));
+    let mut w1_out = w1.stdout.take().unwrap_or_else(|| panic!("w1_out"));
+    let mut w1_seq = StreamSeqTracker::new();
+
+    let req1 = BlobWorkerFetchRequest {
+        transfer_id: [0xB1u8; 16],
+        manifest: bare_manifest.clone(),
+        peer_addr_json: serde_json::json!({
+            "peers": [proxy_addr.to_string()],
+            "trackers": [],
+            "allow_loopback_for_tests": true,
+            "resume_checkpoint_dir": cp_dir.to_string_lossy()
+        })
+        .to_string(),
+        staging_dir: stage_dir.to_string_lossy().into_owned(),
+        rel_path: "dir".to_owned(),
+        fetch_metadata_via_ut_metadata: true,
+        max_fetch_bytes: Some((piece_len * 8) as u64),
+    };
+    let wire1 = encode_worker_frame(
+        FrameFlags::empty(),
+        0,
+        &RpcEnvelope {
+            proto_version: ProtoVersion::CURRENT,
+            kind: CMD_BLOB_WORKER_FETCH,
+            ext_bytes: ext_bytes.clone(),
+            body_bytes: serde_json::to_vec(&req1).unwrap_or_else(|e| panic!("enc req1: {e}")),
+        },
+    )
+    .unwrap_or_else(|e| panic!("wire1: {e}"));
+    w1_in
+        .write_all(&wire1)
+        .and_then(|()| w1_in.flush())
+        .unwrap_or_else(|e| panic!("write w1: {e}"));
+
+    tokio::time::timeout(Duration::from_secs(5), served_three.notified())
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for Have(2)"));
+
+    let t0 = std::time::Instant::now();
+    let unload_wire = encode_worker_frame(
+        FrameFlags::empty(),
+        1,
+        &RpcEnvelope {
+            proto_version: ProtoVersion::CURRENT,
+            kind: CMD_BLOB_WORKER_SOFT_UNLOAD,
+            ext_bytes: ext_bytes.clone(),
+            body_bytes: serde_json::to_vec(&SoftUnloadRequest { deadline_ms: 2_000 })
+                .unwrap_or_else(|e| panic!("enc unload: {e}")),
+        },
+    )
+    .unwrap_or_else(|e| panic!("unload wire: {e}"));
+    w1_in
+        .write_all(&unload_wire)
+        .and_then(|()| w1_in.flush())
+        .unwrap_or_else(|e| panic!("write unload: {e}"));
+    drop(w1_in);
+
+    let stop_env = read_one_frame(&mut w1_out, &mut w1_seq)
+        .unwrap_or_else(|| panic!("missing Stopped frame from w1"));
+    assert_eq!(stop_env.kind, CMD_BLOB_WORKER_PROGRESS);
+    let stop_tlv = decode_ext_tlv(&stop_env.ext_bytes, &[EXT_TAG_TRACE_CTX])
+        .unwrap_or_else(|e| panic!("stop_tlv: {e}"));
+    assert!(
+        stop_tlv
+            .iter()
+            .any(|e| e.tag == EXT_TAG_TRACE_CTX && e.value == trace_val)
+    );
+    let stop_prog: BlobWorkerProgress =
+        serde_json::from_slice(&stop_env.body_bytes).unwrap_or_else(|e| panic!("dec stop: {e}"));
+    assert_eq!(stop_prog.state, BlobStageState::Stopped);
+    assert_eq!(stop_prog.bytes_done, (piece_len * 3) as u64);
+    assert_eq!(stop_prog.total_bytes, (piece_len * 4) as u64);
+    let w1_status = w1.wait().unwrap_or_else(|e| panic!("wait w1: {e}"));
+    assert!(w1_status.success());
+    assert!(
+        t0.elapsed() < Duration::from_secs(2),
+        "soft-unload took {:?} (expected < 2 s)",
+        t0.elapsed()
+    );
+
+    proxy_task.abort();
+
+    assert!(stage_dir.join(".ut_metadata.bencode").exists());
+    let cp0_path = cp_dir.join(".resume-0.json");
+    let cp1_path = cp_dir.join(".resume-1.json");
+    let cp0 = load_fast_resume_checkpoint(&cp0_path)
+        .unwrap_or_else(|e| panic!("load cp0: {e}"))
+        .unwrap_or_else(|| panic!("missing cp0"));
+    let cp1 = load_fast_resume_checkpoint(&cp1_path)
+        .unwrap_or_else(|e| panic!("load cp1: {e}"))
+        .unwrap_or_else(|| panic!("missing cp1"));
+    assert_eq!(cp0.completed_pieces, vec![0, 1]);
+    assert_eq!(cp1.completed_pieces, vec![0]);
+
+    // Worker 2: reuses .ut_metadata.bencode + fast-resume checkpoints directly against BtSeedServer.
+    let mut w2 = Command::new(bin)
+        .args([
+            "--mode",
+            "bt-public",
+            "--staging-dir",
+            &stage_dir.to_string_lossy(),
+            "--cas-dir",
+            &cas_dir.to_string_lossy(),
+        ])
+        .env("SRX_BLOB_BT_ALLOW_LOOPBACK", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("spawn w2: {e}"));
+    let mut w2_in = w2.stdin.take().unwrap_or_else(|| panic!("w2_in"));
+    let mut w2_out = w2.stdout.take().unwrap_or_else(|| panic!("w2_out"));
+    let mut w2_seq = StreamSeqTracker::new();
+
+    let req2 = BlobWorkerFetchRequest {
+        transfer_id: [0xB2u8; 16],
+        manifest: bare_manifest,
+        peer_addr_json: serde_json::json!({
+            "peers": [seeder_addr.to_string()],
+            "trackers": [],
+            "allow_loopback_for_tests": true,
+            "resume_checkpoint_dir": cp_dir.to_string_lossy()
+        })
+        .to_string(),
+        staging_dir: stage_dir.to_string_lossy().into_owned(),
+        rel_path: "dir".to_owned(),
+        fetch_metadata_via_ut_metadata: true,
+        max_fetch_bytes: Some((piece_len * 8) as u64),
+    };
+    let wire2 = encode_worker_frame(
+        FrameFlags::empty(),
+        0,
+        &RpcEnvelope {
+            proto_version: ProtoVersion::CURRENT,
+            kind: CMD_BLOB_WORKER_FETCH,
+            ext_bytes,
+            body_bytes: serde_json::to_vec(&req2).unwrap_or_else(|e| panic!("enc req2: {e}")),
+        },
+    )
+    .unwrap_or_else(|e| panic!("wire2: {e}"));
+    w2_in
+        .write_all(&wire2)
+        .and_then(|()| w2_in.flush())
+        .unwrap_or_else(|e| panic!("write w2: {e}"));
+    drop(w2_in);
+
+    let mut report: Option<StagedBlobReport> = None;
+    while let Some(env) = read_one_frame(&mut w2_out, &mut w2_seq) {
+        if env.kind == CMD_BLOB_WORKER_FETCH {
+            report = Some(
+                serde_json::from_slice(&env.body_bytes)
+                    .unwrap_or_else(|e| panic!("dec report2: {e}")),
+            );
+        }
+    }
+    let w2_status = w2.wait().unwrap_or_else(|e| panic!("wait w2: {e}"));
+    assert!(w2_status.success());
+    let _ = shutdown_tx.send(true);
+    let _ = server_task.await;
+
+    let rep = report.unwrap_or_else(|| panic!("missing report2"));
+    assert_eq!(rep.files.len(), 2);
+    assert_eq!(rep.manifest.total_bytes, (piece_len * 4) as u64);
+    assert_eq!(
+        rep.files.iter().map(|f| f.byte_len).sum::<u64>(),
+        (piece_len * 4) as u64
+    );
+    assert!(!cp0_path.exists(), "cp0 must be deleted on completion");
+    assert!(!cp1_path.exists(), "cp1 must be deleted on completion");
+    assert_eq!(fs::read(stage_dir.join("0.part")).ok(), Some(alpha_bytes));
+    assert_eq!(fs::read(stage_dir.join("1.part")).ok(), Some(beta_bytes));
+
+    let _ = fs::remove_dir_all(&dir);
+}
