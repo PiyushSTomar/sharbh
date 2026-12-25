@@ -7,10 +7,176 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 /// Maximum byte size accepted for one JSON-RPC line (`1 MiB`).
 pub const MAX_ACP_LINE_BYTES: usize = 1_048_576;
+/// Maximum concurrent live sessions tracked by [`AcpServer`].
+pub const MAX_ACP_SESSIONS: usize = 256;
+/// Maximum additional directories allowed per session (`config.add_dirs + request addDirs`).
+pub const MAX_ACP_ADD_DIRS: usize = 32;
+/// Maximum UTF-8 byte length allowed for `cwd` or `addDirs` entries.
+pub const MAX_ACP_PATH_BYTES: usize = 4_096;
+/// Maximum UTF-8 byte length allowed for a prompt string.
+pub const MAX_ACP_PROMPT_BYTES: usize = 512 * 1024;
+/// Maximum UTF-8 byte length allowed for a browser navigation URL.
+pub const MAX_ACP_URL_BYTES: usize = 4_096;
+
+fn is_unsafe_acp_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+}
+
+fn is_unsafe_prompt_char(c: char) -> bool {
+    c == '\0'
+        || matches!(
+            c,
+            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        )
+}
+
+fn validate_acp_path(field: &str, raw: &str) -> Result<String, String> {
+    if raw.trim().is_empty() {
+        return Err(format!("{field} must not be empty"));
+    }
+    if raw.len() > MAX_ACP_PATH_BYTES {
+        return Err(format!("{field} exceeds {MAX_ACP_PATH_BYTES} bytes"));
+    }
+    if raw.chars().any(is_unsafe_acp_char) {
+        return Err(format!(
+            "{field} contains forbidden control or BiDi characters"
+        ));
+    }
+    if Path::new(raw)
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(format!("{field} must not contain '..' traversal"));
+    }
+    Ok(raw.to_owned())
+}
+
+fn validate_acp_slug(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return Err("slug must be 1..=64 bytes".to_owned());
+    }
+    if !trimmed
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+    {
+        return Err(
+            "slug must contain only lowercase ASCII letters, digits, '-', or '_'".to_owned(),
+        );
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_acp_profile(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return Err("profile must be 1..=64 bytes".to_owned());
+    }
+    if !trimmed
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err("profile must contain only ASCII letters, digits, '-', or '_'".to_owned());
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_acp_thinking_level(raw: &str) -> Result<String, String> {
+    let norm = raw.trim().to_ascii_lowercase();
+    if matches!(
+        norm.as_str(),
+        "off" | "minimal" | "low" | "medium" | "high" | "xhigh"
+    ) {
+        Ok(norm)
+    } else {
+        Err(format!("Unsupported thinkingLevel '{raw}'"))
+    }
+}
+
+fn validate_acp_http_url(raw: &str) -> Result<(), String> {
+    if raw.trim().is_empty() {
+        return Err("url must not be empty".to_owned());
+    }
+    if raw.len() > MAX_ACP_URL_BYTES {
+        return Err(format!("url exceeds {MAX_ACP_URL_BYTES} bytes"));
+    }
+    if raw.chars().any(is_unsafe_acp_char) {
+        return Err("url contains forbidden control or BiDi characters".to_owned());
+    }
+    let lower = raw.to_ascii_lowercase();
+    let rest = if let Some(r) = lower.strip_prefix("https://") {
+        r
+    } else if let Some(r) = lower.strip_prefix("http://") {
+        r
+    } else {
+        return Err("url must use http:// or https:// scheme".to_owned());
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host.is_empty() {
+        return Err("url must include a non-empty host".to_owned());
+    }
+    Ok(())
+}
+
+/// Reads at most `max_bytes` into `buf` until `\n` or EOF.
+/// Returns `Ok(None)` on clean EOF, `Ok(Some(false))` for normal lines,
+/// and `Ok(Some(true))` after discarding the remainder of an oversized line.
+fn read_bounded_line<R: BufRead>(
+    br: &mut R,
+    buf: &mut Vec<u8>,
+    max_bytes: usize,
+) -> io::Result<Option<bool>> {
+    buf.clear();
+    let mut oversized = false;
+    let mut saw_any = false;
+    loop {
+        let available = br.fill_buf()?;
+        if available.is_empty() {
+            return if saw_any {
+                Ok(Some(oversized))
+            } else {
+                Ok(None)
+            };
+        }
+        saw_any = true;
+        if let Some(pos) = available.iter().position(|&b| b == b'\n') {
+            let chunk = &available[..=pos];
+            if !oversized {
+                if buf.len().saturating_add(chunk.len()) <= max_bytes.saturating_add(1) {
+                    buf.extend_from_slice(chunk);
+                } else {
+                    oversized = true;
+                    buf.clear();
+                }
+            }
+            let consumed = pos + 1;
+            br.consume(consumed);
+            return Ok(Some(oversized));
+        }
+        let chunk_len = available.len();
+        if !oversized {
+            if buf.len().saturating_add(chunk_len) <= max_bytes.saturating_add(1) {
+                buf.extend_from_slice(available);
+            } else {
+                oversized = true;
+                buf.clear();
+            }
+        }
+        br.consume(chunk_len);
+    }
+}
 
 /// JSON-RPC error code: parse error.
 pub const JSONRPC_PARSE_ERROR: i32 = -32700;
@@ -117,6 +283,13 @@ impl AcpServer {
             }
         };
         let id = req.id.clone();
+        if req.jsonrpc.as_deref().is_some_and(|v| v != "2.0") {
+            return vec![Self::err_response(
+                id,
+                JSONRPC_INVALID_REQUEST,
+                "jsonrpc version must be '2.0'",
+            )];
+        }
         match req.method.as_str() {
             "initialize" => vec![Self::ok_response(
                 id,
@@ -142,12 +315,20 @@ impl AcpServer {
                 }),
             )],
             "session/new" => {
-                let cwd = req
-                    .params
-                    .get("cwd")
-                    .and_then(Value::as_str)
-                    .unwrap_or(".")
-                    .to_owned();
+                if self.sessions.len() >= MAX_ACP_SESSIONS {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_REQUEST,
+                        format!("Maximum ACP session limit ({MAX_ACP_SESSIONS}) reached"),
+                    )];
+                }
+                let raw_cwd = req.params.get("cwd").and_then(Value::as_str).unwrap_or(".");
+                let cwd = match validate_acp_path("cwd", raw_cwd) {
+                    Ok(c) => c,
+                    Err(msg) => {
+                        return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                    }
+                };
                 let mut add_dirs: Vec<String> = self
                     .config
                     .add_dirs
@@ -155,17 +336,38 @@ impl AcpServer {
                     .map(|p| p.to_string_lossy().into_owned())
                     .collect();
                 if let Some(arr) = req.params.get("addDirs").and_then(Value::as_array) {
+                    if add_dirs.len().saturating_add(arr.len()) > MAX_ACP_ADD_DIRS {
+                        return vec![Self::err_response(
+                            id,
+                            JSONRPC_INVALID_PARAMS,
+                            format!("addDirs exceeds limit of {MAX_ACP_ADD_DIRS}"),
+                        )];
+                    }
                     for v in arr {
-                        if let Some(s) = v.as_str() {
-                            add_dirs.push(s.to_owned());
+                        let Some(s) = v.as_str() else {
+                            return vec![Self::err_response(
+                                id,
+                                JSONRPC_INVALID_PARAMS,
+                                "addDirs entries must be strings",
+                            )];
+                        };
+                        match validate_acp_path("addDirs", s) {
+                            Ok(clean) => add_dirs.push(clean),
+                            Err(msg) => {
+                                return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                            }
                         }
                     }
                 }
-                let sandbox = req
-                    .params
-                    .get("sandbox")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(self.config.sandbox);
+                let requested_sandbox = req.params.get("sandbox").and_then(Value::as_bool);
+                if self.config.sandbox && requested_sandbox == Some(false) {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        "Cannot disable server-enforced sandbox",
+                    )];
+                }
+                let sandbox = self.config.sandbox || requested_sandbox.unwrap_or(false);
                 let sid = self.alloc_session_id();
                 self.sessions.insert(
                     sid.clone(),
@@ -203,6 +405,20 @@ impl AcpServer {
                     .get("prompt")
                     .and_then(Value::as_str)
                     .unwrap_or("");
+                if prompt.len() > MAX_ACP_PROMPT_BYTES {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        format!("prompt exceeds {MAX_ACP_PROMPT_BYTES} bytes"),
+                    )];
+                }
+                if prompt.chars().any(is_unsafe_prompt_char) {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        "prompt contains forbidden NUL or BiDi characters",
+                    )];
+                }
                 let Some(sess) = self.sessions.get_mut(sid) else {
                     return vec![Self::err_response(
                         id,
@@ -360,9 +576,15 @@ impl AcpServer {
                     .get("thinkingLevel")
                     .and_then(Value::as_str)
                     .unwrap_or("high");
+                let thinking_level = match validate_acp_thinking_level(thinking) {
+                    Ok(t) => t,
+                    Err(msg) => {
+                        return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                    }
+                };
                 if model.trim().is_empty()
                     || model.len() > 96
-                    || model.chars().any(char::is_control)
+                    || model.chars().any(is_unsafe_acp_char)
                 {
                     return vec![Self::err_response(
                         id,
@@ -378,7 +600,7 @@ impl AcpServer {
                     )];
                 };
                 sess.model = model.trim().to_owned();
-                sess.thinking_level = thinking.trim().to_ascii_lowercase();
+                sess.thinking_level = thinking_level;
                 vec![Self::ok_response(
                     id,
                     json!({
@@ -420,6 +642,13 @@ impl AcpServer {
                             )];
                         }
                     };
+                if self.config.sandbox && update_req.sandbox_enabled == Some(false) {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        "Cannot disable server-enforced sandbox",
+                    )];
+                }
                 let val = if let Some(ref dir) = self.config.state_dir {
                     crate::client::rpc_call::<_, srx_proto::AntigravitySettingsDto>(
                         dir,
@@ -494,6 +723,19 @@ impl AcpServer {
                             )];
                         }
                     };
+                let slug = match validate_acp_slug(&apply_req.slug) {
+                    Ok(s) => s,
+                    Err(msg) => {
+                        return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                    }
+                };
+                if !matches!(apply_req.kind.as_str(), "rule" | "skill") {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        "kind must be 'rule' or 'skill'",
+                    )];
+                }
                 let val = if let Some(ref dir) = self.config.state_dir {
                     match crate::client::rpc_call::<_, srx_proto::LearnApplyResp>(
                         dir,
@@ -508,7 +750,7 @@ impl AcpServer {
                     }
                 } else {
                     json!({
-                        "target_rel_path": format!(".agents/rules/{}.md", apply_req.slug),
+                        "target_rel_path": format!(".agents/rules/{slug}.md"),
                         "bytes_written": 0,
                         "content_sha256_hex": apply_req.confirmed_sha256_hex,
                         "offline": true,
@@ -662,6 +904,9 @@ impl AcpServer {
                             )];
                         }
                     };
+                if let Err(msg) = validate_acp_profile(&open_req.profile) {
+                    return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                }
                 let val = if let Some(ref dir) = self.config.state_dir {
                     match crate::client::rpc_call::<_, Value>(
                         dir,
@@ -760,6 +1005,9 @@ impl AcpServer {
                             )];
                         }
                     };
+                if let Err(msg) = validate_acp_http_url(&nav_req.url) {
+                    return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                }
                 let val = if let Some(ref dir) = self.config.state_dir {
                     match crate::client::rpc_call::<_, Value>(
                         dir,
@@ -854,12 +1102,17 @@ impl AcpServer {
                 vec![Self::ok_response(id, json!({ "schedules": val }))]
             }
             "browser/snapshot" => {
-                let profile = req
+                let raw_profile = req
                     .params
                     .get("profile")
                     .and_then(Value::as_str)
-                    .unwrap_or("default")
-                    .to_owned();
+                    .unwrap_or("default");
+                let profile = match validate_acp_profile(raw_profile) {
+                    Ok(p) => p,
+                    Err(msg) => {
+                        return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                    }
+                };
                 let val = if let Some(ref dir) = self.config.state_dir {
                     crate::client::rpc_call::<_, srx_proto::BrowserSnapshotPayload>(
                         dir,
@@ -912,6 +1165,34 @@ impl AcpServer {
                     .and_then(Value::as_str)
                     .unwrap_or("Assist task")
                     .to_owned();
+                if type_name.trim().is_empty()
+                    || type_name.len() > 128
+                    || type_name.chars().any(is_unsafe_acp_char)
+                {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        "Invalid subagent type_name",
+                    )];
+                }
+                if role.trim().is_empty()
+                    || role.len() > 128
+                    || role.chars().any(is_unsafe_acp_char)
+                {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        "Invalid subagent role",
+                    )];
+                }
+                if prompt.len() > MAX_ACP_PROMPT_BYTES || prompt.chars().any(is_unsafe_prompt_char)
+                {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        "Invalid subagent prompt",
+                    )];
+                }
                 let val = if let Some(ref dir) = self.config.state_dir {
                     crate::client::rpc_call::<_, srx_proto::SubagentDto>(
                         dir,
@@ -1002,12 +1283,24 @@ impl AcpServer {
                     .and_then(Value::as_str)
                     .unwrap_or("rule")
                     .to_owned();
-                let slug = req
+                if !matches!(kind.as_str(), "rule" | "skill") {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        "kind must be 'rule' or 'skill'",
+                    )];
+                }
+                let raw_slug = req
                     .params
                     .get("slug")
                     .and_then(Value::as_str)
-                    .unwrap_or("draft")
-                    .to_owned();
+                    .unwrap_or("draft");
+                let slug = match validate_acp_slug(raw_slug) {
+                    Ok(s) => s,
+                    Err(msg) => {
+                        return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                    }
+                };
                 let title = req
                     .params
                     .get("title")
@@ -1055,6 +1348,13 @@ impl AcpServer {
                 vec![Self::ok_response(id, val)]
             }
             "session/fork" => {
+                if self.sessions.len() >= MAX_ACP_SESSIONS {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_REQUEST,
+                        format!("Maximum ACP session limit ({MAX_ACP_SESSIONS}) reached"),
+                    )];
+                }
                 let Some(sid) = req.params.get("sessionId").and_then(Value::as_str) else {
                     return vec![Self::err_response(
                         id,
@@ -1119,15 +1419,31 @@ impl AcpServer {
         reader: R,
         mut writer: W,
     ) -> io::Result<()> {
-        let mut line = String::new();
+        let mut buf = Vec::new();
         let mut br = reader;
-        loop {
-            line.clear();
-            let read = br.read_line(&mut line)?;
-            if read == 0 {
-                break;
+        while let Some(oversized) = read_bounded_line(&mut br, &mut buf, MAX_ACP_LINE_BYTES)? {
+            if oversized {
+                let err = Self::err_response(
+                    None,
+                    JSONRPC_INVALID_REQUEST,
+                    format!("ACP frame exceeds {MAX_ACP_LINE_BYTES} bytes"),
+                );
+                let encoded = serde_json::to_string(&err)
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+                writeln!(writer, "{encoded}")?;
+                writer.flush()?;
+                continue;
             }
-            let trimmed = line.trim();
+            let Ok(text) = std::str::from_utf8(&buf) else {
+                let err =
+                    Self::err_response(None, JSONRPC_PARSE_ERROR, "ACP frame must be valid UTF-8");
+                let encoded = serde_json::to_string(&err)
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+                writeln!(writer, "{encoded}")?;
+                writer.flush()?;
+                continue;
+            };
+            let trimmed = text.trim();
             if trimmed.is_empty() {
                 continue;
             }
@@ -1303,6 +1619,144 @@ mod tests {
             lines
                 .iter()
                 .any(|v| v["error"]["code"] == JSONRPC_PARSE_ERROR)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn acp_hardening_bounds_sandbox_and_input_validation() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mut server = AcpServer::new(AcpServerConfig {
+            state_dir: None,
+            sandbox: true,
+            add_dirs: Vec::new(),
+        });
+
+        // Oversized line returns INVALID_REQUEST and subsequent valid line still succeeds.
+        let mut stream_in = "x".repeat(MAX_ACP_LINE_BYTES + 128);
+        stream_in.push('\n');
+        stream_in.push_str(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#);
+        stream_in.push('\n');
+        let mut out = Vec::new();
+        server.serve_streams(Cursor::new(stream_in.as_bytes()), &mut out)?;
+        let out_lines: Vec<Value> = String::from_utf8(out)?
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(out_lines.len(), 2);
+        assert_eq!(out_lines[0]["error"]["code"], JSONRPC_INVALID_REQUEST);
+        assert_eq!(out_lines[1]["id"], 1);
+
+        // Invalid jsonrpc version rejected.
+        let bad_ver = server.handle_line(r#"{"jsonrpc":"1.0","id":2,"method":"initialize"}"#);
+        assert_eq!(bad_ver[0]["error"]["code"], JSONRPC_INVALID_REQUEST);
+
+        // Sandbox downgrade rejected in session/new and settings/update.
+        let sd1 = server.handle_line(
+            r#"{"jsonrpc":"2.0","id":3,"method":"session/new","params":{"cwd":"/repo","sandbox":false}}"#,
+        );
+        assert_eq!(sd1[0]["error"]["code"], JSONRPC_INVALID_PARAMS);
+        let sd2 = server.handle_line(
+            r#"{"jsonrpc":"2.0","id":4,"method":"settings/update","params":{"sandbox_enabled":false}}"#,
+        );
+        assert_eq!(sd2[0]["error"]["code"], JSONRPC_INVALID_PARAMS);
+
+        // cwd / addDirs traversal and BiDi rejected; MAX_ACP_ADD_DIRS enforced.
+        let bad_cwd = server.handle_line(
+            r#"{"jsonrpc":"2.0","id":5,"method":"session/new","params":{"cwd":"/repo/../etc"}}"#,
+        );
+        assert_eq!(bad_cwd[0]["error"]["code"], JSONRPC_INVALID_PARAMS);
+        let bidi_cwd = server.handle_line(
+            "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"session/new\",\"params\":{\"cwd\":\"/repo/a\u{202E}b\"}}",
+        );
+        assert_eq!(bidi_cwd[0]["error"]["code"], JSONRPC_INVALID_PARAMS);
+        let many_dirs: Vec<String> = (0..=MAX_ACP_ADD_DIRS).map(|i| format!("/d/{i}")).collect();
+        let many_req = json!({
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "session/new",
+            "params": { "cwd": "/repo", "addDirs": many_dirs }
+        });
+        assert_eq!(
+            server.handle_line(&many_req.to_string())[0]["error"]["code"],
+            JSONRPC_INVALID_PARAMS
+        );
+
+        // Valid session created for set_model check.
+        let ok_new = server.handle_line(
+            r#"{"jsonrpc":"2.0","id":8,"method":"session/new","params":{"cwd":"/repo"}}"#,
+        );
+        let sid = ok_new[0]["result"]["sessionId"]
+            .as_str()
+            .ok_or("missing sessionId")?
+            .to_owned();
+        let bad_think = json!({
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "session/set_model",
+            "params": { "sessionId": sid, "model": "local", "thinkingLevel": "turbo" }
+        });
+        assert_eq!(
+            server.handle_line(&bad_think.to_string())[0]["error"]["code"],
+            JSONRPC_INVALID_PARAMS
+        );
+        let bad_model = json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "session/set_model",
+            "params": { "sessionId": sid, "model": "bad\u{202E}m", "thinkingLevel": "high" }
+        });
+        assert_eq!(
+            server.handle_line(&bad_model.to_string())[0]["error"]["code"],
+            JSONRPC_INVALID_PARAMS
+        );
+
+        // Slug traversal, bad browser URL scheme, and bad profile rejected.
+        let bad_draft = server.handle_line(
+            r#"{"jsonrpc":"2.0","id":11,"method":"learn/draft","params":{"kind":"rule","slug":"../evil"}}"#,
+        );
+        assert_eq!(bad_draft[0]["error"]["code"], JSONRPC_INVALID_PARAMS);
+        let bad_apply = server.handle_line(
+            r#"{"jsonrpc":"2.0","id":12,"method":"learn/apply","params":{"kind":"rule","slug":"../evil","markdown":"x","confirmed_sha256_hex":"0000000000000000000000000000000000000000000000000000000000000000"}}"#,
+        );
+        assert_eq!(bad_apply[0]["error"]["code"], JSONRPC_INVALID_PARAMS);
+        for bad_url in ["javascript:alert(1)", "file:///etc/passwd", "https://"] {
+            let nav = json!({
+                "jsonrpc": "2.0",
+                "id": 13,
+                "method": "browser/navigate",
+                "params": { "profile": "default", "url": bad_url }
+            });
+            assert_eq!(
+                server.handle_line(&nav.to_string())[0]["error"]["code"],
+                JSONRPC_INVALID_PARAMS
+            );
+        }
+        let bad_prof = server.handle_line(
+            r#"{"jsonrpc":"2.0","id":14,"method":"browser/snapshot","params":{"profile":"../p"}}"#,
+        );
+        assert_eq!(bad_prof[0]["error"]["code"], JSONRPC_INVALID_PARAMS);
+
+        // Session cap enforced on session/new and session/fork.
+        for _ in 1..MAX_ACP_SESSIONS {
+            let r = server.handle_line(
+                r#"{"jsonrpc":"2.0","id":15,"method":"session/new","params":{"cwd":"/repo"}}"#,
+            );
+            assert!(r[0]["result"].is_object());
+        }
+        let over_new = server.handle_line(
+            r#"{"jsonrpc":"2.0","id":16,"method":"session/new","params":{"cwd":"/repo"}}"#,
+        );
+        assert_eq!(over_new[0]["error"]["code"], JSONRPC_INVALID_REQUEST);
+        let over_fork = json!({
+            "jsonrpc": "2.0",
+            "id": 17,
+            "method": "session/fork",
+            "params": { "sessionId": sid }
+        });
+        assert_eq!(
+            server.handle_line(&over_fork.to_string())[0]["error"]["code"],
+            JSONRPC_INVALID_REQUEST
         );
         Ok(())
     }
