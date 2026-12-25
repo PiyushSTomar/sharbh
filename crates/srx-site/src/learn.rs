@@ -857,8 +857,8 @@ pub fn render_drill(
 <div class=\"arcade-canvas-wrap\" tabindex=\"0\">\n\
 <canvas id=\"arcade-canvas\" class=\"arcade-canvas\" width=\"960\" height=\"540\"></canvas>\n\
 <div id=\"arcade-veil\" class=\"arcade-veil\" aria-live=\"polite\">{veil_msg}</div>\n\
-<div class=\"arcade-result arcade-result--win\" role=\"status\">VAULT SEALED &mdash; Click to Replay or Copy Rank Summary</div>\n\
-<div class=\"arcade-result arcade-result--over\" role=\"status\">VAULT BREACHED &mdash; Click to Retry Daily Seed</div>\n\
+<div class=\"arcade-result arcade-result--win\" role=\"status\">VAULT SEALED &mdash; Press R or Click to Replay or Copy Rank Summary</div>\n\
+<div class=\"arcade-result arcade-result--over\" role=\"status\">VAULT BREACHED &mdash; Press R or Click to Retry Daily Seed</div>\n\
 </div>\n\
 <div id=\"arcade-hud\" class=\"arcade-hud\" data-wave=\"1\" data-hp=\"100\" data-score=\"0\" aria-live=\"polite\">\n\
 <div class=\"arcade-hud-metrics\">\

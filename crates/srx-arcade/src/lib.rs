@@ -140,37 +140,25 @@ impl ArcadeEngine {
         self.cmd_buf.extend_from_slice(hud_json.as_bytes());
         let hud_bytes = hud_json.len();
 
-        if self.cmd_buf.len() > CMD_BUF_CAP {
+        let lens = [
+            cmd_bytes,
+            audio_count,
+            hud_offset,
+            hud_bytes,
+            self.cmd_buf.len(),
+        ];
+        if self.cmd_buf.len() > CMD_BUF_CAP || lens.iter().any(|&n| u32::try_from(n).is_err()) {
             self.dirty_gpu = was_dirty;
             self.cmd_buf.clear();
             return Err(RC_OVERFLOW);
         }
-
-        let cmd_bytes_u32 = u32::try_from(cmd_bytes).map_err(|_| {
-            self.dirty_gpu = was_dirty;
-            self.cmd_buf.clear();
-            RC_OVERFLOW
-        })?;
-        let audio_count_u32 = u32::try_from(audio_count).map_err(|_| {
-            self.dirty_gpu = was_dirty;
-            self.cmd_buf.clear();
-            RC_OVERFLOW
-        })?;
-        let hud_offset_u32 = u32::try_from(hud_offset).map_err(|_| {
-            self.dirty_gpu = was_dirty;
-            self.cmd_buf.clear();
-            RC_OVERFLOW
-        })?;
-        let hud_bytes_u32 = u32::try_from(hud_bytes).map_err(|_| {
-            self.dirty_gpu = was_dirty;
-            self.cmd_buf.clear();
-            RC_OVERFLOW
-        })?;
-        let total_len_u32 = u32::try_from(self.cmd_buf.len()).map_err(|_| {
-            self.dirty_gpu = was_dirty;
-            self.cmd_buf.clear();
-            RC_OVERFLOW
-        })?;
+        let [
+            cmd_bytes_u32,
+            audio_count_u32,
+            hud_offset_u32,
+            hud_bytes_u32,
+            total_len_u32,
+        ] = lens.map(|n| n as u32);
         self.dirty_gpu = false;
 
         let header = ArcadeHeader {
@@ -233,6 +221,7 @@ mod tests {
         assert!(FS_SRC.contains("vPos.y - 1.6"));
         assert!(FS_SRC.contains("reflect(-V,N)"));
         assert!(FS_SRC.contains("vPos.z*.08"));
+        assert!(FS_SRC.contains("gl_FragCoord.xy"));
         let js = render_boot_js();
         assert!(js.contains("arcade_init"));
         assert!(js.contains("webgl2"));
@@ -257,6 +246,7 @@ mod tests {
             "IntersectionObserver",
             "R.contains",
             "dataset.seed",
+            "\"r\"",
         ] {
             assert!(js.contains(needle), "missing {needle} in boot.js");
         }
@@ -654,6 +644,7 @@ mod tests {
         ov.apply_action(Action::Forbid, &mut Vec::new());
         assert_eq!(ov.wave, 2);
         assert!(ov.focus >= 65);
+        assert_eq!(ov.hp, 95);
         assert!(ov.wave_flash > 0.5);
         ov.victory = false;
         ov.perfect_hits = 2;
@@ -698,6 +689,50 @@ mod tests {
         let before = ov.score;
         ov.apply_action(Action::Forbid, &mut Vec::new());
         assert_eq!(ov.score - before, 450);
+        ov.focus = 0;
+        ov.streak = 0;
+        ov.focus_timer = 0.0;
+        ov.veil_active = false;
+        ov.perfect_timer = 0.0;
+        ov.payloads.clear();
+        ov.payloads.push(Payload {
+            kind: PayloadKind::ForbidSecret,
+            lane: 1,
+            z: 0.0,
+            speed: 3.4,
+            mutated: false,
+            active: true,
+            boss_hp: 0,
+        });
+        let pre_clutch = ov.score;
+        ov.apply_action(Action::Forbid, &mut Vec::new());
+        assert_eq!((ov.score - pre_clutch, ov.focus), (300, 40));
+        assert_eq!(ov.perfect_timer, 0.0);
+        ov.payloads.clear();
+        ov.payloads.push(Payload {
+            kind: PayloadKind::ForbidSecret,
+            lane: 1,
+            z: -30.0,
+            speed: 3.4,
+            mutated: false,
+            active: true,
+            boss_hp: 0,
+        });
+        ov.reduced_motion = false;
+        ov.focus_timer = 1.0;
+        out.clear();
+        let portal_draws = ov.emit_draw_commands(&mut out, 16.0 / 9.0);
+        ov.payloads[0].z = -20.0;
+        out.clear();
+        assert!(portal_draws > ov.emit_draw_commands(&mut out, 16.0 / 9.0));
+        ov.reduced_motion = true;
+        out.clear();
+        let rm_draws = ov.emit_draw_commands(&mut out, 16.0 / 9.0);
+        ov.reduced_motion = false;
+        out.clear();
+        assert!(ov.emit_draw_commands(&mut out, 16.0 / 9.0) > rm_draws);
+        ov.focus_timer = 0.0;
+        ov.payloads.clear();
         ov.payloads.push(Payload {
             kind: PayloadKind::ForbidSsrf,
             lane: 1,
