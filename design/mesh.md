@@ -734,3 +734,40 @@ Build Phase 1 whole-job and whole-request offload solely on `ssh` and direct TLS
   * `cargo xtask research check`
   * `cargo xtask track check`
   * `cargo xtask validate`
+
+---
+
+### Physical Multi-Host LAN and Thunderbolt Soak Runbook
+
+Use this procedure to validate Phase 1.5 and Phase 2 across physical `PersonalFleet` machines.
+
+#### Prerequisites
+
+* Use two or more `--dedicated` `PersonalFleet` hosts on a wired LAN or Thunderbolt link.
+* Confirm measured link RTT is `<= 2 ms` and bandwidth is `>= 5 Gbps`.
+* Stage identical GGUF model files (same SHA-256 digest) on all hosts.
+* Print each host's persistent `mesh_node.key` identity with `srx-mesh --print-endpoint-id --store-dir <dir>`.
+
+#### Procedure
+
+1. Plan pipeline shards on the coordinator:
+   `srx-llm pipe-plan --gguf <model.gguf> --node coord:<mib>:metal --node d1:<mib>:metal --node d2:<mib>:cpu --ctx 4096 --kv-quant q8_0 --json`
+2. Plan speculative decoding with fallback verifiers on the coordinator:
+   `srx-llm spec-plan --draft-gguf <draft.gguf> --target-gguf <target.gguf> --verifier d1:metal --verifier d2:cpu --rtt-ms <ms> --json`
+3. Start each donor stage worker (`serve-stage`) or verifier worker (`serve-verify`) using the emitted `serve_stage_argv` or `serve_verify_argv`.
+4. Start each donor `srx-mesh` worker with `--egress lan-vpn-mesh`, `--allow-peer <coord-endpoint-id>`, and `--enable-tensor --tensor-sock <sock>` or `--spec-sock <sock>`.
+5. Save each donor startup line's `endpoint_addr` JSON object to `<state_dir>/<donor>/endpoint_addr.json` on the coordinator.
+6. Start the coordinator `srx-mesh` worker using `--allow-peer` and repeatable `--tensor-proxy` or `--spec-proxy` flags from the plan.
+7. Run the Ring pipeline verification check:
+   `srx-llm pipe-run --gguf <model.gguf> --stage-spec <start:end:proxy>... --prompt "<text>" --steps 8 --ring --verify-full --json`
+8. Run the speculative decoding check and confirm greedy parity:
+   `srx-llm spec-run --draft-gguf <draft.gguf> --spec-sock <p1> --spec-sock <p2> --prompt "<text>" --steps 8 --draft-len 3 --greedy --verify-gguf <target.gguf> --json`
+9. Stop Donor 1's `serve-verify` process while Donor 1 `srx-mesh` stays active, then repeat Step 8 to verify automatic failover.
+10. Stop all `srx-mesh`, `serve-stage`, and `serve-verify` workers, and remove temporary sockets under `<sock_dir>`.
+
+#### Pass Criteria
+
+* `pipe-run` and `spec-run` report `verified_full_match: true` on every prompt.
+* The failover run reports `failover_count: 1` and identical `emitted_tokens` as the baseline run.
+* `srx-mesh` keeps active CPU under `5%` of logical cores and idle RSS under `40 MiB`.
+* Disabled hosts run zero `srx-mesh` processes (`0 MiB` idle RSS).
