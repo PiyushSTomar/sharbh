@@ -64,7 +64,18 @@ const MAX_PROXY_IO_BYTES: u64 = 64 * 1024;
 const MAX_WEBSEED_URL_BYTES: usize = 2_048;
 const MAX_WEBSEED_MIRRORS: usize = 8;
 const WEBSEED_PROXY_TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_EXTRA_TRUSTED_BLOB_KEYS: usize = 64;
 const BLOB_SIGNING_KEY_FILENAME: &str = "blob_signing.key";
+
+fn has_control_or_bidi_blob(s: &str) -> bool {
+    s.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+            )
+    })
+}
 
 fn count_stripped_hints(
     trackers: &[String],
@@ -2189,7 +2200,11 @@ impl BlobRuntime {
         if seed.iter().all(|&b| b == 0) {
             return Err("blob signing key must not be all zeros".to_owned());
         }
-        Ok(Some(SigningKey::from_bytes(&seed)))
+        let sk = SigningKey::from_bytes(&seed);
+        if sk.verifying_key().is_weak() {
+            return Err("blob signing key is a weak Ed25519 key".to_owned());
+        }
+        Ok(Some(sk))
     }
 
     /// Loads or creates the host `0o600` Ed25519 blob pointer signing key.
@@ -2203,10 +2218,18 @@ impl BlobRuntime {
         if seed.iter().all(|&b| b == 0) {
             return Err("CSPRNG produced zero signing key".to_owned());
         }
+        let sk = SigningKey::from_bytes(&seed);
+        if sk.verifying_key().is_weak() {
+            return Err("CSPRNG produced weak Ed25519 signing key".to_owned());
+        }
         let key_path = self.blobs_dir().join(BLOB_SIGNING_KEY_FILENAME);
-        write_private_new_file(&key_path, seed.as_ref(), "blob signing key")
-            .map_err(|e| format!("{e:?}"))?;
-        Ok(SigningKey::from_bytes(&seed))
+        if let Err(err) = write_private_new_file(&key_path, seed.as_ref(), "blob signing key") {
+            if let Ok(Some(existing)) = self.read_existing_signing_key() {
+                return Ok(existing);
+            }
+            return Err(format!("{err:?}"));
+        }
+        Ok(sk)
     }
 
     /// Returns the host blob signing [`VerifyingKey`] without creating a key on disk.
@@ -2221,6 +2244,15 @@ impl BlobRuntime {
         manifest: &BlobPointerManifest,
         extra_trusted_keys: &[VerifyingKey],
     ) -> Result<(), BlobError> {
+        if extra_trusted_keys.len() > MAX_EXTRA_TRUSTED_BLOB_KEYS {
+            return Err(BlobError::PointerEquivocation);
+        }
+        if extra_trusted_keys
+            .iter()
+            .any(|vk| vk.to_bytes() == [0u8; 32] || vk.is_weak())
+        {
+            return Err(BlobError::PointerEquivocation);
+        }
         let mut allowed = extra_trusted_keys.to_vec();
         if let Some(local_vk) = self.signing_verifying_key().map_err(BlobError::Io)? {
             allowed.push(local_vk);
@@ -2256,8 +2288,29 @@ impl BlobRuntime {
     ) -> Result<BlobExplainResponse, String> {
         let lower = req.target.to_ascii_lowercase();
         let sanitized_target = sanitize_url_for_audit(&req.target);
+        if !matches!(principal_type, "User" | "Agent" | "Worker") {
+            return Ok(BlobExplainResponse {
+                target: sanitized_target,
+                egress_tier,
+                allowed: false,
+                reason: "invalid_principal_type".to_owned(),
+                stripped_hints: 0,
+            });
+        }
+        if req.target.is_empty()
+            || req.target.len() > MAX_WEBSEED_URL_BYTES
+            || has_control_or_bidi_blob(&req.target)
+        {
+            return Ok(BlobExplainResponse {
+                target: sanitized_target,
+                egress_tier,
+                allowed: false,
+                reason: "invalid_target".to_owned(),
+                stripped_hints: 0,
+            });
+        }
         let (is_public, stripped_hints, pinned_allowlist_match, source_trust_rank) =
-            if req.target.ends_with(".toml") && fs::symlink_metadata(&req.target).is_ok() {
+            if lower.ends_with(".toml") && fs::symlink_metadata(&req.target).is_ok() {
                 let path = Path::new(&req.target);
                 let Ok((file, fmeta)) = open_read_nofollow_nonblock(path, "pointer manifest")
                 else {
@@ -2329,8 +2382,7 @@ impl BlobRuntime {
                     TrustRank::RepoUnverified
                 };
                 (!manifest.private, stripped, verified, rank)
-            } else if req.target.ends_with(".torrent") && fs::symlink_metadata(&req.target).is_ok()
-            {
+            } else if lower.ends_with(".torrent") && fs::symlink_metadata(&req.target).is_ok() {
                 match parse_local_torrent_for_fetch(Path::new(&req.target)) {
                     Ok((parsed, _, hints)) => {
                         let stripped = count_stripped_hints(

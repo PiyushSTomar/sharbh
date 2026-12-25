@@ -2688,5 +2688,88 @@ fn import_with_sign_sshsig_signs_and_enforces_inv12b_and_hint_stripping() {
     assert_eq!(exp_torrent.reason, "inv-12c-blob-public-gate");
     assert_eq!(exp_torrent.stripped_hints, 2);
 
+    // Invalid principal_type and control/BiDi targets fail closed.
+    for bad_principal in ["Admin", "agent", ""] {
+        let exp_bad = rt_bob
+            .explain_target_with_context(
+                &BlobExplainRequest {
+                    target: signed_path.to_string_lossy().into_owned(),
+                },
+                bad_principal,
+                false,
+                &[alice_vk],
+                EgressTier::LanVpnMesh,
+                &policy,
+                6_000,
+            )
+            .unwrap_or_else(|e| panic!("explain bad principal: {e}"));
+        assert!(!exp_bad.allowed);
+        assert_eq!(exp_bad.reason, "invalid_principal_type");
+    }
+    let exp_bidi = rt_bob
+        .explain_target_with_context(
+            &BlobExplainRequest {
+                target: "https://example.com/\u{202e}evil.torrent".to_owned(),
+            },
+            "User",
+            false,
+            &[],
+            EgressTier::LanVpnMesh,
+            &policy,
+            6_100,
+        )
+        .unwrap_or_else(|e| panic!("explain bidi target: {e}"));
+    assert!(!exp_bidi.allowed);
+    assert_eq!(exp_bidi.reason, "invalid_target");
+
+    // Weak/zero extra trusted key fails closed in verify_pointer_sshsig.
+    let mut weak_bytes = [0u8; 32];
+    weak_bytes[0] = 1; // Ed25519 identity point (order 1).
+    let weak_vk =
+        ed25519_dalek::VerifyingKey::from_bytes(&weak_bytes).unwrap_or_else(|e| panic!("{e}"));
+    let signed_manifest = srx_collab::parse_blob_pointer_toml(
+        &fs::read_to_string(&signed_path).unwrap_or_else(|e| panic!("read signed: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("parse signed: {e}"));
+    assert!(matches!(
+        rt_bob.verify_pointer_sshsig(&signed_manifest, &[weak_vk]),
+        Err(BlobError::PointerEquivocation)
+    ));
+
+    // Uppercase .TOML and .TORRENT extensions are gated identically to lowercase.
+    // Use distinct stems so case-insensitive filesystems (APFS) do not truncate on self-copy.
+    let upper_toml = dir.join("SIGNED_COPY.TOML");
+    fs::copy(&signed_path, &upper_toml).unwrap_or_else(|e| panic!("copy upper toml: {e}"));
+    let exp_upper_toml = rt_bob
+        .explain_target_with_context(
+            &BlobExplainRequest {
+                target: upper_toml.to_string_lossy().into_owned(),
+            },
+            "Agent",
+            false,
+            &[alice_vk],
+            EgressTier::LanVpnMesh,
+            &policy,
+            6_200,
+        )
+        .unwrap_or_else(|e| panic!("explain upper toml: {e}"));
+    assert_eq!(exp_upper_toml.reason, "require_approval");
+    assert_eq!(exp_upper_toml.stripped_hints, 2);
+
+    let upper_torrent = dir.join("PUBLIC_COPY.TORRENT");
+    fs::copy(&torrent_path, &upper_torrent).unwrap_or_else(|e| panic!("copy upper torrent: {e}"));
+    let exp_upper_torrent = rt_bob
+        .explain_target(
+            &BlobExplainRequest {
+                target: upper_torrent.to_string_lossy().into_owned(),
+            },
+            EgressTier::LanVpnMesh,
+            &policy,
+            6_300,
+        )
+        .unwrap_or_else(|e| panic!("explain upper torrent: {e}"));
+    assert_eq!(exp_upper_torrent.reason, "inv-12c-blob-public-gate");
+    assert_eq!(exp_upper_torrent.stripped_hints, 2);
+
     let _ = fs::remove_dir_all(&dir);
 }
