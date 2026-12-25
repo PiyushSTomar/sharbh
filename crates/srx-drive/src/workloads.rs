@@ -1263,6 +1263,16 @@ fn exercise_srx_web_wasm_abi() -> bool {
     ok && srx_web::srx_web_editor_reset() == srx_web::RC_OK
 }
 
+fn unique_drive_temp_path(prefix: &str, ext: &str) -> std::path::PathBuf {
+    static TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let pid = std::process::id();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    std::env::temp_dir().join(format!("{prefix}-{pid}-{seq}-{nanos}{ext}"))
+}
+
 impl DriveRunner {
     /// Runs `W1`: measures cold boot + first frame, warm second frame, and dormant `0 Hz` tick.
     pub fn run_w1(&self) -> Result<W1Report, DriveError> {
@@ -5805,7 +5815,7 @@ impl DriveRunner {
         }
 
         const SIZE_120_MIB: u64 = 120 * 1024 * 1024;
-        let path = std::env::temp_dir().join(format!("srx-drive-vs70-{}.log", std::process::id()));
+        let path = unique_drive_temp_path("srx-drive-vs70", ".log");
         let _ = std::fs::remove_file(&path);
         {
             let mut f = std::fs::OpenOptions::new()
@@ -5907,7 +5917,7 @@ impl DriveRunner {
 
     /// Runs `VER-SURF-72`: hot-exit recovers dirty text and omits secret-bearing file-backed buffers.
     pub fn run_ver_surf_72(&self) -> Result<VerSurf72Report, DriveError> {
-        let base = std::env::temp_dir().join(format!("srx-drive-vs72-{}", std::process::id()));
+        let base = unique_drive_temp_path("srx-drive-vs72", "");
         let hot_dir = base.join("hotexit");
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base)

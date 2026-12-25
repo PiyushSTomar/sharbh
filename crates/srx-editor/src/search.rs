@@ -1357,11 +1357,19 @@ impl QuickOpenPathArena {
         if k == 0 {
             return Vec::new();
         }
+        let query_ascii = query.is_ascii();
+        let query_bytes = query.as_bytes();
         let mut hits = Vec::new();
         for &(start, len) in &self.spans {
             let s = start as usize;
             let e = s + len as usize;
             let candidate = &self.blob[s..e];
+            if query_ascii
+                && candidate.is_ascii()
+                && !ascii_subsequence_ci(query_bytes, candidate.as_bytes())
+            {
+                continue;
+            }
             if let Some(m) = score_fuzzy(query, candidate) {
                 hits.push(QuickOpenHit {
                     path: candidate.to_owned(),
@@ -1374,4 +1382,17 @@ impl QuickOpenPathArena {
         hits.truncate(k);
         hits
     }
+}
+
+fn ascii_subsequence_ci(query: &[u8], candidate: &[u8]) -> bool {
+    let mut qi = 0usize;
+    for &cb in candidate {
+        if qi >= query.len() {
+            return true;
+        }
+        if cb.eq_ignore_ascii_case(&query[qi]) {
+            qi += 1;
+        }
+    }
+    qi >= query.len()
 }
