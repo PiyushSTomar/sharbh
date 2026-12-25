@@ -260,6 +260,20 @@ flowchart LR
 * **Foreign imports (`v0.2.0`):** Two-phase no-execution fetch plus offline field extraction; strip Bidi/ANSI (`INV-SURF-24`) and run `K-INV-12` `SecretMatcher`; clamp to `TrustRank::UntrustedExternal`; block `npx`/`uvx`/`bunx`/`sh -c`/`${ENV}` until pinned to local binaries and `srx-proxy` keyring `SecretSlot`s; mark all foreign shell hooks `Quarantined` (require `SandboxTier 1` microVM or audited override in strict `AirgapLocal` on macOS/Windows).
 * **Archive and Git hardening:** Cap extracted archive size (`100 MiB`), entry count (`1,024`), path depth (`16`), and compression ratio (`100:1`).
 
+### 9. Plugin Authoring Quickstart
+
+1. Create a starter plugin bundle with `srx plugin init acme/hello --template starter --dir ./hello`.
+2. Check the manifest, SPDX license, secret scan, and Merkle digest with `srx plugin validate ./hello`.
+3. Watch local edits in `DEV-UNSIGNED` mode with `srx plugin dev ./hello --watch`.
+4. Add `--via-daemon` to stage each valid edit into `srxd` as `Dormant`.
+5. Show the five capability buckets and `UiSlotTree` summary with `srx plugin preview ./hello`.
+6. Install the bundle into the daemon with `srx plugin install ./hello --via-daemon`.
+7. Approve the pinned digest with `srx plugin approve acme/hello --digest blake3:<hex> --repo <path> --via-daemon`.
+8. Audit a foreign pack offline with `srx plugin import --from claude ./vendor-pack --dry-run`.
+9. Start Sharbh with zero active third-party plugins with `srx --safe-mode`.
+
+Note: `dev --watch --via-daemon` sets `TrustRank::UntrustedExternal` and `activate: false`, so edits never auto-activate.
+
 ---
 
 ## Strategic Frameworks
