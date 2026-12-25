@@ -782,6 +782,11 @@ impl MeshSupervisor {
             self.stop_worker();
             return Err("compute mesh blocked under AirgapLocal (Cedar inv-15a)".to_owned());
         }
+        if enable_tensor && egress == EgressTier::InternetRelay {
+            return Err(
+                "enable_tensor is forbidden under InternetRelay (wired LanVpnMesh only)".to_owned(),
+            );
+        }
         if tensor_sock.is_some() && !enable_tensor {
             return Err("tensor_sock requires enable_tensor=true".to_owned());
         }

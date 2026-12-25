@@ -2322,4 +2322,78 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         Ok(())
     }
+
+    #[tokio::test]
+    async fn tensor_alpn_and_cli_forbid_internet_relay_and_cap_spec_proxies()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use srx_collab::CollabError;
+        use srx_collab::compute::{
+            PipelineTensorFrameHandler, TensorProtocolHandler, current_unix_ms,
+        };
+        let root = std::env::temp_dir().join(format!(
+            "srx-tensor-wan-guard-{}-{}",
+            std::process::id(),
+            current_unix_ms()
+        ));
+        let store_dir = root.join("store");
+        let data_dir = root.join("data");
+        let staging_dir = root.join("staging");
+        fs::create_dir_all(&store_dir)?;
+        fs::create_dir_all(&data_dir)?;
+        fs::create_dir_all(&staging_dir)?;
+
+        let leases = Arc::new(MeshLeaseTracker::new());
+        let mesh_handler =
+            MeshProtocolHandler::new(leases, None, Arc::new(DefaultMeshFrameHandler));
+        let tensor_handler =
+            TensorProtocolHandler::new(BTreeSet::new(), Arc::new(PipelineTensorFrameHandler));
+        let res = IrohBlobNode::start_with_mesh_and_tensor(
+            &store_dir,
+            mesh_handler,
+            tensor_handler,
+            iroh::RelayMode::Default,
+        )
+        .await;
+        assert!(matches!(res, Err(CollabError::Transport(_))));
+
+        let wan_status = Command::new(env!("CARGO_BIN_EXE_srx-mesh"))
+            .args([
+                "--store-dir",
+                &store_dir.to_string_lossy(),
+                "--data-dir",
+                &data_dir.to_string_lossy(),
+                "--staging-dir",
+                &staging_dir.to_string_lossy(),
+                "--egress",
+                "internet-relay",
+                "--enable-tensor",
+            ])
+            .status()?;
+        assert_eq!(wan_status.code(), Some(2));
+
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_srx-mesh"));
+        cmd.args([
+            "--store-dir",
+            &store_dir.to_string_lossy(),
+            "--data-dir",
+            &data_dir.to_string_lossy(),
+            "--staging-dir",
+            &staging_dir.to_string_lossy(),
+            "--egress",
+            "lan-vpn-mesh",
+        ]);
+        for i in 0..17 {
+            let sock = root.join(format!("s{i}.sock"));
+            let addr = root.join(format!("a{i}.json"));
+            cmd.args([
+                "--spec-proxy",
+                &format!("{}={}", sock.display(), addr.display()),
+            ]);
+        }
+        let cap_status = cmd.status()?;
+        assert_eq!(cap_status.code(), Some(2));
+
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
 }

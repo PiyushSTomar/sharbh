@@ -3283,6 +3283,12 @@ impl DaemonRuntime {
                         "tensor_sock requires enable_tensor=true".to_owned(),
                     ));
                 }
+                if req.enable_tensor && self.axes.egress == EgressTier::InternetRelay {
+                    return Err(DaemonError::BadRequest(
+                        "enable_tensor is forbidden under InternetRelay (wired LanVpnMesh only)"
+                            .to_owned(),
+                    ));
+                }
                 if let Some(ref raw) = req.tensor_sock {
                     crate::mesh::validate_tensor_sock_path(Path::new(raw))
                         .map_err(DaemonError::BadRequest)?;

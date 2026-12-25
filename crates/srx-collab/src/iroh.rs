@@ -568,6 +568,11 @@ impl IrohBlobNode {
     {
         validate_clean_path(store_dir, "store_dir")?;
         ensure_non_symlink_dir(store_dir, "iroh store_dir")?;
+        if !matches!(relay_mode, RelayMode::Disabled) {
+            return Err(CollabError::Transport(
+                "sharbh/tensor/1 requires RelayMode::Disabled (wired lan-vpn-mesh only)".to_owned(),
+            ));
+        }
         let secret_key = load_or_create_mesh_secret_key(store_dir)?;
         let store = FsStore::load(store_dir)
             .await

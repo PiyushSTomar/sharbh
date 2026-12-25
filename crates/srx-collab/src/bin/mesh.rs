@@ -30,6 +30,7 @@ const MAX_IDLE_TIMEOUT_SECS: u64 = 86_400;
 const MAX_CLI_ARGS: usize = 1_024;
 const MAX_RELAY_URL_BYTES: usize = 512;
 const MAX_TENSOR_PROXIES: usize = 16;
+const MAX_SPEC_PROXIES: usize = 16;
 
 struct MeshCli {
     store_dir: PathBuf,
@@ -379,6 +380,12 @@ fn parse_args() -> Result<Option<MeshCli>, String> {
     if tensor_sock.is_some() && !enable_tensor {
         return Err("--tensor-sock requires --enable-tensor".to_owned());
     }
+    if enable_tensor && egress == EgressTier::InternetRelay {
+        return Err(
+            "--enable-tensor is forbidden under --egress internet-relay (wired lan-vpn-mesh only)"
+                .to_owned(),
+        );
+    }
     if tensor_proxy_sock.is_some() != tensor_peer_addr_file.is_some() {
         return Err(
             "--tensor-proxy-sock and --tensor-peer-addr-file must be provided together".to_owned(),
@@ -391,6 +398,9 @@ fn parse_args() -> Result<Option<MeshCli>, String> {
         return Err(format!(
             "--tensor-proxy count exceeds cap {MAX_TENSOR_PROXIES}"
         ));
+    }
+    if spec_proxies.len() > MAX_SPEC_PROXIES {
+        return Err(format!("--spec-proxy count exceeds cap {MAX_SPEC_PROXIES}"));
     }
     let mut seen_proxy_socks = BTreeSet::new();
     for (sock, _) in &tensor_proxies {

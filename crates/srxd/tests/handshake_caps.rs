@@ -1713,3 +1713,60 @@ fn mesh_serve_inference_shard_gate_enforces_cedar_inv_15f() -> Result<(), Box<dy
     );
     Ok(())
 }
+
+#[test]
+fn mesh_enable_and_spawn_forbid_tensor_under_internet_relay()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srxd::mesh::MeshSupervisor;
+
+    let state_dir = std::env::temp_dir().join(format!(
+        "srxd-mesh-wan-tensor-{}-{}",
+        std::process::id(),
+        uuid::Uuid::now_v7()
+    ));
+    let ws = state_dir.join("ws");
+    std::fs::create_dir_all(&ws)?;
+
+    let mut cfg = srxd::DaemonConfig::zero_config(state_dir.clone(), ws);
+    cfg.cli_overrides_jcs = Some(r#"{"egress":"InternetRelay"}"#.to_owned());
+    let rt = DaemonRuntime::open(cfg)?;
+
+    let tensor_env = RpcEnvelope {
+        proto_version: DAEMON_PROTO_VERSION,
+        kind: rpc_kind::CMD_MESH_ENABLE,
+        body_bytes: serde_json::to_vec(&serde_json::json!({ "enable_tensor": true }))?,
+        ext_bytes: Vec::new(),
+    };
+    assert!(matches!(
+        rt.handle_rpc(SocketPlane::Client, &tensor_env),
+        Err(srxd::DaemonError::BadRequest(_))
+    ));
+
+    let non_tensor_env = RpcEnvelope {
+        proto_version: DAEMON_PROTO_VERSION,
+        kind: rpc_kind::CMD_MESH_ENABLE,
+        body_bytes: serde_json::to_vec(&serde_json::json!({ "enable_tensor": false }))?,
+        ext_bytes: Vec::new(),
+    };
+    let (bytes, _) = rt.handle_rpc(SocketPlane::Client, &non_tensor_env)?;
+    let resp: serde_json::Value = serde_json::from_slice(&bytes)?;
+    assert_eq!(resp["enabled"], true);
+
+    let mut sup = MeshSupervisor::new();
+    let spawn_res = sup.spawn_worker_with_sockets(
+        std::path::Path::new("/nonexistent/srx-mesh"),
+        &state_dir.join("store"),
+        &state_dir.join("data"),
+        &state_dir.join("staging"),
+        &state_dir.join("worker.sock"),
+        EgressTier::InternetRelay,
+        &[],
+        true,
+        None,
+        None,
+    );
+    assert!(spawn_res.is_err());
+
+    let _ = std::fs::remove_dir_all(&state_dir);
+    Ok(())
+}
