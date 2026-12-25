@@ -88,7 +88,7 @@ Static notarization, triaged Vulnerability Exploitability eXchange (`VEX`), and 
 * **Enforce self-funding `H3–H5` launch gates:** Unlock `DEP-CLOUD` only at `>= 15–20` cells (`$250k+` ACV each) or a shared SRE pool. Unlock `24x7` P1 SLA (`+20%` uplift, `$50k` floor) only at `>= $30M` ARR or `>= $2M` committed uplift pool. Target `$400k–$500k` ARR/FTE (`350–500` staff) at `H5`.
 * **Default to zero custody:** Deploy pre-configured Customer-VPC appliances (`DEP-VPC`) in `H1–H3`. Gate metadata-only `DEP-CLOUD` at `H4` on a disjoint registrable domain outside `sharbh.dev`.
 * **Reuse existing `Apache-2.0` blocks:** Reuse `SharbhDev/hub`, `srx-policy::hub`, `srx-sandbox::hub_download`, `srx-oracle`, `ADR-0008`, `srx-cluster`, `srx-relay bridge`, `SharbhDev/gateway`, and `srx-llm` `spend_reservations`. Keep `<50 MB` `srxd` free of FinOps logic.
-* **Complete minimal public seams:** `SEAM-01` (streaming `SHA-256` atomic CAS import for `srx-advisory.db`), `SEAM-03` (multi-sig `OrgMdm`, sticky freeze, `KERNEL_V8_USER_VERSION = 8` `org_policy_state`, and `srxd` RPCs), `SEAM-04` (W3C `traceparent` and `FinOpsExtV1`), `SpendLeaseV1` (signed per-agent spend leases in `srx-proto`, `srx-policy`, `srx-store`, `srx-llm::SpendLeaseLedger`, and offline `srx org sign-lease` / `verify --kind lease`), `PricingRateCardV1` (signed `0%`-markup override rate cards and `srx-llm::OverrideModelCatalog`), and Gate 4 `cargo xtask release verify-repro` are landed in pure Rust.
+* **Complete minimal public seams:** All `9/9` CI-gated public seams are landed in pure Rust and verified by `cargo xtask enterprise readiness --skip-drill --json`: `SEAM-01`, `SEAM-03`, `SEAM-04`, `SpendLeaseV1`, `PricingRateCardV1`, `PolicyImport` (`srx policy import`), `ServeFinOps` (`srx-llm serve` FinOps envelopes), `Gate4-Repro` (`cargo xtask release verify-repro`), and `H1-Overlay-SMT` (`verify_org_mdm_v2_overlay_formal`).
 * **Preserve Act-2 proof gates:** Gate `Shulni` `SN-*` SKUs on `M4` (`G0`, `G2`, `G14`) and `G5`/`G8` for safety tiers. Preserve [ADR-0020](../adr/0020-commercial.md) gates for `Prangri`: `srx-sbc` LTS requires `G14`; Regulated HMI requires `G14 + M4`.
 
 ---
@@ -492,7 +492,7 @@ Base directory for relative paths below: `design/` (run all edits in dedicated G
     * **Scope:** `check_bench_model_prereq` (`sn.rs`), `cargo xtask enterprise <pilot|gates|fips-audit|readiness>` (`enterprise.rs`), and `G14-HW-PI-ZERO` (`harness_ready`).
     * **Action:** `sn bench` now invokes `shulni/crates/sn-xtask` (`bench verify` and loopback-only `g2 --endpoint <url>`). `enterprise.rs` audits Pilot `#1` kit/seams, `M4`/`G14` gate ledgers (`--strict`), and `OQ-B2` `BLAKE3`/FIPS surfaces plus `deny.toml` bans. Keep external gates honest until Pilot `#1` LOI, `M4`/`G14` physical runs, and the `OQ-B2` anchor PO close.
 
-*(Note: Public `Apache-2.0` enterprise seams `SEAM-01`, `SEAM-03`, `SEAM-04`, and Gate 4 `verify-repro` are implemented in code and specs in [proto.md](../specs/proto.md) §3.3.2, [kernel.md](../specs/kernel.md) §3.2.5, [sandbox.md](../specs/sandbox.md) §3.3.1, and [verify.md](../specs/verify.md) §3.4 Gate 4.)*
+*(Note: All `9/9` public `Apache-2.0` enterprise seams — `SEAM-01`, `SEAM-03`, `SEAM-04`, `SpendLeaseV1`, `PricingRateCardV1`, `PolicyImport`, `ServeFinOps`, `Gate4-Repro`, and `H1-Overlay-SMT` — are implemented in code and specs in [proto.md](../specs/proto.md) §3.3.2, [kernel.md](../specs/kernel.md) §3.2.5, [sandbox.md](../specs/sandbox.md) §3.3.1, and [verify.md](../specs/verify.md) §3.4 Gate 4.)*
 
 ### 3. Planned Private Repository (`SharbhDev/sharbh-enterprise`, Created After Pilot `#1` LOI)
 
@@ -509,8 +509,9 @@ List planned modules (one-way import from public `Apache-2.0` crates only):
 * **Phase A (Immediate):**
   * Run `cargo xtask docs check`, `cargo xtask research check`, and `cargo xtask validate`.
   * Inside `shulni` and `prangri`, run `cargo xtask docs check` and `cargo xtask gates check`.
-* **Phase B (`SEAM-01`):**
-  * Run `cargo test -p srx-policy -p srxd --test enterprise_e2e` (verifying `>32 MiB` streaming `SHA-256`, `<50 MB` idle RSS, symlink/FIFO rejection, and atomic digest swap).
+* **Phase B (All `9/9` Public Seams):**
+  * Run `cargo xtask enterprise readiness --skip-drill --json` (checks `9/9` seams, zero-entitlement boundaries, Act-2 ledgers, and `OQ-B2` `deny.toml` bans; CI runs this gate on `ubuntu-latest`).
+  * Run `cargo test -p srx --test enterprise_cli && cargo test -p srxd --test enterprise_e2e && cargo test -p srx-llm --test pricing_cli` (verifies `21/21`, `15/15`, and `2/2` tests, `>32 MiB` streaming `SHA-256`, `<50 MB` idle RSS, symlink/FIFO rejection, and atomic digest swap).
   * Run `cargo deny check` on the public workspace.
 * **Gated Horizon Drills:**
   * `H4`: Automated `EKM` outage (`t > 60s` decoupled freeze relay stays active) and `Export-to-Self-Hosted` cutover drill.

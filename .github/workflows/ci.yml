@@ -366,6 +366,10 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: cargo xtask validate
 
+      - name: Verify public Apache-2.0 enterprise readiness and OQ-B2 FIPS audit
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo xtask enterprise readiness --skip-drill --json
+
       - name: Run GUI dependency wall and Tier-0 hygiene gate
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -525,6 +529,9 @@ jobs:
 
       - name: Validate srx-sn G2 benchmark manifest
         run: cargo xtask sn bench
+
+      - name: Audit Act-2 Shulni M4 and Prangri G14 enterprise gate ledgers
+        run: cargo xtask enterprise gates --json
 
       - name: Run Wave 1 srx-lint G3 byte-parity canary
         run: cargo xtask sn parity-lint
