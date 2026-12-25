@@ -2396,4 +2396,201 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         Ok(())
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn mesh_protocol_handler_survives_stream_error_and_avoids_hol_blocking()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use iroh::RelayMode;
+        use srx_collab::compute::{
+            DefaultMeshFrameHandler, MeshFrame, MeshLeaseTracker, MeshProtocolHandler,
+            read_mesh_frame, write_mesh_frame,
+        };
+        use srx_collab::iroh::IrohBlobNode;
+        use srx_proto::{CapacityProbeReq, CapacityProbeResp, MeshFrameKind};
+        use std::collections::BTreeSet;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        let root = std::env::temp_dir().join(format!(
+            "srx-mesh-accept-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root)?;
+        let donor_dir = root.join("donor");
+        let prober_dir = root.join("prober");
+
+        let handler = MeshProtocolHandler::new(
+            Arc::new(MeshLeaseTracker::new()),
+            Some(BTreeSet::new()),
+            Arc::new(DefaultMeshFrameHandler),
+        );
+        let donor =
+            IrohBlobNode::start_with_mesh(&donor_dir, handler.clone(), RelayMode::Disabled).await?;
+        let prober = IrohBlobNode::start(&prober_dir).await?;
+        handler.allow_peer(*prober.endpoint_id().as_bytes());
+
+        let conn = prober.connect_mesh(donor.endpoint_addr()).await?;
+
+        // 1. Truncated bogus stream fails read_mesh_frame on server without dropping connection.
+        let (mut bad_send, _bad_recv) = conn.open_bi().await?;
+        bad_send.write_all(b"XX").await?;
+        let _ = bad_send.finish();
+        drop(bad_send);
+
+        // 2. Subsequent CapacityProbe on the same connection succeeds without reconnecting.
+        let probe_1 = [0x42u8; 16];
+        let req_1 = serde_json::to_vec(&CapacityProbeReq {
+            probe_id: probe_1,
+            want_compute: true,
+            want_infer: false,
+            model_id: None,
+            prefix_hash: None,
+        })?;
+        let (mut s1, mut r1) = conn.open_bi().await?;
+        write_mesh_frame(
+            &mut s1,
+            &MeshFrame {
+                kind: MeshFrameKind::CapacityProbe,
+                flags: 0,
+                payload: req_1,
+            },
+        )
+        .await?;
+        let _ = s1.finish();
+        let f1 = tokio::time::timeout(Duration::from_secs(3), read_mesh_frame(&mut r1)).await??;
+        assert_eq!(f1.kind, MeshFrameKind::CapacityProbe);
+        assert_eq!(f1.flags, 1);
+        let resp_1: CapacityProbeResp = serde_json::from_slice(&f1.payload)?;
+        assert_eq!(resp_1.probe_id, probe_1);
+
+        // 3. Stalled open stream does not head-of-line block another stream on the same connection.
+        let (mut stalled_send, _stalled_recv) = conn.open_bi().await?;
+        stalled_send.write_all(b"S").await?;
+
+        let probe_2 = [0x43u8; 16];
+        let req_2 = serde_json::to_vec(&CapacityProbeReq {
+            probe_id: probe_2,
+            want_compute: true,
+            want_infer: false,
+            model_id: None,
+            prefix_hash: None,
+        })?;
+        let f2 = tokio::time::timeout(Duration::from_secs(3), async {
+            let (mut s2, mut r2) = conn
+                .open_bi()
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+            write_mesh_frame(
+                &mut s2,
+                &MeshFrame {
+                    kind: MeshFrameKind::CapacityProbe,
+                    flags: 0,
+                    payload: req_2,
+                },
+            )
+            .await
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+            let _ = s2.finish();
+            read_mesh_frame(&mut r2)
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)
+        })
+        .await??;
+        assert_eq!(f2.kind, MeshFrameKind::CapacityProbe);
+        assert_eq!(f2.flags, 1);
+        let resp_2: CapacityProbeResp = serde_json::from_slice(&f2.payload)?;
+        assert_eq!(resp_2.probe_id, probe_2);
+
+        let _ = stalled_send.finish();
+        drop(stalled_send);
+        drop(conn);
+        let _ = prober.shutdown().await;
+        let _ = donor.shutdown().await;
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn tensor_protocol_handler_survives_stream_error_on_same_connection()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use iroh::RelayMode;
+        use srx_collab::compute::{
+            DefaultMeshFrameHandler, DefaultTensorFrameHandler, MeshLeaseTracker,
+            MeshProtocolHandler, TensorFrame, TensorFrameKind, TensorProtocolHandler,
+            read_tensor_frame, write_tensor_frame,
+        };
+        use srx_collab::iroh::IrohBlobNode;
+        use std::collections::BTreeSet;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        let root = std::env::temp_dir().join(format!(
+            "srx-tensor-accept-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root)?;
+        let donor_dir = root.join("donor");
+        let client_dir = root.join("client");
+
+        let client = IrohBlobNode::start(&client_dir).await?;
+        let mut allow = BTreeSet::new();
+        allow.insert(*client.endpoint_id().as_bytes());
+        let mesh_handler = MeshProtocolHandler::new(
+            Arc::new(MeshLeaseTracker::new()),
+            Some(allow.clone()),
+            Arc::new(DefaultMeshFrameHandler),
+        );
+        let tensor_handler = TensorProtocolHandler::new(allow, Arc::new(DefaultTensorFrameHandler));
+        let donor = IrohBlobNode::start_with_mesh_and_tensor(
+            &donor_dir,
+            mesh_handler,
+            tensor_handler,
+            RelayMode::Disabled,
+        )
+        .await?;
+
+        let conn = client.connect_tensor(donor.endpoint_addr()).await?;
+
+        // 1. Truncated bogus bytes fail read_tensor_frame without closing the QUIC connection.
+        let (mut bad_send, _bad_recv) = conn.open_bi().await?;
+        bad_send.write_all(b"BAD").await?;
+        let _ = bad_send.finish();
+        drop(bad_send);
+
+        // 2. Subsequent valid frame on the same connection receives a response within 3s.
+        let frame = tokio::time::timeout(Duration::from_secs(3), async {
+            let (mut s, mut r) = conn
+                .open_bi()
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+            write_tensor_frame(
+                &mut s,
+                &TensorFrame {
+                    kind: TensorFrameKind::Abort,
+                    flags: 0,
+                    payload: Vec::new(),
+                },
+            )
+            .await
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+            let _ = s.finish();
+            read_tensor_frame(&mut r)
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)
+        })
+        .await??;
+        assert_eq!(frame.kind, TensorFrameKind::Abort);
+
+        drop(conn);
+        let _ = client.shutdown().await;
+        let _ = donor.shutdown().await;
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
 }

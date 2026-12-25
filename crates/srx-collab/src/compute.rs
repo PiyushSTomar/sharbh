@@ -1778,6 +1778,9 @@ impl MeshProtocolHandler {
     }
 }
 
+const MAX_CONCURRENT_MESH_STREAMS_PER_CONN: usize = 64;
+const MESH_STREAM_IO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 impl ProtocolHandler for MeshProtocolHandler {
     async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
         let remote_id = *connection.remote_id().as_bytes();
@@ -1785,20 +1788,36 @@ impl ProtocolHandler for MeshProtocolHandler {
             connection.close(1u32.into(), b"unpaired_peer");
             return Ok(());
         }
+        let permits = Arc::new(tokio::sync::Semaphore::new(
+            MAX_CONCURRENT_MESH_STREAMS_PER_CONN,
+        ));
         while let Ok((mut send, mut recv)) = connection.accept_bi().await {
-            let frame = match read_mesh_frame(&mut recv).await {
-                Ok(f) => f,
-                Err(_) => {
-                    let _ = send.finish();
-                    break;
-                }
-            };
-            let resp = self.handler.handle_frame(remote_id, frame, &self.leases);
-            if write_mesh_frame(&mut send, &resp).await.is_err() {
+            let Ok(permit) = permits.clone().acquire_owned().await else {
                 let _ = send.finish();
                 break;
-            }
-            let _ = send.finish();
+            };
+            let handler = self.handler.clone();
+            let leases = self.leases.clone();
+            tokio::spawn(async move {
+                let _permit = permit;
+                let frame =
+                    match tokio::time::timeout(MESH_STREAM_IO_TIMEOUT, read_mesh_frame(&mut recv))
+                        .await
+                    {
+                        Ok(Ok(f)) => f,
+                        Ok(Err(_)) | Err(_) => {
+                            let _ = send.finish();
+                            return;
+                        }
+                    };
+                let resp = handler.handle_frame(remote_id, frame, &leases);
+                let _ = tokio::time::timeout(
+                    MESH_STREAM_IO_TIMEOUT,
+                    write_mesh_frame(&mut send, &resp),
+                )
+                .await;
+                let _ = send.finish();
+            });
         }
         Ok(())
     }
@@ -2592,6 +2611,9 @@ impl TensorProtocolHandler {
     }
 }
 
+const MAX_CONCURRENT_TENSOR_STREAMS_PER_CONN: usize = 64;
+const TENSOR_STREAM_IO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 impl ProtocolHandler for TensorProtocolHandler {
     async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
         let remote_id = *connection.remote_id().as_bytes();
@@ -2599,20 +2621,37 @@ impl ProtocolHandler for TensorProtocolHandler {
             connection.close(1u32.into(), b"unpaired_tensor_peer");
             return Ok(());
         }
+        let permits = Arc::new(tokio::sync::Semaphore::new(
+            MAX_CONCURRENT_TENSOR_STREAMS_PER_CONN,
+        ));
         while let Ok((mut send, mut recv)) = connection.accept_bi().await {
-            let frame = match read_tensor_frame(&mut recv).await {
-                Ok(f) => f,
-                Err(_) => {
-                    let _ = send.finish();
-                    break;
-                }
-            };
-            let resp = self.handler.handle_frame(remote_id, frame);
-            if write_tensor_frame(&mut send, &resp).await.is_err() {
+            let Ok(permit) = permits.clone().acquire_owned().await else {
                 let _ = send.finish();
                 break;
-            }
-            let _ = send.finish();
+            };
+            let handler = self.handler.clone();
+            tokio::spawn(async move {
+                let _permit = permit;
+                let frame = match tokio::time::timeout(
+                    TENSOR_STREAM_IO_TIMEOUT,
+                    read_tensor_frame(&mut recv),
+                )
+                .await
+                {
+                    Ok(Ok(f)) => f,
+                    Ok(Err(_)) | Err(_) => {
+                        let _ = send.finish();
+                        return;
+                    }
+                };
+                let resp = handler.handle_frame(remote_id, frame);
+                let _ = tokio::time::timeout(
+                    TENSOR_STREAM_IO_TIMEOUT,
+                    write_tensor_frame(&mut send, &resp),
+                )
+                .await;
+                let _ = send.finish();
+            });
         }
         Ok(())
     }
