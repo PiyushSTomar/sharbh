@@ -115,6 +115,11 @@ fn native_gateway_routes_match_srx_relay_verbatim() {
             "/api/v1/plugins/remove",
             "/api/v1/plugins/revoke",
             "/api/v1/plugins/approve",
+            "/api/v1/mesh/status",
+            "/api/v1/mesh/peers",
+            "/api/v1/mesh/enable",
+            "/api/v1/mesh/disable",
+            "/api/v1/mesh/pause",
         ] {
             assert!(
                 routes.contains(required_plugin_route),
@@ -339,6 +344,63 @@ fn native_ui_wires_plugin_lifecycle_and_tv_kiosk_guard() {
         assert!(
             sharbh_kt.contains(token),
             "SharbhApp.kt missing plugin UI guard/symbol {token}"
+        );
+    }
+}
+
+#[test]
+fn native_ui_wires_compute_mesh_and_tv_kiosk_guard() {
+    let root = repo_root();
+    let store_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Store.swift"))
+            .unwrap_or_else(|e| panic!("read Store.swift: {e}"));
+    let screens_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileUI/Screens.swift"))
+            .unwrap_or_else(|e| panic!("read Screens.swift: {e}"));
+    let sharbh_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read SharbhApp.kt: {e}"));
+
+    for token in [
+        "meshStatus",
+        "meshPeers",
+        "enableMesh",
+        "disableMesh",
+        "pauseMesh",
+        "!client.tvKiosk",
+    ] {
+        assert!(
+            store_swift.contains(token),
+            "Store.swift missing compute-mesh symbol/guard {token}"
+        );
+    }
+    for token in [
+        "Section(\"Compute Mesh\")",
+        "store.meshStatus",
+        "store.meshPeers",
+        "store.enableMesh()",
+        "store.pauseMesh(",
+        "store.disableMesh()",
+        "!store.client.tvKiosk",
+    ] {
+        assert!(
+            screens_swift.contains(token),
+            "Screens.swift missing compute-mesh UI symbol/guard {token}"
+        );
+    }
+    for token in [
+        "client.meshStatus()",
+        "client.meshPeers()",
+        "client.enableMesh()",
+        "client.pauseMesh(",
+        "client.disableMesh()",
+        "\"Compute Mesh\"",
+        "!client.tvKiosk",
+    ] {
+        assert!(
+            sharbh_kt.contains(token),
+            "SharbhApp.kt missing compute-mesh UI symbol/guard {token}"
         );
     }
 }

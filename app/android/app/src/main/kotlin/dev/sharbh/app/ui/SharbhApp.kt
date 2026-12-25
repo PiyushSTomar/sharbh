@@ -2768,6 +2768,12 @@ private fun AdeScreen(
     var plugins by remember { mutableStateOf(emptyList<PluginSummary>()) }
     var deltaSnapshot by remember { mutableStateOf<DeltaSnapshotResponse?>(null) }
     var pluginSlots by remember { mutableStateOf(emptyList<PluginUiSlotSummary>()) }
+    var meshStatus by remember { mutableStateOf<MeshStatusResponse?>(null) }
+    var meshPeers by remember { mutableStateOf(emptyList<MeshPeerDto>()) }
+    fun refreshMesh() {
+        runCatching { client.meshStatus() }.onSuccess { meshStatus = it }
+        runCatching { client.meshPeers().peers }.onSuccess { meshPeers = it }
+    }
     fun refreshPlugins() {
         val pl = client.listPlugins()
         pluginsSafeMode = pl.safeMode
@@ -2783,6 +2789,7 @@ private fun AdeScreen(
                 val us = runCatching { client.fetchUsageSummary() }.getOrNull()
                 val pl = client.listPlugins()
                 val slots = client.listPluginSlots().slots
+                refreshMesh()
                 Triple(Triple(sa, sc, cu), Pair(pl, slots), us)
             }
             mainHandler.post {
@@ -3184,6 +3191,63 @@ private fun AdeScreen(
                         pluginSlots.forEach { slot ->
                             Text("${slot.pluginId}: ${slot.title}", style = MaterialTheme.typography.bodySmall)
                         }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    Text("Compute Mesh", style = MaterialTheme.typography.titleSmall)
+                    val meshLabel = when {
+                        meshStatus?.enabled != true -> "Off"
+                        meshStatus?.pausedUntilNs != null -> "Paused"
+                        else -> "Active"
+                    }
+                    Text(
+                        "Status: $meshLabel · Peers: ${meshPeers.size}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    meshPeers.forEach { peer ->
+                        val onlineLbl = if (peer.online) "online" else "offline"
+                        Text(
+                            "${peer.peerShortId} · ${peer.trustTier} · $onlineLbl",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (!client.tvKiosk) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = {
+                                Thread {
+                                    val res = runCatching { client.enableMesh() }
+                                    mainHandler.post {
+                                        res.onSuccess {
+                                            meshStatus = it
+                                            Thread { refreshMesh() }.start()
+                                        }.onFailure { status = it.message ?: "mesh enable failed" }
+                                    }
+                                }.start()
+                            }) { Text("Enable") }
+                            OutlinedButton(onClick = {
+                                Thread {
+                                    val res = runCatching { client.pauseMesh(900L) }
+                                    mainHandler.post {
+                                        res.onSuccess {
+                                            meshStatus = it
+                                            Thread { refreshMesh() }.start()
+                                        }.onFailure { status = it.message ?: "mesh pause failed" }
+                                    }
+                                }.start()
+                            }) { Text("Pause 15m") }
+                            OutlinedButton(onClick = {
+                                Thread {
+                                    val res = runCatching { client.disableMesh() }
+                                    mainHandler.post {
+                                        res.onSuccess {
+                                            meshStatus = it
+                                            Thread { refreshMesh() }.start()
+                                        }.onFailure { status = it.message ?: "mesh disable failed" }
+                                    }
+                                }.start()
+                            }) { Text("Disable") }
+                        }
+                    } else {
+                        Text("TV kiosk mode is read-only.", style = MaterialTheme.typography.bodySmall)
                     }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     Text("Zed Delta Provenance & Worktrees", style = MaterialTheme.typography.titleSmall)

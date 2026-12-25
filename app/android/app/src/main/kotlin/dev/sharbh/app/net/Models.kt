@@ -1621,3 +1621,62 @@ data class DeltaShareResponse(
         )
     }
 }
+
+data class MeshStatusResponse(
+    val enabled: Boolean,
+    val donorProfile: String?,
+    val pausedUntilNs: Long?,
+    val relayUtcDay: String?,
+    val relayBytesToday: Long?,
+    val activeLeases: Int?,
+    val pairedPeers: Int?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = MeshStatusResponse(
+            enabled = json.optBoolean("enabled", false),
+            donorProfile = if (json.isNull("donor_profile")) null else json.optString("donor_profile"),
+            pausedUntilNs = if (json.isNull("paused_until_ns")) null else json.optLong("paused_until_ns"),
+            relayUtcDay = if (json.isNull("relay_utc_day")) null else json.optString("relay_utc_day"),
+            relayBytesToday = if (json.isNull("relay_bytes_today")) null else json.optLong("relay_bytes_today"),
+            activeLeases = if (json.isNull("active_leases")) null else json.optInt("active_leases"),
+            pairedPeers = if (json.isNull("paired_peers")) null else json.optInt("paired_peers"),
+        )
+    }
+}
+
+data class MeshPeerDto(
+    val peerShortId: String,
+    val deviceId: String,
+    val trustTier: String,
+    val allowCompute: Boolean,
+    val allowInfer: Boolean,
+    val maxCacheMib: Long,
+    val online: Boolean,
+    val activeDevice: String?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = MeshPeerDto(
+            peerShortId = json.optString("peer_short_id"),
+            deviceId = json.optString("device_id"),
+            trustTier = json.optString("trust_tier"),
+            allowCompute = json.optBoolean("allow_compute", false),
+            allowInfer = json.optBoolean("allow_infer", false),
+            maxCacheMib = json.optLong("max_cache_mib", 0L),
+            online = json.optBoolean("online", false),
+            activeDevice = if (json.isNull("active_device")) null else json.optString("active_device"),
+        )
+    }
+}
+
+data class MeshPeersResponse(
+    val peers: List<MeshPeerDto>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): MeshPeersResponse {
+            val arr = json.optJSONArray("peers") ?: org.json.JSONArray()
+            return MeshPeersResponse(
+                peers = (0 until arr.length()).map { MeshPeerDto.fromJson(arr.getJSONObject(it)) },
+            )
+        }
+    }
+}

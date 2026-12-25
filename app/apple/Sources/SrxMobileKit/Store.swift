@@ -57,6 +57,8 @@ public final class SharbhStore: ObservableObject {
     @Published public var pluginsSafeMode: Bool = false
     @Published public var plugins: [PluginSummary] = []
     @Published public var pluginSlots: [PluginUiSlotSummary] = []
+    @Published public var meshStatus: MeshStatusResponse?
+    @Published public var meshPeers: [MeshPeerDto] = []
     @Published public var lastLearnDraft: LearnDraft?
     @Published public var browserSnapshot: BrowserSnapshot?
     @Published public var usageSummary: UsageSummary?
@@ -740,6 +742,7 @@ public final class SharbhStore: ObservableObject {
             plugins = pl.plugins
         }
         if let sl = try? await client.listPluginSlots() { pluginSlots = sl.slots }
+        await refreshMesh()
         if let s = try? await client.getAntigravitySettings() {
             antigravitySettings = s
             syncT3Settings(from: s)
@@ -800,6 +803,41 @@ public final class SharbhStore: ObservableObject {
         do {
             _ = try await client.removePlugin(id: id)
             await refreshAde()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func refreshMesh() async {
+        if let st = try? await client.meshStatus() { meshStatus = st }
+        if let ps = try? await client.meshPeers() { meshPeers = ps.peers }
+    }
+
+    public func enableMesh() async {
+        guard !client.tvKiosk else { return }
+        do {
+            meshStatus = try await client.enableMesh()
+            await refreshMesh()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func disableMesh() async {
+        guard !client.tvKiosk else { return }
+        do {
+            meshStatus = try await client.disableMesh()
+            await refreshMesh()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func pauseMesh(durationSecs: UInt64 = 900) async {
+        guard !client.tvKiosk else { return }
+        do {
+            meshStatus = try await client.pauseMesh(durationSecs: durationSecs)
+            await refreshMesh()
         } catch {
             lastErrorMessage = error.localizedDescription
         }

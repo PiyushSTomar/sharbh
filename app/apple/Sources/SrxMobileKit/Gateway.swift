@@ -1371,4 +1371,33 @@ public final class GatewayClient: @unchecked Sendable {
         ])
         return try decoder.decode(DeltaShareResponse.self, from: data)
     }
+
+    public func meshStatus() async throws -> MeshStatusResponse {
+        try decoder.decode(MeshStatusResponse.self, from: await getData("/api/v1/mesh/status"))
+    }
+
+    public func meshPeers() async throws -> MeshPeersResponse {
+        try decoder.decode(MeshPeersResponse.self, from: await getData("/api/v1/mesh/peers"))
+    }
+
+    public func enableMesh() async throws -> MeshStatusResponse {
+        try ensureWritable()
+        let data = try await postData("/api/v1/mesh/enable", body: [:])
+        return try decoder.decode(MeshStatusResponse.self, from: data)
+    }
+
+    public func disableMesh() async throws -> MeshStatusResponse {
+        try ensureWritable()
+        let data = try await postData("/api/v1/mesh/disable", body: [:])
+        return try decoder.decode(MeshStatusResponse.self, from: data)
+    }
+
+    public func pauseMesh(durationSecs: UInt64 = 900) async throws -> MeshStatusResponse {
+        try ensureWritable()
+        guard (1...86_400).contains(durationSecs) else {
+            throw GatewayError.serverError(status: 400, message: "duration_secs must be between 1 and 86400")
+        }
+        let data = try await postData("/api/v1/mesh/pause", body: ["duration_secs": durationSecs])
+        return try decoder.decode(MeshStatusResponse.self, from: data)
+    }
 }

@@ -1085,6 +1085,30 @@ class GatewayClient(
     fun listPluginSlots(): PluginUiSlotListResponse =
         PluginUiSlotListResponse.fromJson(JSONObject(getRaw("/api/v1/plugins/slots")))
 
+    fun meshStatus(): MeshStatusResponse =
+        MeshStatusResponse.fromJson(JSONObject(getRaw("/api/v1/mesh/status")))
+
+    fun meshPeers(): MeshPeersResponse =
+        MeshPeersResponse.fromJson(JSONObject(getRaw("/api/v1/mesh/peers")))
+
+    fun enableMesh(): MeshStatusResponse {
+        ensureWritable()
+        return MeshStatusResponse.fromJson(JSONObject(postRaw("/api/v1/mesh/enable", JSONObject())))
+    }
+
+    fun disableMesh(): MeshStatusResponse {
+        ensureWritable()
+        return MeshStatusResponse.fromJson(JSONObject(postRaw("/api/v1/mesh/disable", JSONObject())))
+    }
+
+    fun pauseMesh(durationSecs: Long = 900L): MeshStatusResponse {
+        ensureWritable()
+        require(durationSecs in 1L..86_400L) { "duration_secs must be between 1 and 86400" }
+        return MeshStatusResponse.fromJson(
+            JSONObject(postRaw("/api/v1/mesh/pause", JSONObject().put("duration_secs", durationSecs))),
+        )
+    }
+
     fun enablePlugin(id: String): PluginActionResponse =
         PluginActionResponse.fromJson(JSONObject(postRaw("/api/v1/plugins/enable", JSONObject().put("plugin_id", id))))
 

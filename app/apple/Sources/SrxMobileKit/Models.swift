@@ -1763,3 +1763,54 @@ public struct DeltaBlameResponse: Codable, Equatable, Sendable {
 public struct DeltaShareResponse: Codable, Equatable, Sendable {
     public let link: String
 }
+
+/// Snapshot returned by `GET /api/v1/mesh/status`.
+public struct MeshStatusResponse: Codable, Equatable, Sendable {
+    public let enabled: Bool
+    public let donorProfile: String?
+    public let pausedUntilNs: Int64?
+    public let relayUtcDay: String?
+    public let relayBytesToday: UInt64?
+    public let activeLeases: Int?
+    public let pairedPeers: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case enabled
+        case donorProfile = "donor_profile"
+        case pausedUntilNs = "paused_until_ns"
+        case relayUtcDay = "relay_utc_day"
+        case relayBytesToday = "relay_bytes_today"
+        case activeLeases = "active_leases"
+        case pairedPeers = "paired_peers"
+    }
+}
+
+/// One paired peer returned by `GET /api/v1/mesh/peers`.
+public struct MeshPeerDto: Codable, Equatable, Identifiable, Sendable {
+    public let peerShortId: String
+    public let deviceId: String
+    public let trustTier: String
+    public let allowCompute: Bool
+    public let allowInfer: Bool
+    public let maxCacheMib: UInt64
+    public let online: Bool
+    public let activeDevice: String?
+
+    public var id: String { deviceId }
+
+    enum CodingKeys: String, CodingKey {
+        case peerShortId = "peer_short_id"
+        case deviceId = "device_id"
+        case trustTier = "trust_tier"
+        case allowCompute = "allow_compute"
+        case allowInfer = "allow_infer"
+        case maxCacheMib = "max_cache_mib"
+        case online
+        case activeDevice = "active_device"
+    }
+}
+
+/// Response returned by `GET /api/v1/mesh/peers`.
+public struct MeshPeersResponse: Codable, Equatable, Sendable {
+    public let peers: [MeshPeerDto]
+}

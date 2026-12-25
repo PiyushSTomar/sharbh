@@ -1810,6 +1810,37 @@ struct AdeScreen: View {
                             }
                         }
                     }
+                    Section("Compute Mesh") {
+                        let meshLabel: String = {
+                            guard let st = store.meshStatus, st.enabled else { return "Off" }
+                            if st.pausedUntilNs != nil { return "Paused" }
+                            return "Active"
+                        }()
+                        Text("Status: \(meshLabel) · Peers: \(store.meshPeers.count)")
+                            .font(.subheadline.monospaced())
+                        if !store.meshPeers.isEmpty {
+                            ForEach(store.meshPeers) { peer in
+                                Text("\(peer.peerShortId) · \(peer.trustTier) · \(peer.online ? "online" : "offline")")
+                                    .font(.caption.monospaced())
+                            }
+                        }
+                        if !store.client.tvKiosk {
+                            HStack(spacing: 8) {
+                                Button("Enable") {
+                                    Task { await store.enableMesh() }
+                                }
+                                Button("Pause 15m") {
+                                    Task { await store.pauseMesh(durationSecs: 900) }
+                                }
+                                Button("Disable") {
+                                    Task { await store.disableMesh() }
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        } else {
+                            Text("TV kiosk mode is read-only").font(.caption2)
+                        }
+                    }
                     if !store.client.tvKiosk {
                         Section("/learn Draft") {
                             TextField("Slug", text: $learnSlug)
