@@ -15,6 +15,7 @@ blob-bt = ["dep:tokio", "dep:srx-sandbox", "dep:srx-sandbox-sys"]
 blob-swarm = ["blob-iroh"]
 compute-mesh = ["blob-iroh"]
 identity-sync = ["dep:ring"]
+vault-history-scrub = ["dep:srx-sandbox"]
 proximity-ble = ["dep:bao-tree", "dep:ring", "dep:postcard", "dep:srx-sandbox-sys", "srx-sandbox-sys/proximity-os", "srx-sandbox-sys/pqc-compsig", "dep:zbus"]
 
 [[bin]]

@@ -5,9 +5,14 @@
 use crate::x25519::X25519Key;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{
-    BindIntent, DeviceCert, IDENTITY_ENVELOPE_VER_V1, IdLogEntry, IdLogKind, IdentityFailureCode,
-    SignerRole, SurfaceKind, VaultEpochHeader, crc32c_pure,
+    ApprovalDecision, ApprovalReceipt, BindIntent, ByokSecretEntry, ByokSecretKind,
+    DeviceAttestationTier, DeviceCert, HardwareSig, HistoryMemoryChunk, IDENTITY_ENVELOPE_VER_V1,
+    IdLogEntry, IdLogKind, IdentityFailureCode, MAX_SECRETS_JIT_LEASE_SECS,
+    MemoryFactQuarantineState, PolicyVaultApplyReq, SecretsVaultUnwrapPolicy, SignerRole,
+    SurfaceKind, VaultEpochHeader, VaultPurgeChunk, crc32c_pure,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use subtle::ConstantTimeEq;
@@ -44,6 +49,18 @@ pub const MAX_VAULT_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
 pub const VAULT_DISPLAY_DOC_ID: &str = "srx:vault:display:v1";
 /// `LocalCrdtStore` document ID for Vault `1` (**Workspace**).
 pub const VAULT_WORKSPACE_DOC_ID: &str = "srx:vault:workspace:v1";
+/// `LocalCrdtStore` document ID for Vault `2` (**Security Policy**, `ADR-0027`).
+pub const VAULT_SECURITY_POLICY_DOC_ID: &str = "srx:vault:security:v1";
+/// `LocalCrdtStore` document ID for Vault `3` (**Secrets**, `ADR-0027`).
+pub const VAULT_SECRETS_DOC_ID: &str = "srx:vault:secrets:v1";
+/// `LocalCrdtStore` document ID for Vault `4` (**History & Memory**, `ADR-0027`).
+pub const VAULT_HISTORY_MEMORY_DOC_ID: &str = "srx:vault:history:v1";
+/// Domain prefix for Vault `4` Merkle chunk hashes (`ADR-0027`).
+pub const VAULT_HISTORY_CHUNK_DOMAIN: &[u8] = b"srx:vault:history:chunk:v1\0";
+/// Domain prefix for signed Vault `4` chunk purge tombstones (`ADR-0027`).
+pub const VAULT_PURGE_CHUNK_DOMAIN: &[u8] = b"SRX-VAULT-PURGE-CHUNK-V1\0";
+/// Maximum plaintext size in bytes for a single static BYOK secret inside Vault `3`.
+pub const MAX_BYOK_SECRET_BYTES: usize = 4_096;
 
 const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const RECOVERY_KIT_BASE32_LEN: usize = 58;
@@ -897,6 +914,395 @@ pub fn verify_vault_writer_sig(
         })
 }
 
+// ---------------------------------------------------------------------------
+// ADR-0027 (v0.3.0): Sensitive Vaults 2, 3, and 4
+// ---------------------------------------------------------------------------
+
+fn hash_len_prefixed_sha256(hasher: &mut Sha256, value: &str) {
+    let bytes = value.as_bytes();
+    hasher.update((bytes.len() as u32).to_le_bytes());
+    hasher.update(bytes);
+}
+
+fn hash_approval_decision(hasher: &mut Sha256, decision: &ApprovalDecision) {
+    match decision {
+        ApprovalDecision::ApproveOnce => hasher.update([0u8]),
+        ApprovalDecision::AllowForSession { grant_scope, ttl_s } => {
+            hasher.update([1u8]);
+            hash_len_prefixed_sha256(hasher, grant_scope);
+            hasher.update(ttl_s.to_le_bytes());
+        }
+        ApprovalDecision::Deny => hasher.update([2u8]),
+        ApprovalDecision::DenyWithSteer { note } => {
+            hasher.update([3u8]);
+            hash_len_prefixed_sha256(hasher, note);
+        }
+        ApprovalDecision::DeferToDesktop => hasher.update([4u8]),
+        ApprovalDecision::SelectOption { option_idx } => {
+            hasher.update([5u8, *option_idx]);
+        }
+        ApprovalDecision::WaiveAvailabilityHold { reason } => {
+            hasher.update([6u8]);
+            hash_len_prefixed_sha256(hasher, reason);
+        }
+    }
+}
+
+/// Computes the canonical `ApprovalReceipt` digest matching `srx-mobile::security::approval_receipt_digest`.
+pub fn canonical_approval_receipt_digest(receipt: &ApprovalReceipt) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(b"srx.bio.v1");
+    hasher.update(receipt.receipt_id);
+    hasher.update(receipt.host_node_id);
+    hasher.update(receipt.device_id);
+    hasher.update(receipt.session_id.0);
+    hasher.update(receipt.request_id);
+    hasher.update(receipt.challenge_nonce);
+    hasher.update(receipt.card_display_digest.0);
+    hasher.update(receipt.action_digest.0);
+    hash_approval_decision(&mut hasher, &receipt.decision);
+    hasher.update(receipt.expires_ns.to_le_bytes());
+    let digest = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
+}
+
+/// Verifies a Vault `2` (**Security Policy**) apply request against a signed `Ed25519` `ApprovalReceipt`.
+pub fn verify_policy_vault_apply(
+    req: &PolicyVaultApplyReq,
+    expected_policy_digest: &[u8; 32],
+    approver_ed25519_pk: &[u8; 32],
+    now_ns: i64,
+) -> Result<(), IdentityError> {
+    if req.vault_epoch == 0 {
+        return Err(IdentityError::InvalidInput(
+            "PolicyVaultApplyReq vault_epoch must be non-zero".to_owned(),
+        ));
+    }
+    let declared_digest = decode_hex_32(&req.policy_digest_hex)?;
+    if declared_digest.ct_eq(expected_policy_digest).unwrap_u8() != 1 {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::ApprovalReceiptRequired,
+            "policy digest does not match expected digest".to_owned(),
+        ));
+    }
+    let Some(ref receipt) = req.approval_receipt else {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::ApprovalReceiptRequired,
+            "Vault 2 SecurityPolicy update requires an ApprovalReceipt".to_owned(),
+        ));
+    };
+    if !matches!(
+        receipt.decision,
+        ApprovalDecision::ApproveOnce | ApprovalDecision::AllowForSession { .. }
+    ) {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::ApprovalReceiptRequired,
+            "ApprovalReceipt decision must approve the policy update".to_owned(),
+        ));
+    }
+    if receipt.expires_ns <= now_ns {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::ApprovalReceiptRequired,
+            "ApprovalReceipt has expired".to_owned(),
+        ));
+    }
+    if receipt
+        .action_digest
+        .0
+        .ct_eq(expected_policy_digest)
+        .unwrap_u8()
+        != 1
+    {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::ApprovalReceiptRequired,
+            "ApprovalReceipt action_digest does not match policy digest".to_owned(),
+        ));
+    }
+    let sig_bytes = match receipt.signature {
+        HardwareSig::Ed25519(sig) => sig,
+        HardwareSig::EcdsaP256Der(_) => {
+            return Err(IdentityError::Failure(
+                IdentityFailureCode::ApprovalReceiptRequired,
+                "Vault 2 local apply requires an Ed25519 ApprovalReceipt".to_owned(),
+            ));
+        }
+    };
+    let vk = VerifyingKey::from_bytes(approver_ed25519_pk).map_err(|_| {
+        IdentityError::Failure(
+            IdentityFailureCode::ApprovalReceiptRequired,
+            "invalid approver Ed25519 public key".to_owned(),
+        )
+    })?;
+    if vk.is_weak() {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::ApprovalReceiptRequired,
+            "weak approver Ed25519 public key".to_owned(),
+        ));
+    }
+    let digest = canonical_approval_receipt_digest(receipt);
+    vk.verify_strict(&digest, &Signature::from_bytes(&sig_bytes))
+        .map_err(|_| {
+            IdentityError::Failure(
+                IdentityFailureCode::ApprovalReceiptRequired,
+                "ApprovalReceipt Ed25519 signature invalid".to_owned(),
+            )
+        })
+}
+
+/// Validates a static BYOK entry before Vault `3` (**Secrets**) sealing or ingest.
+pub fn validate_byok_secret_entry(entry: &ByokSecretEntry) -> Result<(), IdentityError> {
+    if entry.kind != ByokSecretKind::StaticApiKey {
+        return Err(IdentityError::InvalidInput(
+            "Vault 3 accepts StaticApiKey BYOK entries only".to_owned(),
+        ));
+    }
+    if entry.provider.trim().is_empty()
+        || entry.provider.len() > 64
+        || entry.provider.chars().any(is_unsafe_identity_char)
+    {
+        return Err(IdentityError::InvalidInput(
+            "invalid BYOK provider identifier".to_owned(),
+        ));
+    }
+    if entry.key_label.trim().is_empty()
+        || entry.key_label.len() > MAX_DEVICE_LABEL_BYTES
+        || entry.key_label.chars().any(is_unsafe_identity_char)
+    {
+        return Err(IdentityError::InvalidInput(
+            "invalid BYOK key_label".to_owned(),
+        ));
+    }
+    if entry.secret_utf8.is_empty() || entry.secret_utf8.len() > MAX_BYOK_SECRET_BYTES {
+        return Err(IdentityError::InvalidInput(
+            "BYOK secret must be between 1 and 4096 bytes".to_owned(),
+        ));
+    }
+    let lower = entry.secret_utf8.to_ascii_lowercase();
+    if entry.secret_utf8.starts_with("eyJ")
+        || lower.contains("cookie:")
+        || lower.contains("refresh_token")
+    {
+        return Err(IdentityError::InvalidInput(
+            "Vault 3 rejects OAuth tokens and session cookies".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Enforces Vault `3` two-tier device attestation and ephemeral JIT lease limits.
+pub fn verify_secrets_jit_unwrap(policy: &SecretsVaultUnwrapPolicy) -> Result<(), IdentityError> {
+    if policy.attestation_tier < DeviceAttestationTier::OsKeychainBiometric {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::AttestationRequired,
+            "Vault 3 unwrap requires OS keychain or hardware attestation".to_owned(),
+        ));
+    }
+    if policy.lease_ttl_secs == 0 || policy.lease_ttl_secs > MAX_SECRETS_JIT_LEASE_SECS {
+        return Err(IdentityError::InvalidInput(format!(
+            "Vault 3 JIT lease_ttl_secs must be in 1..={MAX_SECRETS_JIT_LEASE_SECS}"
+        )));
+    }
+    if policy.disk_persist {
+        return Err(IdentityError::InvalidInput(
+            "Vault 3 secrets must not persist decrypted bytes to disk".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Builds a sorted, deduplicated BYOK rotation checklist for `RecoveryKeySet` rotation.
+pub fn build_recovery_rotation_checklist(active_secret_providers: &[String]) -> Vec<String> {
+    let mut unique = BTreeSet::new();
+    for raw in active_secret_providers {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() && !trimmed.chars().any(is_unsafe_identity_char) {
+            unique.insert(format!(
+                "Rotate BYOK static API key for provider `{trimmed}`"
+            ));
+        }
+    }
+    unique.into_iter().collect()
+}
+
+/// Signs an `OfflineRoot` `IdLogKind::RecoveryKeySet` rotation entry and produces a BYOK checklist.
+pub fn build_recovery_rotation_entry(
+    root_sk: &SigningKey,
+    parents: Vec<[u8; 32]>,
+    new_pk_rec_x25519: [u8; 32],
+    min_envelope_ver: u16,
+    active_secret_providers: &[String],
+) -> Result<(IdLogEntry, Vec<String>), IdentityError> {
+    if new_pk_rec_x25519 == [0u8; 32] {
+        return Err(IdentityError::InvalidInput(
+            "RecoveryKeySet new_pk_rec_x25519 must not be all-zero".to_owned(),
+        ));
+    }
+    if min_envelope_ver < IDENTITY_ENVELOPE_VER_V1 {
+        return Err(IdentityError::InvalidInput(format!(
+            "min_envelope_ver {min_envelope_ver} below minimum {IDENTITY_ENVELOPE_VER_V1}"
+        )));
+    }
+    let payload_jcs = serde_json::to_string(&RecoveryKeySetPayload {
+        pk_rec_x25519_hex: encode_hex_32(&new_pk_rec_x25519),
+        min_envelope_ver,
+    })
+    .map_err(|e| IdentityError::InvalidInput(format!("encode RecoveryKeySet payload: {e}")))?;
+    let entry = sign_id_log_entry(
+        root_sk,
+        parents,
+        IdLogKind::RecoveryKeySet,
+        SignerRole::OfflineRoot,
+        payload_jcs,
+    )?;
+    let checklist = build_recovery_rotation_checklist(active_secret_providers);
+    Ok((entry, checklist))
+}
+
+/// Computes the deterministic `BLAKE3` Merkle hash for a Vault `4` (**History & Memory**) chunk.
+pub fn compute_history_chunk_hash(
+    merkle_parent: Option<[u8; 32]>,
+    scrubbed_utf8: &str,
+) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(VAULT_HISTORY_CHUNK_DOMAIN);
+    hasher.update(&merkle_parent.unwrap_or([0u8; 32]));
+    hasher.update(scrubbed_utf8.as_bytes());
+    *hasher.finalize().as_bytes()
+}
+
+/// Validates tombstone status, Merkle integrity, remote quarantine, and secret scrubbing for Vault `4`.
+pub fn validate_and_scrub_history_chunk(
+    chunk: &HistoryMemoryChunk,
+    purged_hashes: &BTreeSet<[u8; 32]>,
+    is_remote_ingest: bool,
+) -> Result<(), IdentityError> {
+    if purged_hashes.contains(&chunk.chunk_hash) {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::PurgedChunkRejected,
+            "Vault 4 chunk hash is tombstoned by VaultPurgeChunk".to_owned(),
+        ));
+    }
+    let expected_hash = compute_history_chunk_hash(chunk.merkle_parent, &chunk.scrubbed_utf8);
+    if expected_hash.ct_eq(&chunk.chunk_hash).unwrap_u8() != 1 {
+        return Err(IdentityError::InvalidInput(
+            "Vault 4 chunk_hash does not match Merkle parent and payload".to_owned(),
+        ));
+    }
+    if is_remote_ingest && chunk.quarantine != MemoryFactQuarantineState::Quarantined {
+        return Err(IdentityError::InvalidInput(
+            "remote Vault 4 memory_facts must enter Quarantined state".to_owned(),
+        ));
+    }
+    let matcher = LinearSecretMatcher::new();
+    if matches!(
+        matcher.scan(chunk.scrubbed_utf8.as_bytes()),
+        ScrubStatus::SecretFound { .. }
+    ) {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::SecretLeakBlocked,
+            "Vault 4 chunk contains unredacted secret pattern".to_owned(),
+        ));
+    }
+    #[cfg(feature = "vault-history-scrub")]
+    {
+        let mut scrubber = srx_sandbox::StreamingSecretScrubber::new();
+        for slice in chunk.scrubbed_utf8.as_bytes().chunks(128) {
+            if matches!(scrubber.push_chunk(slice), ScrubStatus::SecretFound { .. }) {
+                return Err(IdentityError::Failure(
+                    IdentityFailureCode::SecretLeakBlocked,
+                    "Vault 4 streaming scrubber detected encoded or split secret".to_owned(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn vault_purge_chunk_signing_bytes(purge: &VaultPurgeChunk) -> Vec<u8> {
+    let mut out = Vec::with_capacity(VAULT_PURGE_CHUNK_DOMAIN.len() + 112);
+    out.extend_from_slice(VAULT_PURGE_CHUNK_DOMAIN);
+    out.extend_from_slice(&purge.srx_id);
+    out.extend_from_slice(&purge.vault_epoch.to_le_bytes());
+    out.extend_from_slice(&purge.chunk_hash);
+    out.extend_from_slice(&purge.purged_ns.to_le_bytes());
+    out.extend_from_slice(&purge.signer_node_id);
+    out
+}
+
+/// Signs a Vault `4` chunk purge tombstone (rejects `TvKiosk` peers).
+pub fn sign_vault_purge_chunk(
+    srx_id: [u8; 32],
+    vault_epoch: u64,
+    chunk_hash: [u8; 32],
+    purged_ns: i64,
+    signer_cert: &DeviceCert,
+    signer_sk: &SigningKey,
+) -> Result<VaultPurgeChunk, IdentityError> {
+    if signer_cert.surface_kind == SurfaceKind::TvKiosk {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::TvWriteRejected,
+            "TvKiosk peers cannot sign VaultPurgeChunk tombstones".to_owned(),
+        ));
+    }
+    if srx_id == [0u8; 32] || chunk_hash == [0u8; 32] || vault_epoch == 0 {
+        return Err(IdentityError::InvalidInput(
+            "VaultPurgeChunk requires non-zero srx_id, chunk_hash, and vault_epoch".to_owned(),
+        ));
+    }
+    let signer_node_id = signer_sk.verifying_key().to_bytes();
+    if signer_cert.srx_id != srx_id || signer_cert.node_id != signer_node_id {
+        return Err(IdentityError::InvalidSignature(
+            "signer DeviceCert does not match VaultPurgeChunk signer".to_owned(),
+        ));
+    }
+    let mut purge = VaultPurgeChunk {
+        srx_id,
+        vault_epoch,
+        chunk_hash,
+        purged_ns,
+        signer_node_id,
+        sig: [0u8; 64],
+    };
+    let msg = vault_purge_chunk_signing_bytes(&purge);
+    purge.sig = signer_sk.sign(&msg).to_bytes();
+    Ok(purge)
+}
+
+/// Verifies a signed Vault `4` chunk purge tombstone and rejects `TvKiosk` signers.
+pub fn verify_vault_purge_chunk(
+    purge: &VaultPurgeChunk,
+    signer_cert: &DeviceCert,
+) -> Result<(), IdentityError> {
+    if signer_cert.surface_kind == SurfaceKind::TvKiosk {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::TvWriteRejected,
+            "TvKiosk peers cannot sign VaultPurgeChunk tombstones".to_owned(),
+        ));
+    }
+    if purge.srx_id == [0u8; 32] || purge.chunk_hash == [0u8; 32] || purge.vault_epoch == 0 {
+        return Err(IdentityError::InvalidInput(
+            "VaultPurgeChunk requires non-zero srx_id, chunk_hash, and vault_epoch".to_owned(),
+        ));
+    }
+    if signer_cert.srx_id != purge.srx_id || signer_cert.node_id != purge.signer_node_id {
+        return Err(IdentityError::InvalidSignature(
+            "signer DeviceCert does not match VaultPurgeChunk".to_owned(),
+        ));
+    }
+    let vk = VerifyingKey::from_bytes(&purge.signer_node_id)
+        .map_err(|_| IdentityError::InvalidSignature("invalid purge signer_node_id".to_owned()))?;
+    if vk.is_weak() {
+        return Err(IdentityError::InvalidSignature(
+            "weak purge signer_node_id".to_owned(),
+        ));
+    }
+    let msg = vault_purge_chunk_signing_bytes(purge);
+    vk.verify_strict(&msg, &Signature::from_bytes(&purge.sig))
+        .map_err(|_| IdentityError::InvalidSignature("VaultPurgeChunk sig invalid".to_owned()))
+}
+
 #[cfg(feature = "identity-sync")]
 mod envelope {
     use super::*;
@@ -1353,6 +1759,16 @@ fn base32_decode_no_pad(input: &str) -> Result<Vec<u8>, IdentityError> {
         ));
     }
     Ok(out)
+}
+
+fn encode_hex_32(bytes: &[u8; 32]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
 }
 
 fn decode_hex_32(hex: &str) -> Result<[u8; 32], IdentityError> {
