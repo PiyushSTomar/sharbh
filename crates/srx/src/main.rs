@@ -1000,7 +1000,7 @@ enum LlmPoolAction {
 enum WebAction {
     /// Start the origin-isolated loopback HTTP/1.1 workspace server (`srx-web`).
     Serve {
-        #[arg(long, default_value = "127.0.0.1:8443")]
+        #[arg(long, default_value = "127.0.0.1:3773")]
         bind: String,
         #[arg(long)]
         root: Option<PathBuf>,

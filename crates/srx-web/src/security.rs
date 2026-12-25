@@ -54,7 +54,7 @@ pub struct WebSecurityConfig {
 impl Default for WebSecurityConfig {
     fn default() -> Self {
         Self {
-            bind: "127.0.0.1:8443".to_owned(),
+            bind: "127.0.0.1:3773".to_owned(),
             root_dir: None,
             workspace_dir: None,
             state_dir: None,
@@ -883,5 +883,13 @@ mod tests {
         ticket.host_sig = auth.host_key.sign(&msg).to_bytes();
         let err = auth.claim_ticket(&ticket, "127.0.0.1", None, now).err();
         assert_eq!(err.as_ref().map(WebError::code), Some("SRX-WEB-E02"));
+    }
+
+    #[test]
+    fn default_web_security_config_binds_loopback_port_3773() {
+        let cfg = WebSecurityConfig::default();
+        assert_eq!(cfg.bind, "127.0.0.1:3773");
+        assert!(is_loopback_bind(&cfg.bind));
+        assert!(validate_config(&cfg).is_ok());
     }
 }

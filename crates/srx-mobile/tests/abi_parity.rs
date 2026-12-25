@@ -713,6 +713,75 @@ fn android_main_activity_never_falls_back_to_unsigned_approval() {
 }
 
 #[test]
+fn postcard_frozen_discriminants_match_golden_wire_bytes() {
+    use srx_mobile::{
+        EditorViewportDiff, LifecyclePhase, MobileAppearanceState, MobileEvent, MobileRequest,
+        MobileResponse,
+    };
+
+    let ping = postcard::to_allocvec(&MobileRequest::Ping).unwrap_or_else(|e| panic!("ping: {e}"));
+    let get_mesh = postcard::to_allocvec(&MobileRequest::GetMeshBanner)
+        .unwrap_or_else(|e| panic!("get_mesh: {e}"));
+    let get_app = postcard::to_allocvec(&MobileRequest::GetAppearance)
+        .unwrap_or_else(|e| panic!("get_app: {e}"));
+    let set_app = postcard::to_allocvec(&MobileRequest::SetAppearance {
+        theme_slug: "sharbh-dark".to_owned(),
+        cvd_safe: false,
+        density_u8: 1,
+        fidelity_u8: Some(2),
+    })
+    .unwrap_or_else(|e| panic!("set_app: {e}"));
+    let list_themes = postcard::to_allocvec(&MobileRequest::ListThemes)
+        .unwrap_or_else(|e| panic!("list_themes: {e}"));
+    assert_eq!(ping, [0u8]);
+    assert_eq!(get_mesh, [18u8]);
+    assert_eq!(get_app, [19u8]);
+    assert_eq!(set_app.first().copied(), Some(20u8));
+    assert_eq!(list_themes, [21u8]);
+
+    let pong = postcard::to_allocvec(&MobileResponse::Pong { abi_version: 1 })
+        .unwrap_or_else(|e| panic!("pong: {e}"));
+    let app_resp = postcard::to_allocvec(&MobileResponse::AppearanceSnapshot(
+        MobileAppearanceState::default().snapshot(),
+    ))
+    .unwrap_or_else(|e| panic!("app_resp: {e}"));
+    let cat_resp = postcard::to_allocvec(&MobileResponse::ThemeCatalog(
+        MobileAppearanceState::theme_catalog(),
+    ))
+    .unwrap_or_else(|e| panic!("cat_resp: {e}"));
+    assert_eq!(pong, [0u8, 1u8]);
+    assert_eq!(app_resp.first().copied(), Some(16u8));
+    assert_eq!(cat_resp.first().copied(), Some(17u8));
+
+    let ev_lc = postcard::to_allocvec(&MobileEvent::LifecycleChanged {
+        phase: LifecyclePhase::Foreground,
+    })
+    .unwrap_or_else(|e| panic!("ev_lc: {e}"));
+    let ev_ap = postcard::to_allocvec(&MobileEvent::ApprovalReady {
+        request_id: [0u8; 16],
+    })
+    .unwrap_or_else(|e| panic!("ev_ap: {e}"));
+    let ev_vp = postcard::to_allocvec(&MobileEvent::EditorViewportUpdated {
+        diff: EditorViewportDiff {
+            doc_id: "doc-1".to_owned(),
+            rev: 0,
+            first_line: 0,
+            lines: Vec::new(),
+        },
+    })
+    .unwrap_or_else(|e| panic!("ev_vp: {e}"));
+    let ev_nr = postcard::to_allocvec(&MobileEvent::NetworkResetRequired)
+        .unwrap_or_else(|e| panic!("ev_nr: {e}"));
+    let ev_sc = postcard::to_allocvec(&MobileEvent::SuspendedCleanly)
+        .unwrap_or_else(|e| panic!("ev_sc: {e}"));
+    assert_eq!(ev_lc.first().copied(), Some(0u8));
+    assert_eq!(ev_ap.first().copied(), Some(1u8));
+    assert_eq!(ev_vp.first().copied(), Some(2u8));
+    assert_eq!(ev_nr, [3u8]);
+    assert_eq!(ev_sc, [4u8]);
+}
+
+#[test]
 fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
     let root = repo_root();
     let store_swift =
