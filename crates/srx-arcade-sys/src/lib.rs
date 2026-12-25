@@ -9,13 +9,9 @@ static ENGINE: Mutex<Option<ArcadeEngine>> = Mutex::new(None);
 
 fn with_engine<T>(fallback: T, f: impl FnOnce(&mut ArcadeEngine) -> T) -> T {
     match ENGINE.lock() {
-        Ok(mut guard) => match guard.as_mut() {
-            Some(engine) => f(engine),
-            None => fallback,
-        },
+        Ok(mut guard) => guard.as_mut().map_or(fallback, f),
         Err(poisoned) => {
-            let mut guard = poisoned.into_inner();
-            *guard = None;
+            *poisoned.into_inner() = None;
             fallback
         }
     }
@@ -37,12 +33,9 @@ pub extern "C" fn arcade_init(
         Err(rc) => return rc,
     };
     match ENGINE.lock() {
-        Ok(mut guard) => {
-            *guard = Some(engine);
-        }
+        Ok(mut guard) => *guard = Some(engine),
         Err(poisoned) => {
-            let mut guard = poisoned.into_inner();
-            *guard = Some(engine);
+            *poisoned.into_inner() = Some(engine);
             ENGINE.clear_poison();
         }
     }

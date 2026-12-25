@@ -895,9 +895,9 @@ pub fn render_drill(
 <button type=\"button\" id=\"arcade-copy\" class=\"btn\">Copy Rank Summary</button>\
 </div>\n\
 <div id=\"arcade-presets\" class=\"arcade-presets\" role=\"group\" aria-label=\"Wave 4 Policy Presets\">\
-<button type=\"button\" class=\"btn\" data-preset=\"0\">{p0}</button>\
-<button type=\"button\" class=\"btn\" data-preset=\"1\">{p1}</button>\
-<button type=\"button\" class=\"btn\" data-preset=\"2\">{p2}</button>\
+<button type=\"button\" class=\"btn\" data-preset=\"0\">[1] {p0}</button>\
+<button type=\"button\" class=\"btn\" data-preset=\"1\">[2] {p1}</button>\
+<button type=\"button\" class=\"btn\" data-preset=\"2\">[3] {p2}</button>\
 </div>\n\
 <aside id=\"arcade-xray\" class=\"arcade-xray\" aria-label=\"X-Ray Blueprint\">\n\
 <strong>{xray_head}</strong>\n\
