@@ -9773,6 +9773,8 @@ fn dispatch(
         | ("POST", "/workspace/daemon/browser/navigate")
         | ("POST", "/workspace/daemon/browser/snapshot")
         | ("POST", "/workspace/daemon/browser/act")
+        | ("POST", "/workspace/daemon/browser/add-to-chat")
+        | ("POST", "/workspace/daemon/browser/logs")
         | ("POST", "/workspace/daemon/fork")
         | ("POST", "/workspace/daemon/question/answer")
         | ("POST", "/workspace/daemon/settings")
@@ -10407,6 +10409,52 @@ fn dispatch(
                             Err(e) => ("alert-bad", e.to_string()),
                         }
                     }
+                    "/workspace/daemon/browser/add-to-chat" => {
+                        let profile = form
+                            .get("profile")
+                            .cloned()
+                            .unwrap_or_else(|| "default".to_owned());
+                        let handle = form.get("handle").cloned().unwrap_or_default();
+                        let frame_epoch = form
+                            .get("frame_epoch")
+                            .and_then(|s| s.parse::<u64>().ok())
+                            .unwrap_or(0);
+                        match browser_daemon_add_to_chat(
+                            sd,
+                            &BrowserAddToChatReq {
+                                profile,
+                                handle,
+                                frame_epoch,
+                            },
+                        ) {
+                            Ok(sel) => {
+                                let matcher = LinearSecretMatcher::new();
+                                let clean_handle = matcher.redact(&sel.element_handle).0;
+                                (
+                                    "alert-ok",
+                                    format!("Attached browser element {clean_handle} to chat."),
+                                )
+                            }
+                            Err(e) => ("alert-bad", e.to_string()),
+                        }
+                    }
+                    "/workspace/daemon/browser/logs" => {
+                        let profile = form
+                            .get("profile")
+                            .cloned()
+                            .unwrap_or_else(|| "default".to_owned());
+                        match browser_daemon_logs(sd, &BrowserLogsReq { profile }) {
+                            Ok(logs) => (
+                                "alert-ok",
+                                format!(
+                                    "Browser logs: console={} network={}.",
+                                    logs.console.len(),
+                                    logs.network.len()
+                                ),
+                            ),
+                            Err(e) => ("alert-bad", e.to_string()),
+                        }
+                    }
                     "/workspace/daemon/fork" => {
                         let session_id = form
                             .get("session_id")
@@ -10494,6 +10542,15 @@ fn dispatch(
                                 .filter(|v| !v.is_empty())
                                 .map(|v| v == "1" || v == "true")
                         };
+                        let browser_allowlist = form.get("browser_allowlist").and_then(|raw| {
+                            let items: Vec<String> = raw
+                                .split(',')
+                                .take(64)
+                                .map(|s| s.trim().to_ascii_lowercase())
+                                .filter(|s| !s.is_empty())
+                                .collect();
+                            (!items.is_empty()).then_some(items)
+                        });
                         let req = AntigravitySettingsUpdateReq {
                             active_model: form
                                 .get("active_model")
@@ -10513,6 +10570,9 @@ fn dispatch(
                                 .get("internet_access")
                                 .filter(|s| !s.is_empty())
                                 .cloned(),
+                            notifications_enabled: parse_opt_bool("notifications_enabled"),
+                            keep_awake: parse_opt_bool("keep_awake"),
+                            browser_allowlist,
                             default_thread_provider: form
                                 .get("default_thread_provider")
                                 .filter(|s| !s.is_empty())

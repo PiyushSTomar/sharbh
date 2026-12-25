@@ -3797,7 +3797,7 @@ pub fn render_antigravity_workbench_html(
         custom.mcp_servers.len(),
     );
 
-    let (files_mode, net_mode, thinking_mode, notif_on, keep_awake_on) = daemon
+    let (files_mode, net_mode, thinking_mode, notif_on, keep_awake_on, browser_allow_csv) = daemon
         .antigravity_settings
         .as_ref()
         .map(|s| {
@@ -3807,9 +3807,23 @@ pub fn render_antigravity_workbench_html(
                 s.thinking_level.as_str(),
                 s.notifications_enabled,
                 s.keep_awake,
+                s.browser_allowlist.join(", "),
             )
         })
-        .unwrap_or(("ask", "ask", "high", true, false));
+        .unwrap_or(("ask", "ask", "high", true, false, String::new()));
+
+    let usage_badges = if let Some(u) = daemon.usage_summary.as_ref() {
+        format!(
+            "<span class=\"badge\">Tokens: {}/{}</span>\
+<span class=\"badge\">Sessions: {}</span>",
+            u.prompt_tokens, u.completion_tokens, u.active_sessions
+        )
+    } else {
+        String::new()
+    };
+
+    let selected = |cur: &str, opt: &str| if cur == opt { " selected" } else { "" };
+    let checked = |on: bool| if on { " checked" } else { "" };
 
     let operator_forms = if is_operator {
         format!(
@@ -3853,7 +3867,19 @@ pub fn render_antigravity_workbench_html(
 <input type=\"text\" name=\"target\" value=\"@e1\" placeholder=\"@eN\">\
 <input type=\"number\" name=\"frame_epoch\" value=\"0\" min=\"0\" placeholder=\"epoch\">\
 <input type=\"text\" name=\"action_json\" value=\"{}\" placeholder=\"action JSON\">\
-<button class=\"btn\" type=\"submit\">Act on @eN</button></form></div>\
+<button class=\"btn\" type=\"submit\">Act on @eN</button></form>\
+<form method=\"post\" action=\"/workspace/daemon/browser/add-to-chat\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"text\" name=\"profile\" value=\"default\" placeholder=\"profile\">\
+<input type=\"text\" name=\"handle\" value=\"@e1\" placeholder=\"@eN\">\
+<input type=\"number\" name=\"frame_epoch\" value=\"0\" min=\"0\" placeholder=\"epoch\">\
+<button class=\"btn\" type=\"submit\">Add @eN to Chat</button></form>\
+<form method=\"post\" action=\"/workspace/daemon/browser/logs\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"text\" name=\"profile\" value=\"default\" placeholder=\"profile\">\
+<button class=\"btn\" type=\"submit\">Browser Logs</button></form></div>\
 </div>\
 <div class=\"grid grid-2 card-spacer\">\
 <div><h4>Spawn Subagent</h4>\
@@ -3893,20 +3919,40 @@ pub fn render_antigravity_workbench_html(
 <form method=\"post\" action=\"/workspace/daemon/settings\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
 <input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
-<select name=\"preset\"><option value=\"request_review\">request_review</option><option value=\"strict\">strict</option><option value=\"proceed_in_sandbox\">proceed_in_sandbox</option><option value=\"auto\">auto</option></select>\
-<select name=\"thinking_level\"><option value=\"low\">low</option><option value=\"medium\">medium</option><option value=\"high\">high</option><option value=\"xhigh\">xhigh</option></select>\
+<select name=\"preset\"><option value=\"request_review\"{}>request_review</option><option value=\"strict\"{}>strict</option><option value=\"proceed_in_sandbox\"{}>proceed_in_sandbox</option><option value=\"auto\"{}>auto</option></select>\
+<select name=\"thinking_level\"><option value=\"low\"{}>low</option><option value=\"medium\"{}>medium</option><option value=\"high\"{}>high</option><option value=\"xhigh\"{}>xhigh</option></select>\
+<select name=\"non_workspace_file_access\"><option value=\"deny\"{}>deny files</option><option value=\"ask\"{}>ask files</option><option value=\"allow\"{}>allow files</option></select>\
+<select name=\"internet_access\"><option value=\"deny\"{}>deny net</option><option value=\"ask\"{}>ask net</option><option value=\"allow\"{}>allow net</option></select>\
 <input type=\"text\" name=\"active_model\" value=\"{}\" placeholder=\"model\">\
+<input type=\"text\" name=\"browser_allowlist\" value=\"{}\" placeholder=\"example.com, docs.rs\">\
 <label><input type=\"checkbox\" name=\"sandbox_enabled\" value=\"1\"{}> Sandbox</label>\
+<input type=\"hidden\" name=\"notifications_enabled\" value=\"0\">\
+<label><input type=\"checkbox\" name=\"notifications_enabled\" value=\"1\"{}> Notifications</label>\
+<input type=\"hidden\" name=\"keep_awake\" value=\"0\">\
+<label><input type=\"checkbox\" name=\"keep_awake\" value=\"1\"{}> Keep Awake</label>\
 <label><input type=\"checkbox\" name=\"project_scoped\" value=\"1\"> Project-scoped</label>\
 <button class=\"btn btn-primary\" type=\"submit\">Save ADE Settings</button></form></div>\
 </div>",
             html_escape(r#"{"kind":"click"}"#),
+            selected(ade_preset, "request_review"),
+            selected(ade_preset, "strict"),
+            selected(ade_preset, "proceed_in_sandbox"),
+            selected(ade_preset, "auto"),
+            selected(thinking_mode, "low"),
+            selected(thinking_mode, "medium"),
+            selected(thinking_mode, "high"),
+            selected(thinking_mode, "xhigh"),
+            selected(files_mode, "deny"),
+            selected(files_mode, "ask"),
+            selected(files_mode, "allow"),
+            selected(net_mode, "deny"),
+            selected(net_mode, "ask"),
+            selected(net_mode, "allow"),
             html_escape(ade_model),
-            if daemon.sandbox_enabled {
-                " checked"
-            } else {
-                ""
-            },
+            html_escape(&browser_allow_csv),
+            checked(daemon.sandbox_enabled),
+            checked(notif_on),
+            checked(keep_awake_on),
         )
     } else {
         "<p class=\"badge\">Observer mode: read-only Antigravity ADE view.</p>".to_owned()
@@ -3926,6 +3972,7 @@ pub fn render_antigravity_workbench_html(
 <span class=\"badge\">Internet: {}</span>\
 <span class=\"badge\">Notif: {notif_on}</span>\
 <span class=\"badge\">KeepAwake: {keep_awake_on}</span>\
+{usage_badges}\
 <span class=\"badge\">Schedules: {}</span>\
 <span class=\"badge\">Subagents: {}/16</span>\
 <span class=\"badge\">Customizations: {}</span>\

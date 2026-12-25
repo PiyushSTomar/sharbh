@@ -2044,18 +2044,60 @@ done\n",
         );
 
         let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_br_logs = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/browser/logs",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={op_token}&dir=&profile=default"),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_br_logs.status, 200, "{}", ssr_br_logs.body);
+        assert!(
+            ssr_br_logs.body.contains("Browser logs:"),
+            "{}",
+            ssr_br_logs.body
+        );
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ssr_br_add = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/browser/add-to-chat",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={op_token}&dir=&profile=default&handle=%40e1&frame_epoch=0"),
+        );
+        let _ = h.join();
+        assert_eq!(ssr_br_add.status, 200, "{}", ssr_br_add.body);
+        assert!(
+            ssr_br_add.body.contains("Attached browser element")
+                || ssr_br_add.body.contains("alert-bad"),
+            "{}",
+            ssr_br_add.body
+        );
+
+        let h = spawn_one_shot(Arc::clone(&server));
         let ssr_set = send_http(
             addr,
             "POST",
             "/workspace/daemon/settings",
             &[("Content-Type", "application/x-www-form-urlencoded")],
             &format!(
-                "session_token={op_token}&dir=&preset=strict&sandbox_enabled=1&active_model=gemini-4-carbon"
+                "session_token={op_token}&dir=&preset=strict&sandbox_enabled=1&active_model=gemini-4-carbon&non_workspace_file_access=deny&internet_access=deny&notifications_enabled=0&keep_awake=1&browser_allowlist=example.com%2Cdocs.rs"
             ),
         );
         let _ = h.join();
         assert_eq!(ssr_set.status, 200, "{}", ssr_set.body);
         assert!(ssr_set.body.contains("Saved ADE settings"));
+        assert!(ssr_set.body.contains("Tokens:"), "{}", ssr_set.body);
+        assert!(ssr_set.body.contains("Files: deny"), "{}", ssr_set.body);
+        assert!(ssr_set.body.contains("Internet: deny"), "{}", ssr_set.body);
+        assert!(ssr_set.body.contains("Notif: false"), "{}", ssr_set.body);
+        assert!(ssr_set.body.contains("KeepAwake: true"), "{}", ssr_set.body);
+        assert!(ssr_set.body.contains("/workspace/daemon/browser/add-to-chat"));
+        assert!(ssr_set.body.contains("/workspace/daemon/browser/logs"));
+        assert!(!ssr_set.body.contains("<script"));
+        assert!(!ssr_set.body.contains("localStorage"));
 
         drop(_srxd);
         let _ = fs::remove_dir_all(&state_dir);
