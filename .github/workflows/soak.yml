@@ -53,6 +53,10 @@ jobs:
           fi
           cargo xtask bench soak --mode "${MODE}" "${EXTRA_ARGS[@]}" --json --out soak-report.json
 
+      - name: Run live QUIC compute-mesh pipeline and speculative soak
+        shell: bash
+        run: cargo xtask mesh soak
+
       - name: Upload soak report artifact
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

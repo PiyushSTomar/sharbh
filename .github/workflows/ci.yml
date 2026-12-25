@@ -320,7 +320,7 @@ jobs:
               fi
             done
           done
-          TREE_MESH="$(cargo tree --features compute-mesh -p srx-collab)"
+          TREE_MESH="$(cargo tree --edges normal --features compute-mesh -p srx-collab)"
           if echo "$TREE_MESH" | grep -Eq '(^|[^[:alnum:]_-])(srxd|candle-core|ort|llguidance|openssl-sys|aws-lc-rs|srx-sn|pn-sbc)([^[:alnum:]_-]|$)'; then
             echo "Forbidden crate detected in srx-collab (--features compute-mesh)"
             exit 1
@@ -331,7 +331,7 @@ jobs:
             exit 1
           fi
           TREE_LOCAL_INFER="$(cargo tree -p srx-llm --features local-infer)"
-          if echo "$TREE_LOCAL_INFER" | grep -Eq '(^|[^[:alnum:]_-])(kube|k8s-openapi|async-nats|spiffe|tower-http|tonic|opencode-ai|ort|reqwest|hf-hub|mistral\.rs|mistralrs|mistralrs-core|gpui|iced|floem|rune|accesskit|wgpu|openssl-sys|native-tls|rustls|aws-lc-rs|tantivy|duckdb|libduckdb-sys|wasmtime|argon2|onig|onig_sys|srx-store|rusqlite|srxd)([^[:alnum:]_-]|$)'; then
+          if echo "$TREE_LOCAL_INFER" | grep -Eq '(^|[^[:alnum:]_-])(iroh|kube|k8s-openapi|async-nats|spiffe|tower-http|tonic|opencode-ai|ort|reqwest|hf-hub|mistral\.rs|mistralrs|mistralrs-core|gpui|iced|floem|rune|accesskit|wgpu|openssl-sys|native-tls|rustls|aws-lc-rs|tantivy|duckdb|libduckdb-sys|wasmtime|argon2|onig|onig_sys|srx-store|rusqlite|srxd)([^[:alnum:]_-]|$)'; then
             echo "Forbidden crate detected in srx-llm (--features local-infer)"
             exit 1
           fi
@@ -390,6 +390,12 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: cargo test -p srx-pty --features ghostty-vt
 
+      - name: Run opt-in compute-mesh and local-infer verification suites
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo test -p srx-collab --features compute-mesh --test mesh_iroh_mux
+          cargo test -p srx-llm --features local-infer --test mesh_pipeline --test mesh_speculative
+
   supply-chain:
     runs-on: ubuntu-latest
     steps:
@@ -408,7 +414,7 @@ jobs:
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
         with:
           command: check
-          arguments: --config deny.toml
+          arguments: --config deny.toml --features compute-mesh
           command-arguments: ""
           manifest-path: crates/srx-collab/Cargo.toml
 

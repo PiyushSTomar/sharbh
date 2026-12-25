@@ -726,6 +726,8 @@ Build Phase 1 whole-job and whole-request offload solely on `ssh` and direct TLS
   * `cargo test -p srx-llm --features local-infer --test mesh_infer`
   * `cargo test -p srxd --test handshake_caps`
   * `cargo test -p srx --test mesh_cli`
+  * `cargo xtask mesh gate`
+  * `cargo xtask mesh soak`
 * **Docs, tracker, and workspace checks:**
   * `cargo xtask docs sync && cargo xtask docs check`
   * `cargo xtask design check --strict`

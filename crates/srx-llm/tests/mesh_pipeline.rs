@@ -2262,7 +2262,9 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
     let proxy1_sock = dir.join("p1.sock");
     let proxy2_sock = dir.join("p2.sock");
     let verify_sock = dir.join("sv.sock");
+    let verify2_sock = dir.join("sv2.sock");
     let spec_proxy_sock = dir.join("sp.sock");
+    let spec_proxy2_sock = dir.join("sp2.sock");
     let draft_gguf_path = dir.join("draft.gguf");
     let donor1_addr_path = dir.join("d1_addr.json");
     let donor2_addr_path = dir.join("d2_addr.json");
@@ -2336,21 +2338,26 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
     let _g_stage1 = spawn_stage("1", "1", "2", &stage1_sock)?;
     let _g_stage2 = spawn_stage("2", "2", "3", &stage2_sock)?;
 
-    let mut verify_proc = Command::new(llm_bin)
-        .args(["serve-verify", "--gguf"])
-        .arg(&gguf_path)
-        .args(["--spec-sock"])
-        .arg(&verify_sock)
-        .args(["--device", "cpu", "--max-ctx", "64"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let v_out = verify_proc.stdout.take().ok_or("missing verify stdout")?;
-    let _g_verify = ChildGuard(Some(verify_proc));
-    let mut v_line = String::new();
-    BufReader::new(v_out).read_line(&mut v_line)?;
-    let v_ready: serde_json::Value = serde_json::from_str(v_line.trim())?;
-    assert_eq!(v_ready["ready"], true);
+    let spawn_verify = |sock: &std::path::Path| -> Result<ChildGuard, Box<dyn std::error::Error>> {
+        let mut proc = Command::new(llm_bin)
+            .args(["serve-verify", "--gguf"])
+            .arg(&gguf_path)
+            .args(["--spec-sock"])
+            .arg(sock)
+            .args(["--device", "cpu", "--max-ctx", "64"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let v_out = proc.stdout.take().ok_or("missing verify stdout")?;
+        let guard = ChildGuard(Some(proc));
+        let mut v_line = String::new();
+        BufReader::new(v_out).read_line(&mut v_line)?;
+        let v_ready: serde_json::Value = serde_json::from_str(v_line.trim())?;
+        assert_eq!(v_ready["ready"], true);
+        Ok(guard)
+    };
+    let mut g_verify = Some(spawn_verify(&verify_sock)?);
+    let _g_verify2 = spawn_verify(&verify2_sock)?;
 
     let spawn_donor = |store: &std::path::Path,
                        data: &std::path::Path,
@@ -2402,7 +2409,7 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
         &donor2_data,
         &donor2_stage,
         &stage2_sock,
-        None,
+        Some(&verify2_sock),
         &donor2_addr_path,
     )?;
 
@@ -2431,6 +2438,12 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
                 spec_proxy_sock.display(),
                 donor1_addr_path.display()
             ),
+            "--spec-proxy",
+            &format!(
+                "{}={}",
+                spec_proxy2_sock.display(),
+                donor2_addr_path.display()
+            ),
         ])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -2442,6 +2455,10 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
     let c_ready: serde_json::Value = serde_json::from_str(c_line.trim())?;
     assert_eq!(
         c_ready["tensor_proxy_socks"].as_array().map(Vec::len),
+        Some(2)
+    );
+    assert_eq!(
+        c_ready["spec_proxy_socks"].as_array().map(Vec::len),
         Some(2)
     );
 
@@ -2539,25 +2556,71 @@ fn mesh_quic_pipeline_soak() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(run4["verified_full_match"], true);
     assert!(run4["rounds"].as_u64().is_some_and(|n| n >= 1));
 
+    // Fifth request kills Donor 1's serve-verify while Donor 1 srx-mesh stays up
+    // returning HoldReason::PlatformUnavailable, proving live 2-donor QUIC failover.
+    drop(g_verify.take());
+    let _ = std::fs::remove_file(&verify_sock);
+    let run5_out = Command::new(llm_bin)
+        .args(["spec-run", "--draft-gguf"])
+        .arg(&draft_gguf_path)
+        .args(["--spec-sock"])
+        .arg(&spec_proxy_sock)
+        .args(["--spec-sock"])
+        .arg(&spec_proxy2_sock)
+        .args([
+            "--prompt",
+            "abc",
+            "--steps",
+            "6",
+            "--draft-len",
+            "3",
+            "--greedy",
+            "--ignore-eos",
+            "--verify-gguf",
+        ])
+        .arg(&gguf_path)
+        .args(["--device", "cpu", "--max-ctx", "64", "--json"])
+        .output()?;
+    if !run5_out.status.success() {
+        return Err(format!(
+            "soak spec-run failover failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&run5_out.stdout),
+            String::from_utf8_lossy(&run5_out.stderr)
+        )
+        .into());
+    }
+    let run5: serde_json::Value = serde_json::from_slice(&run5_out.stdout)?;
+    assert_eq!(run5["verified_full_match"], true);
+    assert_eq!(run5["failover_count"], 1);
+    assert_eq!(run5["spec_sock_count"], 2);
+    assert_eq!(
+        run5["active_spec_sock"].as_str(),
+        Some(spec_proxy2_sock.to_string_lossy().as_ref())
+    );
+    assert_eq!(run5["emitted_tokens"], run4["emitted_tokens"]);
+
     println!(
         "{}",
         serde_json::json!({
             "soak_pass": true,
             "topology": "ring",
             "stages": 3,
-            "requests_verified": 4,
+            "requests_verified": 5,
             "spec_quic_verified": true,
+            "spec_quic_failover_verified": true,
             "run1": run1,
             "run2": run2,
             "run3": run3,
             "run4": run4,
+            "run5": run5,
         })
     );
 
     drop(_g_coord);
     drop(_g_donor2);
     drop(_g_donor1);
-    drop(_g_verify);
+    drop(_g_verify2);
+    drop(g_verify);
     drop(_g_stage2);
     drop(_g_stage1);
     let _ = std::fs::remove_dir_all(&dir);
