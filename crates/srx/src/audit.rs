@@ -1199,11 +1199,6 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
                 entry.1 = entry.1.saturating_add(row_cost);
             }
         }
-        if let Some(tk) = rec.get("target_kind").and_then(Value::as_str)
-            && matches!(tk, "MeshPeer" | "Local" | "local")
-        {
-            local_mesh_turns = local_mesh_turns.saturating_add(1);
-        }
         let mut row_in_tok: u128 = 0;
         let mut row_out_tok: u128 = 0;
         let mut row_pruned_tok: u128 = 0;
@@ -1240,6 +1235,12 @@ fn cmd_audit_roi(args: AuditRoiArgs) -> Result<(), String> {
             prefix_cache_hit_tokens = prefix_cache_hit_tokens.saturating_add(row_cache_tok);
             spend_lease_halts =
                 spend_lease_halts.saturating_add(json_u64_field(finops_obj, "spend_lease_halts"));
+        }
+        if let Some(tk) = rec.get("target_kind").and_then(Value::as_str)
+            && (matches!(tk, "MeshPeer" | "Local" | "local")
+                || (tk == "engine" && row_cost == 0 && (row_in_tok > 0 || row_out_tok > 0)))
+        {
+            local_mesh_turns = local_mesh_turns.saturating_add(1);
         }
         if let Some((ref pricing_card, _)) = verified_pricing {
             let candidate_key = row_model_id

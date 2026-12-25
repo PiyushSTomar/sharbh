@@ -3611,3 +3611,147 @@ fn policy_import_verifies_v2_quorum_v1_signed_preserves_freeze_and_fails_closed(
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn audit_roi_counts_srxd_engine_local_offload_receipts() -> TestResult {
+    let base = std::env::temp_dir().join(format!("srx-audit-roi-engine-{}", Uuid::now_v7()));
+    let state_dir = base.join("state");
+    std::fs::create_dir_all(&state_dir)?;
+    let db_path = state_dir.join("srx-audit.db");
+
+    // Generate org key + roots + signed PricingRateCardV1 matching the receipt's pricing_rev.
+    let key_path = base.join("org-k1.seed");
+    let kg_out = srx_bin()
+        .args(["policy", "keygen", "--out"])
+        .arg(&key_path)
+        .arg("--json")
+        .output()?;
+    assert!(kg_out.status.success());
+    let vk_hex = serde_json::from_slice::<Value>(&kg_out.stdout)?["verifying_key_hex"]
+        .as_str()
+        .ok_or("missing verifying_key_hex")?
+        .to_owned();
+    let roots_path = base.join("org-roots.json");
+    std::fs::write(
+        &roots_path,
+        serde_json::to_vec(&serde_json::json!({
+            "schema_ver": 1,
+            "roots": {
+                "acme": {
+                    "signer_set_epoch": 1,
+                    "keys": { "k1": vk_hex }
+                }
+            }
+        }))?,
+    )?;
+    let now_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos() as i64;
+    let issued_str = now_ns.saturating_sub(1_000_000_000).to_string();
+    let expires_str = now_ns.saturating_add(3_600_000_000_000).to_string();
+    let overrides_path = base.join("overrides.json");
+    std::fs::write(
+        &overrides_path,
+        r#"{"gpt-5":{"input_micro_usd_per_mtok":2000000,"output_micro_usd_per_mtok":6000000}}"#,
+    )?;
+    let pricing_path = base.join("pricing.json");
+    let k1_arg = format!("k1={}", key_path.display());
+    let s_out = srx_bin()
+        .args([
+            "org",
+            "sign-pricing",
+            "--org-scope",
+            "acme",
+            "--signer-set-epoch",
+            "1",
+            "--revision-epoch",
+            "1",
+            "--issued-ns",
+            &issued_str,
+            "--expires-ns",
+            &expires_str,
+            "--overrides-file",
+        ])
+        .arg(&overrides_path)
+        .args(["--key", &k1_arg, "--out"])
+        .arg(&pricing_path)
+        .output()?;
+    assert!(s_out.status.success());
+    let pricing_rev = serde_json::from_slice::<Value>(
+        &srx_bin()
+            .args(["org", "verify", "--kind", "pricing", "--file"])
+            .arg(&pricing_path)
+            .arg("--roots")
+            .arg(&roots_path)
+            .arg("--json")
+            .output()?
+            .stdout,
+    )?["pricing_rev_sha256"]
+        .as_str()
+        .ok_or("missing pricing_rev_sha256")?
+        .to_owned();
+
+    // Append an srx-llm serve / srxd-shaped ComputeReceiptRow (target_kind = "engine", cost = 0).
+    {
+        let store = AuditStore::open(&db_path, BreakerConfig::default())?;
+        let att_sha = "b".repeat(64);
+        let ext_jcs = serde_json::json!({
+            "srx_finops_v1": {
+                "schema_ver": 1,
+                "bucket": "llm",
+                "estimated": false,
+                "cost_center": "eng-101",
+                "pricing_rev": pricing_rev,
+                "route_attestation_sha256": att_sha,
+                "spend_lease_id": "01900000-0000-7000-8000-000000000001",
+                "traceparent": "00-11000000000000000000000000000000-2200000000000000-00",
+            },
+            "finops": {
+                "model_id": "gpt-5",
+                "mesh_local_offloaded_input_tokens": 10_000,
+                "mesh_local_offloaded_output_tokens": 2_000,
+                "prefix_cache_hit_tokens": 5_000,
+            }
+        })
+        .to_string();
+        store.append_compute_receipt(&srx_store::ComputeReceiptRow {
+            receipt_id: [0x71; 16],
+            idempotency_key: [0x72; 16],
+            request_digest: [0x73; 32],
+            change_id: [0x74; 16],
+            target_id: "quick".to_owned(),
+            input_digest: [0x75; 32],
+            duration_ms: 42,
+            llm_ms: 40,
+            cost_micro_usd: 0,
+            ext_jcs,
+            created_ns: 1_000,
+        })?;
+    }
+
+    let roi_out = srx_bin()
+        .args(["audit", "roi", "--state-dir"])
+        .arg(&state_dir)
+        .args(["--pricing-card"])
+        .arg(&pricing_path)
+        .args(["--pricing-roots"])
+        .arg(&roots_path)
+        .args(["--cost-center", "eng-101", "--json"])
+        .output()?;
+    assert!(
+        roi_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&roi_out.stderr)
+    );
+    let roi_json: Value = serde_json::from_slice(&roi_out.stdout)?;
+    assert_eq!(roi_json["local_mesh_turns"], 1);
+    assert_eq!(roi_json["seam04_finops"]["tagged_rows"], 1);
+    assert_eq!(roi_json["seam04_finops"]["traceparent_rows"], 1);
+    assert_eq!(roi_json["seam04_finops"]["route_attested_rows"], 1);
+    // in: 10_000 * 2_000_000 / 1_000_000 = 20_000
+    // out: 2_000 * 6_000_000 / 1_000_000 = 12_000
+    assert_eq!(roi_json["total_measured_avoided_micro_usd"], 32_000);
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}

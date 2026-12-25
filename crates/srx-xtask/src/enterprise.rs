@@ -13,7 +13,7 @@ const REQUIRED_TRACK_A_BANS: [&str; 4] = ["aws-lc-rs", "aws-lc-sys", "openssl-sy
 const FIPS_DIGEST_ALLOWLIST: [&str; 5] = ["SHA-256", "SHA-384", "SHA-512", "SHA3-256", "SHAKE256"];
 
 /// Public `Apache-2.0` seam markers required before Pilot `#1` (`design/enterprise.md` §3).
-const REQUIRED_PUBLIC_SEAMS: [(&str, &str, &str); 7] = [
+const REQUIRED_PUBLIC_SEAMS: [(&str, &str, &str); 9] = [
     ("SEAM-01", "crates/srxd/src/lib.rs", "MAX_ADVISORY_DB_BYTES"),
     (
         "SEAM-03",
@@ -31,6 +31,12 @@ const REQUIRED_PUBLIC_SEAMS: [(&str, &str, &str); 7] = [
         "crates/srx-proto/src/daemon_rpc.rs",
         "pub struct PricingRateCardV1",
     ),
+    (
+        "PolicyImport",
+        "crates/srx/src/org.rs",
+        "pub fn cmd_policy_import",
+    ),
+    ("ServeFinOps", "crates/srx-llm/src/main.rs", "srx_finops_v1"),
     (
         "Gate4-Repro",
         "crates/srx-xtask/src/repro.rs",

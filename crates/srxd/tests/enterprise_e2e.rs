@@ -1895,4 +1895,120 @@ permit (
         let _ = fs::remove_dir_all(&base);
         Ok(())
     }
+
+    #[test]
+    fn cmd_audit_envelope_persists_seam04_finops_and_rejects_unknown_fields() -> TestResult {
+        use srx_kernel::FinOpsExtV1;
+        use srx_proto::ComputeReceiptDto;
+        use srx_proto::rpc_kind::CMD_AUDIT_ENVELOPE;
+        use srx_store::{AuditExportQuery, AuditStore, AuditTable};
+
+        let base = make_temp_dir("seam04-envelope")?;
+        let state_dir = base.join("state");
+        let work_dir = base.join("work");
+        fs::create_dir_all(&state_dir)?;
+        fs::create_dir_all(&work_dir)?;
+
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state_dir.clone(), work_dir))?;
+        let rev_hex = "a".repeat(64);
+        let att_hex = "b".repeat(64);
+        let lease_id = "01900000-0000-7000-8000-000000000001";
+        let traceparent = "00-11000000000000000000000000000000-2200000000000000-00";
+        let valid_ext = serde_json::json!({
+            "srx_finops_v1": {
+                "schema_ver": 1,
+                "bucket": "llm",
+                "estimated": false,
+                "cost_center": "eng-101",
+                "pricing_rev": rev_hex,
+                "route_attestation_sha256": att_hex,
+                "spend_lease_id": lease_id,
+                "traceparent": traceparent,
+            },
+            "finops": {
+                "model_id": "gpt-5",
+                "mesh_local_offloaded_input_tokens": 10_000,
+                "mesh_local_offloaded_output_tokens": 2_000,
+                "prefix_cache_hit_tokens": 5_000,
+            }
+        })
+        .to_string();
+
+        let dto = ComputeReceiptDto {
+            receipt_id: [0x61; 16],
+            idempotency_key: [0x62; 16],
+            request_digest: [0x63; 32],
+            change_id: [0x64; 16],
+            target_id: "quick".to_owned(),
+            input_digest: [0x65; 32],
+            duration_ms: 42,
+            llm_ms: 40,
+            cost_micro_usd: 0,
+            ext_jcs: valid_ext,
+            created_ns: 1_000,
+        };
+        let valid_req = serde_json::json!({
+            "category": "ComputeReceipt",
+            "payload_json": serde_json::to_string(&dto)?,
+        });
+        rt.handle_rpc(
+            SocketPlane::Worker,
+            &env_json(CMD_AUDIT_ENVELOPE, &valid_req)?,
+        )?;
+
+        // Unknown field inside srx_finops_v1 must fail closed.
+        let mut bad_dto = dto;
+        bad_dto.receipt_id = [0x66; 16];
+        bad_dto.idempotency_key = [0x67; 16];
+        bad_dto.ext_jcs = serde_json::json!({
+            "srx_finops_v1": {
+                "schema_ver": 1,
+                "bucket": "llm",
+                "estimated": false,
+                "extra": true,
+            }
+        })
+        .to_string();
+        let bad_req = serde_json::json!({
+            "category": "ComputeReceipt",
+            "payload_json": serde_json::to_string(&bad_dto)?,
+        });
+        assert!(
+            rt.handle_rpc(
+                SocketPlane::Worker,
+                &env_json(CMD_AUDIT_ENVELOPE, &bad_req)?
+            )
+            .is_err()
+        );
+        drop(rt);
+
+        let audit = AuditStore::open_read_only(&state_dir.join("srx-audit.db"))?;
+        audit.verify_all_chains()?;
+        let export = audit.export_verified(&AuditExportQuery {
+            tables: vec![AuditTable::ComputeReceipts],
+            since_seq: 1,
+            until_seq: None,
+            change_id_hex: None,
+            max_rows: 10,
+        })?;
+        assert_eq!(export.rows.len(), 1);
+        let ext_raw = export.rows[0]
+            .record
+            .get("ext_jcs")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("missing ext_jcs")?;
+        let extracted =
+            FinOpsExtV1::extract_from_ext_jcs(ext_raw)?.ok_or("missing srx_finops_v1")?;
+        assert_eq!(extracted.cost_center.as_deref(), Some("eng-101"));
+        assert_eq!(extracted.pricing_rev.as_deref(), Some(rev_hex.as_str()));
+        assert_eq!(
+            extracted.route_attestation_sha256.as_deref(),
+            Some(att_hex.as_str())
+        );
+        assert_eq!(extracted.spend_lease_id.as_deref(), Some(lease_id));
+        assert_eq!(extracted.traceparent.as_deref(), Some(traceparent));
+
+        let _ = fs::remove_dir_all(&base);
+        Ok(())
+    }
 }
