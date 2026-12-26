@@ -2109,6 +2109,23 @@ CI executes every gate below before any commit lands on `main`.
 | `0x0338` | `CMD_PTC_WORKER_CANCEL` | `srxd -> srx-wasm` | Signal cooperative cancel before grace timer kill (`<= 1 s`). |
 | `0x0339` | `CMD_MCP_SEARCH` | `srx-agent -> srxd` | Query compact `.d.ts` MCP tool stubs for `search_tools`. |
 
+### 5.4 Logseq Outliner and File Graph Wire Contracts ([outliner.md](../design/outliner.md), `FF-229`–`FF-232`)
+
+* **Capability and worker ID:** `CapFlags::OUTLINER_GRAPH_V1 = 1 << 32`; `WORKER_ID_INDEX_BYTES = 0x0194_0000_0000_7000_8000_0000_0000_0008`.
+* **Module (`srx_proto::outliner`):** Defines `#[serde(deny_unknown_fields)]` DTOs for graph status, page catalog, backlinks, ref resolution, flat queries, 1–2 hop neighbors, single-file reindex, and hash-guarded patch writes (`OutlinerPatchFileReq`/`Resp`).
+* **Dormant worker boundary:** `srxd` dispatches `0x0810..=0x0816` over `Lane::Index` (`INDEX_LANE_PERMITS = 2`) to `LazyIndexWorker` (unspawned until first outliner call; idle TTL eviction) and executes `0x0817` inside `srxd` without linking `srx-editor`.
+
+| Opcode | Name | Direction | Notes |
+| :--- | :--- | :--- | :--- |
+| `0x0810` | `CMD_GRAPH_STATUS` | `client -> srxd -> srx-index` | Return page/block counts, grammar split, and worker status. |
+| `0x0811` | `CMD_GRAPH_PAGE_LIST` | `client -> srxd -> srx-index` | Paginated `vault_id`-partitioned page catalog. |
+| `0x0812` | `CMD_GRAPH_BACKLINKS` | `client -> srxd -> srx-index` | Linked backlinks plus lazy FTS5 unlinked mentions (`<= 100`). |
+| `0x0813` | `CMD_GRAPH_RESOLVE_REF` | `client -> srxd -> srx-index` | Resolve `[[page]]`, `#tag`, alias, or `((uuid))` transclusion. |
+| `0x0814` | `CMD_GRAPH_QUERY` | `client -> srxd -> srx-index` | Execute bounded flat `{{query ...}}` (`<= 2` joins; fail closed on Datalog/`:view`). |
+| `0x0815` | `CMD_GRAPH_NEIGHBORS` | `client -> srxd -> srx-index` | Return 1–2 hop neighbor nodes and edges. |
+| `0x0816` | `CMD_GRAPH_REINDEX_PATH` | `client -> srxd -> srx-index` | Single-file reindex or removal inside a marked vault. |
+| `0x0817` | `CMD_OUTLINER_PATCH_FILE` | `client -> srxd` | Confined `expected_blake3` CAS patch write with `LinearSecretMatcher` auto-save pause. |
+
 ---
 
 ## Research Evidence Base

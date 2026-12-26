@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra
 * **Version:** `0.0.1`
-* **Status:** Draft (Post-Review Revision)
+* **Status:** Implemented
 * **Date:** 2026-12-26
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Workbench RFC](./workbench.md) | [Sublime Parity](./sublime.md) | [T3 Code Parity](./t3code.md) | [OpenCode Surfaces](./opencode.md) | [Release Roadmap](./roadmap.md) | [Feature Freeze](../features/freeze.md) | [Editor Spec](../features/editor.md) | [Plan Spec](../features/plan.md) | [Kernel Spec](../specs/kernel.md) | [Protocol Spec](../specs/proto.md) | [Surfaces Spec](../specs/surfaces.md) | [Buffer ADR](../adr/0004-buffer.md) | [WASM ADR](../adr/0007-sandbox.md) | [Plugin ADR](../adr/0015-plugin.md) | [License ADR](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
@@ -11,7 +11,7 @@
 
 ## Overview
 
-This document specifies clean-room `Apache-2.0` Rust parity with Logseq core workflows for Sharbh `v0.1.0` (`FF-227`–`FF-230`, verification gates `VER-SURF-85`–`92`). Logseq uses `AGPL-3.0`, so Sharbh excludes all Logseq source code, prompts, and schemas. Parity covers seven dimensions: `Views`, `Workflows`, `UI`, `UX`, `DX`, `Settings`, and `Website`.
+This document specifies clean-room `Apache-2.0` Rust parity with Logseq core workflows for Sharbh `v0.1.0` (`FF-229`–`FF-232`, verification gates `VER-SURF-85`–`92`). Logseq uses `AGPL-3.0`, so Sharbh excludes all Logseq source code, prompts, and schemas. Parity covers seven dimensions: `Views`, `Workflows`, `UI`, `UX`, `DX`, `Settings`, and `Website`.
 
 Sharbh delivers this feature across six native surfaces (`Desktop`, `TUI`, `Web`, `Mobile`, `CLI`, and read-only `--kiosk-tv`) plus the static site crate `srx-site`. All runtime changes stay inside the `38` `v0.1.0` runtime crates (`44` total through `v0.4.0`). Repository `VERSION` remains `0.0.1` until release readiness passes.
 
@@ -51,19 +51,19 @@ Five repository gaps block plain-text knowledge workflows in Sharbh `v0.1.0`:
 
 ## Goals
 
-* **`FF-227` — Outliner Core and Graph Index:** Provide one lossless dual-grammar parser shared by `srx-editor` and `srx-index`. Support daily journals, `[[page]]` and `((block-uuid))` references, linked backlinks, lazy unlinked mentions, typed properties on `TabularWindow`, flat `{{query ...}}` filters, and CLI commands.
-* **`FF-228` — Desktop, TUI, and TV Views:** Mount the Outliner as a peer `MainStage` view with `O(1)` switch to `ThreadFirst` and `IdeFull`. Render Hybrid Live-Preview blocks, `ToolId::BlockStack` in `ToolDrawer`, static click-to-focus embed cards, and a 1–2 hop neighbor explorer across Desktop and TUI. Show agenda KPI counts on `--kiosk-tv`.
-* **`FF-229` — Web, Mobile, and Passive Importer:** Deliver `0 B` browser-storage Web routes (`FF-185`), thin 8-symbol Mobile C-ABI frames (`FF-186`), unified hash-guarded patch writes, and passive `srx import logseq` CLI import.
-* **`FF-230` — Website, Dossier, and Gates:** Publish static `0 B JS` site routes, add `dossiers/logseq/README.md` with six analytical frameworks, and verify `VER-SURF-85`–`92` in `srx-drive`.
+* **`FF-229` — Outliner Core and Graph Index:** Provide one lossless dual-grammar parser shared by `srx-editor` and `srx-index`. Support daily journals, `[[page]]` and `((block-uuid))` references, linked backlinks, lazy unlinked mentions, typed properties on `TabularWindow`, flat `{{query ...}}` filters, and CLI commands.
+* **`FF-230` — Desktop, TUI, and TV Views:** Mount the Outliner as a peer `MainStage` view with `O(1)` switch to `ThreadFirst` and `IdeFull`. Render Hybrid Live-Preview blocks, `ToolId::BlockStack` in `ToolDrawer`, static click-to-focus embed cards, and a 1–2 hop neighbor explorer across Desktop and TUI. Show agenda KPI counts on `--kiosk-tv`.
+* **`FF-231` — Web, Mobile, and Passive Importer:** Deliver `0 B` browser-storage Web routes (`FF-185`), thin 8-symbol Mobile C-ABI frames (`FF-186`), unified hash-guarded patch writes, and passive `srx import logseq` CLI import.
+* **`FF-232` — Website, Dossier, and Gates:** Publish static `0 B JS` site routes, add `dossiers/logseq/README.md` with six analytical frameworks, and verify `VER-SURF-85`–`92` in `srx-drive`.
 
 ### Feature Partition Table
 
 | ID | Scope | Owner Crates | Milestone |
 | :--- | :--- | :--- | :--- |
-| `FF-227` | Dual-grammar AST, graph index, flat queries, patch writes, CLI | `srx-proto`, `srx-editor`, `srx-index`, `srxd`, `srx-policy`, `srx` | `v0.1.0` |
-| `FF-228` | Peer `MainStage` view, Live-Preview, `BlockStack`, neighbor tree, TUI, TV | `srx-kit`, `srx-ui`, `srx-tui` | `v0.1.0` |
-| `FF-229` | Zero-storage Web, Mobile C-ABI frames, passive `config.edn` importer | `srx-kit`, `srx-kernel`, `srx-web`, `srx-mobile`, `srx` | `v0.1.0` |
-| `FF-230` | Static website routes, clean-room dossier, drive verification gates | `srx-site`, `srx-drive` | `v0.1.0` |
+| `FF-229` | Dual-grammar AST, graph index, flat queries, patch writes, CLI | `srx-proto`, `srx-editor`, `srx-index`, `srxd`, `srx-policy`, `srx` | `v0.1.0` |
+| `FF-230` | Peer `MainStage` view, Live-Preview, `BlockStack`, neighbor tree, TUI, TV | `srx-kit`, `srx-ui`, `srx-tui` | `v0.1.0` |
+| `FF-231` | Zero-storage Web, Mobile C-ABI frames, passive `config.edn` importer | `srx-kit`, `srx-kernel`, `srx-web`, `srx-mobile`, `srx` | `v0.1.0` |
+| `FF-232` | Static website routes, clean-room dossier, drive verification gates | `srx-site`, `srx-drive` | `v0.1.0` |
 
 ### Per-Surface Memory and Latency Targets
 
@@ -235,7 +235,7 @@ CREATE TABLE IF NOT EXISTS graph_props (
 
 ### 4. Wire Protocol Reservation (`0x0810..=0x0817`) and Unified Write Path
 
-`CapFlags::OUTLINER_GRAPH_V1 = 1 << 31` gates all outliner RPCs. `crates/srx-proto/src/version.rs::rpc_kind` mirrors `0x0810..=0x0817` inside `INDEX_RANGE_START` (`0x0800..=0x08FF`).
+`CapFlags::OUTLINER_GRAPH_V1 = 1 << 32` gates all outliner RPCs. `crates/srx-proto/src/version.rs::rpc_kind` mirrors `0x0810..=0x0817` inside `INDEX_RANGE_START` (`0x0800..=0x08FF`).
 
 | Opcode | Constant | Purpose |
 | :--- | :--- | :--- |
@@ -354,7 +354,7 @@ Delivery runs across four waves inside the `38` `v0.1.0` runtime crates (`44` to
 
 #### Wave 1 — Canonical Parser, Wire Protocol, Lazy `srx-index serve`, Patch Writes, and CLI
 
-1. `crates/srx-proto/src/version.rs` (**Modify**): Add `CapFlags::OUTLINER_GRAPH_V1 = 1 << 31`. Mirror `0x0810..=0x0817` inside `pub mod rpc_kind`.
+1. `crates/srx-proto/src/version.rs` (**Modify**): Add `CapFlags::OUTLINER_GRAPH_V1 = 1 << 32`. Mirror `0x0810..=0x0817` inside `pub mod rpc_kind`.
 2. `crates/srx-proto/src/daemon_rpc.rs` (**Modify**): Define `0x0810..=0x0817` constants and `#[serde(deny_unknown_fields)]` DTOs with `graph_rev: u64` pagination and `cas_overflow_digest`. Reserve `0x0818..=0x082F`.
 3. `crates/srx-proto/src/lib.rs` (**Modify**): Re-export `CapFlags::OUTLINER_GRAPH_V1`, opcodes, and DTOs.
 4. `crates/srx-editor/src/outliner.rs` (**Create**): Implement `default-features = false` `&str` dual-grammar parser (`BulletOutliner`, `ProseSections`). Emit `srx_editor::TextEdit` (`Range<ByteOffset>`). Fall back to raw text above `600 KiB`.
@@ -412,7 +412,7 @@ Delivery runs across four waves inside the `38` `v0.1.0` runtime crates (`44` to
 47. `crates/srx-site/src/routes.rs`, `crates/srx-site/src/pages.rs`, `crates/srx-site/src/learn.rs` (**Modify**): Add `0 B JS` `/outliner/`, `/migrate/logseq/`, and `/learn/play/outliner/` on `--target website`, plus `/features/outliner/` on `--target gh-pages`.
 48. `dossiers/logseq/README.md` (**Create**): Author clean-room `AGPL-3.0` (`Disqualified` / `Supersede`) dossier with all six analytical frameworks required by [AGENTS.md](../AGENTS.md) §3.
 49. `design/outliner.md` (**Modify**): Update status to `Implemented` after Waves 1–4 pass.
-50. `design/README.md`, `design/roadmap.md`, `features/freeze.md`, `features/editor.md`, `specs/proto.md`, `specs/surfaces.md` (**Modify**): Register `FF-227`–`FF-230`, `VER-SURF-85`–`92`, `0x0810..=0x0817`, `CapFlags::OUTLINER_GRAPH_V1`. Reconcile `FF-226`, `VER-SURF-79`–`84`, `pulldown-cmark` note in `design/roadmap.md` §3.1, and legacy `refs/sharbh/docs/*` sentence in `features/editor.md` §2.
+50. `design/README.md`, `design/roadmap.md`, `features/freeze.md`, `features/editor.md`, `specs/proto.md`, `specs/surfaces.md` (**Modify**): Register `FF-229`–`FF-232`, `VER-SURF-85`–`92`, `0x0810..=0x0817`, `CapFlags::OUTLINER_GRAPH_V1`. Reconcile `FF-226`, `VER-SURF-79`–`84`, `pulldown-cmark` note in `design/roadmap.md` §3.1, and legacy `refs/sharbh/docs/*` sentence in `features/editor.md` §2.
 51. `crates/srx-drive/Cargo.toml`, `crates/srx-drive/src/lib.rs`, `crates/srx-drive/src/main.rs`, `crates/srx-drive/src/gates.rs`, `crates/srx-drive/src/workloads.rs` (**Modify**): Add `srx-index` dependency and implement `ver-surf-85` through `ver-surf-92` inside `srx-drive workloads --workload`:
     * `ver-surf-85`: Next.js `pages/` repo stays in `ThreadFirst` with zero `srx-index` spawn and clean `git status`.
     * `ver-surf-86`: Lossless round-trip on `README.md`, `plan/tasks/*.md`, and `<!-- srx:sync:start:* -->`, plus `> 600 KiB` raw fallback.

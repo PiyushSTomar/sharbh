@@ -413,6 +413,15 @@ Rows `FF-204`–`FF-207` cover Zed and Zed Delta parity. All rows below land cle
 | `FF-227` | Stateless `OIDC/JWKS` (`EdDSA`/`Ed25519`), `did:web`, `RFC 8628` device-flow contracts, `Cedar` `inv-16g`, `federated_bindings` (`v3` revoke-only), and `0x0D7C..=0x0D7E` RPCs | [ADR-0031](../adr/0031-federation.md), [design/identity.md](../design/identity.md) | `srx-proto`, `srx-policy`, `srx-store`, `srx-collab`, `srxd` | `v0.4.0` | Interop. Reject `alg:none`, IP/loopback `did:web`, untrusted rank, `AirgapLocal`, and `TvKiosk`. |
 | `FF-228` | Multi-profile filesystem isolation (`<state_dir>/profiles/<slug>`), strict slug validator, `CMD_ID_PROFILE_LIST` (`0x0D7F`), and `srx id profile` CLI | [ADR-0031](../adr/0031-federation.md), [design/identity.md](../design/identity.md) | `srx-proto`, `srx-store`, `srxd`, `srx-relay`, `srx` | `v0.4.0` | Supersede. Enforce isolated `srx-identity.db` and `.identity-admin.seed` per profile; reject symlinks and traversal. |
 
+### 10.15 Logseq Outliner Core and Multi-Surface Parity (`FF-229`–`FF-232`)
+
+| ID | Capability | Source Lineage | Owner Crate(s) | Milestone | Reuse Posture & Security Rule |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `FF-229` | Dual-grammar lossless `BlockTree`, dormant `srx-index` SQLite `STRICT` `graph_*` tables, flat `{{query ...}}` (`<= 2` joins), `OutlinerPatchFile` (`0x0817`), and `srx journal`/`srx notes` CLI | [design/outliner.md](../design/outliner.md) | `srx-proto`, `srx-editor`, `srx-index`, `srxd`, `srx-policy`, `srx` | `v0.1.0` | Supersede. Explicit vault markers only; `expected_blake3` CAS; `LinearSecretMatcher` auto-save pause; zero `tree-sitter` in `srx-index`. |
+| `FF-230` | Peer `MainStage` `DocsOutline` view, Hybrid Live-Preview, `ToolId::BlockStack` in `ToolDrawer`, static click-to-focus embed cards, 1–2 hop neighbor explorer, `srx-tui` `/journal` and `/outliner`, and read-only TV kiosk KPI tile | [design/outliner.md](../design/outliner.md) | `srx-kit`, `srx-ui`, `srx-tui` | `v0.1.0` | Supersede. Keep `ThreadFirst` default and `PART_REGION_COUNT = 6`; zero `rusqlite`/WebKit in `srx-ui`; `ApprovalModal` keeps priority in TUI. |
+| `FF-231` | Zero-storage `srx-web` `0 B JS` SSR routes, sandboxed asset validation, `srx-mobile` thin tail-appended `postcard` frames, and passive pure-Rust `srx import logseq` EDN importer | [design/outliner.md](../design/outliner.md) | `srx-kit`, `srx-kernel`, `srx-web`, `srx-mobile`, `srx` | `v0.1.0` | Supersede. `0 B` browser storage (`FF-185`); frozen 8-symbol `srx_mobile.h`; strip `:custom.js`/`:macros`/`:view`; guard `SafetyCapsuleLock`. |
+| `FF-232` | Static `0 B JS` `srx-site` routes (`/outliner/`, `/migrate/logseq/`, `/learn/play/outliner/`, `/features/outliner/`), clean-room `dossiers/logseq/README.md`, and `srx-drive` gates `VER-SURF-85`–`92` | [design/outliner.md](../design/outliner.md), [dossiers/logseq/README.md](../dossiers/logseq/README.md) | `srx-site`, `srx-drive` | `v0.1.0` | Supersede. `AGPL-3.0` Logseq excluded strictly; zero code, prompt, or schema reuse. |
+
 ---
 
 ## 11. Canonical 44-Crate Multi-Binary Mapping
