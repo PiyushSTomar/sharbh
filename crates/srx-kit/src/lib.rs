@@ -27,6 +27,7 @@ pub mod palette;
 pub mod part;
 pub mod plan;
 pub mod ptc_trace;
+pub mod ref_uri;
 mod secret_compat;
 pub mod shell;
 #[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
@@ -157,6 +158,9 @@ pub use ptc_trace::{
     MAX_PTC_SPAN_PREVIEW_BYTES, MAX_PTC_TRACE_STEPS, PTC_APPROVAL_ESC_MICRO_HINT,
     PtcApprovalBanner, PtcCasSpanRequest, PtcRollbackAction, PtcStatusPill, PtcStepRow,
     PtcTraceStatus, PtcTraceViewModel, action_risk_label, sanitize_ptc_display, trust_rank_label,
+};
+pub use ref_uri::{
+    MAX_SRX_REF_LINE_OR_COL, MAX_SRX_REF_URI_BYTES, SRX_REF_SCHEME, SrxRefUri, SrxRefUriError,
 };
 pub use shell::{
     DEFAULT_DRAWER_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_TERMINAL_HEIGHT_PX, FocusFrame,
