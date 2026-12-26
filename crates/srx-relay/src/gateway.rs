@@ -289,6 +289,26 @@ fn gateway_now_ns() -> i64 {
 
 const MAX_SSE_V2_RING_EVENTS: usize = 256;
 const MAX_MOBILE_MEDIA_BLOB_BYTES: u64 = 10 * 1024 * 1024;
+const MAX_SVG_VALIDATE_BYTES: u64 = 1024 * 1024;
+
+fn format_sse_v2_frame(ev: &DaemonEventFrame) -> String {
+    let clean_topic: String = ev.topic.chars().filter(|c| !c.is_control()).collect();
+    let topic = clean_topic.trim();
+    let topic = if topic.is_empty() { "message" } else { topic };
+    let mut out = format!("id: {}\nevent: {topic}\n", ev.seq);
+    let normalized = ev.payload_json.replace("\r\n", "\n").replace('\r', "\n");
+    if normalized.is_empty() {
+        out.push_str("data: \n");
+    } else {
+        for line in normalized.split('\n') {
+            out.push_str("data: ");
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out.push('\n');
+    out
+}
 
 fn is_control_event_topic(topic: &str) -> bool {
     matches!(
@@ -402,6 +422,16 @@ impl DaemonEventBroker {
                             break;
                         }
                         _ = join => {}
+                    }
+                    if stop_flag.load(Ordering::Acquire) {
+                        break;
+                    }
+                    tokio::select! {
+                        _ = stop.notified() => {
+                            stop_flag.store(true, Ordering::Release);
+                            break;
+                        }
+                        _ = sleeper.tick() => {}
                     }
                 }
             });
@@ -2295,10 +2325,7 @@ async fn handle_sse_v2(
     }
     let mut max_seen = last_event_id;
     for ev in backlog {
-        let frame = format!(
-            "id: {}\nevent: {}\ndata: {}\n\n",
-            ev.seq, ev.topic, ev.payload_json
-        );
+        let frame = format_sse_v2_frame(&ev);
         if write_all_timeout(&mut stream, frame.as_bytes())
             .await
             .is_err()
@@ -2324,7 +2351,7 @@ async fn handle_sse_v2(
                         if ev.seq > 0 && ev.seq <= max_seen {
                             continue;
                         }
-                        let frame = format!("id: {}\nevent: {}\ndata: {}\n\n", ev.seq, ev.topic, ev.payload_json);
+                        let frame = format_sse_v2_frame(&ev);
                         if write_all_timeout(&mut stream, frame.as_bytes()).await.is_err() {
                             break;
                         }
@@ -3374,6 +3401,32 @@ async fn handle_files_request(
     write_json(stream, 200, "OK", &body, origin).await
 }
 
+fn load_confined_media_blob(
+    root: &Path,
+    rel_raw: &str,
+) -> Result<(&'static str, Vec<u8>), (u16, &'static str, &'static str)> {
+    let segments = validate_confined_rel_path(rel_raw)
+        .ok()
+        .filter(|s| !s.is_empty())
+        .ok_or((403, "Forbidden", "invalid media path"))?;
+    let (target, _meta) = resolve_confined_existing_path(root, &segments)?;
+    let (file, fmeta) = open_regular_nofollow(&target)?;
+    let total_len = fmeta.len();
+    if total_len > MAX_MOBILE_MEDIA_BLOB_BYTES {
+        return Err((413, "Payload Too Large", "media blob exceeds 10 MiB cap"));
+    }
+    let content_type = media_content_type(&target);
+    if content_type == "image/svg+xml" && total_len > MAX_SVG_VALIDATE_BYTES {
+        return Err((413, "Payload Too Large", "SVG exceeds 1 MiB validation cap"));
+    }
+    let full_len = usize::try_from(total_len).unwrap_or(0);
+    let bytes = read_file_slice_pread(&file, 0, full_len)?;
+    if content_type == "image/svg+xml" && !is_safe_svg(&bytes) {
+        return Err((415, "Unsupported Media Type", "unsafe SVG content rejected"));
+    }
+    Ok((content_type, bytes))
+}
+
 async fn handle_media_blob_request(
     stream: &mut TcpStream,
     config: &GatewayConfig,
@@ -3381,13 +3434,14 @@ async fn handle_media_blob_request(
     worktree_hint: Option<&str>,
     origin: Option<&str>,
 ) -> Result<(), RelayError> {
-    let segments = match validate_confined_rel_path(rel_raw) {
-        Ok(s) if !s.is_empty() => s,
-        _ => {
-            let err = serde_json::json!({ "error": "invalid media path" });
-            return write_json(stream, 403, "Forbidden", &err, origin).await;
-        }
-    };
+    if validate_confined_rel_path(rel_raw)
+        .ok()
+        .filter(|s| !s.is_empty())
+        .is_none()
+    {
+        let err = serde_json::json!({ "error": "invalid media path" });
+        return write_json(stream, 403, "Forbidden", &err, origin).await;
+    }
     let (_wt, root) = match resolve_worktree_root(&config.state_dir, worktree_hint).await {
         Ok(v) => v,
         Err((code, reason, msg)) => {
@@ -3395,38 +3449,13 @@ async fn handle_media_blob_request(
             return write_json(stream, code, reason, &err, origin).await;
         }
     };
-    let (target, _meta) = match resolve_confined_existing_path(&root, &segments) {
+    let (content_type, bytes) = match load_confined_media_blob(&root, rel_raw) {
         Ok(v) => v,
         Err((code, reason, msg)) => {
             let err = serde_json::json!({ "error": msg });
             return write_json(stream, code, reason, &err, origin).await;
         }
     };
-    let (file, fmeta) = match open_regular_nofollow(&target) {
-        Ok(v) => v,
-        Err((code, reason, msg)) => {
-            let err = serde_json::json!({ "error": msg });
-            return write_json(stream, code, reason, &err, origin).await;
-        }
-    };
-    let total_len = fmeta.len();
-    if total_len > MAX_MOBILE_MEDIA_BLOB_BYTES {
-        let err = serde_json::json!({ "error": "media blob exceeds 10 MiB cap" });
-        return write_json(stream, 413, "Payload Too Large", &err, origin).await;
-    }
-    let content_type = media_content_type(&target);
-    let full_len = usize::try_from(total_len).unwrap_or(0);
-    let bytes = match read_file_slice_pread(&file, 0, full_len) {
-        Ok(b) => b,
-        Err((code, reason, msg)) => {
-            let err = serde_json::json!({ "error": msg });
-            return write_json(stream, code, reason, &err, origin).await;
-        }
-    };
-    if content_type == "image/svg+xml" && !is_safe_svg(&bytes) {
-        let err = serde_json::json!({ "error": "unsafe SVG content rejected" });
-        return write_json(stream, 415, "Unsupported Media Type", &err, origin).await;
-    }
     let origin_hdr = origin
         .map(|o| format!("Access-Control-Allow-Origin: {o}\r\nVary: Origin\r\n"))
         .unwrap_or_default();
@@ -3484,7 +3513,7 @@ async fn handle_media_request(
     }
     let content_type = media_content_type(&target);
     if content_type == "image/svg+xml" {
-        if total_len > 1024 * 1024 {
+        if total_len > MAX_SVG_VALIDATE_BYTES {
             let err = serde_json::json!({ "error": "SVG exceeds 1 MiB validation cap" });
             return write_json(stream, 413, "Payload Too Large", &err, origin).await;
         }
@@ -4486,6 +4515,79 @@ mod opencode_tests {
         shutdown.notify_waiters();
         srv.abort();
         let _ = srv.await;
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn sse_v2_frame_formatter_neutralizes_crlf_injection() {
+        let ev = DaemonEventFrame {
+            seq: 42,
+            topic: "chat\r\nevent: approval\nid: 99".to_owned(),
+            payload_json: "{\"a\":1}\r\nevent: evil\r{\"b\":2}".to_owned(),
+        };
+        let frame = format_sse_v2_frame(&ev);
+        assert!(frame.starts_with("id: 42\nevent: chatevent: approvalid: 99\n"));
+        assert!(frame.ends_with("\n\n"));
+        let lines: Vec<&str> = frame.split('\n').collect();
+        assert_eq!(lines[0], "id: 42");
+        assert_eq!(lines[1], "event: chatevent: approvalid: 99");
+        for line in &lines[2..] {
+            if !line.is_empty() {
+                assert!(
+                    line.starts_with("data: "),
+                    "expected data: prefix on SSE payload line, got: {line:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn media_blob_enforces_svg_1mib_cap_and_rejects_unsafe_svg() {
+        let tmp = std::env::temp_dir().join(format!(
+            "srx-gw-svg-cap-{}-{}",
+            std::process::id(),
+            gateway_now_ns()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        std::fs::write(
+            tmp.join("ok.svg"),
+            br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/></svg>"#,
+        )
+        .unwrap_or_else(|e| panic!("write ok.svg: {e}"));
+        std::fs::write(
+            tmp.join("xss.svg"),
+            br#"<svg><script>alert(1)</script></svg>"#,
+        )
+        .unwrap_or_else(|e| panic!("write xss.svg: {e}"));
+        std::fs::write(
+            tmp.join("big.svg"),
+            vec![b' '; (MAX_SVG_VALIDATE_BYTES as usize) + 1],
+        )
+        .unwrap_or_else(|e| panic!("write big.svg: {e}"));
+        std::fs::write(
+            tmp.join("big.bin"),
+            vec![0u8; (MAX_MOBILE_MEDIA_BLOB_BYTES as usize) + 1],
+        )
+        .unwrap_or_else(|e| panic!("write big.bin: {e}"));
+
+        assert!(matches!(
+            load_confined_media_blob(&tmp, "ok.svg"),
+            Ok(("image/svg+xml", _))
+        ));
+        assert!(matches!(
+            load_confined_media_blob(&tmp, "xss.svg"),
+            Err((415, _, _))
+        ));
+        assert!(matches!(
+            load_confined_media_blob(&tmp, "big.svg"),
+            Err((413, _, _))
+        ));
+        assert!(matches!(
+            load_confined_media_blob(&tmp, "big.bin"),
+            Err((413, _, _))
+        ));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
