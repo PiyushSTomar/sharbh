@@ -3787,6 +3787,7 @@ pub fn dispatch_submitted_line(
             | SlashCommandResult::AuxTabCycled(_)
             | SlashCommandResult::OpenedIdeWorkbench(_)
             | SlashCommandResult::OpenedEvalGate
+            | SlashCommandResult::OpenedTool(_)
             | SlashCommandResult::ZenModeToggled(_) => {}
             SlashCommandResult::BrowserCmd(arg) => {
                 app.push_chat_line(&format!("[browser] {arg}"));

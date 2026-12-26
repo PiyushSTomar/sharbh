@@ -809,3 +809,82 @@ fn quota_rotation_divider_and_exhausted_popover_render_in_headless_gpui() {
     vcx.run_until_parked();
     assert!(vcx.refresh().is_ok(), "post-pin-back render must succeed");
 }
+
+#[test]
+fn wave3_tools_pill_and_progressive_editor_tab_strip_headless_e2e() {
+    let ws = make_temp_workspace("wave3-tools-tabs");
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, Some(ws.clone()));
+
+    let tools_bounds = must_some(
+        vcx.debug_bounds("btn-titlebar-tools"),
+        "btn-titlebar-tools bounds recorded",
+    );
+    let settings_bounds = must_some(
+        vcx.debug_bounds("btn-settings-toggle"),
+        "btn-settings-toggle bounds recorded",
+    );
+    assert!(
+        tools_bounds.origin.x + tools_bounds.size.width <= px(1360.0),
+        "btn-titlebar-tools must fit inside 1360px titlebar, got {tools_bounds:?}"
+    );
+    assert!(
+        settings_bounds.origin.x + settings_bounds.size.width <= px(1360.0),
+        "btn-settings-toggle must fit inside 1360px titlebar, got {settings_bounds:?}"
+    );
+    vcx.simulate_click(bounds_center(tools_bounds), Modifiers::none());
+    vcx.run_until_parked();
+    let palette_opened = view.read_with(vcx, |v, _| v.palette_open);
+    assert!(
+        palette_opened,
+        "clicking btn-titlebar-tools must open the command palette"
+    );
+
+    view.update(vcx, |v, cx| {
+        v.close_overlays();
+        v.set_workspace_mode(WorkspaceMode::ThreadFirst);
+        assert!(v.open_workspace_file("a.rs").is_ok(), "open a.rs");
+        v.select_tab(DesktopTab::Editor);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+
+    let (palette_closed, strip_single) =
+        view.read_with(vcx, |v, _| (!v.palette_open, v.show_editor_tab_strip()));
+    assert!(palette_closed, "close_overlays must close the palette");
+    assert!(
+        !strip_single,
+        "single clean buffer in ThreadFirst must hide the editor tab strip"
+    );
+    assert!(
+        vcx.debug_bounds("code-tab-close-a.rs").is_none(),
+        "code-tab-close-a.rs must not be rendered when tab strip is hidden"
+    );
+
+    view.update(vcx, |v, cx| {
+        assert!(v.open_workspace_file("b.rs").is_ok(), "open b.rs");
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+
+    let strip_multi = view.read_with(vcx, |v, _| v.show_editor_tab_strip());
+    assert!(
+        strip_multi,
+        "opening a second buffer must reveal the editor tab strip"
+    );
+
+    view.update(vcx, |v, cx| {
+        v.set_workspace_mode(WorkspaceMode::IdeFull);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert!(
+        vcx.debug_bounds("code-tab-close-a.rs").is_some(),
+        "code-tab-close-a.rs must be rendered when tab strip is visible in IdeFull"
+    );
+
+    let _ = std::fs::remove_dir_all(&ws);
+}

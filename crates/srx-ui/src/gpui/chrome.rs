@@ -53,12 +53,14 @@ pub fn render_titlebar(
         .and_then(|p| p.file_name())
         .and_then(|n| n.to_str())
         .unwrap_or("sharbh");
+    let ws_label = truncate_titlebar_label(ws_name, 14);
     let branch = view
         .selected_worktree
         .as_deref()
         .and_then(|id| live.worktrees.iter().find(|w| w.id == id))
         .map(|w| w.branch.as_str())
         .unwrap_or("main");
+    let branch_label = truncate_titlebar_label(branch, 14);
     let left_pad = if cfg!(target_os = "macos") && !is_fullscreen {
         MACOS_TRAFFIC_LIGHT_INSET
     } else {
@@ -93,7 +95,7 @@ pub fn render_titlebar(
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgba8(chrome.fg_primary))
-                        .child(ws_name.to_owned()),
+                        .child(ws_label),
                 )
                 .child(
                     div()
@@ -109,7 +111,7 @@ pub fn render_titlebar(
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(rgba8(chrome.fg_secondary))
                         .child(icon("git-branch", 12.0, chrome.fg_muted))
-                        .child(branch.to_owned()),
+                        .child(branch_label),
                 )
                 .child(
                     div()
@@ -147,7 +149,7 @@ pub fn render_titlebar(
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .w(px(320.0))
+                .w(px(180.0))
                 .h(px(28.0))
                 .px_3()
                 .rounded(px(pill_r))
@@ -172,7 +174,7 @@ pub fn render_titlebar(
                         .items_center()
                         .gap_2()
                         .child(icon("search", 12.0, chrome.fg_muted))
-                        .child("Search files & commands..."),
+                        .child("Search..."),
                 )
                 .child(
                     div()
@@ -259,50 +261,52 @@ pub fn render_titlebar(
                                     .child("IDE"),
                             ),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .p(px(2.0))
-                            .rounded(px(pill_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .child(canvas_tool_btn(
-                                "btn-tool-terminal",
-                                "Terminal",
-                                view.active_tab == DesktopTab::Sessions,
-                                chip_r,
-                                chrome,
-                                cx.listener(|this, _, _, cx| {
-                                    this.select_tab(DesktopTab::Sessions);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(canvas_tool_btn(
-                                "btn-tool-review",
-                                "Review",
-                                view.active_tab == DesktopTab::Diff,
-                                chip_r,
-                                chrome,
-                                cx.listener(|this, _, _, cx| {
-                                    this.select_tab(DesktopTab::Diff);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(canvas_tool_btn(
-                                "btn-tool-files",
-                                "Files",
-                                view.active_tab == DesktopTab::Editor,
-                                chip_r,
-                                chrome,
-                                cx.listener(|this, _, _, cx| {
-                                    this.select_tab(DesktopTab::Editor);
-                                    cx.notify();
-                                }),
-                            )),
-                    )
+                    .when(ide_active, |el| {
+                        el.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .p(px(2.0))
+                                .rounded(px(pill_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .child(canvas_tool_btn(
+                                    "btn-tool-terminal",
+                                    "Terminal",
+                                    view.active_tab == DesktopTab::Sessions,
+                                    chip_r,
+                                    chrome,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.select_tab(DesktopTab::Sessions);
+                                        cx.notify();
+                                    }),
+                                ))
+                                .child(canvas_tool_btn(
+                                    "btn-tool-review",
+                                    "Review",
+                                    view.active_tab == DesktopTab::Diff,
+                                    chip_r,
+                                    chrome,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.select_tab(DesktopTab::Diff);
+                                        cx.notify();
+                                    }),
+                                ))
+                                .child(canvas_tool_btn(
+                                    "btn-tool-files",
+                                    "Files",
+                                    view.active_tab == DesktopTab::Editor,
+                                    chip_r,
+                                    chrome,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.select_tab(DesktopTab::Editor);
+                                        cx.notify();
+                                    }),
+                                )),
+                        )
+                    })
                 })
                 .child({
                     let active_pending = pending > 0;
@@ -586,6 +590,16 @@ pub fn render_titlebar(
                     }),
                 )),
         )
+}
+
+fn truncate_titlebar_label(raw: &str, max_chars: usize) -> String {
+    if raw.chars().count() <= max_chars {
+        return raw.to_owned();
+    }
+    let keep = max_chars.saturating_sub(1);
+    let mut out: String = raw.chars().take(keep).collect();
+    out.push('…');
+    out
 }
 
 #[allow(clippy::too_many_arguments)]

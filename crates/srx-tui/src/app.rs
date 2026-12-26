@@ -285,6 +285,7 @@ pub enum SlashCommandResult {
     BrowserCmd(String),
     OpenedIdeWorkbench(IdeOverlayTab),
     OpenedEvalGate,
+    OpenedTool(srx_kit::ToolId),
     ZenModeToggled(bool),
     UsageCmd,
     QuotaCmd,
@@ -904,6 +905,7 @@ pub enum TuiOverlay {
 /// Complete state container for the `srx-tui` application.
 pub struct TuiApp {
     pub active_pane: TuiPane,
+    pub active_tool: srx_kit::ToolId,
     pub layout_mode: LayoutMode,
     pub requested_density: srx_kit::UiDensity,
     pub density_source: srx_kit::DensitySource,
@@ -990,6 +992,7 @@ impl TuiApp {
         );
         Self {
             active_pane: TuiPane::ChatPty,
+            active_tool: srx_kit::ToolId::Review,
             layout_mode: LayoutMode::Minimal,
             requested_density,
             density_source,
@@ -1829,6 +1832,41 @@ impl TuiApp {
                 SlashCommandResult::ZenModeToggled(self.zen_mode)
             }
             "/browser" => SlashCommandResult::BrowserCmd(rest.to_owned()),
+            "/tools" | "/tool" => {
+                let arg = rest.trim().to_ascii_lowercase();
+                if arg.is_empty() || arg == "list" {
+                    let all_tools = [
+                        srx_kit::ToolId::OpenFile,
+                        srx_kit::ToolId::Review,
+                        srx_kit::ToolId::Terminal,
+                        srx_kit::ToolId::Browser,
+                        srx_kit::ToolId::Media,
+                        srx_kit::ToolId::Plugins,
+                        srx_kit::ToolId::BackgroundTasks,
+                        srx_kit::ToolId::BlockStack,
+                    ];
+                    let summary = all_tools
+                        .iter()
+                        .map(|tool| {
+                            let cap = srx_kit::surface_tool_capability(
+                                srx_kit::SurfaceToolKind::Tui,
+                                *tool,
+                            );
+                            format!("{}={cap:?}", tool.slug())
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    self.push_chat_line(&format!("[tools] {summary}"));
+                    SlashCommandResult::None
+                } else if let Some(tool) = srx_kit::ToolId::from_legacy_slug(&arg) {
+                    self.open_tool(tool)
+                } else {
+                    self.push_chat_line(
+                        "[tools] usage: /tools [open_file|review|terminal|browser|media|plugins|background_tasks|block_stack]",
+                    );
+                    SlashCommandResult::None
+                }
+            }
             "/eval" => {
                 self.overlay = TuiOverlay::EvalGate;
                 self.push_chat_line("[eval] Opened Structured Output & Eval Gate overlay.");
@@ -1975,7 +2013,7 @@ impl TuiApp {
             }
             "/help" => {
                 self.push_chat_line(
-                    "Commands: /plan /fast /goal /compact /btw /diff /agents /swarm /thread /model /handoff /checkpoint /checkpoints /queue /revert /commit /push /pr /connect /schedule /fork /learn /grill-me /add-dir /usage /quota /accounts /config /plugin /marketplace /browser /clear /exit",
+                    "Commands: /plan /fast /goal /compact /btw /diff /agents /tools /swarm /thread /model /handoff /checkpoint /checkpoints /queue /revert /commit /push /pr /connect /schedule /fork /learn /grill-me /add-dir /usage /quota /accounts /config /plugin /marketplace /browser /clear /exit",
                 );
                 SlashCommandResult::ShowHelp
             }
@@ -1989,6 +2027,43 @@ impl TuiApp {
         let sanitized = sanitize_terminal_text(input);
         let (clean, _) = self.secrets.redact(&sanitized);
         clean
+    }
+
+    /// Routes a canonical [`srx_kit::ToolId`] onto the matching `srx-tui` pane or overlay (`design/workbench.md` Wave 3).
+    pub fn open_tool(&mut self, tool: srx_kit::ToolId) -> SlashCommandResult {
+        let cap = srx_kit::surface_tool_capability(srx_kit::SurfaceToolKind::Tui, tool);
+        self.active_tool = tool;
+        match tool {
+            srx_kit::ToolId::OpenFile => {
+                self.active_pane = TuiPane::Editor;
+                self.overlay = TuiOverlay::None;
+            }
+            srx_kit::ToolId::Review => {
+                self.active_pane = TuiPane::DiffReview;
+                self.overlay = TuiOverlay::None;
+            }
+            srx_kit::ToolId::Terminal => {
+                self.active_pane = TuiPane::ChatPty;
+                self.overlay = TuiOverlay::None;
+            }
+            srx_kit::ToolId::Browser | srx_kit::ToolId::Media => {
+                self.overlay = TuiOverlay::AuxPane;
+                self.aux_tab_index = 2;
+            }
+            srx_kit::ToolId::Plugins => {
+                self.overlay = TuiOverlay::Plugins;
+            }
+            srx_kit::ToolId::BackgroundTasks => {
+                self.overlay = TuiOverlay::AuxPane;
+                self.aux_tab_index = 1;
+            }
+            srx_kit::ToolId::BlockStack => {
+                self.outliner.active = true;
+                self.outliner.block_stack_modal_open = true;
+            }
+        }
+        self.push_chat_line(&format!("[tools] {} ({cap:?})", tool.slug()));
+        SlashCommandResult::OpenedTool(tool)
     }
 
     /// Opens an interactive single-select AskQuestion overlay.
@@ -2095,5 +2170,87 @@ mod ide_dx_tests {
             SlashCommandResult::ZenModeToggled(false)
         );
         assert!(!app.zen_mode);
+    }
+
+    #[test]
+    fn tui_wave3_tool_router_and_slash_command() {
+        let mut app = TuiApp::new();
+        let ctx = srx_kernel::PathRedactionContext::default();
+
+        // No-arg /tools lists all 8 canonical slugs and TUI capability tiers.
+        let list_res = app.handle_slash_command("/tools", ctx.clone());
+        assert_eq!(list_res, SlashCommandResult::None);
+        let list_line = app.chat_lines.last().map(String::as_str).unwrap_or("");
+        for slug in [
+            "open_file=Native",
+            "review=Native",
+            "terminal=Native",
+            "browser=TextFallback",
+            "media=TextFallback",
+            "plugins=Native",
+            "background_tasks=Native",
+            "block_stack=Native",
+        ] {
+            assert!(
+                list_line.contains(slug),
+                "expected {slug} in /tools output: {list_line}"
+            );
+        }
+
+        // Invalid slug logs usage and keeps active_tool unchanged.
+        let bad_res = app.handle_slash_command("/tools bogus", ctx.clone());
+        assert_eq!(bad_res, SlashCommandResult::None);
+        assert_eq!(app.active_tool, srx_kit::ToolId::Review);
+        assert!(
+            app.chat_lines
+                .last()
+                .is_some_and(|l| l.contains("usage: /tools"))
+        );
+
+        // Route every canonical ToolId variant via /tools <slug>.
+        let cases = [
+            ("open_file", srx_kit::ToolId::OpenFile),
+            ("review", srx_kit::ToolId::Review),
+            ("terminal", srx_kit::ToolId::Terminal),
+            ("browser", srx_kit::ToolId::Browser),
+            ("media", srx_kit::ToolId::Media),
+            ("plugins", srx_kit::ToolId::Plugins),
+            ("background_tasks", srx_kit::ToolId::BackgroundTasks),
+            ("block_stack", srx_kit::ToolId::BlockStack),
+        ];
+        for (slug, tool) in cases {
+            let res = app.handle_slash_command(&format!("/tools {slug}"), ctx.clone());
+            assert_eq!(res, SlashCommandResult::OpenedTool(tool));
+            assert_eq!(app.active_tool, tool);
+            match tool {
+                srx_kit::ToolId::OpenFile => {
+                    assert_eq!(app.active_pane, TuiPane::Editor);
+                    assert_eq!(app.overlay, TuiOverlay::None);
+                }
+                srx_kit::ToolId::Review => {
+                    assert_eq!(app.active_pane, TuiPane::DiffReview);
+                    assert_eq!(app.overlay, TuiOverlay::None);
+                }
+                srx_kit::ToolId::Terminal => {
+                    assert_eq!(app.active_pane, TuiPane::ChatPty);
+                    assert_eq!(app.overlay, TuiOverlay::None);
+                }
+                srx_kit::ToolId::Browser | srx_kit::ToolId::Media => {
+                    assert_eq!(app.overlay, TuiOverlay::AuxPane);
+                    assert_eq!(app.aux_tab_index, 2);
+                }
+                srx_kit::ToolId::Plugins => {
+                    assert_eq!(app.overlay, TuiOverlay::Plugins);
+                }
+                srx_kit::ToolId::BackgroundTasks => {
+                    assert_eq!(app.overlay, TuiOverlay::AuxPane);
+                    assert_eq!(app.aux_tab_index, 1);
+                }
+                srx_kit::ToolId::BlockStack => {
+                    assert!(app.outliner.active);
+                    assert!(app.outliner.block_stack_modal_open);
+                }
+            }
+        }
     }
 }
