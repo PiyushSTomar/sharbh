@@ -19,6 +19,7 @@ pub mod sha256;
 pub mod site;
 pub mod sn;
 pub mod soak;
+pub mod tdd;
 pub mod validate;
 
 use std::io::Read;

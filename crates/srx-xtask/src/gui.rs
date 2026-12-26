@@ -119,11 +119,12 @@ fn read_regular_utf8_capped(path: &Path, max_bytes: u64) -> Result<String, Strin
     String::from_utf8(buf).map_err(|e| format!("File {} is not valid UTF-8: {e}", path.display()))
 }
 
-struct BoundedCommandOutput {
-    status: ExitStatus,
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-    stdout_truncated: bool,
+pub(crate) struct BoundedCommandOutput {
+    pub(crate) status: ExitStatus,
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) stderr: Vec<u8>,
+    #[allow(dead_code)]
+    pub(crate) stdout_truncated: bool,
 }
 
 fn drain_bounded_stream<R: Read>(reader: R, max_bytes: usize) -> (Vec<u8>, bool) {
@@ -140,7 +141,7 @@ fn drain_bounded_stream<R: Read>(reader: R, max_bytes: usize) -> (Vec<u8>, bool)
     }
 }
 
-fn run_command_bounded(
+pub(crate) fn run_command_bounded(
     cmd: &mut Command,
     timeout: Duration,
     max_stdout: usize,

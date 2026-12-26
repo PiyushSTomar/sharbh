@@ -1,6 +1,7 @@
 use srx_xtask::{
     airgap, arcade, backlog, bench, capture_cargo_stdout, dispatch, enterprise, flagship, gui,
-    hook, island, journeys, morph, package, pqc, release, site, sn, tree_contains_crate, validate,
+    hook, island, journeys, morph, package, pqc, release, site, sn, tdd, tree_contains_crate,
+    validate,
 };
 use std::env;
 use std::process::ExitCode;
@@ -87,11 +88,13 @@ fn print_usage() {
         "  hook <name> [args...]  Run Git hook (pre-commit, commit-msg, pre-push, reference-transaction)"
     );
     println!("  validate [--k-inv-15|--all]  Check layout, TOML, WiX, SVGs, hooks, and walls");
+    println!("  tdd verify-range --base <sha> [--offline]  Run trusted Red-First replay judge");
+    println!("  check [--offline] --base <sha>  Run local lint, tests, and offline TDD replay");
     println!("  install-hooks          Set core.hooksPath=.githooks");
     println!("  install-tools          Build and install srx tool binaries into ~/.local/bin");
 }
 
-fn run() -> Result<(), String> {
+fn run() -> Result<ExitCode, String> {
     let args: Vec<String> = env::args().skip(1).collect();
     let Some(cmd) = args.first().map(String::as_str) else {
         print_usage();
@@ -99,12 +102,14 @@ fn run() -> Result<(), String> {
     };
     if matches!(cmd, "help" | "-h" | "--help") {
         print_usage();
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
 
     let repo_root = dispatch::find_repo_root()?;
     let rest = &args[1..];
-    match cmd {
+    let unit_res = match cmd {
+        "tdd" => return tdd::run_cli(&repo_root, rest).map(ExitCode::from),
+        "check" => return tdd::run_check_cli(&repo_root, rest).map(ExitCode::from),
         "docs" => {
             if rest.first().map(String::as_str) == Some("install-hooks") {
                 hook::install_hooks(&repo_root)
@@ -156,7 +161,8 @@ fn run() -> Result<(), String> {
             print_usage();
             Err(format!("Unknown command '{other}'."))
         }
-    }
+    };
+    unit_res.map(|()| ExitCode::SUCCESS)
 }
 
 fn run_design(repo_root: &std::path::Path, args: &[String]) -> Result<(), String> {
@@ -707,7 +713,7 @@ fn run_cargo_step(repo_root: &std::path::Path, args: &[&str], label: &str) -> Re
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(msg) => {
             eprintln!("ERROR: {msg}");
             ExitCode::FAILURE
