@@ -6,7 +6,6 @@
 
 use serde::{Deserialize, Serialize};
 pub use srx_proto::FidelityProfile;
-use std::collections::VecDeque;
 
 /// Default display refresh rate in millihertz (`60 Hz`) used when probing reports `0`.
 pub const DEFAULT_REFRESH_MHZ: u32 = 60_000;
@@ -42,6 +41,85 @@ pub const CRITICAL_PSI_BPS: u16 = 2_500;
 pub const ELEVATED_PSI_BPS: u16 = 500;
 /// Maximum retained `MorphTransitionRecord` entries drained into `SrxCapRing`.
 pub const MAX_MORPH_TRANSITION_RECORDS: usize = 10;
+/// Number of budget-relative bins inside [`TumblingHistogram`] (`32 * u16 = 64 B`).
+pub const HISTOGRAM_BINS: usize = 32;
+
+/// Fixed-size `64 B` POD `32`-bin budget-relative frame histogram.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TumblingHistogram {
+    bins: [u16; HISTOGRAM_BINS],
+}
+
+impl Default for TumblingHistogram {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TumblingHistogram {
+    /// Creates a zeroed `32`-bin histogram.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            bins: [0u16; HISTOGRAM_BINS],
+        }
+    }
+
+    /// Inserts one frame duration in `O(1)` using budget-relative binning (`u128`-safe).
+    ///
+    /// Exact on-budget frames (`frame_us == budget_us`) land in bin `15` (upper bound
+    /// `== budget_us`), while any frame strictly over budget (`frame_us > budget_us`)
+    /// lands in bin `16+` (upper bound `> budget_us`, fail-closed).
+    pub fn record(&mut self, frame_us: u64, budget_us: u64) {
+        let safe_budget = if budget_us == 0 { 1 } else { budget_us };
+        let scaled = if frame_us == 0 {
+            0u128
+        } else {
+            (u128::from(frame_us).saturating_mul(16)).saturating_sub(1) / u128::from(safe_budget)
+        };
+        let idx = if scaled >= (HISTOGRAM_BINS as u128) {
+            HISTOGRAM_BINS - 1
+        } else {
+            scaled as usize
+        };
+        self.bins[idx] = self.bins[idx].saturating_add(1);
+    }
+
+    /// Extracts the upper-bound fail-closed `p95` duration in microseconds across `32` bins.
+    #[must_use]
+    pub fn p95_upper_us(&self, budget_us: u64) -> Option<u64> {
+        let safe_budget = if budget_us == 0 { 1 } else { budget_us };
+        let mut total = 0u64;
+        for &count in &self.bins {
+            total = total.saturating_add(u64::from(count));
+        }
+        if total == 0 {
+            return None;
+        }
+        let target_rank = (total.saturating_mul(95)).div_ceil(100);
+        let mut cum = 0u64;
+        let mut chosen_bin = HISTOGRAM_BINS - 1;
+        for (idx, &count) in self.bins.iter().enumerate() {
+            cum = cum.saturating_add(u64::from(count));
+            if cum >= target_rank {
+                chosen_bin = idx;
+                break;
+            }
+        }
+        let upper = (u128::from(chosen_bin as u64 + 1).saturating_mul(u128::from(safe_budget)))
+            .div_ceil(16);
+        Some(if upper > u128::from(u64::MAX) {
+            u64::MAX
+        } else {
+            upper as u64
+        })
+    }
+
+    /// Resets all `32` bins to zero.
+    pub fn clear(&mut self) {
+        self.bins = [0u16; HISTOGRAM_BINS];
+    }
+}
 
 /// Immutable `{ min, max }` [`FidelityProfile`] span declared by a host binary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -542,23 +620,30 @@ pub fn resolve_backdrop_vibrancy(
     }
 }
 
-/// Deterministic, integer-only adaptive fidelity state machine.
+/// Deterministic, allocation-free integer adaptive fidelity state machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MorphPolicyEngine {
     tier_range: TierRange,
     current_profile: FidelityProfile,
-    samples: VecDeque<(u64, u64)>,
+    histogram: TumblingHistogram,
+    sample_count: u32,
+    window_start_ms: Option<u64>,
+    last_sample_ms: Option<u64>,
+    last_budget_us: u64,
     ewma_p95_us: u64,
     miss_started_ms: Option<u64>,
     stable_started_ms: Option<u64>,
-    demotion_timestamps_ms: VecDeque<u64>,
+    demotion_timestamps_ms: [u64; 4],
+    demotion_count: u8,
     backoff_step: u8,
     cooldown_until_ms: u64,
     session_latched: bool,
     last_transition_ms: Option<u64>,
     frames_missed_deadline: u32,
     active_yield: Option<YieldSignal>,
-    pending_transitions: Vec<MorphTransitionRecord>,
+    pending_transitions: [Option<MorphTransitionRecord>; MAX_MORPH_TRANSITION_RECORDS],
+    transition_head: u8,
+    transition_len: u8,
 }
 
 impl MorphPolicyEngine {
@@ -568,18 +653,25 @@ impl MorphPolicyEngine {
         Self {
             tier_range,
             current_profile: initial,
-            samples: VecDeque::new(),
+            histogram: TumblingHistogram::new(),
+            sample_count: 0,
+            window_start_ms: None,
+            last_sample_ms: None,
+            last_budget_us: 16_670,
             ewma_p95_us: 0,
             miss_started_ms: None,
             stable_started_ms: None,
-            demotion_timestamps_ms: VecDeque::new(),
+            demotion_timestamps_ms: [0u64; 4],
+            demotion_count: 0,
             backoff_step: 0,
             cooldown_until_ms: 0,
             session_latched: false,
             last_transition_ms: None,
             frames_missed_deadline: 0,
             active_yield: None,
-            pending_transitions: Vec::new(),
+            pending_transitions: [None; MAX_MORPH_TRANSITION_RECORDS],
+            transition_head: 0,
+            transition_len: 0,
         }
     }
 
@@ -608,12 +700,29 @@ impl MorphPolicyEngine {
         self.session_latched
     }
 
+    /// Returns the number of buffered transition records (`0..=10`).
+    #[must_use]
+    pub const fn transition_count(&self) -> usize {
+        self.transition_len as usize
+    }
+
+    /// Returns the buffered transition record at chronological index `idx` without allocating.
+    #[must_use]
+    pub fn transition_at(&self, idx: usize) -> Option<&MorphTransitionRecord> {
+        if idx >= usize::from(self.transition_len) {
+            return None;
+        }
+        let slot = (usize::from(self.transition_head) + idx) % MAX_MORPH_TRANSITION_RECORDS;
+        self.pending_transitions[slot].as_ref()
+    }
+
     /// Resets session latch and backoff (e.g., on display/power topology change or slider edit).
     pub fn reset_backoff(&mut self) {
         self.session_latched = false;
         self.backoff_step = 0;
         self.cooldown_until_ms = 0;
-        self.demotion_timestamps_ms.clear();
+        self.demotion_timestamps_ms = [0u64; 4];
+        self.demotion_count = 0;
         self.miss_started_ms = None;
         self.stable_started_ms = None;
         self.frames_missed_deadline = 0;
@@ -622,42 +731,86 @@ impl MorphPolicyEngine {
 
     /// Drains newly recorded [`MorphTransitionRecord`] entries for `SrxCapRing`.
     pub fn drain_transitions(&mut self) -> Vec<MorphTransitionRecord> {
-        std::mem::take(&mut self.pending_transitions)
+        let mut out = Vec::with_capacity(usize::from(self.transition_len));
+        for idx in 0..usize::from(self.transition_len) {
+            let slot = (usize::from(self.transition_head) + idx) % MAX_MORPH_TRANSITION_RECORDS;
+            if let Some(rec) = self.pending_transitions[slot].take() {
+                out.push(rec);
+            }
+        }
+        self.transition_head = 0;
+        self.transition_len = 0;
+        out
     }
 
     /// Records one active rendered frame duration in microseconds (ignore idle gaps).
     pub fn record_frame_time_us(&mut self, frame_us: u64, now_ms: u64) {
-        self.samples.push_back((now_ms, frame_us));
-        let cutoff = now_ms.saturating_sub(WINDOW_MS);
-        while self.samples.front().is_some_and(|(t, _)| *t < cutoff) {
-            self.samples.pop_front();
+        self.record_frame_time_with_budget_us(frame_us, self.last_budget_us, now_ms);
+    }
+
+    /// Records one frame duration in microseconds against an explicit `budget_us` (`O(1)`, zero-alloc).
+    pub fn record_frame_time_with_budget_us(&mut self, frame_us: u64, budget_us: u64, now_ms: u64) {
+        let safe_budget = budget_us.max(1);
+        self.last_budget_us = safe_budget;
+        if let Some(prev) = self.last_sample_ms
+            && now_ms < prev
+        {
+            self.histogram.clear();
+            self.window_start_ms = Some(now_ms);
+            self.last_sample_ms = Some(now_ms);
+            self.sample_count = 0;
+            return;
         }
-        let p95 = self.compute_percentile(95);
+        let win_start = *self.window_start_ms.get_or_insert(now_ms);
+        if now_ms.saturating_sub(win_start) >= WINDOW_MS {
+            self.histogram.clear();
+            self.window_start_ms = Some(now_ms);
+        }
+        self.last_sample_ms = Some(now_ms);
+        self.histogram.record(frame_us, safe_budget);
+        self.sample_count = self.sample_count.saturating_add(1);
+        let p95 = self.histogram.p95_upper_us(safe_budget).unwrap_or(0);
         if self.ewma_p95_us == 0 {
-            self.ewma_p95_us = (EWMA_WEIGHT_BPS * p95) / 10_000;
+            self.ewma_p95_us = p95;
         } else {
             self.ewma_p95_us =
                 (EWMA_WEIGHT_BPS * p95 + (10_000 - EWMA_WEIGHT_BPS) * self.ewma_p95_us) / 10_000;
         }
     }
 
-    fn compute_percentile(&self, pct: usize) -> u64 {
-        if self.samples.is_empty() {
-            return 0;
-        }
-        let mut vals: Vec<u64> = self.samples.iter().map(|(_, v)| *v).collect();
-        vals.sort_unstable();
-        let idx = ((vals.len().saturating_sub(1)) * pct) / 100;
-        vals[idx]
-    }
-
-    fn cooldown_for_step(step: u8) -> (u64, bool) {
+    const fn cooldown_for_step(step: u8) -> (u64, bool) {
         match step {
             0 => (BASE_COOLDOWN_MS, false),
             1 => (120_000, false),
             2 => (600_000, false),
             _ => (u64::MAX, true),
         }
+    }
+
+    fn record_demotion_timestamp(&mut self, now_ms: u64) -> usize {
+        let cutoff = now_ms.saturating_sub(BACKOFF_WINDOW_MS);
+        let mut kept = [0u64; 4];
+        let mut kept_len = 0usize;
+        for &ts in self
+            .demotion_timestamps_ms
+            .iter()
+            .take(usize::from(self.demotion_count))
+        {
+            if ts >= cutoff && kept_len < kept.len() {
+                kept[kept_len] = ts;
+                kept_len += 1;
+            }
+        }
+        if kept_len < kept.len() {
+            kept[kept_len] = now_ms;
+            kept_len += 1;
+        } else {
+            kept.copy_within(1.., 0);
+            kept[3] = now_ms;
+        }
+        self.demotion_timestamps_ms = kept;
+        self.demotion_count = kept_len as u8;
+        kept_len
     }
 
     fn push_transition(
@@ -688,14 +841,23 @@ impl MorphPolicyEngine {
             cooldown_ms,
             reported_display_hz: display_hz,
             active_pacing_hz: active_hz,
-            p99_frame_us: self.compute_percentile(99),
+            p99_frame_us: self
+                .histogram
+                .p95_upper_us(self.last_budget_us)
+                .unwrap_or(self.ewma_p95_us),
             frames_missed_deadline: self.frames_missed_deadline,
             timestamp_ms: now_ms,
         };
-        if self.pending_transitions.len() >= MAX_MORPH_TRANSITION_RECORDS {
-            self.pending_transitions.remove(0);
+        if usize::from(self.transition_len) < MAX_MORPH_TRANSITION_RECORDS {
+            let slot = (usize::from(self.transition_head) + usize::from(self.transition_len))
+                % MAX_MORPH_TRANSITION_RECORDS;
+            self.pending_transitions[slot] = Some(rec);
+            self.transition_len = self.transition_len.saturating_add(1);
+        } else {
+            let slot = usize::from(self.transition_head);
+            self.pending_transitions[slot] = Some(rec);
+            self.transition_head = ((slot + 1) % MAX_MORPH_TRANSITION_RECORDS) as u8;
         }
-        self.pending_transitions.push(rec);
         self.last_transition_ms = Some(now_ms);
     }
 
@@ -818,9 +980,10 @@ impl MorphPolicyEngine {
 
         // Frame-time hysteresis (active frames only).
         let budget_us = target_budget_us(snapshot.display_refresh_mhz);
+        self.last_budget_us = budget_us;
         let miss_threshold = (9_000 * budget_us) / 10_000;
         let step_up_threshold = (5_500 * budget_us) / 10_000;
-        let has_samples = !self.samples.is_empty();
+        let has_samples = self.sample_count > 0;
 
         let prev = self.current_profile;
         let mut next = prev;
@@ -853,18 +1016,10 @@ impl MorphPolicyEngine {
                 self.frames_missed_deadline = self.frames_missed_deadline.saturating_add(1);
                 self.miss_started_ms = None;
 
-                let cutoff = now_ms.saturating_sub(BACKOFF_WINDOW_MS);
-                while self
-                    .demotion_timestamps_ms
-                    .front()
-                    .is_some_and(|t| *t < cutoff)
-                {
-                    self.demotion_timestamps_ms.pop_front();
-                }
-                self.demotion_timestamps_ms.push_back(now_ms);
-                if self.demotion_timestamps_ms.len() >= 2 {
+                if self.record_demotion_timestamp(now_ms) >= 2 {
                     self.backoff_step = self.backoff_step.saturating_add(1);
-                    self.demotion_timestamps_ms.clear();
+                    self.demotion_timestamps_ms = [0u64; 4];
+                    self.demotion_count = 0;
                 }
                 let (cd, latched) = Self::cooldown_for_step(self.backoff_step);
                 self.session_latched = latched;
@@ -2066,5 +2221,50 @@ backdrop_mode = \"vibrancy\"
             resolve_vrr_tearing_mode(VrrTearingMode::DxgiAllowTearing, 240_000, true, true),
             VrrTearingMode::Disabled
         );
+    }
+
+    #[test]
+    fn tumbling_histogram_is_64_bytes_exact_on_budget_and_fail_closed_over_budget() {
+        assert_eq!(core::mem::size_of::<TumblingHistogram>(), 64);
+        let mut h = TumblingHistogram::new();
+        assert_eq!(h.p95_upper_us(8_000), None);
+        h.record(8_000, 8_000);
+        assert_eq!(h.p95_upper_us(8_000), Some(8_000));
+        h.clear();
+        h.record(8_001, 8_000);
+        assert!(h.p95_upper_us(8_000).is_some_and(|v| v > 8_000));
+    }
+
+    #[test]
+    fn engine_clock_regression_and_inline_transition_ring_preserve_latest_10() {
+        let mut engine =
+            MorphPolicyEngine::new(TierRange::new(FidelityProfile::Flat, FidelityProfile::Full));
+        engine.record_frame_time_with_budget_us(4_000, 8_000, 1_000);
+        assert_eq!(engine.sample_count, 1);
+        engine.record_frame_time_with_budget_us(9_000, 8_000, 500);
+        assert_eq!(engine.sample_count, 0);
+
+        let snap = live_workstation();
+        for idx in 0..15u64 {
+            let from = if idx % 2 == 0 {
+                FidelityProfile::Balanced
+            } else {
+                FidelityProfile::Full
+            };
+            let to = if idx % 2 == 0 {
+                FidelityProfile::Full
+            } else {
+                FidelityProfile::Balanced
+            };
+            engine.push_transition(from, to, None, 0, &snap, idx * 100);
+        }
+        assert_eq!(engine.transition_count(), MAX_MORPH_TRANSITION_RECORDS);
+        assert_eq!(engine.transition_at(0).map(|r| r.timestamp_ms), Some(500));
+        assert_eq!(engine.transition_at(9).map(|r| r.timestamp_ms), Some(1_400));
+        let drained = engine.drain_transitions();
+        assert_eq!(drained.len(), MAX_MORPH_TRANSITION_RECORDS);
+        assert_eq!(drained[0].timestamp_ms, 500);
+        assert_eq!(drained[9].timestamp_ms, 1_400);
+        assert_eq!(engine.transition_count(), 0);
     }
 }
