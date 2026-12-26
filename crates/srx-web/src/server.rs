@@ -1371,6 +1371,63 @@ fn dispatch(
                 body: crate::ui::render_editor_island_page(cfg.egress, rel_path).into_bytes(),
             }
         }
+        ("GET", "/notes") => {
+            let empty_pages = srx_proto::GraphPageListResp {
+                graph_rev: 0,
+                pages: Vec::new(),
+                next_cursor: None,
+                has_more: false,
+                cas_overflow_digest: None,
+            };
+            HttpResponse::html(200, crate::outliner::render_notes_page(&empty_pages, None))
+        }
+        ("GET", "/journal") => {
+            let rel_path = req
+                .query
+                .get("path")
+                .map(String::as_str)
+                .unwrap_or("journals/today.md");
+            HttpResponse::html(
+                200,
+                crate::outliner::render_journal_page(rel_path, "", None),
+            )
+        }
+        ("GET", "/agenda") => {
+            let empty_q = srx_proto::GraphQueryResp {
+                graph_rev: 0,
+                rows: Vec::new(),
+                next_cursor: None,
+                has_more: false,
+                cas_overflow_digest: None,
+                diagnostic: None,
+            };
+            HttpResponse::html(200, crate::outliner::render_agenda_page(&empty_q))
+        }
+        ("GET", "/neighbors") => {
+            let center = req.query.get("slug").map(String::as_str).unwrap_or("index");
+            let model = srx_kit::NeighborTreeModel {
+                center_slug: center.to_owned(),
+                max_depth: 1,
+                nodes: Vec::new(),
+                edges: Vec::new(),
+                truncated: false,
+            };
+            HttpResponse::html(200, crate::outliner::render_neighbors_page(&model))
+        }
+        ("GET", "/outliner") => {
+            let rel_path = req
+                .query
+                .get("path")
+                .map(String::as_str)
+                .unwrap_or("journals/today.md");
+            HttpResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/html; charset=utf-8",
+                headers: editor_document_headers(),
+                body: crate::outliner::render_outliner_island_page(rel_path).into_bytes(),
+            }
+        }
         ("GET", "/tv") => {
             if !loopback || !peer_loopback {
                 let authed = bearer_token(&req.headers)
@@ -5119,6 +5176,146 @@ fn dispatch(
             }
             let events = auth.lock().map(|a| a.recent_audit(32)).unwrap_or_default();
             HttpResponse::json(200, json!({ "events": events }))
+        }
+        ("POST", "/api/v1/outliner/status")
+        | ("POST", "/api/v1/outliner/pages")
+        | ("POST", "/api/v1/outliner/backlinks")
+        | ("POST", "/api/v1/outliner/resolve")
+        | ("POST", "/api/v1/outliner/query")
+        | ("POST", "/api/v1/outliner/neighbors")
+        | ("POST", "/api/v1/outliner/patch") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let role = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns).map(|s| s.role.clone()));
+            let Some(role) = role else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if req.body.len() > MAX_BODY_BYTES {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "Request body exceeds 64 KiB cap.".to_owned(),
+                ));
+            }
+            if req.path == "/api/v1/outliner/patch" && role == "KioskViewer" {
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "TV kiosk mode is strictly read-only (INV-SURF-10).".to_owned(),
+                ));
+            }
+            let Some(state_dir) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Daemon state directory is not configured.".to_owned(),
+                ));
+            };
+            let out: Result<serde_json::Value, WebError> = match req.path.as_str() {
+                "/api/v1/outliner/status" => {
+                    serde_json::from_slice::<srx_proto::GraphStatusReq>(&req.body)
+                        .map_err(|e| WebError::BadRequest(format!("invalid JSON: {e}")))
+                        .and_then(|r| crate::daemon::query_daemon_graph_status(state_dir, &r))
+                        .and_then(|v| {
+                            serde_json::to_value(v).map_err(|e| WebError::BadRequest(e.to_string()))
+                        })
+                }
+                "/api/v1/outliner/pages" => {
+                    serde_json::from_slice::<srx_proto::GraphPageListReq>(&req.body)
+                        .map_err(|e| WebError::BadRequest(format!("invalid JSON: {e}")))
+                        .and_then(|r| crate::daemon::list_daemon_graph_pages(state_dir, &r))
+                        .and_then(|v| {
+                            serde_json::to_value(v).map_err(|e| WebError::BadRequest(e.to_string()))
+                        })
+                }
+                "/api/v1/outliner/backlinks" => {
+                    serde_json::from_slice::<srx_proto::GraphBacklinksReq>(&req.body)
+                        .map_err(|e| WebError::BadRequest(format!("invalid JSON: {e}")))
+                        .and_then(|r| crate::daemon::query_daemon_graph_backlinks(state_dir, &r))
+                        .and_then(|v| {
+                            serde_json::to_value(v).map_err(|e| WebError::BadRequest(e.to_string()))
+                        })
+                }
+                "/api/v1/outliner/resolve" => {
+                    serde_json::from_slice::<srx_proto::GraphResolveRefReq>(&req.body)
+                        .map_err(|e| WebError::BadRequest(format!("invalid JSON: {e}")))
+                        .and_then(|r| crate::daemon::resolve_daemon_graph_ref(state_dir, &r))
+                        .and_then(|v| {
+                            serde_json::to_value(v).map_err(|e| WebError::BadRequest(e.to_string()))
+                        })
+                }
+                "/api/v1/outliner/query" => {
+                    serde_json::from_slice::<srx_proto::GraphQueryReq>(&req.body)
+                        .map_err(|e| WebError::BadRequest(format!("invalid JSON: {e}")))
+                        .and_then(|r| crate::daemon::run_daemon_graph_query(state_dir, &r))
+                        .and_then(|v| {
+                            serde_json::to_value(v).map_err(|e| WebError::BadRequest(e.to_string()))
+                        })
+                }
+                "/api/v1/outliner/neighbors" => {
+                    serde_json::from_slice::<srx_proto::GraphNeighborsReq>(&req.body)
+                        .map_err(|e| WebError::BadRequest(format!("invalid JSON: {e}")))
+                        .and_then(|r| crate::daemon::query_daemon_graph_neighbors(state_dir, &r))
+                        .and_then(|v| {
+                            serde_json::to_value(v).map_err(|e| WebError::BadRequest(e.to_string()))
+                        })
+                }
+                _ => serde_json::from_slice::<srx_proto::OutlinerPatchFileReq>(&req.body)
+                    .map_err(|e| WebError::BadRequest(format!("invalid JSON: {e}")))
+                    .and_then(|r| crate::daemon::patch_daemon_outliner_file(state_dir, &r))
+                    .and_then(|v| {
+                        serde_json::to_value(v).map_err(|e| WebError::BadRequest(e.to_string()))
+                    }),
+            };
+            match out {
+                Ok(val) => HttpResponse::json(200, val),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("GET", "/api/v1/outliner/asset") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let active = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+                .is_some();
+            if !active {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            }
+            let path = req.query.get("path").map(String::as_str).unwrap_or("");
+            let res = cfg
+                .workspace_dir
+                .as_deref()
+                .ok_or_else(|| WebError::Forbidden("No workspace directory set.".to_owned()))
+                .and_then(|root| {
+                    let blob = read_workspace_media_blob(root, path, cfg.egress)?;
+                    let mime = crate::outliner::validate_web_outliner_asset(path, &blob.bytes)?;
+                    Ok((mime, blob.bytes))
+                });
+            match res {
+                Ok((mime, bytes)) => HttpResponse {
+                    status: 200,
+                    reason: "OK",
+                    content_type: mime,
+                    headers: vec![
+                        ("Content-Security-Policy", "sandbox".to_owned()),
+                        ("X-Content-Type-Options", "nosniff".to_owned()),
+                        ("X-Frame-Options", "DENY".to_owned()),
+                        ("Referrer-Policy", "no-referrer".to_owned()),
+                        ("Cache-Control", "no-store".to_owned()),
+                    ],
+                    body: bytes,
+                },
+                Err(err) => HttpResponse::err_json(&err),
+            }
         }
         ("GET", "/api/v1/ide/state") => {
             let Some(token) = bearer_token(&req.headers) else {

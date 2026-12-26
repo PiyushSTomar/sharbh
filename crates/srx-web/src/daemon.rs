@@ -1046,15 +1046,15 @@ mod unix {
         CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_BG_TASKS_SUMMARY, CMD_BROWSER_ACT,
         CMD_BROWSER_ADD_TO_CHAT, CMD_BROWSER_LOGS, CMD_BROWSER_NAVIGATE, CMD_BROWSER_OPEN,
         CMD_BROWSER_SNAPSHOT, CMD_CUSTOMIZATION_LIST, CMD_GATE_LIST, CMD_GATE_RESOLVE,
-        CMD_ID_DEVICE_LIST, CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
-        CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
-        CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_LIST,
-        CMD_PAIR_REVOKE, CMD_PING, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
-        CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
-        CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
-        CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
-        CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
-        CMD_SUBAGENT_SPAWN, CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE,
+        CMD_ID_DEVICE_LIST, CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MCP_CALL,
+        CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS,
+        CMD_MEDIA_STAT_RANGE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE,
+        CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PING, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
+        CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE,
+        CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK,
+        CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
+        CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
+        CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE,
         CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE,
         CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH,
         CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS,
@@ -2188,6 +2188,17 @@ mod unix {
         let mut resp: VerifySelfTestResp = call_json(&mut client, CMD_VERIFY_SELF_TEST, &[])?;
         resp.summary = sanitize_inline_label(&resp.summary, MAX_WORKER_SUMMARY_BYTES);
         Ok(resp)
+    }
+
+    pub fn graph_call<Req: serde::Serialize, Resp: DeserializeOwned>(
+        state_dir: &Path,
+        cmd: u16,
+        req: &Req,
+    ) -> Result<Resp, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("JSON encode error: {e}")))?;
+        call_json(&mut client, cmd, &body)
     }
 
     pub fn run_relay_probe(state_dir: &Path) -> Result<RelayProbeResp, WebError> {
@@ -4029,6 +4040,150 @@ pub fn grant_daemon_mcp_tool(state_dir: &Path, req: &McpGrantReq) -> Result<McpG
     #[cfg(unix)]
     {
         unix::grant_mcp_tool(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Queries `CMD_GRAPH_STATUS` (`0x0810`) on `srxd`.
+pub fn query_daemon_graph_status(
+    state_dir: &Path,
+    req: &srx_proto::GraphStatusReq,
+) -> Result<srx_proto::GraphStatusResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::graph_call(state_dir, srx_proto::CMD_GRAPH_STATUS, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Sends `CMD_GRAPH_REINDEX_PATH` (`0x0811`) on `srxd`.
+pub fn reindex_daemon_graph_path(
+    state_dir: &Path,
+    req: &srx_proto::GraphReindexPathReq,
+) -> Result<srx_proto::GraphReindexPathResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::graph_call(state_dir, srx_proto::CMD_GRAPH_REINDEX_PATH, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Lists pages via `CMD_GRAPH_PAGE_LIST` (`0x0812`) on `srxd`.
+pub fn list_daemon_graph_pages(
+    state_dir: &Path,
+    req: &srx_proto::GraphPageListReq,
+) -> Result<srx_proto::GraphPageListResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::graph_call(state_dir, srx_proto::CMD_GRAPH_PAGE_LIST, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Queries backlinks via `CMD_GRAPH_BACKLINKS` (`0x0813`) on `srxd`.
+pub fn query_daemon_graph_backlinks(
+    state_dir: &Path,
+    req: &srx_proto::GraphBacklinksReq,
+) -> Result<srx_proto::GraphBacklinksResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::graph_call(state_dir, srx_proto::CMD_GRAPH_BACKLINKS, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Resolves a reference via `CMD_GRAPH_RESOLVE_REF` (`0x0814`) on `srxd`.
+pub fn resolve_daemon_graph_ref(
+    state_dir: &Path,
+    req: &srx_proto::GraphResolveRefReq,
+) -> Result<srx_proto::GraphResolveRefResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::graph_call(state_dir, srx_proto::CMD_GRAPH_RESOLVE_REF, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Runs a bounded flat query via `CMD_GRAPH_QUERY` (`0x0815`) on `srxd`.
+pub fn run_daemon_graph_query(
+    state_dir: &Path,
+    req: &srx_proto::GraphQueryReq,
+) -> Result<srx_proto::GraphQueryResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::graph_call(state_dir, srx_proto::CMD_GRAPH_QUERY, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Fetches 1–2 hop neighbors via `CMD_GRAPH_NEIGHBORS` (`0x0816`) on `srxd`.
+pub fn query_daemon_graph_neighbors(
+    state_dir: &Path,
+    req: &srx_proto::GraphNeighborsReq,
+) -> Result<srx_proto::GraphNeighborsResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::graph_call(state_dir, srx_proto::CMD_GRAPH_NEIGHBORS, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Applies a hash-guarded patch via `CMD_OUTLINER_PATCH_FILE` (`0x0817`) on `srxd`.
+pub fn patch_daemon_outliner_file(
+    state_dir: &Path,
+    req: &srx_proto::OutlinerPatchFileReq,
+) -> Result<srx_proto::OutlinerPatchFileResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::graph_call(state_dir, srx_proto::CMD_OUTLINER_PATCH_FILE, req)
     }
     #[cfg(not(unix))]
     {

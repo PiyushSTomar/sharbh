@@ -3609,6 +3609,14 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
     )
 }
 
+/// Renders a compact read-only Outliner agenda KPI badge for TV wallboards.
+pub fn render_tv_agenda_badge_html(open_tasks: Option<u32>) -> String {
+    match open_tasks {
+        Some(n) => format!("<span class=\"badge badge-ok\">{n} tasks · read-only</span>"),
+        None => "<span class=\"badge badge-warn\">Graph Dormant</span>".to_owned(),
+    }
+}
+
 /// Renders a strictly read-only 10-foot TV wallboard (`?mode=tv` / `GET /tv`, `VER-SURF-50`).
 ///
 /// Emits zero `<form>` elements, zero session tokens, zero secrets, and zero `PairingTicket` data.

@@ -101,6 +101,162 @@ fn write_error_out(host: &mut WasmEditorHost, msg: String) {
     host.last_count = 0;
 }
 
+/// Parses `in_buf` UTF-8 Markdown into a compact JSON `BlockTree` summary (`WEB_EDITOR_ABI_VERSION = 1`).
+// SAFETY: Exports a flat scalar-only C ABI symbol with zero pointer arguments.
+#[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
+pub extern "C" fn srx_web_outliner_parse() -> u32 {
+    #[derive(Serialize)]
+    struct ParseSummary {
+        grammar: &'static str,
+        raw_fallback: bool,
+        block_count: usize,
+        task_count: usize,
+    }
+    let mut guard = match HOST.lock() {
+        Ok(g) => g,
+        Err(poisoned) => {
+            let mut g = poisoned.into_inner();
+            *g = None;
+            return RC_POISONED;
+        }
+    };
+    let host = guard.get_or_insert_with(WasmEditorHost::default);
+    let Ok(text) = std::str::from_utf8(&host.in_buf) else {
+        return RC_INVALID_UTF8;
+    };
+    let tree = srx_editor::outliner::parse_outliner("journals/active.md", true, text);
+    let grammar = match tree.grammar {
+        srx_editor::outliner::DocumentGrammar::BulletOutliner => "bullet",
+        srx_editor::outliner::DocumentGrammar::ProseSections => "prose",
+    };
+    let task_count = tree
+        .blocks
+        .iter()
+        .filter(|b| b.task_state.is_some())
+        .count();
+    let summary = ParseSummary {
+        grammar,
+        raw_fallback: tree.raw_fallback,
+        block_count: tree.blocks.len(),
+        task_count,
+    };
+    match serde_json::to_vec(&summary) {
+        Ok(bytes) => {
+            host.last_count = u32::try_from(summary.block_count).unwrap_or(u32::MAX);
+            host.out_buf = bytes;
+            RC_OK
+        }
+        Err(_) => RC_SERIALIZE_ERROR,
+    }
+}
+
+/// Applies one lossless outliner edit (`0` = indent, `1` = outdent, `2` = toggle task) to `in_buf`.
+// SAFETY: Exports a flat scalar-only C ABI symbol with zero pointer arguments.
+#[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
+pub extern "C" fn srx_web_outliner_apply_edit(op_kind: u32, block_idx: u32) -> u32 {
+    let mut guard = match HOST.lock() {
+        Ok(g) => g,
+        Err(poisoned) => {
+            let mut g = poisoned.into_inner();
+            *g = None;
+            return RC_POISONED;
+        }
+    };
+    let host = guard.get_or_insert_with(WasmEditorHost::default);
+    let Ok(text) = std::str::from_utf8(&host.in_buf) else {
+        return RC_INVALID_UTF8;
+    };
+    let idx = block_idx as usize;
+    let tree = srx_editor::outliner::parse_outliner("journals/active.md", true, text);
+    if idx >= tree.blocks.len() {
+        return RC_OUT_OF_RANGE;
+    }
+    let maybe_edit = match op_kind {
+        0 => srx_editor::outliner::indent_block_edit(&tree, idx),
+        1 => srx_editor::outliner::outdent_block_edit(text, &tree, idx),
+        2 => srx_editor::outliner::toggle_task_edit(text, &tree, idx),
+        _ => return RC_EDIT_FAILED,
+    };
+    let Some(edit) = maybe_edit else {
+        return RC_NO_CHANGE;
+    };
+    let start = edit.range.start.0 as usize;
+    let end = edit.range.end.0 as usize;
+    if start > end
+        || end > text.len()
+        || !text.is_char_boundary(start)
+        || !text.is_char_boundary(end)
+    {
+        return RC_OUT_OF_RANGE;
+    }
+    let mut next = text.to_owned();
+    next.replace_range(start..end, &edit.replacement);
+    host.last_count = u32::try_from(next.len()).unwrap_or(u32::MAX);
+    host.out_buf = next.into_bytes();
+    RC_OK
+}
+
+/// Renders `in_buf` blocks via `live_preview_for_block` into a compact JSON string array.
+// SAFETY: Exports a flat scalar-only C ABI symbol with zero pointer arguments.
+#[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
+pub extern "C" fn srx_web_outliner_render_spans(focused_block: u32, raw_mode: u32) -> u32 {
+    let mut guard = match HOST.lock() {
+        Ok(g) => g,
+        Err(poisoned) => {
+            let mut g = poisoned.into_inner();
+            *g = None;
+            return RC_POISONED;
+        }
+    };
+    let host = guard.get_or_insert_with(WasmEditorHost::default);
+    let Ok(text) = std::str::from_utf8(&host.in_buf) else {
+        return RC_INVALID_UTF8;
+    };
+    let tree = srx_editor::outliner::parse_outliner("journals/active.md", true, text);
+    let focus_idx = focused_block as usize;
+    let raw = raw_mode != 0;
+    let lines: Vec<String> = tree
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            match srx_editor::outliner::live_preview_for_block(text, b, i == focus_idx, raw) {
+                srx_editor::outliner::BlockPreview::Raw(s) => s.to_owned(),
+                srx_editor::outliner::BlockPreview::Rendered(spans) => {
+                    let mut out = String::new();
+                    for sp in spans {
+                        match sp {
+                            srx_editor::outliner::InlineSpan::Text(s)
+                            | srx_editor::outliner::InlineSpan::Bold(s)
+                            | srx_editor::outliner::InlineSpan::Italic(s)
+                            | srx_editor::outliner::InlineSpan::Code(s)
+                            | srx_editor::outliner::InlineSpan::Url(s)
+                            | srx_editor::outliner::InlineSpan::WikiLink(s)
+                            | srx_editor::outliner::InlineSpan::Tag(s)
+                            | srx_editor::outliner::InlineSpan::BlockRef(s)
+                            | srx_editor::outliner::InlineSpan::EmbedCode(s)
+                            | srx_editor::outliner::InlineSpan::EmbedThread(s)
+                            | srx_editor::outliner::InlineSpan::EmbedTerminal(s) => out.push_str(s),
+                        }
+                    }
+                    out
+                }
+            }
+        })
+        .collect();
+    match serde_json::to_vec(&lines) {
+        Ok(bytes) => {
+            host.last_count = u32::try_from(lines.len()).unwrap_or(u32::MAX);
+            host.out_buf = bytes;
+            RC_OK
+        }
+        Err(_) => RC_SERIALIZE_ERROR,
+    }
+}
+
 /// Returns the ABI version of the `srx_web_editor_*` interface.
 // SAFETY: Exports a flat scalar-only C ABI symbol with zero pointer arguments.
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
@@ -748,6 +904,39 @@ mod tests {
         assert!(!HOST.is_poisoned());
         assert_eq!(wasm_abi_write_input(b"a.rsx"), RC_OK);
         assert_eq!(srx_web_editor_open(4, 1), RC_OK);
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn outliner_wasm_abi_parse_edit_and_render_preserve_version_1() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        assert_eq!(srx_web_editor_abi_version(), 1);
+
+        let src = b"- TODO Ship wasm outliner\n";
+        assert_eq!(wasm_abi_write_input(src), RC_OK);
+        assert_eq!(srx_web_outliner_parse(), RC_OK);
+        let summary = String::from_utf8(wasm_abi_read_output()).unwrap_or_default();
+        assert!(summary.contains("\"grammar\":\"bullet\""));
+        assert!(summary.contains("\"task_count\":1"));
+
+        assert_eq!(srx_web_outliner_apply_edit(0, 0), RC_OK);
+        let indented = String::from_utf8(wasm_abi_read_output()).unwrap_or_default();
+        assert!(indented.starts_with("  - "));
+
+        assert_eq!(wasm_abi_write_input(indented.as_bytes()), RC_OK);
+        assert_eq!(srx_web_outliner_apply_edit(1, 0), RC_OK);
+        let outdented = String::from_utf8(wasm_abi_read_output()).unwrap_or_default();
+        assert!(outdented.starts_with("- "));
+
+        assert_eq!(wasm_abi_write_input(outdented.as_bytes()), RC_OK);
+        assert_eq!(srx_web_outliner_apply_edit(2, 0), RC_OK);
+        let toggled = String::from_utf8(wasm_abi_read_output()).unwrap_or_default();
+        assert!(toggled.contains("DONE") || toggled.contains("DOING"));
+
+        assert_eq!(srx_web_outliner_render_spans(0, 0), RC_OK);
+        let spans_json = String::from_utf8(wasm_abi_read_output()).unwrap_or_default();
+        assert!(spans_json.starts_with('['));
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }
