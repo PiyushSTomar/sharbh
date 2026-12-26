@@ -130,6 +130,18 @@ const VER_SURF_GATES: &[GateStep] = &[
         ],
     },
     GateStep {
+        gate: "VER-SURF-72",
+        label: "srx-kit 28 curated Prangri conformance vectors",
+        args: &[
+            "test",
+            "-p",
+            "srx-kit",
+            "--test",
+            "kit",
+            "morph_28_curated_vectors_match_prangri_fixture",
+        ],
+    },
+    GateStep {
         gate: "VER-SURF-73",
         label: "srx-kit adaptive frame pacer four tiers",
         args: &[

@@ -76,9 +76,7 @@ pub use i18n::{
     I18nCatalog, LocaleTag, MAX_FORMATTED_I18N_BYTES, MAX_LOCALE_PACKS, MAX_LOCALE_TAG_BYTES,
     MAX_PACK_BYTES, MAX_PACK_ENTRIES, TranslationPack,
 };
-pub use identity::{
-    IdentityFederationItemView, IdentityProfileItemView, IdentityStatusView,
-};
+pub use identity::{IdentityFederationItemView, IdentityProfileItemView, IdentityStatusView};
 #[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
 pub use logseq::{
     LogseqImportError, LogseqImportOutcome, MAX_LOGSEQ_EDN_DEPTH, MAX_LOGSEQ_ENTRIES,
@@ -95,19 +93,24 @@ pub use mcp_host::{
 };
 pub use mesh::{MeshBannerState, MeshPeerBadge, MeshUiIntent};
 pub use morph::{
-    BACKDROP_VIBRANCY_MAX_HZ, BACKOFF_WINDOW_MS, BASE_COOLDOWN_MS, BackdropMode,
+    BACKDROP_VIBRANCY_MAX_HZ, BACKOFF_WINDOW_MS, BASE_COOLDOWN_MS, BackdropMode, Bps,
     CRITICAL_AVAILABLE_RAM_BYTES, CRITICAL_PSI_BPS, ClampReason, DEFAULT_REFRESH_MHZ,
     EFFECT_MIX_FULL_BPS, ELEVATED_AVAILABLE_RAM_BYTES, ELEVATED_PSI_BPS, EWMA_WEIGHT_BPS,
-    EffectIntent, ExternalPressureEvent, FidelityProfile, GpuAdapterKind, HISTOGRAM_BINS,
-    HostCapabilitySnapshot, MAX_MORPH_TRANSITION_RECORDS, MAX_MOTION_HORIZON_MS,
+    EffectIntent, EffectiveBackdropPresentation, ExternalPressureEvent, FidelityAdapterKind,
+    FidelityBackdropMode, FidelityClampMask, FidelityControlState, FidelityEffectIntent,
+    FidelityHostSnapshot, FidelityMode, FidelityPolicyKernel, FidelityPowerSource,
+    FidelityPressureEvent, FidelityProbeHealth, FidelityProbeHealthMap, FidelityProfile,
+    FidelityRemoteKind, FidelityShaderPass, FidelityStartupVerdict, FidelityThermalLevel,
+    FidelityTransitionRecord, GpuAdapterKind, HISTOGRAM_BINS, HostCapabilitySnapshot,
+    HostPolicyCeiling, LatchedBackdropCap, MAX_MORPH_TRANSITION_RECORDS, MAX_MOTION_HORIZON_MS,
     MIN_MODAL_BLUR_APCA_LC, MorphPolicyEngine, MorphSliderState, MorphTransitionRecord,
     NON_CRITICAL_RATE_LIMIT_MS, OffscreenTargetBudget, PowerSource, ProbeHealth, ProbeHealthMap,
-    RemoteKind, SOFT_FADE_MS, STABILITY_STEP_UP_MS, SUSTAINED_MISS_MS, ShaderFaultBreaker,
-    ShaderPassId, SurfaceProfilePref, ThermalLevel, TierRange, TumblingHistogram,
-    UserSurfaceConfig, VrrTearingMode, WINDOW_MS, YieldSignal, evaluate_phase_b_shader_pass,
-    format_golden_vectors_yaml, read_user_global_surface_config_from_text,
-    resolve_backdrop_vibrancy, resolve_vrr_tearing_mode, target_budget_us,
-    update_surface_config_toml,
+    RefreshRate, RemoteKind, SOFT_FADE_MS, STABILITY_STEP_UP_MS, SUSTAINED_MISS_MS,
+    ShaderFaultBreaker, ShaderPassId, SurfaceProfilePref, THEME_COUNT, THEME_SCRIM_MIN_BPS,
+    ThermalLevel, TierRange, TumblingHistogram, UserSurfaceConfig, VrrTearingMode, WINDOW_MS,
+    YieldSignal, evaluate_phase_b_shader_pass, format_golden_vectors_yaml, latch_backdrop_cap,
+    read_user_global_surface_config_from_text, resolve_backdrop_vibrancy, resolve_vrr_tearing_mode,
+    target_budget_us, theme_scrim_min_bps, update_surface_config_toml,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use morph::{
