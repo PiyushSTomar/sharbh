@@ -2,7 +2,119 @@
 //!
 //! Pure Rust, `#![forbid(unsafe_code)]`, zero `gpui`, and `wasm32`-clean.
 
+use crate::shell::{
+    DESKTOP_MAX_INSPECTOR_WIDTH_PX, DESKTOP_MAX_RAIL_WIDTH_PX, DESKTOP_MIN_INSPECTOR_WIDTH_PX,
+    DESKTOP_MIN_RAIL_WIDTH_PX, MAX_DRAWER_WIDTH_PX, MAX_RAIL_WIDTH_PX, MAX_TERMINAL_HEIGHT_PX,
+    MIN_DRAWER_WIDTH_PX, MIN_RAIL_WIDTH_PX, MIN_TERMINAL_HEIGHT_PX,
+};
 use serde::{Deserialize, Serialize};
+
+/// Effective dock widths and auto-collapse flags computed by [`clamp_dock_widths`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClampedDocks {
+    pub rail_px: u32,
+    pub inspector_px: u32,
+    pub rail_collapsed: bool,
+    pub inspector_collapsed: bool,
+}
+
+/// Computes deterministic dock widths that preserve `min_center_px` without mutating user prefs.
+#[must_use]
+pub fn clamp_dock_widths(
+    viewport_w: u32,
+    rail_open: bool,
+    rail_px: u32,
+    inspector_open: bool,
+    inspector_px: u32,
+    sash_px: u32,
+    min_center_px: u32,
+) -> ClampedDocks {
+    if viewport_w < 640 {
+        return ClampedDocks {
+            rail_px: 0,
+            inspector_px: 0,
+            rail_collapsed: rail_open,
+            inspector_collapsed: inspector_open,
+        };
+    }
+    if viewport_w < 880 {
+        let mut out_rail = 0u32;
+        let mut rail_collapsed = false;
+        if rail_open {
+            let budget = viewport_w.saturating_sub(min_center_px.saturating_add(sash_px));
+            if budget < DESKTOP_MIN_RAIL_WIDTH_PX {
+                rail_collapsed = true;
+            } else {
+                out_rail = rail_px
+                    .clamp(DESKTOP_MIN_RAIL_WIDTH_PX, DESKTOP_MAX_RAIL_WIDTH_PX)
+                    .min(budget);
+            }
+        }
+        return ClampedDocks {
+            rail_px: out_rail,
+            inspector_px: 0,
+            rail_collapsed,
+            inspector_collapsed: inspector_open,
+        };
+    }
+
+    let mut r = if rail_open {
+        rail_px.clamp(DESKTOP_MIN_RAIL_WIDTH_PX, DESKTOP_MAX_RAIL_WIDTH_PX)
+    } else {
+        0
+    };
+    let mut i = if inspector_open {
+        inspector_px.clamp(
+            DESKTOP_MIN_INSPECTOR_WIDTH_PX,
+            DESKTOP_MAX_INSPECTOR_WIDTH_PX,
+        )
+    } else {
+        0
+    };
+    let mut r_col = false;
+    let mut i_col = false;
+
+    let active_sashes = |has_r: bool, has_i: bool| -> u32 {
+        let count = u32::from(has_r) + u32::from(has_i);
+        sash_px.saturating_mul(count)
+    };
+
+    let over_budget = |cur_r: u32, cur_i: u32| -> u32 {
+        let needed = cur_r
+            .saturating_add(cur_i)
+            .saturating_add(active_sashes(cur_r > 0, cur_i > 0))
+            .saturating_add(min_center_px);
+        needed.saturating_sub(viewport_w)
+    };
+
+    let mut excess = over_budget(r, i);
+    if excess > 0 && i > DESKTOP_MIN_INSPECTOR_WIDTH_PX {
+        let shrink = excess.min(i - DESKTOP_MIN_INSPECTOR_WIDTH_PX);
+        i -= shrink;
+        excess = over_budget(r, i);
+    }
+    if excess > 0 && r > DESKTOP_MIN_RAIL_WIDTH_PX {
+        let shrink = excess.min(r - DESKTOP_MIN_RAIL_WIDTH_PX);
+        r -= shrink;
+        excess = over_budget(r, i);
+    }
+    if excess > 0 && i > 0 {
+        i = 0;
+        i_col = true;
+        excess = over_budget(r, i);
+    }
+    if excess > 0 && r > 0 {
+        r = 0;
+        r_col = true;
+    }
+
+    ClampedDocks {
+        rail_px: r,
+        inspector_px: i,
+        rail_collapsed: r_col,
+        inspector_collapsed: i_col,
+    }
+}
 
 /// Maximum nesting depth permitted in a [`SplitNode`] tree.
 pub const MAX_SPLIT_DEPTH: usize = 8;
@@ -66,12 +178,45 @@ pub struct DockState {
 }
 
 impl DockState {
-    /// Creates a dock state with clamped initial size.
+    /// Creates a dock state with clamped initial size (`120..=720 px`).
     pub const fn new(open: bool, active_panel: DockPanelKind, size_px: u32) -> Self {
+        let clamped = if size_px < 120 {
+            120
+        } else if size_px > 720 {
+            720
+        } else {
+            size_px
+        };
         Self {
             open,
             active_panel,
-            size_px,
+            size_px: clamped,
+        }
+    }
+
+    /// Creates a dock state clamped to the canonical bounds for `side`.
+    pub const fn new_for_side(
+        side: DockSide,
+        open: bool,
+        active_panel: DockPanelKind,
+        size_px: u32,
+    ) -> Self {
+        let (min_px, max_px) = match side {
+            DockSide::Left => (MIN_RAIL_WIDTH_PX as u32, MAX_RAIL_WIDTH_PX as u32),
+            DockSide::Right => (MIN_DRAWER_WIDTH_PX as u32, MAX_DRAWER_WIDTH_PX as u32),
+            DockSide::Bottom => (MIN_TERMINAL_HEIGHT_PX as u32, MAX_TERMINAL_HEIGHT_PX as u32),
+        };
+        let clamped = if size_px < min_px {
+            min_px
+        } else if size_px > max_px {
+            max_px
+        } else {
+            size_px
+        };
+        Self {
+            open,
+            active_panel,
+            size_px: clamped,
         }
     }
 
@@ -124,6 +269,9 @@ impl PaneGroup {
     }
 
     /// Opens or focuses `rel_path`. Replaces an unpinned preview tab when `preview` is true.
+    ///
+    /// Never pushes past [`MAX_TABS_PER_PANE`]: when all tabs are pinned or dirty, returns the
+    /// active tab ID instead of overflowing.
     pub fn open_tab(
         &mut self,
         next_tab_id: &mut u64,
@@ -132,6 +280,19 @@ impl PaneGroup {
         preview: bool,
         is_multibuffer: bool,
     ) -> u64 {
+        self.try_open_tab(next_tab_id, rel_path, title, preview, is_multibuffer)
+            .unwrap_or_else(|| self.active().map_or(0, |t| t.id))
+    }
+
+    /// Opens or focuses `rel_path`, returning `None` if all [`MAX_TABS_PER_PANE`] tabs are pinned or dirty.
+    pub fn try_open_tab(
+        &mut self,
+        next_tab_id: &mut u64,
+        rel_path: &str,
+        title: &str,
+        preview: bool,
+        is_multibuffer: bool,
+    ) -> Option<u64> {
         if let Some(pos) = self
             .tabs
             .iter()
@@ -143,7 +304,7 @@ impl PaneGroup {
             self.active_tab = pos;
             let id = self.tabs[pos].id;
             self.touch_mru(id);
-            return id;
+            return Some(id);
         }
 
         if preview
@@ -165,12 +326,11 @@ impl PaneGroup {
             };
             self.active_tab = prev_pos;
             self.touch_mru(id);
-            return id;
+            return Some(id);
         }
 
-        if self.tabs.len() >= MAX_TABS_PER_PANE
-            && let Some(evict) = self.tabs.iter().position(|t| !t.pinned && !t.dirty)
-        {
+        if self.tabs.len() >= MAX_TABS_PER_PANE {
+            let evict = self.tabs.iter().position(|t| !t.pinned && !t.dirty)?;
             let evicted_id = self.tabs.remove(evict).id;
             self.mru_history.retain(|&m| m != evicted_id);
         }
@@ -188,7 +348,7 @@ impl PaneGroup {
         });
         self.active_tab = self.tabs.len().saturating_sub(1);
         self.touch_mru(id);
-        id
+        Some(id)
     }
 
     /// Promotes a preview tab to permanent (e.g. after editing).

@@ -242,7 +242,7 @@ pub const fn effective_tui_density_for_layout(
     single_column: bool,
 ) -> TuiDensitySpacing {
     let allow_single_col_normal = single_column && !mini_mode && cols >= 80 && rows >= 24;
-    if mini_mode || (!allow_single_col_normal && (rows < 30 || cols < 96)) {
+    if mini_mode || (!allow_single_col_normal && (rows < 32 || cols < 100)) {
         let clamp_reason = match requested {
             UiDensity::Compact => None,
             UiDensity::Normal | UiDensity::Comfortable => {

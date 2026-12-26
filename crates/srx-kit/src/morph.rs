@@ -1082,6 +1082,9 @@ impl MorphPolicyEngine {
                 ceiling = clamped;
                 reason = Some(r);
                 immediate = immediate || is_imm;
+            } else if clamped == ceiling && is_imm && !immediate {
+                reason = Some(r);
+                immediate = true;
             }
         };
 

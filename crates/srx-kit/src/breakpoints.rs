@@ -161,6 +161,12 @@ impl LayoutTree {
                 )
             );
         }
+        let focus_visible = self
+            .focused_pane
+            .is_some_and(|fid| self.panes.iter().any(|p| p.id == fid && p.visible));
+        if !focus_visible {
+            self.focused_pane = self.panes.iter().find(|p| p.visible).map(|p| p.id);
+        }
         self.morph_count = self.morph_count.saturating_add(1);
         self.mode
     }

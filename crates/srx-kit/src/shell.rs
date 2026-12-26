@@ -269,6 +269,17 @@ pub const MIN_TERMINAL_HEIGHT_PX: u16 = 120;
 pub const MAX_TERMINAL_HEIGHT_PX: u16 = 600;
 pub const DEFAULT_TERMINAL_HEIGHT_PX: u16 = 240;
 
+/// Canonical desktop dock budget constants (`design/reliability.md` Phase 2A).
+pub const DESKTOP_MIN_RAIL_WIDTH_PX: u32 = 180;
+pub const DESKTOP_MAX_RAIL_WIDTH_PX: u32 = 420;
+pub const DESKTOP_DEFAULT_RAIL_WIDTH_PX: u32 = 248;
+
+pub const DESKTOP_MIN_INSPECTOR_WIDTH_PX: u32 = 240;
+pub const DESKTOP_MAX_INSPECTOR_WIDTH_PX: u32 = 520;
+pub const DESKTOP_DEFAULT_INSPECTOR_WIDTH_PX: u32 = 328;
+
+pub const MIN_CENTER_STAGE_WIDTH_PX: u32 = 320;
+
 /// Read-only projection of legacy `workbench-layout.v1.json` fields used for `v1 -> v2` migration.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LegacyWorkbenchV1Snapshot {

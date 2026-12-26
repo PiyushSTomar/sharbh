@@ -33,10 +33,12 @@ pub mod shell;
 #[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
 pub mod sublime;
 pub mod term_import;
+pub mod text;
 pub mod tv;
 pub mod types;
 #[cfg(feature = "editor")]
 pub mod vscode_import;
+pub mod widgets;
 #[cfg(feature = "editor")]
 pub mod workbench;
 pub mod workspace_layout;
@@ -168,13 +170,15 @@ pub use ref_uri::{
     MAX_SRX_REF_LINE_OR_COL, MAX_SRX_REF_URI_BYTES, SRX_REF_SCHEME, SrxRefUri, SrxRefUriError,
 };
 pub use shell::{
-    DEFAULT_DRAWER_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_TERMINAL_HEIGHT_PX, FocusFrame,
-    FocusRestoreStack, LegacyUiV1Snapshot, LegacyWorkbenchV1Snapshot, MAX_DRAWER_WIDTH_PX,
-    MAX_FOCUS_RESTORE_DEPTH, MAX_RAIL_WIDTH_PX, MAX_TERMINAL_HEIGHT_PX,
-    MAX_WORKBENCH_LAYOUT_V2_BYTES, MIN_DRAWER_WIDTH_PX, MIN_RAIL_WIDTH_PX, MIN_TERMINAL_HEIGHT_PX,
-    PART_PANE_ID_BASE, PART_REGION_COUNT, PartRegion, SurfaceToolKind, ToolBadgeCounts,
-    ToolCapability, ToolId, ToolMountRegion, WORKBENCH_LAYOUT_V2_SCHEMA, WorkbenchLayoutV2,
-    surface_tool_capability,
+    DEFAULT_DRAWER_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_TERMINAL_HEIGHT_PX,
+    DESKTOP_DEFAULT_INSPECTOR_WIDTH_PX, DESKTOP_DEFAULT_RAIL_WIDTH_PX,
+    DESKTOP_MAX_INSPECTOR_WIDTH_PX, DESKTOP_MAX_RAIL_WIDTH_PX, DESKTOP_MIN_INSPECTOR_WIDTH_PX,
+    DESKTOP_MIN_RAIL_WIDTH_PX, FocusFrame, FocusRestoreStack, LegacyUiV1Snapshot,
+    LegacyWorkbenchV1Snapshot, MAX_DRAWER_WIDTH_PX, MAX_FOCUS_RESTORE_DEPTH, MAX_RAIL_WIDTH_PX,
+    MAX_TERMINAL_HEIGHT_PX, MAX_WORKBENCH_LAYOUT_V2_BYTES, MIN_CENTER_STAGE_WIDTH_PX,
+    MIN_DRAWER_WIDTH_PX, MIN_RAIL_WIDTH_PX, MIN_TERMINAL_HEIGHT_PX, PART_PANE_ID_BASE,
+    PART_REGION_COUNT, PartRegion, SurfaceToolKind, ToolBadgeCounts, ToolCapability, ToolId,
+    ToolMountRegion, WORKBENCH_LAYOUT_V2_SCHEMA, WorkbenchLayoutV2, surface_tool_capability,
 };
 pub use srx_proto::{
     MAX_UI_SLOT_NODES, MAX_UI_SLOT_PAYLOAD_BYTES, MAX_UI_SLOT_TEXT_BYTES, UiSlotNode, UiSlotTree,
@@ -188,6 +192,11 @@ pub use sublime::{
 pub use term_import::{
     ImportedTerminalConfig, MAX_TERMINAL_CONFIG_BYTES, TerminalImportError, TerminalImportFormat,
     import_terminal_config,
+};
+pub use text::{
+    OverflowBarItem, OverflowBarResult, byte_to_utf16_offset, char_display_width,
+    display_cell_width, expand_tabs, pack_overflow_bar, truncate_to_display_width, utf16_len,
+    utf16_to_byte_offset,
 };
 pub use tv::{
     DpadDir, NormalizedTileGrid, SafeViewportRect, TV_OVERSCAN_PERCENT, TV_STALE_THRESHOLD_SECS,
@@ -219,6 +228,10 @@ pub use vscode_import::{
     SettingValue, SettingsSearchModel, import_vscode_keybindings_jsonc,
     import_vscode_settings_jsonc, import_vscode_theme_jsonc,
 };
+pub use widgets::{
+    MAX_TREE_INDENT_DEPTH, MAX_TREE_NODES, ModalLayoutModel, ModalRect, TextInputModel,
+    VirtualTreeModel, VirtualTreeNode,
+};
 #[cfg(feature = "editor")]
 pub use workbench::{
     BottomPanelState, BottomPanelTab, BreadcrumbItem, BreadcrumbKind, BreadcrumbTrail,
@@ -228,6 +241,7 @@ pub use workbench::{
     QuickAccessPrefix, QuickInputState, QuickPickItem, SecondarySideBarState, SplitAxis,
     ZenModeSnapshot, ZenModeState, parse_quick_access_query,
 };
+pub use workspace_layout::{ClampedDocks, clamp_dock_widths};
 pub use workspace_layout::{
     DockPanelKind, DockSide, DockState, EditorTabItem, MAX_MULTI_SELECT_TABS_DESKTOP,
     MAX_MULTI_SELECT_TABS_TUI, MAX_PANES, MAX_SPLIT_DEPTH, MAX_TABS_PER_PANE, PaneGroup,
