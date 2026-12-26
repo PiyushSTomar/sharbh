@@ -16,6 +16,57 @@ const MAX_SERVE_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_CONCURRENT_CONNS: usize = 32;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 
+#[cfg(any(
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x0100;
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+const UNIX_O_NOFOLLOW: i32 = 0o100000;
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "aarch64", target_arch = "arm"))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0o400000;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "macos",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    ))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0;
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const UNIX_O_NONBLOCK: i32 = 0x0004;
+#[cfg(target_os = "linux")]
+const UNIX_O_NONBLOCK: i32 = 0o4000;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "macos",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    ))
+))]
+const UNIX_O_NONBLOCK: i32 = 0;
+
 fn is_unsafe_path_char(c: char) -> bool {
     c.is_control()
         || matches!(
@@ -322,7 +373,20 @@ fn read_regular_capped(path: &Path) -> io::Result<Vec<u8>> {
             "file is not a bounded regular file",
         ));
     }
-    let file = fs::OpenOptions::new().read(true).open(path)?;
+    let file = {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK)
+                .open(path)?
+        }
+        #[cfg(not(unix))]
+        {
+            fs::OpenOptions::new().read(true).open(path)?
+        }
+    };
     let fmeta = file.metadata()?;
     if !fmeta.is_file() || fmeta.len() > MAX_SERVE_FILE_BYTES {
         return Err(io::Error::new(

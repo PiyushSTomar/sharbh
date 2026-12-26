@@ -10,10 +10,10 @@ use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{
     ApprovalDecision, ApprovalReceipt, BindIntent, ByokSecretEntry, ByokSecretKind,
     DeviceAttestationTier, DeviceCert, FederatedAttestationRecord, FederationKind, HardwareSig,
-    HistoryMemoryChunk, IDENTITY_ENVELOPE_VER_V1, IdLogEntry,
-    IdLogKind, IdentityFailureCode, MAX_SECRETS_JIT_LEASE_SECS, MemoryFactQuarantineState,
-    OidcDeviceAuthStart, PolicyVaultApplyReq, SecretsVaultUnwrapPolicy, SignerRole, SurfaceKind,
-    VaultEpochHeader, VaultPurgeChunk, crc32c_pure,
+    HistoryMemoryChunk, IDENTITY_ENVELOPE_VER_V1, IdLogEntry, IdLogKind, IdentityFailureCode,
+    MAX_SECRETS_JIT_LEASE_SECS, MemoryFactQuarantineState, OidcDeviceAuthStart,
+    PolicyVaultApplyReq, SecretsVaultUnwrapPolicy, SignerRole, SurfaceKind, VaultEpochHeader,
+    VaultPurgeChunk, crc32c_pure,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use subtle::ConstantTimeEq;
@@ -1745,6 +1745,7 @@ pub fn enforce_min_envelope_ver(
 fn is_disallowed_federation_host(host: &str) -> bool {
     let lower = host.trim_end_matches('.').to_ascii_lowercase();
     if lower.is_empty()
+        || lower.len() > 253
         || lower == "localhost"
         || lower.ends_with(".localhost")
         || lower.ends_with(".local")
@@ -1754,12 +1755,26 @@ fn is_disallowed_federation_host(host: &str) -> bool {
     {
         return true;
     }
-    // Reject IPv4 literals (all ASCII digits and dots).
-    if lower.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+    let labels: Vec<&str> = lower.split('.').collect();
+    if labels.len() < 2 {
         return true;
     }
-    // Require at least one dot for a public/org FQDN.
-    !lower.contains('.')
+    for label in &labels {
+        if label.is_empty()
+            || label.len() > 63
+            || label.starts_with('-')
+            || label.ends_with('-')
+            || !label
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return true;
+        }
+    }
+    let tld = labels[labels.len() - 1];
+    let valid_tld = (tld.len() >= 2 && tld.bytes().all(|b| b.is_ascii_lowercase()))
+        || (tld.starts_with("xn--") && tld.len() > 4);
+    !valid_tld
 }
 
 /// Validates a W3C `did:web:<domain>[:path...]` identifier and returns its HTTPS DID URL.
@@ -1768,7 +1783,9 @@ pub fn parse_and_validate_did_web(did: &str) -> Result<String, IdentityError> {
         IdentityError::Failure(IdentityFailureCode::FederationTokenInvalid, msg.to_owned())
     };
     if did.is_empty() || did.len() > 256 || did.chars().any(is_unsafe_identity_char) {
-        return Err(invalid("did:web is empty, oversized, or contains unsafe chars"));
+        return Err(invalid(
+            "did:web is empty, oversized, or contains unsafe chars",
+        ));
     }
     let lower = did.to_ascii_lowercase();
     if lower.contains("..")
@@ -1791,7 +1808,9 @@ pub fn parse_and_validate_did_web(did: &str) -> Result<String, IdentityError> {
     };
     let host = host_raw.to_ascii_lowercase();
     if host.contains('%') || is_disallowed_federation_host(&host) {
-        return Err(invalid("did:web host must be a valid non-local domain name"));
+        return Err(invalid(
+            "did:web host must be a valid non-local domain name",
+        ));
     }
     if !host
         .bytes()
@@ -1815,7 +1834,10 @@ pub fn parse_and_validate_did_web(did: &str) -> Result<String, IdentityError> {
     if path_segments.is_empty() {
         Ok(format!("https://{host}/.well-known/did.json"))
     } else {
-        Ok(format!("https://{host}/{}/did.json", path_segments.join("/")))
+        Ok(format!(
+            "https://{host}/{}/did.json",
+            path_segments.join("/")
+        ))
     }
 }
 
@@ -1830,7 +1852,9 @@ fn validate_https_issuer_host(url: &str, label: &str) -> Result<String, Identity
         return Err(invalid(&format!("{label} must use https://")));
     };
     if rest.contains('@') || rest.contains('?') || rest.contains('#') || rest.contains('\\') {
-        return Err(invalid(&format!("{label} contains forbidden URI components")));
+        return Err(invalid(&format!(
+            "{label} contains forbidden URI components"
+        )));
     }
     let host = rest.split('/').next().unwrap_or("");
     if is_disallowed_federation_host(host) {
@@ -1948,8 +1972,7 @@ pub fn verify_oidc_jwt_with_jwks(
         return Err(invalid("JWKS is empty or exceeds 64 KiB limit"));
     }
     let issuer_host = validate_https_issuer_host(expected_issuer, "expected_issuer")?;
-    if expected_audience.trim().is_empty()
-        || expected_audience.chars().any(is_unsafe_identity_char)
+    if expected_audience.trim().is_empty() || expected_audience.chars().any(is_unsafe_identity_char)
     {
         return Err(invalid("expected_audience is invalid"));
     }
@@ -1967,7 +1990,9 @@ pub fn verify_oidc_jwt_with_jwks(
 
     let parts: Vec<&str> = jwt.split('.').collect();
     if parts.len() != 3 {
-        return Err(invalid("JWT must contain exactly three dot-separated segments"));
+        return Err(invalid(
+            "JWT must contain exactly three dot-separated segments",
+        ));
     }
     let header_bytes = decode_base64url_nopad(parts[0])?;
     let payload_bytes = decode_base64url_nopad(parts[1])?;
@@ -1980,7 +2005,9 @@ pub fn verify_oidc_jwt_with_jwks(
     let header: JwtHeaderView =
         serde_json::from_slice(&header_bytes).map_err(|_| invalid("malformed JWT header JSON"))?;
     if header.alg != "EdDSA" {
-        return Err(invalid("JWT alg must be EdDSA; alg:none and others rejected"));
+        return Err(invalid(
+            "JWT alg must be EdDSA; alg:none and others rejected",
+        ));
     }
     let Some(kid) = header.kid.filter(|k| !k.trim().is_empty()) else {
         return Err(invalid("JWT header must specify a non-empty kid"));
@@ -1995,9 +2022,7 @@ pub fn verify_oidc_jwt_with_jwks(
             k.kid.as_deref() == Some(kid.as_str())
                 && k.kty == "OKP"
                 && k.crv.as_deref() == Some("Ed25519")
-                && k.key_use
-                    .as_deref()
-                    .is_none_or(|u| u == "sig")
+                && k.key_use.as_deref().is_none_or(|u| u == "sig")
         })
         .ok_or_else(|| invalid("no matching OKP/Ed25519 signing key found in JWKS"))?;
     let x_b64 = jwk
@@ -2019,8 +2044,8 @@ pub fn verify_oidc_jwt_with_jwks(
     vk.verify_strict(signing_input.as_bytes(), &Signature::from_bytes(&sig_arr))
         .map_err(|_| invalid("JWT EdDSA signature verification failed"))?;
 
-    let claims: serde_json::Value =
-        serde_json::from_slice(&payload_bytes).map_err(|_| invalid("malformed JWT payload JSON"))?;
+    let claims: serde_json::Value = serde_json::from_slice(&payload_bytes)
+        .map_err(|_| invalid("malformed JWT payload JSON"))?;
     let iss = claims
         .get("iss")
         .and_then(serde_json::Value::as_str)
@@ -2035,9 +2060,9 @@ pub fn verify_oidc_jwt_with_jwks(
         .ok_or_else(|| invalid("JWT missing or invalid sub claim"))?;
     let aud_ok = match claims.get("aud") {
         Some(serde_json::Value::String(s)) => s == expected_audience,
-        Some(serde_json::Value::Array(arr)) => arr
-            .iter()
-            .any(|v| v.as_str() == Some(expected_audience)),
+        Some(serde_json::Value::Array(arr)) => {
+            arr.iter().any(|v| v.as_str() == Some(expected_audience))
+        }
         _ => false,
     };
     if !aud_ok {
@@ -2057,10 +2082,16 @@ pub fn verify_oidc_jwt_with_jwks(
     if iat > now_secs.saturating_add(MAX_OIDC_CLOCK_SKEW_SECS) {
         return Err(invalid("JWT iat is in the future"));
     }
-    if let Some(nbf) = claims.get("nbf").and_then(serde_json::Value::as_i64)
-        && nbf > now_secs.saturating_add(MAX_OIDC_CLOCK_SKEW_SECS)
-    {
-        return Err(invalid("JWT nbf is not yet valid"));
+    if exp <= iat {
+        return Err(invalid("JWT exp must be greater than iat"));
+    }
+    if let Some(raw_nbf) = claims.get("nbf") {
+        let nbf = raw_nbf
+            .as_i64()
+            .ok_or_else(|| invalid("JWT nbf claim must be an integer"))?;
+        if nbf > now_secs.saturating_add(MAX_OIDC_CLOCK_SKEW_SECS) {
+            return Err(invalid("JWT nbf is not yet valid"));
+        }
     }
 
     let mut id_hasher = blake3::Hasher::new();
@@ -2259,11 +2290,10 @@ mod pqc_v2 {
             let ss_x = ephem
                 .agree_x25519(&pk_x)
                 .map_err(|e| IdentityError::InvalidInput(e.to_string()))?;
-            let combined_ss = Zeroizing::new(
-                xwing_combine(&ss_m, &ss_x, &ct_x, &pk_x).map_err(|e| {
+            let combined_ss =
+                Zeroizing::new(xwing_combine(&ss_m, &ss_x, &ct_x, &pk_x).map_err(|e| {
                     IdentityError::InvalidInput(format!("X-Wing combine failed: {e}"))
-                })?,
-            );
+                })?);
             let mut encap_ct = Vec::with_capacity(XWING_CIPHERTEXT_BYTES);
             encap_ct.extend_from_slice(&ct_m);
             encap_ct.extend_from_slice(&ct_x);
@@ -2361,7 +2391,8 @@ mod pqc_v2 {
                 "no DEK stanza for recipient".to_owned(),
             ));
         };
-        if stanza.encap_pk.len() != XWING_CIPHERTEXT_BYTES || stanza.wrapped_dek.len() != 12 + 32 + 16
+        if stanza.encap_pk.len() != XWING_CIPHERTEXT_BYTES
+            || stanza.wrapped_dek.len() != 12 + 32 + 16
         {
             return Err(IdentityError::Failure(
                 IdentityFailureCode::AeadTagMismatch,
@@ -2371,7 +2402,12 @@ mod pqc_v2 {
         let ct_m = &stanza.encap_pk[..PQC_MLKEM768_CT_BYTES];
         let ct_x: [u8; 32] = stanza.encap_pk[PQC_MLKEM768_CT_BYTES..]
             .try_into()
-            .map_err(|_| IdentityError::Failure(IdentityFailureCode::AeadTagMismatch, "invalid ct_x".to_owned()))?;
+            .map_err(|_| {
+                IdentityError::Failure(
+                    IdentityFailureCode::AeadTagMismatch,
+                    "invalid ct_x".to_owned(),
+                )
+            })?;
         let pk_x = recipient_key.x25519.public_key();
         let ss_m = mlkem768_decapsulate(&recipient_key.mlkem_dk, ct_m)
             .map_err(|e| IdentityError::InvalidInput(format!("ML-KEM decap failed: {e}")))?;

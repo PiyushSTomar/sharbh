@@ -14,9 +14,8 @@ fn base64url_nopad(input: &[u8]) -> String {
     let mut out = String::with_capacity((input.len() * 4).div_ceil(3));
     let mut i = 0;
     while i + 3 <= input.len() {
-        let n = (u32::from(input[i]) << 16)
-            | (u32::from(input[i + 1]) << 8)
-            | u32::from(input[i + 2]);
+        let n =
+            (u32::from(input[i]) << 16) | (u32::from(input[i + 1]) << 8) | u32::from(input[i + 2]);
         out.push(T[((n >> 18) & 63) as usize] as char);
         out.push(T[((n >> 12) & 63) as usize] as char);
         out.push(T[((n >> 6) & 63) as usize] as char);
@@ -77,6 +76,11 @@ fn did_web_and_rfc8628_validation() {
         "",
         "did:key:z123",
         "did:web:127.0.0.1",
+        "did:web:0x7f.0.0.1",
+        "did:web:0177.0.0.1",
+        "did:web:127.0.0.0x1",
+        "did:web:bad..example.com",
+        "did:web:a b.example.com",
         "did:web:localhost",
         "did:web:host.local",
         "did:web:idp.example.com:..",
@@ -222,6 +226,68 @@ fn oidc_jwks_eddsa_verification_and_anti_downgrade() {
             "https://idp.example.com",
             "sharbh-cli",
             Some("did:web:evil.example.com"),
+            now
+        )
+        .is_err()
+    );
+
+    // Reject hex/octal IPv4 and malformed issuer hosts.
+    for bad_iss in [
+        "https://0x7f.0.0.1",
+        "https://127.0.0.0x1",
+        "https://bad..example.com",
+        "https://a b.example.com",
+    ] {
+        let iss_claims = serde_json::json!({
+            "iss": bad_iss,
+            "sub": "alice",
+            "aud": "sharbh-cli",
+            "iat": now - 10,
+            "exp": now + 600,
+        });
+        let iss_jwt = sign_jwt(&sk, "EdDSA", "k1", &iss_claims);
+        assert!(
+            verify_oidc_jwt_with_jwks(&iss_jwt, &jwks, bad_iss, "sharbh-cli", None, now).is_err(),
+            "expected issuer rejected: {bad_iss}"
+        );
+    }
+
+    // Reject non-integer nbf claim and exp <= iat.
+    let bad_nbf = serde_json::json!({
+        "iss": "https://idp.example.com",
+        "sub": "alice",
+        "aud": "sharbh-cli",
+        "iat": now - 10,
+        "nbf": "9999999999",
+        "exp": now + 600,
+    });
+    let bad_nbf_jwt = sign_jwt(&sk, "EdDSA", "k1", &bad_nbf);
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &bad_nbf_jwt,
+            &jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+    let bad_exp = serde_json::json!({
+        "iss": "https://idp.example.com",
+        "sub": "alice",
+        "aud": "sharbh-cli",
+        "iat": now + 10,
+        "exp": now + 10,
+    });
+    let bad_exp_jwt = sign_jwt(&sk, "EdDSA", "k1", &bad_exp);
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &bad_exp_jwt,
+            &jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
             now
         )
         .is_err()

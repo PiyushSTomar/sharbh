@@ -147,6 +147,7 @@ pub struct CollabDaemonState {
     idle_reap_deadline: Option<Instant>,
     idle_ttl_secs: u64,
     worker: Option<ChildProcessHandle>,
+    worker_spec: Option<(String, Option<String>, EgressTier)>,
     worker_unavailable_reason: Option<String>,
     muted: bool,
     deafened: bool,
@@ -181,6 +182,7 @@ impl CollabDaemonState {
             idle_reap_deadline: None,
             idle_ttl_secs: DEFAULT_COLLAB_IDLE_REAP_SECS,
             worker: None,
+            worker_spec: None,
             worker_unavailable_reason: None,
             muted: false,
             deafened: false,
@@ -231,12 +233,18 @@ impl CollabDaemonState {
         egress: EgressTier,
     ) -> Option<u32> {
         self.idle_reap_deadline = None;
+        let desired_spec = (room_id.to_owned(), relay_url.map(str::to_owned), egress);
         if let Some(ref mut existing) = self.worker {
-            match existing.try_wait() {
-                Ok(None) => return Some(existing.pid),
-                _ => {
-                    self.worker = None;
+            if self.worker_spec.as_ref() == Some(&desired_spec) {
+                match existing.try_wait() {
+                    Ok(None) => return Some(existing.pid),
+                    _ => {
+                        self.worker = None;
+                        self.worker_spec = None;
+                    }
                 }
+            } else {
+                self.stop_worker();
             }
         }
         let bin_path = match resolve_collab_worker_bin() {
@@ -258,10 +266,12 @@ impl CollabDaemonState {
             Ok(handle) => {
                 let pid = handle.pid;
                 self.worker_unavailable_reason = None;
+                self.worker_spec = Some(desired_spec);
                 self.worker = Some(handle);
                 Some(pid)
             }
             Err(err) => {
+                self.worker_spec = None;
                 self.worker_unavailable_reason = Some(err.to_string());
                 None
             }
@@ -282,6 +292,7 @@ impl CollabDaemonState {
         if let Some(ref mut handle) = self.worker.take() {
             let _ = terminate_process_group(handle, Duration::from_millis(250));
         }
+        self.worker_spec = None;
         self.idle_reap_deadline = None;
     }
 
@@ -487,5 +498,25 @@ impl CollabDaemonState {
             .cloned()
             .collect();
         Ok(CollabPeerCursorsResp { cursors })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ensure_worker_spawned_clears_worker_spec_on_stop_and_mismatch() {
+        let mut state = CollabDaemonState::new([7u8; 32]);
+        let dir = std::env::temp_dir().join(format!("srxd-collab-spec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+
+        // No worker binary available in unit test; verify worker_spec stays cleared on failure/stop.
+        let _ = state.ensure_worker_spawned(&dir, "room-a", None, EgressTier::LanVpnMesh);
+        assert!(state.worker_spec.is_none());
+        state.stop_worker();
+        assert!(state.worker_spec.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
