@@ -228,6 +228,46 @@ fn demo_pack_writes_offline_zero_js_bundle_and_rejects_conflicts() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("\"schema\": \"sharbh.compliance-pack/v1\""));
     assert!(stdout.contains("\"provenance\": \"Local Demo Pack · Ephemeral Key\""));
+    assert!(stdout.contains("\"passed\": true"));
+
+    let manifest_raw = std::fs::read_to_string(pack_dir.join("pack-manifest.json"))
+        .unwrap_or_else(|e| panic!("read pack-manifest.json: {e}"));
+    assert!(manifest_raw.contains("\"passed\": true"));
+
+    for bad_pack in [
+        format!("{}/bad\u{3164}pack", pack_dir.display()),
+        format!("{}/bad\u{E0001}pack", pack_dir.display()),
+    ] {
+        let bad_out = Command::new(SRX_BIN)
+            .args(["demo", "--pack", &bad_pack])
+            .output()
+            .unwrap_or_else(|e| panic!("spawn srx demo --pack bad path failed: {e}"));
+        assert!(
+            !bad_out.status.success(),
+            "must reject invisible char in --pack path: {bad_pack}"
+        );
+    }
+
+    #[cfg(unix)]
+    {
+        let link_root = empty_temp_dir("pack-sym-parent");
+        let real_dir = link_root.join("real");
+        let sym_dir = link_root.join("link");
+        let _ = std::fs::create_dir_all(&real_dir);
+        let sym_res = std::os::unix::fs::symlink(&real_dir, &sym_dir);
+        assert!(sym_res.is_ok(), "create symlink failed: {sym_res:?}");
+        let nested_pack = sym_dir.join("nested").join("pack");
+        let sym_out = Command::new(SRX_BIN)
+            .args(["demo", "--pack"])
+            .arg(&nested_pack)
+            .output()
+            .unwrap_or_else(|e| panic!("spawn srx demo --pack nested symlink failed: {e}"));
+        let _ = std::fs::remove_dir_all(&link_root);
+        assert!(
+            !sym_out.status.success(),
+            "must reject nested symlink ancestor in --pack path"
+        );
+    }
 
     let expected = [
         "finops.dsse.json",

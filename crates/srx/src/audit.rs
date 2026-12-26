@@ -122,18 +122,7 @@ pub(crate) const fn unix_o_nonblock() -> i32 {
 }
 
 pub(crate) fn is_unsafe_path_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{200E}'
-                | '\u{200F}'
-                | '\u{061C}'
-                | '\u{00AD}'
-                | '\u{200B}'..='\u{200D}'
-                | '\u{FEFF}'
-        )
+    c.is_control() || srx_policy::is_invisible_format(c)
 }
 
 pub(crate) fn check_optional_state_dir(dir: &Path) -> Result<bool, String> {

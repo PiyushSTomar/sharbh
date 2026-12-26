@@ -203,16 +203,20 @@ function xmlEsc(s) {
 function exportSvgCard() {
   if (!lastVerified) return;
   const v = lastVerified;
-  const badge = v.isSample ? "INCLUDED EXAMPLE - NOT YOUR MACHINE" : "WEBCRYPTO ED25519 OK";
-  const heading = v.isSample ? "Included Example Receipt (Synthetic)" : "Verified Containment Receipt";
+  const unpinned = !v.isSample && !v.pinnedKeyVerified;
+  const badge = v.isSample ? "INCLUDED EXAMPLE - NOT YOUR MACHINE" : (unpinned ? "UNPINNED EMBEDDED KEY" : "WEBCRYPTO ED25519 OK");
+  const heading = v.isSample ? "Included Example Receipt (Synthetic)" : (unpinned ? "Signature Valid (Unpinned Key)" : "Verified Containment Receipt");
+  const hdr = unpinned ? "SHARBH // UNPINNED DSSE RECEIPT" : "SHARBH // VERIFIED DSSE RECEIPT";
+  const bFill = unpinned ? "#2E2210" : "#102E1E";
+  const bStroke = unpinned ? "#F59E0B" : "#4ADE80";
   const svg = [
     '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">',
     '<rect width="1200" height="630" fill="#0D1117"/>',
     '<rect width="1200" height="64" fill="#111827"/>',
     '<rect y="64" width="1200" height="3" fill="#EA580C"/>',
-    '<text x="48" y="40" fill="#F8FAFC" font-family="ui-monospace,monospace" font-size="18" font-weight="700">SHARBH // VERIFIED DSSE RECEIPT</text>',
-    '<rect x="780" y="16" width="372" height="32" rx="6" fill="#102E1E" stroke="#4ADE80"/>',
-    '<text x="966" y="37" text-anchor="middle" fill="#4ADE80" font-family="ui-monospace,monospace" font-size="12" font-weight="700">' + badge + '</text>',
+    '<text x="48" y="40" fill="#F8FAFC" font-family="ui-monospace,monospace" font-size="18" font-weight="700">' + hdr + '</text>',
+    '<rect x="780" y="16" width="372" height="32" rx="6" fill="' + bFill + '" stroke="' + bStroke + '"/>',
+    '<text x="966" y="37" text-anchor="middle" fill="' + bStroke + '" font-family="ui-monospace,monospace" font-size="12" font-weight="700">' + badge + '</text>',
     '<text x="48" y="140" fill="#F8FAFC" font-family="ui-sans-serif,sans-serif" font-size="38" font-weight="800">' + heading + '</text>',
     '<text x="48" y="182" fill="#CBD5E1" font-family="ui-monospace,monospace" font-size="16">Platform: ' + xmlEsc(v.platformLine) + '</text>',
     '<text x="48" y="236" fill="#94A3B8" font-family="ui-monospace,monospace" font-size="14">DSSE BUNDLE SHA-256</text>',
@@ -230,7 +234,7 @@ function exportSvgCard() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = v.isSample ? "sharbh-sample-receipt.svg" : "sharbh-verified-receipt.svg";
+  a.download = v.isSample ? "sharbh-sample-receipt.svg" : (unpinned ? "sharbh-unpinned-receipt.svg" : "sharbh-verified-receipt.svg");
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -297,9 +301,15 @@ async function runVerify(overrideSrc) {
     }
 
     const payloadBytes = b64ToBytes(env.payload);
-    const edEntry = env.signatures.find((s) => s && typeof s.sig === "string" && b64ToBytes(s.sig).length === 64);
-    if (!edEntry) throw new Error("Ed25519 signature (64 bytes) not found.");
-    const sigBytes = b64ToBytes(edEntry.sig);
+    const edEntries = [];
+    for (const s of env.signatures) {
+      if (!s || typeof s.sig !== "string") throw new Error("Invalid DSSE signature entry.");
+      const rawSig = b64ToBytes(s.sig);
+      if (rawSig.length === 0) throw new Error("Empty DSSE signature entry.");
+      if (rawSig.length === 64) edEntries.push(rawSig);
+    }
+    if (edEntries.length !== 1) throw new Error("Expected exactly 1 Ed25519 signature (64 bytes).");
+    const sigBytes = edEntries[0];
     const hasCompanionSig = env.signatures.length > 1;
     const paeBytes = buildDssePae(env.payloadType, payloadBytes);
 
@@ -334,7 +344,7 @@ async function runVerify(overrideSrc) {
     const orgMdmSha = pred.org_mdm_sha256 ? String(pred.org_mdm_sha256) : "none";
 
     const lines = [
-      "Status: " + (isSample ? SAMPLE_OK : "VERIFIED (WebCrypto Ed25519 + SHA-256, zero network requests)"),
+      "Status: " + (isSample ? SAMPLE_OK : (pinnedKeyVerified ? "VERIFIED (WebCrypto Ed25519 + SHA-256, zero network requests)" : "SIGNATURE VALID \u00b7 UNPINNED EMBEDDED KEY (WebCrypto Ed25519 + SHA-256, zero network requests)")),
       "predicate_type: " + (predType || "unknown"),
       "key_id: " + String(bundle.key_id || "unknown"),
       "pinned_key_verified: " + pinnedKeyVerified,
@@ -604,6 +614,10 @@ mod tests {
         assert!(REPLAY_VERIFY_JS.contains("/attestation/audit-roi/v1"));
         assert!(REPLAY_VERIFY_JS.contains("/attestation/approval-toctou/v1"));
         assert!(REPLAY_VERIFY_JS.contains("UNPINNED EMBEDDED KEY"));
+        assert!(REPLAY_VERIFY_JS.contains("sharbh-unpinned-receipt.svg"));
+        assert!(REPLAY_VERIFY_JS.contains("SHARBH // UNPINNED DSSE RECEIPT"));
+        assert!(REPLAY_VERIFY_JS.contains("Signature Valid (Unpinned Key)"));
+        assert!(REPLAY_VERIFY_JS.contains("Expected exactly 1 Ed25519 signature (64 bytes)."));
         assert!(REPLAY_VERIFY_JS.contains("replay-sample-json"));
         assert!(REPLAY_VERIFY_JS.contains("replay-finops-sample-json"));
         assert!(REPLAY_VERIFY_JS.contains("replay-toctou-sample-json"));

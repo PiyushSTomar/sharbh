@@ -2245,12 +2245,16 @@ pub fn verify_tier1_no_executable_scripts(path: &Path, html: &str) -> Result<(),
         };
         let body = rest_raw[body_start..body_start + close_rel].trim();
         let body_low = body.to_ascii_lowercase();
+        let parsed = srx_track::json::JsonValue::parse(body).ok();
+        let has_schema_org_ctx = parsed
+            .as_ref()
+            .and_then(|v| v.get_str("@context"))
+            .is_some_and(|ctx| ctx == "https://schema.org");
         if body.is_empty()
-            || !body.starts_with('{')
-            || !body.ends_with('}')
             || body.contains('<')
-            || !body.contains("\"@context\"")
-            || !body.contains("https://schema.org")
+            || body.contains('\u{2028}')
+            || body.contains('\u{2029}')
+            || !has_schema_org_ctx
             || body_low.contains("javascript:")
             || body_low.contains("vbscript:")
             || body_low.contains("data:text/html")
@@ -2615,6 +2619,9 @@ mod tests {
             r#"<script type="application/ld+json">alert(1)</script>"#,
             r#"<script type="application/ld+json">{"@context":"https://schema.org","a":"</script><script>"}</script>"#,
             r#"<script type="application/ld+json">{"@context":"https://schema.org","u":"javascript:alert(1)"}</script>"#,
+            r#"<script type="application/ld+json">{"@context":"https://schema.org"}; alert(1); {}</script>"#,
+            r#"<script type="application/ld+json">{"@context":"https://evil.example","note":"https://schema.org"}</script>"#,
+            "<script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"a\":\"x\u{2028}y\"}</script>",
         ] {
             assert!(
                 super::verify_tier1_no_executable_scripts(p, bad).is_err(),

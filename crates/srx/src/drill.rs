@@ -1635,6 +1635,7 @@ fn run_layer_a4(
 pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
     if let Some(pack_dir) = args.pack.as_deref() {
         if args.lab.is_some()
+            || args.bin_dir.is_some()
             || args.keep_evidence.is_some()
             || args.card.is_some()
             || args.share_url
@@ -1643,7 +1644,7 @@ pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
             || args.out.is_some()
         {
             return Err(
-                "--pack cannot be combined with --lab, --out, --keep-evidence, --card, --live, --share-url, or --report"
+                "--pack cannot be combined with --lab, --bin-dir, --out, --keep-evidence, --card, --live, --share-url, or --report"
                     .to_owned(),
             );
         }
@@ -2778,12 +2779,25 @@ fn run_demo_pack(pack_dir: &Path, json: bool, _bin_dir: Option<&Path>) -> Result
             return Err("--pack path must be a directory".to_owned());
         }
     }
-    if let Some(parent) = pack_dir.parent()
-        && !parent.as_os_str().is_empty()
-        && let Ok(meta) = fs::symlink_metadata(parent)
-        && meta.file_type().is_symlink()
-    {
-        return Err("--pack parent path must not be a symlink".to_owned());
+    let mut cursor = pack_dir.parent();
+    while let Some(ancestor) = cursor {
+        if ancestor.as_os_str().is_empty() {
+            break;
+        }
+        match fs::symlink_metadata(ancestor) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                    return Err(
+                        "--pack parent path must be a regular non-symlink directory".to_owned()
+                    );
+                }
+                break;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                cursor = ancestor.parent();
+            }
+            Err(err) => return Err(format!("--pack parent check failed: {err}")),
+        }
     }
     fs::create_dir_all(pack_dir).map_err(|e| format!("create --pack dir failed: {e}"))?;
     #[cfg(unix)]
@@ -2863,7 +2877,7 @@ fn run_demo_pack(pack_dir: &Path, json: bool, _bin_dir: Option<&Path>) -> Result
         "pqc_status": pqc_status,
         "verifying_key_hex": vk_hex,
         "artifacts": entries,
-        "passed": inv16e_denied && inv16f_denied,
+        "passed": inv16e_denied && inv16e_allowed && inv16f_denied && vault4_allowed,
     });
     let manifest_bytes = serde_json::to_string_pretty(&manifest)
         .map_err(|e| format!("serialize pack-manifest.json: {e}"))?
