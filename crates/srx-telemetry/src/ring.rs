@@ -313,86 +313,113 @@ impl LocalTelemetryStore {
         };
 
         let mut written = 0usize;
-        for event in &batch {
-            let mut line = serde_json::to_vec(event)
-                .map_err(|e| TelemetryError::Serialization(format!("encode span JSONL: {e}")))?;
-            line.push(b'\n');
+        let max_roll_attempts = config.max_files.saturating_add(64);
+        let flush_res: Result<(), TelemetryError> = (|| {
+            for event in &batch {
+                let mut line = serde_json::to_vec(event).map_err(|e| {
+                    TelemetryError::Serialization(format!("encode span JSONL: {e}"))
+                })?;
+                line.push(b'\n');
 
-            if active_bytes > 0
-                && active_bytes.saturating_add(line.len() as u64) > config.max_file_bytes
-            {
-                active_seq = active_seq.saturating_add(1);
-                active_bytes = 0;
-            }
+                let mut attempts = 0usize;
+                let (mut file, file_path) = loop {
+                    if active_bytes > 0
+                        && active_bytes.saturating_add(line.len() as u64) > config.max_file_bytes
+                    {
+                        active_seq = active_seq.saturating_add(1);
+                        active_bytes = 0;
+                    }
 
-            let file_path = config
-                .dir
-                .join(format!("spans-{}-{active_seq:04}.jsonl", config.date_tag));
-            let pre_meta = match fs::symlink_metadata(&file_path) {
-                Ok(meta) => {
-                    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                    let file_path = config
+                        .dir
+                        .join(format!("spans-{}-{active_seq:04}.jsonl", config.date_tag));
+                    let pre_meta = match fs::symlink_metadata(&file_path) {
+                        Ok(meta) => {
+                            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                                return Err(TelemetryError::InvalidPath(format!(
+                                    "refusing symlink or non-regular telemetry file: {}",
+                                    file_path.display()
+                                )));
+                            }
+                            Some(meta)
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                        Err(e) => {
+                            return Err(TelemetryError::Storage(format!(
+                                "stat telemetry JSONL failed: {e}"
+                            )));
+                        }
+                    };
+                    let mut opts = OpenOptions::new();
+                    opts.create(true).append(true);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::OpenOptionsExt;
+                        opts.mode(0o600)
+                            .custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
+                    }
+                    let file = opts.open(&file_path).map_err(|e| {
+                        TelemetryError::Storage(format!("open telemetry JSONL failed: {e}"))
+                    })?;
+                    let file_meta = file.metadata().map_err(|e| {
+                        TelemetryError::Storage(format!("stat opened telemetry JSONL failed: {e}"))
+                    })?;
+                    if !file_meta.file_type().is_file() {
                         return Err(TelemetryError::InvalidPath(format!(
-                            "refusing symlink or non-regular telemetry file: {}",
+                            "refusing non-regular telemetry file: {}",
                             file_path.display()
                         )));
                     }
-                    Some(meta)
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                Err(e) => {
-                    return Err(TelemetryError::Storage(format!(
-                        "stat telemetry JSONL failed: {e}"
-                    )));
-                }
-            };
-            let mut opts = OpenOptions::new();
-            opts.create(true).append(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                opts.mode(0o600)
-                    .custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+                        if let Some(ref pre) = pre_meta
+                            && (file_meta.dev() != pre.dev() || file_meta.ino() != pre.ino())
+                        {
+                            return Err(TelemetryError::InvalidPath(format!(
+                                "telemetry file changed during open: {}",
+                                file_path.display()
+                            )));
+                        }
+                        if file_meta.nlink() != 1 {
+                            return Err(TelemetryError::InvalidPath(format!(
+                                "refusing hardlinked telemetry file: {}",
+                                file_path.display()
+                            )));
+                        }
+                        if (file_meta.permissions().mode() & 0o077) != 0 {
+                            file.set_permissions(fs::Permissions::from_mode(0o600))
+                                .map_err(|e| {
+                                    TelemetryError::Storage(format!(
+                                        "tighten telemetry JSONL mode failed: {e}"
+                                    ))
+                                })?;
+                        }
+                    }
+                    #[cfg(not(unix))]
+                    let _ = &pre_meta;
+                    if active_bytes == 0 && file_meta.len() > 0 {
+                        active_bytes = file_meta.len();
+                        if active_bytes.saturating_add(line.len() as u64) > config.max_file_bytes
+                            && attempts < max_roll_attempts
+                        {
+                            attempts += 1;
+                            active_seq = active_seq.saturating_add(1);
+                            active_bytes = 0;
+                            continue;
+                        }
+                    }
+                    break (file, file_path);
+                };
+                let _ = &file_path;
+                file.write_all(&line).map_err(|e| {
+                    TelemetryError::Storage(format!("write telemetry JSONL failed: {e}"))
+                })?;
+                active_bytes = active_bytes.saturating_add(line.len() as u64);
+                written += 1;
             }
-            let mut file = opts.open(&file_path).map_err(|e| {
-                TelemetryError::Storage(format!("open telemetry JSONL failed: {e}"))
-            })?;
-            let file_meta = file.metadata().map_err(|e| {
-                TelemetryError::Storage(format!("stat opened telemetry JSONL failed: {e}"))
-            })?;
-            if !file_meta.file_type().is_file() {
-                return Err(TelemetryError::InvalidPath(format!(
-                    "refusing non-regular telemetry file: {}",
-                    file_path.display()
-                )));
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::{MetadataExt, PermissionsExt};
-                if let Some(ref pre) = pre_meta
-                    && (file_meta.dev() != pre.dev() || file_meta.ino() != pre.ino())
-                {
-                    return Err(TelemetryError::InvalidPath(format!(
-                        "telemetry file changed during open: {}",
-                        file_path.display()
-                    )));
-                }
-                if (file_meta.permissions().mode() & 0o077) != 0 {
-                    file.set_permissions(fs::Permissions::from_mode(0o600))
-                        .map_err(|e| {
-                            TelemetryError::Storage(format!(
-                                "tighten telemetry JSONL mode failed: {e}"
-                            ))
-                        })?;
-                }
-            }
-            #[cfg(not(unix))]
-            let _ = &pre_meta;
-            file.write_all(&line).map_err(|e| {
-                TelemetryError::Storage(format!("write telemetry JSONL failed: {e}"))
-            })?;
-            active_bytes = active_bytes.saturating_add(line.len() as u64);
-            written += 1;
-        }
+            Ok(())
+        })();
 
         {
             let mut guard = self
@@ -401,19 +428,60 @@ impl LocalTelemetryStore {
                 .map_err(|_| TelemetryError::Storage("telemetry ring lock poisoned".to_owned()))?;
             guard.active_seq = active_seq;
             guard.active_bytes = active_bytes;
+            if flush_res.is_err() && written < batch.len() {
+                let mut requeued = VecDeque::with_capacity(
+                    (batch.len() - written + guard.queue.len()).min(self.capacity),
+                );
+                for ev in &batch[written..] {
+                    if requeued.len() >= self.capacity {
+                        break;
+                    }
+                    requeued.push_back(ev.clone());
+                }
+                for ev in guard.queue.drain(..) {
+                    if requeued.len() >= self.capacity {
+                        break;
+                    }
+                    requeued.push_back(ev);
+                }
+                guard.queue = requeued;
+            }
         }
+        flush_res?;
 
         prune_old_jsonl_files(&config.dir, config.max_files)?;
         Ok(written)
     }
 }
 
+const MAX_PRUNE_DIR_ENTRIES: usize = 16_384;
+
+fn jsonl_sort_key(path: &Path) -> (String, u64, String) {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if let Some(stem) = name
+        .strip_prefix("spans-")
+        .and_then(|s| s.strip_suffix(".jsonl"))
+        && let Some((tag, seq_str)) = stem.rsplit_once('-')
+        && let Ok(seq) = seq_str.parse::<u64>()
+    {
+        return (tag.to_owned(), seq, name);
+    }
+    (String::new(), u64::MAX, name)
+}
+
 fn prune_old_jsonl_files(dir: &Path, max_files: usize) -> Result<(), TelemetryError> {
     let mut files: Vec<PathBuf> = Vec::new();
-    for entry in fs::read_dir(dir)
+    for (scanned, entry_res) in fs::read_dir(dir)
         .map_err(|e| TelemetryError::Storage(format!("read telemetry dir failed: {e}")))?
+        .enumerate()
     {
-        let entry = entry
+        if scanned >= MAX_PRUNE_DIR_ENTRIES {
+            break;
+        }
+        let entry = entry_res
             .map_err(|e| TelemetryError::Storage(format!("read telemetry entry failed: {e}")))?;
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
@@ -421,7 +489,7 @@ fn prune_old_jsonl_files(dir: &Path, max_files: usize) -> Result<(), TelemetryEr
             files.push(entry.path());
         }
     }
-    files.sort();
+    files.sort_by_key(|p| jsonl_sort_key(p));
     while files.len() > max_files {
         let oldest = files.remove(0);
         if let Ok(meta) = fs::symlink_metadata(&oldest)

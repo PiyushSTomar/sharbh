@@ -270,3 +270,92 @@ fn ocpatch_rejects_proxy_spoofing_bad_version_and_small_order_keys() {
         Err(OcpatchError::InvalidSignature)
     ));
 }
+
+#[test]
+fn ocpatch_rejects_leading_zero_port_invisibles_traversal_zero_digests_and_key_cap() {
+    use srx_sandbox::MAX_PINNED_UPDATER_KEYS;
+
+    let (policy, manifest, base, patch, _target) = build_signed_fixture();
+    let sk = SigningKey::from_bytes(&[0x33u8; 32]);
+    let url = "http://127.0.0.1:43123/updates/0.4.0.ocpatch";
+
+    // Leading-zero proxy port rejected.
+    let mut lz_policy = policy.clone();
+    lz_policy.proxy_endpoint = "http://127.0.0.1:04312".to_owned();
+    assert!(matches!(
+        apply_ocpatch_v1(
+            &lz_policy,
+            &manifest,
+            "http://127.0.0.1:04312/updates/0.4.0.ocpatch",
+            &base,
+            &patch,
+            &IdentityDecompressor
+        ),
+        Err(OcpatchError::ProxyRequired { .. })
+    ));
+
+    // Fragment, parent traversal, and invisible chars in fetch URL rejected.
+    for bad_url in [
+        "http://127.0.0.1:43123/updates/0.4.0.ocpatch#frag",
+        "http://127.0.0.1:43123/updates/../secret.ocpatch",
+        "http://127.0.0.1:43123/updates/\u{3164}0.4.0.ocpatch",
+        "http://127.0.0.1:43123/updates/\u{202E}0.4.0.ocpatch",
+    ] {
+        assert!(
+            matches!(
+                apply_ocpatch_v1(
+                    &policy,
+                    &manifest,
+                    bad_url,
+                    &base,
+                    &patch,
+                    &IdentityDecompressor
+                ),
+                Err(OcpatchError::ProxyRequired { .. })
+            ),
+            "expected ProxyRequired for {bad_url:?}"
+        );
+    }
+
+    // Invisible chars in manifest version rejected.
+    for bad_ver in ["0.4.0\u{3164}", "0.4.0\u{E0001}"] {
+        let mut m = manifest.clone();
+        m.version = bad_ver.to_owned();
+        sign_ocpatch_manifest(&mut m, &sk);
+        assert!(matches!(
+            apply_ocpatch_v1(&policy, &m, url, &base, &patch, &IdentityDecompressor),
+            Err(OcpatchError::InvalidPatch { .. })
+        ));
+    }
+
+    // All-zero manifest digests rejected.
+    for idx in 0..3 {
+        let mut m = manifest.clone();
+        match idx {
+            0 => m.base_sha256 = [0u8; 32],
+            1 => m.target_sha256 = [0u8; 32],
+            _ => m.patch_sha256 = [0u8; 32],
+        }
+        sign_ocpatch_manifest(&mut m, &sk);
+        assert!(matches!(
+            apply_ocpatch_v1(&policy, &m, url, &base, &patch, &IdentityDecompressor),
+            Err(OcpatchError::InvalidPatch { .. })
+        ));
+    }
+
+    // Pinned verifying key count exceeding cap rejected.
+    let mut cap_policy = policy.clone();
+    cap_policy.pinned_verifying_keys =
+        vec![policy.pinned_verifying_keys[0]; MAX_PINNED_UPDATER_KEYS + 1];
+    assert!(matches!(
+        apply_ocpatch_v1(
+            &cap_policy,
+            &manifest,
+            url,
+            &base,
+            &patch,
+            &IdentityDecompressor
+        ),
+        Err(OcpatchError::InvalidSignature)
+    ));
+}

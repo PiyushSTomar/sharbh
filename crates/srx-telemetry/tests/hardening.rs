@@ -323,3 +323,197 @@ fn deep_telemetry_ansi_split_secrets_otlp_sarif_distill_and_ring_hardening() {
     too_many.max_files = 1_025;
     assert!(too_many.validate().is_err());
 }
+
+#[test]
+fn telemetry_pass2_scrub_otlp_sarif_distill_and_ring_hardening() {
+    use srx_telemetry::{
+        LocalTelemetryStore, MAX_DISTILL_SPAN_IDS, MAX_SARIF_MESSAGE_BYTES, RotatingSinkConfig,
+        SarifSeverity, TelemetrySink,
+    };
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    // U+3164 Hangul filler and U+2028 line separator stripped before secret/key matching.
+    let (scrubbed_fill, fill_hits) = scrub_text_value("ghp_\u{3164}\u{2028}abcdef1234567890");
+    assert!(fill_hits >= 1);
+    assert!(!scrubbed_fill.contains("abcdef1234567890"));
+
+    // URL userinfo redaction (skips spiffe://).
+    let (url_clean, url_hits) =
+        scrub_text_value("https://alice:s3cr3tPass@api.example.com/v1 spiffe://sharbh.local/node");
+    assert!(url_hits >= 1);
+    assert!(!url_clean.contains("s3cr3tPass"));
+    assert!(url_clean.contains("spiffe://sharbh.local/node"));
+
+    // Sentence-final JWT redacted while preserving trailing period.
+    let (jwt_clean, jwt_hits) =
+        scrub_text_value("token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.sigvalue12345.");
+    assert!(jwt_hits >= 1);
+    assert!(!jwt_clean.contains("sigvalue12345"));
+    assert!(jwt_clean.ends_with('.'));
+
+    // Empty and leading-punctuation spoofed keys dropped.
+    let (clean_span, dropped) = scrub_span_event(
+        &base_span(vec![
+            ("   ".to_owned(), "empty".to_owned()),
+            (".srx.custom".to_owned(), "spoof".to_owned()),
+            ("_srx-role".to_owned(), "spoof2".to_owned()),
+            ("ok_key".to_owned(), "ok_val".to_owned()),
+        ]),
+        false,
+        false,
+    );
+    assert!(dropped >= 3);
+    assert_eq!(
+        clean_span.attrs,
+        vec![("ok_key".to_owned(), "ok_val".to_owned())]
+    );
+
+    // OTLP rejects unspecified IPs, leading-zero ports, and invalid DNS labels.
+    for bad_ep in [
+        "https://0.0.0.0/v1",
+        "https://[::]/v1",
+        "https://otel.example:0443/v1",
+        "https://otel.123/v1",
+        "https://-bad.example/v1",
+        "https://bad-.example/v1",
+    ] {
+        assert!(
+            matches!(
+                validate_otlp_endpoint(bad_ep),
+                Err(TelemetryError::InvalidConfig(_))
+            ),
+            "expected OTLP reject for {bad_ep}"
+        );
+    }
+
+    // SARIF rejects reserved stems, URI delimiters, untrimmed tool_name, and empty rule_id; truncates message.
+    for bad_path in [
+        "CON",
+        "src/nul.txt",
+        "src/a.rs?x=1",
+        "src/a.rs#frag",
+        " src/a.rs",
+    ] {
+        assert!(
+            matches!(
+                build_sarif_log(
+                    "srx-verify",
+                    &[SarifFinding {
+                        rule_id: "R1".to_owned(),
+                        message: "m".to_owned(),
+                        relative_path: bad_path.to_owned(),
+                        start_line: 1,
+                        start_column: 1,
+                        severity: SarifSeverity::Error,
+                    }]
+                ),
+                Err(TelemetryError::InvalidPath(_))
+            ),
+            "expected SARIF path reject for {bad_path:?}"
+        );
+    }
+    assert!(matches!(
+        build_sarif_log(" srx-verify", &[]),
+        Err(TelemetryError::InvalidConfig(_))
+    ));
+    assert!(matches!(
+        build_sarif_log(
+            "srx-verify",
+            &[SarifFinding {
+                rule_id: "  ".to_owned(),
+                message: "m".to_owned(),
+                relative_path: "src/lib.rs".to_owned(),
+                start_line: 1,
+                start_column: 1,
+                severity: SarifSeverity::Note,
+            }]
+        ),
+        Err(TelemetryError::InvalidConfig(_))
+    ));
+    let long_sarif = build_sarif_log(
+        "srx-verify",
+        &[SarifFinding {
+            rule_id: "R1".to_owned(),
+            message: "x".repeat(MAX_SARIF_MESSAGE_BYTES + 500),
+            relative_path: "src/lib.rs".to_owned(),
+            start_line: 1,
+            start_column: 1,
+            severity: SarifSeverity::Warning,
+        }],
+    )
+    .unwrap_or_else(|e| panic!("build_sarif_log long message failed: {e}"));
+    let msg_len = long_sarif["runs"][0]["results"][0]["message"]["text"]
+        .as_str()
+        .map(str::len)
+        .unwrap_or(usize::MAX);
+    assert_eq!(msg_len, MAX_SARIF_MESSAGE_BYTES);
+
+    // Distillation rejects untrimmed strings, nil IDs, and invalid span_ids.
+    let mut pad_repo = clean_distill();
+    pad_repo.repo_id = " sharbh-dev/sample".to_owned();
+    assert!(matches!(
+        validate_distillation_record(&pad_repo),
+        Err(TelemetryError::DistillationRejected(_))
+    ));
+    let mut zero_export = clean_distill();
+    zero_export.export_id = [0u8; 16];
+    assert!(validate_distillation_record(&zero_export).is_err());
+    let mut zero_trace = clean_distill();
+    zero_trace.trace_id = [0u8; 16];
+    assert!(validate_distillation_record(&zero_trace).is_err());
+    let mut zero_change = clean_distill();
+    zero_change.change_id = ChangeId([0u8; 16]);
+    assert!(validate_distillation_record(&zero_change).is_err());
+    let mut empty_spans = clean_distill();
+    empty_spans.span_ids.clear();
+    assert!(validate_distillation_record(&empty_spans).is_err());
+    let mut too_many_spans = clean_distill();
+    too_many_spans.span_ids = vec![[1u8; 8]; MAX_DISTILL_SPAN_IDS + 1];
+    assert!(validate_distillation_record(&too_many_spans).is_err());
+    let mut zero_span = clean_distill();
+    zero_span.span_ids = vec![[0u8; 8]];
+    assert!(validate_distillation_record(&zero_span).is_err());
+
+    // Ring flush rollover sorts numerically (9999 < 10000) and Unix hardlinks fail without dropping spans.
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("srx-tel-pass2-{}-{nanos}", std::process::id()));
+    assert!(fs::create_dir_all(&dir).is_ok());
+    let store = LocalTelemetryStore::new(16);
+    assert!(store.emit(&base_span(Vec::new())).is_ok());
+    assert!(fs::write(dir.join("spans-20261226-9999.jsonl"), b"{}\n").is_ok());
+    assert!(fs::write(dir.join("spans-20261226-10000.jsonl"), b"{}\n").is_ok());
+    let roll_cfg = RotatingSinkConfig {
+        dir: dir.clone(),
+        max_file_bytes: 1024 * 1024,
+        max_files: 2,
+        date_tag: "20261226".to_owned(),
+    };
+    assert_eq!(store.flush_to_jsonl(&roll_cfg), Ok(1));
+    assert!(dir.join("spans-20261226-9999.jsonl").exists());
+    assert!(dir.join("spans-20261226-10000.jsonl").exists());
+    assert!(!dir.join("spans-20261226-0001.jsonl").exists());
+
+    #[cfg(unix)]
+    {
+        let hard_dir = dir.join("hard");
+        assert!(fs::create_dir_all(&hard_dir).is_ok());
+        let target = hard_dir.join("target.jsonl");
+        let log_file = hard_dir.join("spans-20261226-0001.jsonl");
+        assert!(fs::write(&target, b"keep").is_ok());
+        assert!(fs::hard_link(&target, &log_file).is_ok());
+        let hard_store = LocalTelemetryStore::new(16);
+        assert!(hard_store.emit(&base_span(Vec::new())).is_ok());
+        let hard_cfg = RotatingSinkConfig::new(hard_dir, "20261226");
+        assert!(matches!(
+            hard_store.flush_to_jsonl(&hard_cfg),
+            Err(TelemetryError::InvalidPath(_))
+        ));
+        assert_eq!(hard_store.diag_top().buffered_spans, 1);
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -20,6 +20,8 @@ pub const DISTILLATION_ALLOWED_LICENSES: &[&str] = &[
 
 /// Maximum number of `Bucket D` evidence digests permitted per distillation record.
 pub const MAX_DISTILL_EVIDENCE: usize = 64;
+/// Maximum number of span IDs permitted per distillation record.
+pub const MAX_DISTILL_SPAN_IDS: usize = 256;
 /// Maximum number of taint labels permitted per distillation record.
 pub const MAX_DISTILL_TAINT_LABELS: usize = 64;
 /// Maximum byte length permitted for string fields in a distillation record.
@@ -36,9 +38,9 @@ fn has_control_or_bidi(s: &str) -> bool {
 }
 
 fn check_clean_nonempty(field_name: &str, value: &str) -> Result<(), TelemetryError> {
-    if value.trim().is_empty() {
+    if value.trim().is_empty() || value != value.trim() {
         return Err(TelemetryError::DistillationRejected(format!(
-            "{field_name} must be non-empty"
+            "{field_name} must be non-empty and trimmed"
         )));
     }
     if value.len() > MAX_DISTILL_FIELD_BYTES {
@@ -101,6 +103,32 @@ pub fn validate_distillation_record(record: &DistillationRecord) -> Result<(), T
     if record.verifier_evidence.iter().any(|d| d.0 == [0u8; 32]) {
         return Err(TelemetryError::DistillationRejected(
             "verifier_evidence contains all-zero digest".to_owned(),
+        ));
+    }
+    if record.export_id == [0u8; 16] {
+        return Err(TelemetryError::DistillationRejected(
+            "export_id must not be all-zero".to_owned(),
+        ));
+    }
+    if record.trace_id == [0u8; 16] {
+        return Err(TelemetryError::DistillationRejected(
+            "trace_id must not be all-zero".to_owned(),
+        ));
+    }
+    if record.change_id.0 == [0u8; 16] {
+        return Err(TelemetryError::DistillationRejected(
+            "change_id must not be all-zero".to_owned(),
+        ));
+    }
+    if record.span_ids.is_empty() || record.span_ids.len() > MAX_DISTILL_SPAN_IDS {
+        return Err(TelemetryError::DistillationRejected(format!(
+            "span_ids count {} out of bounds (1..={MAX_DISTILL_SPAN_IDS})",
+            record.span_ids.len()
+        )));
+    }
+    if record.span_ids.contains(&[0u8; 8]) {
+        return Err(TelemetryError::DistillationRejected(
+            "span_ids contains all-zero span ID".to_owned(),
         ));
     }
     if record.payload_digest.0 == [0u8; 32] {

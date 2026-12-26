@@ -115,13 +115,44 @@ fn is_non_canonical_numeric_ipv4(host: &str) -> bool {
     })
 }
 
+fn is_valid_otlp_hostname(host: &str) -> bool {
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        return !ip.is_unspecified();
+    }
+    if host.starts_with('.') || host.ends_with('.') {
+        return false;
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels.is_empty() {
+        return false;
+    }
+    for label in &labels {
+        if label.is_empty()
+            || label.len() > 63
+            || label.starts_with('-')
+            || label.ends_with('-')
+            || !label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        {
+            return false;
+        }
+    }
+    let last = labels[labels.len() - 1];
+    !last.bytes().all(|b| b.is_ascii_digit())
+}
+
 fn parse_otlp_host_port(authority: &str) -> Option<(&str, Option<u16>)> {
     if authority.is_empty() {
         return None;
     }
     let (host, port_opt) = if let Some(after_open) = authority.strip_prefix('[') {
         let (v6, tail) = after_open.split_once(']')?;
-        if v6.contains('%') || v6.parse::<std::net::Ipv6Addr>().is_err() {
+        if v6.contains('%') {
+            return None;
+        }
+        let ip = v6.parse::<std::net::Ipv6Addr>().ok()?;
+        if ip.is_unspecified() {
             return None;
         }
         if tail.is_empty() {
@@ -146,10 +177,13 @@ fn parse_otlp_host_port(authority: &str) -> Option<(&str, Option<u16>)> {
     {
         return None;
     }
+    if !host.contains(':') && !is_valid_otlp_hostname(host) {
+        return None;
+    }
     let port = match port_opt {
         None => None,
         Some(p) => {
-            if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
+            if p.is_empty() || p.starts_with('0') || !p.bytes().all(|b| b.is_ascii_digit()) {
                 return None;
             }
             let parsed = p.parse::<u16>().ok()?;

@@ -146,11 +146,14 @@ fn redact_jwts(input: &str, redactions: &mut usize) -> String {
             .take_while(|b| b.is_ascii_alphanumeric() || matches!(*b, b'-' | b'_' | b'.'))
             .count();
         let token = &candidate[..tok_len];
-        let is_jwt = tok_len >= 20
-            && token.split('.').count() == 3
-            && token.split('.').all(|p| !p.is_empty());
+        let core = token.trim_end_matches('.');
+        let trailing = &token[core.len()..];
+        let is_jwt = core.len() >= 20
+            && core.split('.').count() == 3
+            && core.split('.').all(|p| !p.is_empty());
         if is_jwt {
             out.push_str(REDACTED_MARKER);
+            out.push_str(trailing);
             *redactions += 1;
         } else {
             out.push_str(token);
@@ -158,6 +161,51 @@ fn redact_jwts(input: &str, redactions: &mut usize) -> String {
         rest = &candidate[tok_len..];
     }
     out.push_str(rest);
+    out
+}
+
+fn redact_url_userinfo(input: &str, redactions: &mut usize) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut pos = 0usize;
+    while let Some(rel) = input[pos..].find("://") {
+        let sep_idx = pos + rel;
+        let auth_start = sep_idx + 3;
+        let scheme_start = input[pos..sep_idx]
+            .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+            .map_or(pos, |idx| pos + idx + 1);
+        let scheme = &input[scheme_start..sep_idx];
+        out.push_str(&input[pos..auth_start]);
+        if scheme.eq_ignore_ascii_case("spiffe") {
+            pos = auth_start;
+            continue;
+        }
+        let tail = &input[auth_start..];
+        let auth_len = tail
+            .bytes()
+            .take_while(|b| {
+                !b.is_ascii_whitespace()
+                    && !matches!(
+                        *b,
+                        b'/' | b'?' | b'#' | b'"' | b'\'' | b',' | b')' | b'>' | b';'
+                    )
+            })
+            .count();
+        let auth = &tail[..auth_len];
+        if let Some(at_idx) = auth.rfind('@') {
+            let userinfo = &auth[..at_idx];
+            if !userinfo.is_empty() && userinfo != REDACTED_MARKER {
+                out.push_str(REDACTED_MARKER);
+                out.push_str(&auth[at_idx..]);
+                *redactions += 1;
+            } else {
+                out.push_str(auth);
+            }
+        } else {
+            out.push_str(auth);
+        }
+        pos = auth_start + auth_len;
+    }
+    out.push_str(&input[pos..]);
     out
 }
 
@@ -211,7 +259,8 @@ fn redact_bearer_and_emails(input: &str, redactions: &mut usize) -> String {
     let s1 = redact_auth_scheme(input, "bearer ", redactions);
     let s2 = redact_auth_scheme(&s1, "basic ", redactions);
     let s3 = redact_jwts(&s2, redactions);
-    redact_emails_delimited(&s3, redactions)
+    let s4 = redact_url_userinfo(&s3, redactions);
+    redact_emails_delimited(&s4, redactions)
 }
 
 fn looks_like_email(token: &str) -> bool {
@@ -255,12 +304,20 @@ pub fn scrub_span_event(
     for (k, v) in &event.attrs {
         let stripped_k = strip_control_and_bidi(k);
         let trimmed_k = stripped_k.trim();
+        if trimmed_k.is_empty() {
+            redactions += 1;
+            continue;
+        }
         let lower = trimmed_k.to_ascii_lowercase();
+        let norm_lower = lower.trim_start_matches(['.', '_', '-']);
         let alnum = canonical_key_alnum(trimmed_k);
         if matches!(alnum.as_str(), "srxpolicyapplied" | "srxtelemetryrole")
             || lower.starts_with("srx.")
             || lower.starts_with("srx_")
             || lower.starts_with("srx-")
+            || norm_lower.starts_with("srx.")
+            || norm_lower.starts_with("srx_")
+            || norm_lower.starts_with("srx-")
         {
             redactions += 1;
             continue;

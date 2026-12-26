@@ -28,8 +28,10 @@ pub(crate) const fn is_invisible_format(ch: char) -> bool {
                 | '\u{17B4}'..='\u{17B5}'
                 | '\u{180E}'
                 | '\u{200B}'..='\u{200D}'
+                | '\u{2028}'..='\u{2029}'
                 | '\u{2060}'..='\u{2065}'
                 | '\u{206A}'..='\u{206F}'
+                | '\u{3164}'
                 | '\u{FEFF}'
                 | '\u{FFA0}'
                 | '\u{E0000}'..='\u{E007F}'
@@ -38,8 +40,9 @@ pub(crate) const fn is_invisible_format(ch: char) -> bool {
 
 pub use distill::{
     DISTILLATION_ALLOWED_LICENSES, MAX_DISTILL_EVIDENCE, MAX_DISTILL_FIELD_BYTES,
-    MAX_DISTILL_TAINT_LABELS, export_clean_distillation_jsonl, filter_clean_distillation_records,
-    is_allowed_distillation_license, validate_distillation_record,
+    MAX_DISTILL_SPAN_IDS, MAX_DISTILL_TAINT_LABELS, export_clean_distillation_jsonl,
+    filter_clean_distillation_records, is_allowed_distillation_license,
+    validate_distillation_record,
 };
 pub use error::TelemetryError;
 pub use otlp::{
@@ -50,7 +53,9 @@ pub use ring::{
     DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_FILES, DiagTopReport, LocalTelemetryStore, MinuteRollup,
     RING_CAPACITY, RotatingSinkConfig, TelemetrySink,
 };
-pub use sarif::{MAX_SARIF_FINDINGS, SarifFinding, SarifSeverity, build_sarif_log};
+pub use sarif::{
+    MAX_SARIF_FINDINGS, MAX_SARIF_MESSAGE_BYTES, SarifFinding, SarifSeverity, build_sarif_log,
+};
 pub use scrub::{
     MAX_SPAN_ATTRS, MAX_SPAN_KEY_BYTES, MAX_SPAN_OP_BYTES, MAX_SPAN_VAL_BYTES, scrub_span_event,
     scrub_text_value, validate_active_span_buckets,

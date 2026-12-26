@@ -532,3 +532,84 @@ fn srx_jail_rejects_excessive_ro_mounts_and_control_worktree() {
         .unwrap_or_else(|e| panic!("srx-jail ctrl run failed: {e}"));
     assert!(!ctrl_out.status.success());
 }
+
+#[test]
+fn sandbox_pass2_preview_csrf_broker_invisibles_and_streaming_scrubber_hardening() {
+    use srx_policy::ScrubStatus;
+    use srx_sandbox::{StreamingSecretScrubber, parse_broker_secret_ref};
+
+    // Preview rejects untrimmed/whitespace slug or worktree_id and missing (None, None) CSRF headers.
+    let proxy = LoopbackPreviewProxy::new();
+    let host = LoopbackPreviewProxy::format_loopback_host("feat", "wt-1");
+    for (slug, wt) in [
+        (" feat", "wt-1"),
+        ("feat ", "wt-1"),
+        ("fe at", "wt-1"),
+        ("feat", "wt 1"),
+    ] {
+        assert!(
+            proxy
+                .register_route(
+                    &PreviewRoute {
+                        branch_slug: slug.to_owned(),
+                        worktree_id: wt.to_owned(),
+                        leased_port: 4400,
+                        loopback_host: host.clone(),
+                        expires_ns: 1000,
+                    },
+                    10,
+                )
+                .is_err()
+        );
+    }
+    assert!(
+        proxy
+            .register_route(
+                &PreviewRoute {
+                    branch_slug: "feat-csrf".to_owned(),
+                    worktree_id: "wt-csrf".to_owned(),
+                    leased_port: 4401,
+                    loopback_host: host.clone(),
+                    expires_ns: 1000,
+                },
+                10,
+            )
+            .is_ok()
+    );
+    let token = proxy
+        .cookie_token_for("feat-csrf")
+        .unwrap_or_else(|| panic!("expected cookie token"));
+    assert!(matches!(
+        proxy.authorize_request("feat-csrf", &token, None, None, 100),
+        Err(SandboxError::PolicyDenied(_))
+    ));
+    assert_eq!(
+        proxy.authorize_request("feat-csrf", &token, Some(&host), None, 100),
+        Ok(4401)
+    );
+
+    // BrokerSecretRef rejects Hangul filler U+3164 and Unicode tag U+E0001.
+    assert!(parse_broker_secret_ref("aws://us-east-1/id\u{3164}name").is_err());
+    assert!(parse_broker_secret_ref("keychain://svc/acct\u{E0001}").is_err());
+
+    // StreamingSecretScrubber detects ANSI-split, BiDi/ZWSP-split, and double-URL-encoded secrets.
+    let secret = format!("{}{}", "ghp_", "abcdefghijklmnopqrstuvwxyz0123456789");
+    let mut s1 = StreamingSecretScrubber::new();
+    assert!(matches!(
+        s1.push_chunk(format!("ghp_\x1b[31m{}", &secret[4..]).as_bytes()),
+        ScrubStatus::SecretFound { .. }
+    ));
+
+    let mut s2 = StreamingSecretScrubber::new();
+    assert!(matches!(
+        s2.push_chunk(format!("ghp_\u{200B}\u{3164}{}", &secret[4..]).as_bytes()),
+        ScrubStatus::SecretFound { .. }
+    ));
+
+    let mut s3 = StreamingSecretScrubber::new();
+    let double_encoded = format!("tok=ghp%255F{}", &secret[4..]);
+    assert!(matches!(
+        s3.push_chunk(double_encoded.as_bytes()),
+        ScrubStatus::SecretFound { .. }
+    ));
+}

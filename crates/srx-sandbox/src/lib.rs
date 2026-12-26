@@ -64,7 +64,8 @@ pub use ssrf::{
 pub use types::*;
 pub use updater::{
     DeltaDecompressor, DeltaOp, IdentityDecompressor, MAX_OCPATCH_OPS, MAX_OCPATCH_TARGET_BYTES,
-    OCPATCH_SIGNING_DOMAIN, OCPATCH_V1_MAGIC, OcpatchCompression, OcpatchError, OcpatchManifest,
-    UpdaterPolicy, ZSTD_FRAME_MAGIC, apply_ocpatch_v1, encode_ocpatch_v1,
-    ocpatch_manifest_signing_bytes, sha256_bytes, sign_ocpatch_manifest, verify_ocpatch_manifest,
+    MAX_PINNED_UPDATER_KEYS, OCPATCH_SIGNING_DOMAIN, OCPATCH_V1_MAGIC, OcpatchCompression,
+    OcpatchError, OcpatchManifest, UpdaterPolicy, ZSTD_FRAME_MAGIC, apply_ocpatch_v1,
+    encode_ocpatch_v1, ocpatch_manifest_signing_bytes, sha256_bytes, sign_ocpatch_manifest,
+    verify_ocpatch_manifest,
 };

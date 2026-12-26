@@ -19,6 +19,8 @@ pub const ZSTD_FRAME_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 pub const MAX_OCPATCH_TARGET_BYTES: usize = 128 * 1024 * 1024;
 /// Maximum number of delta instructions accepted inside one patch stream.
 pub const MAX_OCPATCH_OPS: usize = 65_536;
+/// Maximum number of pinned Ed25519 verifying keys allowed in [`UpdaterPolicy`].
+pub const MAX_PINNED_UPDATER_KEYS: usize = 64;
 
 /// Fail-closed updater configuration (`enabled_by_opt_in = false` by default).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,13 +158,17 @@ pub fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
 const MAX_OCPATCH_VERSION_BYTES: usize = 128;
 
 fn is_loopback_proxy_url(url: &str, expected_endpoint: &str) -> bool {
-    if url
-        .chars()
-        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
-        || expected_endpoint
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
-    {
+    if url.chars().any(|c| {
+        c.is_control()
+            || c.is_whitespace()
+            || c == '\\'
+            || crate::broker::is_bidi_or_invisible_control(c)
+    }) || expected_endpoint.chars().any(|c| {
+        c.is_control()
+            || c.is_whitespace()
+            || c == '\\'
+            || crate::broker::is_bidi_or_invisible_control(c)
+    }) {
         return false;
     }
     let expected = expected_endpoint.trim_end_matches('/').to_ascii_lowercase();
@@ -182,7 +188,10 @@ fn is_loopback_proxy_url(url: &str, expected_endpoint: &str) -> bool {
     if !matches!(host, "127.0.0.1" | "[::1]" | "localhost") {
         return false;
     }
-    if port_str.is_empty() || !port_str.bytes().all(|b| b.is_ascii_digit()) {
+    if port_str.is_empty()
+        || port_str.starts_with('0')
+        || !port_str.bytes().all(|b| b.is_ascii_digit())
+    {
         return false;
     }
     if !port_str.parse::<u16>().is_ok_and(|p| p >= 1) {
@@ -192,6 +201,13 @@ fn is_loopback_proxy_url(url: &str, expected_endpoint: &str) -> bool {
     let Some(after) = lower.strip_prefix(&expected) else {
         return false;
     };
+    if after.contains('#') {
+        return false;
+    }
+    let path_part = after.split('?').next().unwrap_or(after);
+    if path_part.split('/').any(|seg| seg == "..") {
+        return false;
+    }
     after.is_empty() || after.starts_with('/') || after.starts_with('?')
 }
 
@@ -211,13 +227,20 @@ pub fn verify_ocpatch_manifest(
     }
     if manifest.version.is_empty()
         || manifest.version.len() > MAX_OCPATCH_VERSION_BYTES
-        || manifest
-            .version
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace())
+        || manifest.version.chars().any(|c| {
+            c.is_control() || c.is_whitespace() || crate::broker::is_bidi_or_invisible_control(c)
+        })
     {
         return Err(OcpatchError::InvalidPatch {
             detail: "manifest version must be 1..=128 printable non-whitespace bytes".to_owned(),
+        });
+    }
+    if manifest.base_sha256 == [0u8; 32]
+        || manifest.target_sha256 == [0u8; 32]
+        || manifest.patch_sha256 == [0u8; 32]
+    {
+        return Err(OcpatchError::InvalidPatch {
+            detail: "manifest SHA-256 digests must be non-zero".to_owned(),
         });
     }
     if manifest.target_len > MAX_OCPATCH_TARGET_BYTES as u64 {
@@ -226,7 +249,9 @@ pub fn verify_ocpatch_manifest(
             max: MAX_OCPATCH_TARGET_BYTES,
         });
     }
-    if policy.pinned_verifying_keys.is_empty() {
+    if policy.pinned_verifying_keys.is_empty()
+        || policy.pinned_verifying_keys.len() > MAX_PINNED_UPDATER_KEYS
+    {
         return Err(OcpatchError::InvalidSignature);
     }
     let msg = ocpatch_manifest_signing_bytes(manifest);

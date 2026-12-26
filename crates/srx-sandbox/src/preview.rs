@@ -147,6 +147,11 @@ impl LoopbackPreviewProxy {
                 "missing or invalid __Host-srx_preview cookie".to_owned(),
             ));
         }
+        if origin_host.is_none() && sec_fetch_site.is_none() {
+            return Err(SandboxError::PolicyDenied(
+                "missing Origin and Sec-Fetch-Site headers on preview request".to_owned(),
+            ));
+        }
         if let Some(sfs) = sec_fetch_site
             && !sfs.eq_ignore_ascii_case("same-origin")
         {
@@ -169,10 +174,18 @@ impl PreviewProxy for LoopbackPreviewProxy {
     fn register_route(&self, route: &PreviewRoute, now_ns: i64) -> Result<(), SandboxError> {
         if route.branch_slug.is_empty()
             || route.branch_slug.len() > 128
-            || route.branch_slug.chars().any(is_bidi_or_invisible_control)
+            || route.branch_slug != route.branch_slug.trim()
+            || route
+                .branch_slug
+                .chars()
+                .any(|c| c.is_whitespace() || is_bidi_or_invisible_control(c))
             || route.worktree_id.is_empty()
             || route.worktree_id.len() > 128
-            || route.worktree_id.chars().any(is_bidi_or_invisible_control)
+            || route.worktree_id != route.worktree_id.trim()
+            || route
+                .worktree_id
+                .chars()
+                .any(|c| c.is_whitespace() || is_bidi_or_invisible_control(c))
         {
             return Err(SandboxError::PolicyDenied(
                 "invalid preview route branch_slug or worktree_id".to_owned(),

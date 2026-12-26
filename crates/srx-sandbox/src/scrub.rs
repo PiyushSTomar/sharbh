@@ -65,19 +65,66 @@ impl StreamingSecretScrubber {
     }
 }
 
-fn decode_variants(input: &str) -> Vec<String> {
+fn strip_ansi_and_invisible(input: &str) -> Zeroizing<String> {
+    let mut out = Zeroizing::new(String::with_capacity(input.len()));
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for nc in chars.by_ref() {
+                        if ('@'..='~').contains(&nc) {
+                            break;
+                        }
+                    }
+                }
+                Some(']' | 'P' | '_' | '^' | 'X') => {
+                    let _ = chars.next();
+                    let mut prev_esc = false;
+                    for nc in chars.by_ref() {
+                        if nc == '\x07' || (prev_esc && nc == '\\') {
+                            break;
+                        }
+                        prev_esc = nc == '\x1b';
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if crate::broker::is_bidi_or_invisible_control(c) {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn decode_variants(input: &str) -> Vec<Zeroizing<String>> {
     let mut out = Vec::new();
+    if input
+        .chars()
+        .any(|c| c == '\x1b' || crate::broker::is_bidi_or_invisible_control(c))
+    {
+        out.push(strip_ansi_and_invisible(input));
+    }
     if input.contains('%') {
-        out.push(decode_url_percent(input));
+        let first = Zeroizing::new(decode_url_percent(input));
+        if first.contains('%') && first.as_str() != input {
+            let second = Zeroizing::new(decode_url_percent(&first));
+            out.push(second);
+        }
+        out.push(first);
     }
     if input.contains("\\u00") {
-        out.push(decode_json_unicode(input));
+        out.push(Zeroizing::new(decode_json_unicode(input)));
     }
     if let Some(hex_decoded) = try_decode_hex_runs(input) {
-        out.push(hex_decoded);
+        out.push(Zeroizing::new(hex_decoded));
     }
     for b64 in try_decode_base64_tokens(input) {
-        out.push(b64);
+        out.push(Zeroizing::new(b64));
     }
     out
 }
