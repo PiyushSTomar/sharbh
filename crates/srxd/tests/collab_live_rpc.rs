@@ -243,3 +243,252 @@ fn collab_follow_voice_cursors_and_leave_enforce_invariants() {
             .is_err()
     );
 }
+
+#[test]
+fn collab_worker_jail_plan_and_idle_reap_guards() {
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+
+    let airgap_plan = srxd::collab::build_collab_worker_jail_plan(
+        Path::new("/usr/local/bin/srx-collab-worker"),
+        Path::new("/tmp/srx-state"),
+        "room-1",
+        Some("https://relay.example.org/p2p"),
+        EgressTier::AirgapLocal,
+        60,
+    );
+    assert!(airgap_plan.deny_network);
+    assert!(!airgap_plan.allow_udp);
+    assert!(airgap_plan.clean_env.is_empty());
+
+    let relay_plan = srxd::collab::build_collab_worker_jail_plan(
+        Path::new("/usr/local/bin/srx-collab-worker"),
+        Path::new("/tmp/srx-state"),
+        "room-1",
+        Some("https://relay.example.org/p2p"),
+        EgressTier::InternetRelay,
+        60,
+    );
+    assert!(!relay_plan.deny_network);
+    assert!(relay_plan.allow_udp);
+    assert!(relay_plan.command.iter().any(|a| a == "--relay-url"));
+
+    let mut state = CollabDaemonState::default();
+    state.set_idle_ttl_secs(1);
+    assert!(
+        state
+            .join(&CollabJoinReq {
+                thread_id: "room-ttl".to_owned(),
+                relay_url: Some("https://relay.example.org/p2p".to_owned()),
+                egress: EgressTier::InternetRelay,
+                plane: SocketPlane::Client,
+                proto_version: ProtoVersion::CURRENT,
+            })
+            .is_ok()
+    );
+    assert!(
+        state
+            .leave(&CollabLeaveReq {
+                room_id: "room-ttl".to_owned(),
+            })
+            .is_ok()
+    );
+    assert!(!state.reap_if_idle(Instant::now()));
+    assert!(state.reap_if_idle(Instant::now() + Duration::from_secs(2)));
+    assert!(!state.reap_if_idle(Instant::now() + Duration::from_secs(10)));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn live_uds_collab_rpc_roundtrip_and_plane_enforcement() {
+    use srx_proto::{
+        CMD_COLLAB_FOLLOW, CMD_COLLAB_JOIN, CMD_COLLAB_LEAVE, CMD_COLLAB_PEER_CURSORS,
+        CMD_COLLAB_VOICE_STATE, CollabFollowResp, CollabJoinResp, CollabLeaveResp,
+        CollabPeerCursorsResp, CollabVoiceStateResp, LocalRpcClient,
+    };
+    use srxd::{DaemonConfig, server::serve_daemon};
+    use std::sync::Arc;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use tokio::sync::Notify;
+
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let base = std::env::temp_dir().join(format!("srxd-collab-uds-{nanos}"));
+    let state_dir = base.join("state");
+    let work_dir = base.join("work");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&state_dir).unwrap_or_else(|e| panic!("mkdir state: {e}"));
+    std::fs::create_dir_all(&work_dir).unwrap_or_else(|e| panic!("mkdir work: {e}"));
+
+    let rt = Arc::new(
+        DaemonRuntime::open(DaemonConfig::zero_config(state_dir, work_dir))
+            .unwrap_or_else(|e| panic!("open runtime: {e}")),
+    );
+    let client_sock = rt.client_sock.clone();
+    let worker_sock = rt.worker_sock.clone();
+    let shutdown = Arc::new(Notify::new());
+    let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
+
+    for _ in 0..40 {
+        if client_sock.exists() && worker_sock.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // Worker plane may read cursors, but cannot mutate room/follow/voice state.
+    let join_bytes = serde_json::to_vec(&CollabJoinReq {
+        thread_id: "uds-room".to_owned(),
+        relay_url: Some("https://relay.example.org/p2p".to_owned()),
+        egress: EgressTier::InternetRelay,
+        plane: SocketPlane::Client,
+        proto_version: ProtoVersion::CURRENT,
+    })
+    .unwrap_or_default();
+    for (op, body) in [
+        (CMD_COLLAB_JOIN, join_bytes.clone()),
+        (
+            CMD_COLLAB_LEAVE,
+            serde_json::to_vec(&CollabLeaveReq {
+                room_id: "uds-room".to_owned(),
+            })
+            .unwrap_or_default(),
+        ),
+        (
+            CMD_COLLAB_FOLLOW,
+            serde_json::to_vec(&CollabFollowReq {
+                target_node_id: Some([2u8; 32]),
+            })
+            .unwrap_or_default(),
+        ),
+        (
+            CMD_COLLAB_VOICE_STATE,
+            serde_json::to_vec(&CollabVoiceStateReq {
+                room_id: "uds-room".to_owned(),
+                muted: true,
+                deafened: false,
+            })
+            .unwrap_or_default(),
+        ),
+    ] {
+        let env = srx_proto::RpcEnvelope {
+            proto_version: srxd::DAEMON_PROTO_VERSION,
+            kind: op,
+            body_bytes: body,
+            ext_bytes: Vec::new(),
+        };
+        assert!(matches!(
+            rt.handle_rpc(SocketPlane::Worker, &env),
+            Err(srxd::DaemonError::UnauthorizedPlane(got)) if got == op
+        ));
+    }
+    let w_env = srx_proto::RpcEnvelope {
+        proto_version: srxd::DAEMON_PROTO_VERSION,
+        kind: CMD_COLLAB_PEER_CURSORS,
+        body_bytes: serde_json::to_vec(&CollabPeerCursorsReq {
+            room_id: "uds-room".to_owned(),
+            doc_id: None,
+        })
+        .unwrap_or_default(),
+        ext_bytes: Vec::new(),
+    };
+    let (w_cursors, _) = rt
+        .handle_rpc(SocketPlane::Worker, &w_env)
+        .unwrap_or_else(|e| panic!("worker peer cursors: {e}"));
+    let _: CollabPeerCursorsResp =
+        serde_json::from_slice(&w_cursors).unwrap_or_else(|e| panic!("decode cursors: {e}"));
+
+    let c_sock = client_sock.clone();
+    tokio::task::spawn_blocking(move || {
+        // Client plane enforces AirgapLocal and SSRF refusals, then completes full lifecycle.
+        let mut client = LocalRpcClient::connect(&c_sock, SocketPlane::Client)
+            .unwrap_or_else(|e| panic!("connect client: {e}"));
+        assert!(
+            client
+                .call_raw(
+                    CMD_COLLAB_JOIN,
+                    serde_json::to_vec(&CollabJoinReq {
+                        thread_id: "uds-room".to_owned(),
+                        relay_url: Some("https://relay.example.org/p2p".to_owned()),
+                        egress: EgressTier::AirgapLocal,
+                        plane: SocketPlane::Client,
+                        proto_version: ProtoVersion::CURRENT,
+                    })
+                    .unwrap_or_default(),
+                )
+                .is_err()
+        );
+        assert!(
+            client
+                .call_raw(
+                    CMD_COLLAB_JOIN,
+                    serde_json::to_vec(&CollabJoinReq {
+                        thread_id: "uds-room".to_owned(),
+                        relay_url: Some("https://collab.zed.dev/ws".to_owned()),
+                        egress: EgressTier::InternetRelay,
+                        plane: SocketPlane::Client,
+                        proto_version: ProtoVersion::CURRENT,
+                    })
+                    .unwrap_or_default(),
+                )
+                .is_err()
+        );
+
+        let joined_raw = client
+            .call_raw(CMD_COLLAB_JOIN, join_bytes)
+            .unwrap_or_else(|e| panic!("client join: {e}"));
+        let joined: CollabJoinResp =
+            serde_json::from_slice(&joined_raw).unwrap_or_else(|e| panic!("decode join: {e}"));
+        assert!(joined.joined);
+        assert_eq!(joined.room_id, "uds-room");
+
+        let followed_raw = client
+            .call_raw(
+                CMD_COLLAB_FOLLOW,
+                serde_json::to_vec(&CollabFollowReq {
+                    target_node_id: Some([2u8; 32]),
+                })
+                .unwrap_or_default(),
+            )
+            .unwrap_or_else(|e| panic!("client follow: {e}"));
+        let followed: CollabFollowResp =
+            serde_json::from_slice(&followed_raw).unwrap_or_else(|e| panic!("decode follow: {e}"));
+        assert_eq!(followed.following_node_id, Some([2u8; 32]));
+
+        let voice_raw = client
+            .call_raw(
+                CMD_COLLAB_VOICE_STATE,
+                serde_json::to_vec(&CollabVoiceStateReq {
+                    room_id: "uds-room".to_owned(),
+                    muted: false,
+                    deafened: true,
+                })
+                .unwrap_or_default(),
+            )
+            .unwrap_or_else(|e| panic!("client voice: {e}"));
+        let voice: CollabVoiceStateResp =
+            serde_json::from_slice(&voice_raw).unwrap_or_else(|e| panic!("decode voice: {e}"));
+        assert!(voice.deafened && voice.muted);
+
+        let left_raw = client
+            .call_raw(
+                CMD_COLLAB_LEAVE,
+                serde_json::to_vec(&CollabLeaveReq {
+                    room_id: "uds-room".to_owned(),
+                })
+                .unwrap_or_default(),
+            )
+            .unwrap_or_else(|e| panic!("client leave: {e}"));
+        let left: CollabLeaveResp =
+            serde_json::from_slice(&left_raw).unwrap_or_else(|e| panic!("decode leave: {e}"));
+        assert!(left.left && left.idle_reap_started);
+    })
+    .await
+    .unwrap_or_else(|e| panic!("blocking task panicked: {e}"));
+
+    shutdown.notify_one();
+    let _ = tokio::time::timeout(Duration::from_secs(5), server_task).await;
+    let _ = std::fs::remove_dir_all(&base);
+}

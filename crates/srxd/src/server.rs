@@ -274,6 +274,9 @@ pub async fn serve_daemon(
                 _ = ticker.tick() => {
                     let now_ns = srx_sys::OsClock::now_ns(&srx_sys::SystemClock);
                     let _ = run_schedule_tick(&tick_runtime, now_ns).await;
+                    if let Ok(mut st) = tick_runtime.collab_state.lock() {
+                        let _ = st.reap_if_idle(std::time::Instant::now());
+                    }
                 }
             }
         }
@@ -329,6 +332,9 @@ pub async fn serve_daemon(
         .drain_then_close(SHUTDOWN_DRAIN_BUDGET)
         .await;
     runtime.pty_mgr.kill_all();
+    if let Ok(mut st) = runtime.collab_state.lock() {
+        st.stop_worker();
+    }
     let _ = runtime.drain_outbox();
     remove_socket_if_socket(&runtime.client_sock);
     remove_socket_if_socket(&runtime.worker_sock);

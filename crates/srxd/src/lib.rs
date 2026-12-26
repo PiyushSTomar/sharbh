@@ -2662,7 +2662,14 @@ impl DaemonRuntime {
                     .collab_state
                     .lock()
                     .map_err(|_| DaemonError::Io("collab state lock poisoned".to_owned()))?;
-                encode_json(&st.join(&req)?)
+                let resp = st.join(&req)?;
+                let _ = st.ensure_worker_spawned(
+                    &self.config.state_dir,
+                    &req.thread_id,
+                    req.relay_url.as_deref(),
+                    req.egress,
+                );
+                encode_json(&resp)
             }
             CMD_COLLAB_LEAVE => {
                 if plane == SocketPlane::Worker {

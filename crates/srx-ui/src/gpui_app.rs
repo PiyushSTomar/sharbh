@@ -5440,6 +5440,31 @@ impl SharbhDesktopView {
                     "P2P call unmuted.".to_owned()
                 };
             }
+            "collab: join room" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let Some(raw_relay) = self.zed_collab.relay_url.clone() else {
+                    return Err(SurfaceError::Platform(
+                        "configure a self-hosted relay URL before joining a room".to_owned(),
+                    ));
+                };
+                let validated = srx_policy::validate_relay_authority(raw_relay.trim())
+                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+                if let Some(dir) = self.shell.daemon_state_dir() {
+                    let _ =
+                        DesktopDaemonClient::new(dir).collab_join(&srx_proto::CollabJoinReq {
+                            thread_id: self.zed_delta.active_worktree_id.clone(),
+                            relay_url: Some(validated.canonical_url.clone()),
+                            egress: srx_proto::EgressTier::InternetRelay,
+                            plane: srx_proto::SocketPlane::Client,
+                            proto_version: srx_proto::ProtoVersion::CURRENT,
+                        })?;
+                }
+                self.zed_collab.relay_url = Some(validated.canonical_url);
+                self.zed_collab.in_call = true;
+                self.status_message = "Joined collaboration room.".to_owned();
+            }
             "collab: leave room" => {
                 if kiosk {
                     return Err(SurfaceError::TvKioskReadOnly);

@@ -3462,3 +3462,58 @@ fn outliner_peer_view_block_stack_and_kiosk_dormant() {
     assert!(view.handle_key_input_full("j", None, false, true, true, false));
     assert!(!view.outliner.active);
 }
+
+#[test]
+fn collab_join_and_leave_room_enforce_kiosk_and_relay_guards() {
+    use crate::gpui::chrome::multiplayer_pill_label;
+
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert_eq!(
+        kiosk.execute_palette_action("collab: join room"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("collab: leave room"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    assert!(view.execute_palette_action("collab: join room").is_err());
+    assert_eq!(
+        multiplayer_pill_label(
+            view.zed_collab.peers().len(),
+            view.zed_collab.in_call,
+            view.zed_collab.following_peer.as_deref(),
+        ),
+        None
+    );
+
+    view.zed_collab
+        .set_relay_url("https://relay.example.org/p2p", false)
+        .unwrap_or_else(|e| panic!("set_relay_url failed: {e}"));
+    view.execute_palette_action("collab: join room")
+        .unwrap_or_else(|e| panic!("join room failed: {e}"));
+    assert!(view.zed_collab.in_call);
+    assert!(
+        multiplayer_pill_label(
+            view.zed_collab.peers().len(),
+            view.zed_collab.in_call,
+            view.zed_collab.following_peer.as_deref(),
+        )
+        .is_some()
+    );
+
+    view.execute_palette_action("collab: leave room")
+        .unwrap_or_else(|e| panic!("leave room failed: {e}"));
+    assert!(!view.zed_collab.in_call);
+    assert!(view.zed_collab.relay_url.is_none());
+    assert!(view.zed_collab.following_peer.is_none());
+    assert_eq!(
+        multiplayer_pill_label(
+            view.zed_collab.peers().len(),
+            view.zed_collab.in_call,
+            view.zed_collab.following_peer.as_deref(),
+        ),
+        None
+    );
+}

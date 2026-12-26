@@ -11,7 +11,17 @@ use srx_proto::{
     CollabLeaveReq, CollabLeaveResp, CollabPeerCursorDto, CollabPeerCursorsReq,
     CollabPeerCursorsResp, CollabVoiceStateReq, CollabVoiceStateResp, EgressTier, SocketPlane,
 };
+use srx_sandbox_sys::{
+    ChildProcessHandle, JailPlan, spawn_confined_process, terminate_process_group,
+};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// Default idle reap TTL after leaving a collaboration room (`60 s`).
+pub const DEFAULT_COLLAB_IDLE_REAP_SECS: u64 = 60;
+/// Maximum configurable idle reap TTL (`24 h`).
+pub const MAX_COLLAB_IDLE_REAP_SECS: u64 = 86_400;
 
 /// Maximum follow edges tracked inside [`CollabDaemonState`].
 pub const MAX_DAEMON_FOLLOW_PEERS: usize = 256;
@@ -50,19 +60,107 @@ fn validate_collab_id(field: &str, raw: &str) -> Result<(), DaemonError> {
     Ok(())
 }
 
+/// Resolves `srx-collab-worker` from validated `SRX_COLLAB_WORKER_BIN` override or `srx_sys::resolve_helper_bin`.
+pub fn resolve_collab_worker_bin() -> Result<PathBuf, String> {
+    if let Some(raw) = std::env::var_os("SRX_COLLAB_WORKER_BIN").filter(|v| !v.is_empty()) {
+        let candidate = PathBuf::from(raw);
+        if srx_sys::is_safe_helper_file(&candidate) {
+            return Ok(candidate);
+        }
+        return Err(format!(
+            "SRX_COLLAB_WORKER_BIN '{}' is missing, a symlink, or not a safe executable",
+            candidate.display()
+        ));
+    }
+    srx_sys::resolve_helper_bin("srx-collab-worker").ok_or_else(|| {
+        "srx-collab-worker binary not found; build with `cargo build -p srx-collab --features collab-live --bin srx-collab-worker`"
+            .to_owned()
+    })
+}
+
+/// Builds a confined [`JailPlan`] for `srx-collab-worker`.
+pub fn build_collab_worker_jail_plan(
+    bin_path: &Path,
+    state_dir: &Path,
+    room_id: &str,
+    relay_url: Option<&str>,
+    egress: EgressTier,
+    idle_timeout_s: u64,
+) -> JailPlan {
+    let mut read_only_mounts = Vec::new();
+    if let Some(parent) = bin_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        read_only_mounts.push(parent.to_string_lossy().into_owned());
+    }
+    let egress_arg = match egress {
+        EgressTier::AirgapLocal => "airgap-local",
+        EgressTier::LanVpnMesh => "lan-vpn-mesh",
+        EgressTier::InternetRelay => "internet-relay",
+    };
+    let mut command = vec![
+        bin_path.to_string_lossy().into_owned(),
+        "--egress".to_owned(),
+        egress_arg.to_owned(),
+        "--room-id".to_owned(),
+        room_id.to_owned(),
+        "--idle-timeout-s".to_owned(),
+        idle_timeout_s
+            .clamp(1, MAX_COLLAB_IDLE_REAP_SECS)
+            .to_string(),
+    ];
+    if let Some(url) = relay_url {
+        command.push("--relay-url".to_owned());
+        command.push(url.to_owned());
+    }
+    let state_str = state_dir.to_string_lossy().into_owned();
+    JailPlan {
+        worktree_root: state_str.clone(),
+        read_only_mounts,
+        writable_dirs: vec![state_str.clone()],
+        command,
+        clean_env: BTreeMap::new(),
+        deny_network: egress == EgressTier::AirgapLocal,
+        allow_loopback_port: None,
+        allow_loopback_bind: false,
+        allow_network_bind: false,
+        allow_network_inbound: false,
+        allow_udp: egress != EgressTier::AirgapLocal,
+        allow_unix_socket_dir: Some(state_str),
+        allow_metal: false,
+        metal_cache_dir: None,
+        restrict_socket_umask: true,
+        stdio_piped: false,
+        use_seatbelt_if_available: cfg!(target_os = "macos"),
+        inherit_handles: Vec::new(),
+    }
+}
+
 /// Resident collaboration coordination state owned by `DaemonRuntime`.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct CollabDaemonState {
     local_node_id: [u8; 32],
     active_room: Option<String>,
     active_relay_url: Option<String>,
     active_egress: EgressTier,
     idle_reap_started: bool,
+    idle_reap_deadline: Option<Instant>,
+    idle_ttl_secs: u64,
+    worker: Option<ChildProcessHandle>,
+    worker_unavailable_reason: Option<String>,
     muted: bool,
     deafened: bool,
     following: Option<[u8; 32]>,
     peer_follows: BTreeMap<[u8; 32], [u8; 32]>,
     cursors: BTreeMap<[u8; 32], CollabPeerCursorDto>,
+}
+
+impl Drop for CollabDaemonState {
+    fn drop(&mut self) {
+        if let Some(ref mut handle) = self.worker.take() {
+            let _ = terminate_process_group(handle, Duration::from_millis(250));
+        }
+    }
 }
 
 impl Default for CollabDaemonState {
@@ -80,6 +178,10 @@ impl CollabDaemonState {
             active_relay_url: None,
             active_egress: EgressTier::AirgapLocal,
             idle_reap_started: false,
+            idle_reap_deadline: None,
+            idle_ttl_secs: DEFAULT_COLLAB_IDLE_REAP_SECS,
+            worker: None,
+            worker_unavailable_reason: None,
             muted: false,
             deafened: false,
             following: None,
@@ -102,6 +204,85 @@ impl CollabDaemonState {
 
     pub fn following(&self) -> Option<[u8; 32]> {
         self.following
+    }
+
+    pub fn idle_ttl_secs(&self) -> u64 {
+        self.idle_ttl_secs
+    }
+
+    pub fn set_idle_ttl_secs(&mut self, secs: u64) {
+        self.idle_ttl_secs = secs.clamp(1, MAX_COLLAB_IDLE_REAP_SECS);
+    }
+
+    pub fn active_worker_pid(&self) -> Option<u32> {
+        self.worker.as_ref().map(|h| h.pid)
+    }
+
+    pub fn worker_unavailable_reason(&self) -> Option<&str> {
+        self.worker_unavailable_reason.as_deref()
+    }
+
+    /// Spawns or reuses the confined `srx-collab-worker` child process on room join.
+    pub fn ensure_worker_spawned(
+        &mut self,
+        state_dir: &Path,
+        room_id: &str,
+        relay_url: Option<&str>,
+        egress: EgressTier,
+    ) -> Option<u32> {
+        self.idle_reap_deadline = None;
+        if let Some(ref mut existing) = self.worker {
+            match existing.try_wait() {
+                Ok(None) => return Some(existing.pid),
+                _ => {
+                    self.worker = None;
+                }
+            }
+        }
+        let bin_path = match resolve_collab_worker_bin() {
+            Ok(p) => p,
+            Err(reason) => {
+                self.worker_unavailable_reason = Some(reason);
+                return None;
+            }
+        };
+        let plan = build_collab_worker_jail_plan(
+            &bin_path,
+            state_dir,
+            room_id,
+            relay_url,
+            egress,
+            self.idle_ttl_secs,
+        );
+        match spawn_confined_process(&plan) {
+            Ok(handle) => {
+                let pid = handle.pid;
+                self.worker_unavailable_reason = None;
+                self.worker = Some(handle);
+                Some(pid)
+            }
+            Err(err) => {
+                self.worker_unavailable_reason = Some(err.to_string());
+                None
+            }
+        }
+    }
+
+    /// Terminates any active `srx-collab-worker` once the idle reap deadline expires.
+    pub fn reap_if_idle(&mut self, now: Instant) -> bool {
+        if self.idle_reap_deadline.is_some_and(|d| now >= d) {
+            self.stop_worker();
+            return true;
+        }
+        false
+    }
+
+    /// Immediately terminates any active `srx-collab-worker` and clears the idle deadline.
+    pub fn stop_worker(&mut self) {
+        if let Some(ref mut handle) = self.worker.take() {
+            let _ = terminate_process_group(handle, Duration::from_millis(250));
+        }
+        self.idle_reap_deadline = None;
     }
 
     /// Joins a live collaboration room (`CMD_COLLAB_JOIN`, `0x00D0`).
@@ -127,6 +308,7 @@ impl CollabDaemonState {
         self.active_relay_url = validated_relay;
         self.active_egress = req.egress;
         self.idle_reap_started = false;
+        self.idle_reap_deadline = None;
         let peer_count = u32::try_from(self.cursors.len().saturating_add(1)).unwrap_or(u32::MAX);
         Ok(CollabJoinResp {
             joined: true,
@@ -145,6 +327,7 @@ impl CollabDaemonState {
         self.muted = false;
         self.deafened = false;
         self.idle_reap_started = true;
+        self.idle_reap_deadline = Some(Instant::now() + Duration::from_secs(self.idle_ttl_secs));
         Ok(CollabLeaveResp {
             left: true,
             idle_reap_started: true,
