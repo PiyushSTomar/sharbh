@@ -999,7 +999,15 @@ impl DesktopShell {
             self.set_identity_detail(identity_detail);
         } else {
             self.set_identity_view(identity_view);
-            self.identity_detail = identity_detail;
+            let fallback_detail = srx_kit::IdentityDetailView {
+                status: self.identity_view.clone(),
+                ..srx_kit::IdentityDetailView::inactive()
+            };
+            self.identity_detail = if self.kiosk_tv {
+                fallback_detail.for_kiosk()
+            } else {
+                fallback_detail
+            };
         }
         self.set_blob_view(blob_view);
     }
@@ -2094,6 +2102,50 @@ mod mesh_tests {
         assert!(!tv_lines.contains("idp.example.com"));
         assert!(!tv_lines.contains("work-eu"));
         assert!(!tv_lines.contains("Secrets"));
+
+        // Legacy snapshot with active identity_view and inactive identity_detail stays synced.
+        let active_status =
+            srx_kit::IdentityStatusView::from_status_resp(&status, Some(EgressTier::LanVpnMesh));
+        shell.apply_daemon_posture(
+            Some(EgressTier::LanVpnMesh),
+            srx_kit::ProximitySurfaceView::disabled(),
+            srx_kit::MeshBannerState::disabled(),
+            active_status.clone(),
+            srx_kit::IdentityDetailView::inactive(),
+            srx_kit::BlobSurfaceView::empty(EgressTier::LanVpnMesh),
+        );
+        let synced_lines = shell.identity_detail_lines().join("\n");
+        assert!(synced_lines.contains("Status: ID:2D+PQ"));
+        assert!(!synced_lines.contains("inactive"));
+
+        shell.apply_daemon_posture(
+            Some(EgressTier::AirgapLocal),
+            srx_kit::ProximitySurfaceView::disabled(),
+            srx_kit::MeshBannerState::disabled(),
+            active_status.clone(),
+            srx_kit::IdentityDetailView::inactive(),
+            srx_kit::BlobSurfaceView::for_airgap_override(),
+        );
+        assert!(
+            shell
+                .identity_detail_lines()
+                .join("\n")
+                .contains("Status: ID:LOCAL-ONLY")
+        );
+
+        tv.apply_daemon_posture(
+            Some(EgressTier::LanVpnMesh),
+            srx_kit::ProximitySurfaceView::disabled(),
+            srx_kit::MeshBannerState::disabled(),
+            active_status,
+            srx_kit::IdentityDetailView::inactive(),
+            srx_kit::BlobSurfaceView::empty(EgressTier::LanVpnMesh),
+        );
+        assert!(
+            tv.identity_detail_lines()
+                .join("\n")
+                .contains("Kiosk mode: device, federation, and profile lists hidden.")
+        );
     }
 }
 

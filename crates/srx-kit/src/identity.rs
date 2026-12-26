@@ -30,7 +30,7 @@ pub const MAX_IDENTITY_DETAIL_VAULTS: usize = 8;
 
 fn sanitize_short_srx_id(raw: &str) -> Option<String> {
     let cleaned = strip_unsafe_before_redact(raw);
-    if cleaned.contains(RECOVERY_KIT_MARKER) {
+    if cleaned.to_ascii_uppercase().contains(RECOVERY_KIT_MARKER) {
         return None;
     }
     let matcher = LinearSecretMatcher::new();
@@ -40,7 +40,7 @@ fn sanitize_short_srx_id(raw: &str) -> Option<String> {
         .filter(|c| !c.is_control() && !c.is_whitespace())
         .take(MAX_SRX_ID_SHORT_CHARS)
         .collect();
-    if filtered.is_empty() || filtered.contains(RECOVERY_KIT_MARKER) {
+    if filtered.is_empty() || filtered.to_ascii_uppercase().contains(RECOVERY_KIT_MARKER) {
         None
     } else {
         Some(filtered)
@@ -49,7 +49,7 @@ fn sanitize_short_srx_id(raw: &str) -> Option<String> {
 
 fn sanitize_profile_slug(raw: &str) -> Option<String> {
     let cleaned = strip_unsafe_before_redact(raw);
-    if cleaned.contains(RECOVERY_KIT_MARKER) {
+    if cleaned.to_ascii_uppercase().contains(RECOVERY_KIT_MARKER) {
         return None;
     }
     let matcher = LinearSecretMatcher::new();
@@ -59,7 +59,7 @@ fn sanitize_profile_slug(raw: &str) -> Option<String> {
         .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_' || *c == '-')
         .take(MAX_PROFILE_SLUG_CHARS)
         .collect();
-    if filtered.is_empty() || filtered.contains(RECOVERY_KIT_MARKER) {
+    if filtered.is_empty() || filtered.to_ascii_uppercase().contains(RECOVERY_KIT_MARKER) {
         None
     } else {
         Some(filtered)
@@ -68,7 +68,7 @@ fn sanitize_profile_slug(raw: &str) -> Option<String> {
 
 fn sanitize_fed_text(raw: &str, max_chars: usize) -> String {
     let cleaned = strip_unsafe_before_redact(raw);
-    if cleaned.contains(RECOVERY_KIT_MARKER) {
+    if cleaned.to_ascii_uppercase().contains(RECOVERY_KIT_MARKER) {
         return "[REDACTED]".to_owned();
     }
     let matcher = LinearSecretMatcher::new();
@@ -78,7 +78,7 @@ fn sanitize_fed_text(raw: &str, max_chars: usize) -> String {
         .filter(|c| !c.is_control())
         .take(max_chars)
         .collect();
-    if filtered.contains(RECOVERY_KIT_MARKER) {
+    if filtered.to_ascii_uppercase().contains(RECOVERY_KIT_MARKER) {
         "[REDACTED]".to_owned()
     } else {
         filtered
@@ -826,5 +826,10 @@ mod tests {
         assert!(!kiosk_lines.contains("Secrets"));
         assert!(!kiosk_lines.contains("idp.example.com"));
         assert!(!kiosk_lines.contains("client-eu"));
+
+        // Lowercase recovery-kit markers must also be dropped/redacted.
+        assert_eq!(sanitize_profile_slug("srx-rk1-secret"), None);
+        assert_eq!(sanitize_fed_text("srx-rk1-secret", 64), "[REDACTED]");
+        assert_eq!(sanitize_short_srx_id("Srx-Rk1-secret"), None);
     }
 }
