@@ -18,6 +18,7 @@ pub fn run(repo_root: &Path) -> Result<(), String> {
     check_gitmodules_allowlist(repo_root, &mut errors);
     check_zero_entitlement_boundary(repo_root, &mut errors);
     check_trinity_nx_parity(repo_root, &mut errors);
+    check_trinity_icon_ir_parity(repo_root, &mut errors);
     check_website_propagation_triggers(repo_root, &mut errors);
     match crate::release::check_version_consistency(repo_root) {
         Ok(ver_errors) => errors.extend(ver_errors),
@@ -2183,6 +2184,126 @@ fn check_trinity_nx_parity(repo_root: &Path, errors: &mut Vec<String>) {
             )),
             Err(e) => errors.push(format!("Cannot read '{rs_rel}': {e}")),
         }
+    }
+}
+
+fn check_trinity_icon_ir_parity(repo_root: &Path, errors: &mut Vec<String>) {
+    const CANON_DIR: &str = "crates/srx-icons/src";
+    const FILES: &[&str] = &[
+        "ir.rs",
+        "ui_icons.rs",
+        "file_icons.rs",
+        "trinity_vectors.rs",
+    ];
+    let mut canonical = Vec::with_capacity(FILES.len());
+    for &name in FILES {
+        let Ok(bytes) = fs::read(repo_root.join(CANON_DIR).join(name)) else {
+            return;
+        };
+        canonical.push((name, bytes));
+    }
+    let targets: &[(&str, &str)] = &[
+        ("prangri/Cargo.toml", "prangri/crates/pn-site/src/icons"),
+        ("shulni/Cargo.toml", "shulni/crates/sn-site/src/icons"),
+    ];
+    for &(sentinel, icons_rel) in targets {
+        if !repo_root.join(sentinel).is_file() {
+            continue;
+        }
+        let icons_dir = repo_root.join(icons_rel);
+        let any_present = FILES
+            .iter()
+            .any(|&name| fs::symlink_metadata(icons_dir.join(name)).is_ok());
+        if !any_present {
+            continue;
+        }
+        for (name, canon_bytes) in &canonical {
+            let dst = icons_dir.join(name);
+            let rel = format!("{icons_rel}/{name}");
+            match fs::symlink_metadata(&dst) {
+                Ok(m) if m.file_type().is_symlink() => errors.push(format!(
+                    "Cross-Trinity icon IR mirror '{rel}' cannot be a symlink."
+                )),
+                Ok(_) => match fs::read(&dst) {
+                    Ok(bytes) if bytes == *canon_bytes => {}
+                    Ok(_) => errors.push(format!(
+                        "Cross-Trinity icon IR drift: '{rel}' differs from '{CANON_DIR}/{name}'."
+                    )),
+                    Err(e) => errors.push(format!("Cannot read '{rel}': {e}")),
+                },
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => errors.push(format!(
+                    "Cross-Trinity icon IR missing: '{rel}' required when mirror is present."
+                )),
+                Err(e) => errors.push(format!("Cannot inspect '{rel}': {e}")),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod trinity_icon_ir_parity_tests {
+    use super::check_trinity_icon_ir_parity;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn icon_ir_parity_passes_on_match_and_detects_drift() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-icon-ir-parity-{}",
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        let canon = dir.join("crates/srx-icons/src");
+        fs::create_dir_all(&canon)?;
+        let files = [
+            "ir.rs",
+            "ui_icons.rs",
+            "file_icons.rs",
+            "trinity_vectors.rs",
+        ];
+        for name in files {
+            fs::write(canon.join(name), format!("// {name}\n"))?;
+        }
+
+        // Uninitialized submodule skips cleanly.
+        let mut errs = Vec::new();
+        check_trinity_icon_ir_parity(&dir, &mut errs);
+        assert!(errs.is_empty(), "unexpected errors: {errs:?}");
+
+        // Initialized submodule without mirror dir yet skips cleanly.
+        fs::create_dir_all(dir.join("shulni"))?;
+        fs::write(dir.join("shulni/Cargo.toml"), "[workspace]\n")?;
+        let mut errs = Vec::new();
+        check_trinity_icon_ir_parity(&dir, &mut errs);
+        assert!(errs.is_empty(), "unexpected errors: {errs:?}");
+
+        // Complete byte-identical mirror passes.
+        let mirror = dir.join("shulni/crates/sn-site/src/icons");
+        fs::create_dir_all(&mirror)?;
+        for name in files {
+            fs::write(mirror.join(name), format!("// {name}\n"))?;
+        }
+        let mut errs = Vec::new();
+        check_trinity_icon_ir_parity(&dir, &mut errs);
+        assert!(errs.is_empty(), "unexpected errors: {errs:?}");
+
+        // Drifted file fails.
+        fs::write(mirror.join("ir.rs"), b"// drift\n")?;
+        let mut errs = Vec::new();
+        check_trinity_icon_ir_parity(&dir, &mut errs);
+        assert_eq!(errs.len(), 1, "expected 1 error, got: {errs:?}");
+        assert!(errs[0].contains("icon IR drift"));
+
+        // Missing file in partial mirror fails.
+        fs::write(mirror.join("ir.rs"), b"// ir.rs\n")?;
+        fs::remove_file(mirror.join("file_icons.rs"))?;
+        let mut errs = Vec::new();
+        check_trinity_icon_ir_parity(&dir, &mut errs);
+        assert_eq!(errs.len(), 1, "expected 1 error, got: {errs:?}");
+        assert!(errs[0].contains("icon IR missing"));
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
     }
 }
 
