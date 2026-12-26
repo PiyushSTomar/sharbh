@@ -85,7 +85,7 @@ fn parse_args() -> Result<Option<WorkerCli>, String> {
                     "airgap-local" => EgressTier::AirgapLocal,
                     "lan-vpn-mesh" => EgressTier::LanVpnMesh,
                     "internet-relay" => EgressTier::InternetRelay,
-                    other => return Err(format!("unknown --egress tier: {other}")),
+                    _ => return Err("unknown --egress tier".to_owned()),
                 };
                 i += 2;
             }
@@ -116,7 +116,7 @@ fn parse_args() -> Result<Option<WorkerCli>, String> {
                 idle_timeout_s = parsed;
                 i += 2;
             }
-            other => return Err(format!("unexpected argument: {other}")),
+            _ => return Err("unexpected argument".to_owned()),
         }
     }
 

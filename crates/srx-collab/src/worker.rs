@@ -21,8 +21,43 @@ pub const MAX_WORKER_SNAPSHOT_BYTES: usize = 8 * 1024 * 1024;
 pub const DEFAULT_WORKER_IDLE_TTL_SECS: u64 = 60;
 /// Maximum configurable idle TTL (`24 h`).
 pub const MAX_WORKER_IDLE_TTL_SECS: u64 = 86_400;
+/// Maximum allowed collaboration document identifier length in bytes.
+pub const MAX_COLLAB_DOC_ID_BYTES: usize = 256;
 /// Domain separator for signed collaboration delta envelopes.
 const COLLAB_DELTA_DOMAIN: &[u8] = b"SRX-COLLAB-DELTA-V1\0";
+
+fn is_unsafe_collab_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+fn validate_doc_id(doc_id: &str) -> Result<(), CollabError> {
+    if doc_id.is_empty()
+        || doc_id.len() > MAX_COLLAB_DOC_ID_BYTES
+        || doc_id.chars().any(is_unsafe_collab_char)
+    {
+        return Err(CollabError::Transport(
+            "invalid collaboration doc_id".to_owned(),
+        ));
+    }
+    Ok(())
+}
 
 /// Actor origin evaluated by collaboration worker privilege checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -62,6 +97,7 @@ pub fn sign_delta_frame(
     frame: &CrdtDeltaFrame,
     signing_key: &SigningKey,
 ) -> Result<SignedDeltaEnvelope, CollabError> {
+    validate_doc_id(doc_id)?;
     let frame_bytes =
         serde_json::to_vec(frame).map_err(|e| CollabError::Transport(e.to_string()))?;
     if frame_bytes.len() > MAX_WORKER_SNAPSHOT_BYTES {
@@ -105,7 +141,12 @@ pub fn filter_ice_candidates(egress: EgressTier, candidates: &[String]) -> Vec<S
 
 fn is_local_ice_candidate(candidate: &str) -> bool {
     let lower = candidate.to_ascii_lowercase();
-    if lower.contains(" typ host") || lower.contains(".local") {
+    if lower.contains(" typ host")
+        || lower.contains(".local")
+        || lower.contains(".internal")
+        || lower.contains(".home.arpa")
+        || lower.contains("localhost")
+    {
         return true;
     }
     for token in lower.split_whitespace() {
@@ -122,13 +163,16 @@ fn is_local_ice_candidate(candidate: &str) -> bool {
 fn is_local_or_private_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
+            let octets = v4.octets();
             v4.is_loopback()
                 || v4.is_private()
                 || v4.is_link_local()
                 || v4.is_unspecified()
                 || v4.is_broadcast()
                 || v4.is_multicast()
-                || (v4.octets()[0] == 100 && (64..=127).contains(&v4.octets()[1]))
+                || octets[0] == 0
+                || octets[0] >= 240
+                || (octets[0] == 100 && (64..=127).contains(&octets[1]))
         }
         IpAddr::V6(v6) => {
             if let Some(v4) = v6.to_ipv4_mapped() {
@@ -214,6 +258,7 @@ impl CollabLiveEngine {
         &self,
         envelope: &SignedDeltaEnvelope,
     ) -> Result<(), CollabError> {
+        validate_doc_id(&envelope.doc_id)?;
         if envelope.frame_bytes.len() > MAX_WORKER_SNAPSHOT_BYTES {
             return Err(CollabError::CrdtRssBudgetExceeded {
                 rss_bytes: envelope.frame_bytes.len(),
@@ -221,6 +266,9 @@ impl CollabLiveEngine {
             });
         }
         let op_id_hex = hex_encode(&envelope.author_pubkey[..8]);
+        if envelope.author_pubkey.iter().all(|&b| b == 0) {
+            return Err(CollabError::SignatureInvalid { op_id_hex });
+        }
         let peer = self.peers.get(&envelope.author_pubkey).ok_or_else(|| {
             CollabError::SignatureInvalid {
                 op_id_hex: op_id_hex.clone(),
@@ -266,5 +314,63 @@ impl CollabLiveEngine {
             });
         }
         Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn doc_id_validation_and_strict_crypto_guards() {
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        let frame = CrdtDeltaFrame {
+            version: 1,
+            declared_uncompressed_bytes: 0,
+            ops: Vec::new(),
+        };
+        for bad in [
+            "",
+            &"a".repeat(MAX_COLLAB_DOC_ID_BYTES + 1),
+            "bad\ndoc",
+            "bad\u{202E}doc",
+            "bad\u{E0041}doc",
+        ] {
+            assert!(sign_delta_frame(bad, &frame, &sk).is_err());
+        }
+
+        let mut engine = CollabLiveEngine::new([9u8; 32], EgressTier::LanVpnMesh);
+        engine.register_peer(PeerIdentity {
+            node_id: [0u8; 32],
+            device_label: "zero".to_owned(),
+            surface: crate::CollabSurfaceKind::DesktopGui,
+            revoked: false,
+        });
+        let zero_env = SignedDeltaEnvelope {
+            doc_id: "doc-1".to_owned(),
+            author_pubkey: [0u8; 32],
+            frame_bytes: b"{}".to_vec(),
+            signature: vec![0u8; 64],
+        };
+        assert!(matches!(
+            engine.verify_and_merge_delta(&zero_env),
+            Err(CollabError::SignatureInvalid { .. })
+        ));
+    }
+
+    #[test]
+    fn ice_candidate_filter_blocks_internal_and_reserved_ranges() {
+        let cands = vec![
+            "candidate:1 1 udp 1 203.0.113.10 5000 typ srflx".to_owned(),
+            "candidate:2 1 udp 1 localhost 5000 typ srflx".to_owned(),
+            "candidate:3 1 udp 1 host.internal 5000 typ srflx".to_owned(),
+            "candidate:4 1 udp 1 box.home.arpa 5000 typ srflx".to_owned(),
+            "candidate:5 1 udp 1 0.1.2.3 5000 typ srflx".to_owned(),
+            "candidate:6 1 udp 1 224.0.0.1 5000 typ srflx".to_owned(),
+            "candidate:7 1 udp 1 240.0.0.1 5000 typ srflx".to_owned(),
+            "candidate:8 1 udp 1 ff02::1 5000 typ srflx".to_owned(),
+        ];
+        let kept = filter_ice_candidates(EgressTier::InternetRelay, &cands);
+        assert_eq!(kept, vec![cands[0].clone()]);
     }
 }
