@@ -866,6 +866,30 @@ fn load_shop_catalog(root: &Path) -> Result<Option<ShopCatalog>, SiteError> {
 }
 
 fn load_trinity_messaging(root: &Path) -> Result<Option<TrinityMessaging>, SiteError> {
+    let narrative_path = root.join("brand/narrative.yaml");
+    if narrative_path.exists() {
+        let meta = fs::symlink_metadata(&narrative_path)?;
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return Err(SiteError::SecurityViolation(
+                "brand/narrative.yaml must be a regular non-symlink file.".to_owned(),
+            ));
+        }
+        let raw = read_regular_utf8_capped(&narrative_path, MAX_SITE_TEXT_FILE_BYTES)?;
+        if let Ok(ledger) = srx_docgen::narrative::parse_narrative_yaml(&raw)
+            && let (Some(sharbh), Some(shulni), Some(prangri)) = (
+                ledger.trinity.sharbh.filter(|s| !s.trim().is_empty()),
+                ledger.trinity.shulni.filter(|s| !s.trim().is_empty()),
+                ledger.trinity.prangri.filter(|s| !s.trim().is_empty()),
+            )
+        {
+            return Ok(Some(TrinityMessaging {
+                sharbh: sharbh.trim().to_owned(),
+                shulni: shulni.trim().to_owned(),
+                prangri: prangri.trim().to_owned(),
+            }));
+        }
+    }
+
     let path = root.join("brand/messaging.yaml");
     if !path.is_file() {
         return Ok(None);
@@ -3032,6 +3056,103 @@ cases:
 "#;
         let _ = std::fs::write(scenarios.join("grammar.yaml"), oob_yaml);
         assert!(super::load_grammar_traces(&base).is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn load_trinity_messaging_prefers_narrative_yaml_with_messaging_fallback() {
+        let base = std::env::temp_dir().join(format!(
+            "srx-site-trinity-msg-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let brand = base.join("brand");
+        assert!(std::fs::create_dir_all(&brand).is_ok());
+
+        let legacy =
+            "trinity:\n  sharbh: \"Legacy S\"\n  shulni: \"Legacy L\"\n  prangri: \"Legacy P\"\n";
+        assert!(std::fs::write(brand.join("messaging.yaml"), legacy).is_ok());
+        let from_legacy = super::load_trinity_messaging(&base);
+        assert!(matches!(
+            from_legacy,
+            Ok(Some(ref m)) if m.sharbh == "Legacy S" && m.shulni == "Legacy L" && m.prangri == "Legacy P"
+        ));
+
+        let narrative = r#"schema_version: 1
+owner: "brand/narrative.yaml"
+standard: "ASD-STE100 Issue 9"
+
+positioning:
+  headline: "Headline."
+  tagline: "Tagline."
+  subhead: "Subhead."
+  audience: "Engineers."
+  category_claim: "Category."
+
+maturity:
+  stage: "pre_ga"
+  available_today_summary: "Summary."
+  verify_command: "cargo test"
+  next_milestone_summary: "Next."
+  web_preview_note: "Note."
+
+cta:
+  pre_ga:
+    primary_label: "A"
+    primary_href: "/a/"
+    secondary_label: "B"
+    secondary_href: "/b/"
+    tertiary_label: "C"
+    tertiary_href: "/c/"
+  ga:
+    primary_label: "A"
+    primary_href: "/a/"
+    secondary_label: "B"
+    secondary_href: "/b/"
+    tertiary_label: "C"
+    tertiary_href: "/c/"
+
+proof_pillars:
+  - id: "p1"
+    title: "P1"
+    status: "built_today"
+    evidence: "e"
+    problem: "p."
+    mechanism: "m."
+
+trinity:
+  sharbh_share_pct: 90
+  wings_share_pct: 10
+  section_heading: "Wings"
+  decoupling_note: "Zero Track B deps (ADR-0009)."
+  sharbh: "Nar S"
+  shulni: "Nar L"
+  prangri: "Nar P"
+  wings:
+    - id: "sharbh"
+      name: "Sharbh"
+      code: "srx"
+      url: "https://sharbh.dev/"
+      repo: "https://github.com/SharbhDev/sharbh"
+      role: "Core"
+      blurb: "Runtime."
+
+lint_rules:
+  banned_hype_terms:
+    - "cockpit"
+  banned_stale_claims:
+    - "old"
+"#;
+        assert!(std::fs::write(brand.join("narrative.yaml"), narrative).is_ok());
+        let from_narrative = super::load_trinity_messaging(&base);
+        assert!(matches!(
+            from_narrative,
+            Ok(Some(ref m)) if m.sharbh == "Nar S" && m.shulni == "Nar L" && m.prangri == "Nar P"
+        ));
 
         let _ = std::fs::remove_dir_all(&base);
     }

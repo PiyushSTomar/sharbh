@@ -90,6 +90,9 @@ pub struct TrinityConfig {
     pub wings_share_pct: u32,
     pub section_heading: String,
     pub decoupling_note: String,
+    pub sharbh: Option<String>,
+    pub shulni: Option<String>,
+    pub prangri: Option<String>,
     pub wings: Vec<TrinityWing>,
 }
 
@@ -154,6 +157,9 @@ impl Default for NarrativeLedger {
                 wings_share_pct: 10,
                 section_heading: "Track B Research Wings (Independent Repositories)".to_owned(),
                 decoupling_note: "Sharbh (Track A) builds and ships in pure Rust with zero dependency on Track B research repositories (ADR-0009).".to_owned(),
+                sharbh: None,
+                shulni: None,
+                prangri: None,
                 wings: Vec::new(),
             },
             lint_rules: LintRules {
@@ -345,6 +351,9 @@ pub fn parse_narrative_yaml(raw: &str) -> Result<NarrativeLedger, Vec<NarrativeE
     let mut wings_share_pct: Option<u32> = None;
     let mut section_heading = String::new();
     let mut decoupling_note = String::new();
+    let mut trinity_sharbh: Option<String> = None;
+    let mut trinity_shulni: Option<String> = None;
+    let mut trinity_prangri: Option<String> = None;
     let mut wings: Vec<RawWing> = Vec::new();
     let mut banned_hype_terms: Vec<String> = Vec::new();
     let mut banned_stale_claims: Vec<String> = Vec::new();
@@ -534,6 +543,27 @@ pub fn parse_narrative_yaml(raw: &str) -> Result<NarrativeLedger, Vec<NarrativeE
                         }
                         "decoupling_note" => {
                             decoupling_note = unquote(v, line_no, &mut errs);
+                            sub = "";
+                        }
+                        "sharbh" => {
+                            let val = unquote(v, line_no, &mut errs);
+                            if !val.is_empty() {
+                                trinity_sharbh = Some(val);
+                            }
+                            sub = "";
+                        }
+                        "shulni" => {
+                            let val = unquote(v, line_no, &mut errs);
+                            if !val.is_empty() {
+                                trinity_shulni = Some(val);
+                            }
+                            sub = "";
+                        }
+                        "prangri" => {
+                            let val = unquote(v, line_no, &mut errs);
+                            if !val.is_empty() {
+                                trinity_prangri = Some(val);
+                            }
                             sub = "";
                         }
                         "wings" if v.is_empty() => sub = "wings",
@@ -847,6 +877,9 @@ pub fn parse_narrative_yaml(raw: &str) -> Result<NarrativeLedger, Vec<NarrativeE
             wings_share_pct: wings_share_pct.unwrap_or(0),
             section_heading,
             decoupling_note,
+            sharbh: trinity_sharbh,
+            shulni: trinity_shulni,
+            prangri: trinity_prangri,
             wings: wings
                 .into_iter()
                 .map(|w| TrinityWing {
@@ -1045,6 +1078,15 @@ pub fn validate_narrative(ledger: &NarrativeLedger, version: &str) -> Vec<Narrat
         banned,
         &mut errs,
     );
+    if let Some(text) = &ledger.trinity.sharbh {
+        check_prose_field("trinity.sharbh", text, banned, &mut errs);
+    }
+    if let Some(text) = &ledger.trinity.shulni {
+        check_prose_field("trinity.shulni", text, banned, &mut errs);
+    }
+    if let Some(text) = &ledger.trinity.prangri {
+        check_prose_field("trinity.prangri", text, banned, &mut errs);
+    }
 
     for p in &ledger.proof_pillars {
         check_prose_field(
@@ -1194,5 +1236,29 @@ lint_rules:
         };
         let errs = validate_narrative(&ledger, "0.0.1");
         assert!(errs.iter().any(|e| e.code == "NARRATIVE_SENTENCE_LEN"));
+    }
+
+    #[test]
+    fn trinity_canonical_blurbs_parse_and_validate() {
+        let with_blurbs = VALID_SAMPLE.replace(
+            "  wings:\n",
+            "  sharbh: \"Sharbh runs local code agents across six native surfaces.\"\n  shulni: \"Shulni compiles explicit effects to ISO C11 and WASI 0.3.\"\n  prangri: \"Prangri builds security-hardened Apache-2.0 UI in Shulni.\"\n  wings:\n",
+        );
+        let Ok(ledger) = parse_narrative_yaml(&with_blurbs) else {
+            panic!("narrative yaml with trinity blurbs must parse");
+        };
+        assert_eq!(
+            ledger.trinity.sharbh.as_deref(),
+            Some("Sharbh runs local code agents across six native surfaces.")
+        );
+        assert_eq!(
+            ledger.trinity.shulni.as_deref(),
+            Some("Shulni compiles explicit effects to ISO C11 and WASI 0.3.")
+        );
+        assert_eq!(
+            ledger.trinity.prangri.as_deref(),
+            Some("Prangri builds security-hardened Apache-2.0 UI in Shulni.")
+        );
+        assert!(validate_narrative(&ledger, "0.0.1").is_empty());
     }
 }

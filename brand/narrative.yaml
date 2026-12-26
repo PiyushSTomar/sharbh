@@ -57,6 +57,9 @@ trinity:
   wings_share_pct: 10
   section_heading: "Track B Research Wings (Independent Repositories)"
   decoupling_note: "Sharbh (Track A) builds and ships in pure Rust with zero dependency on Track B research repositories (ADR-0009)."
+  sharbh: "Sharbh runs local code agents across six native surfaces with Cedar policies and OS sandboxes. Track A stays permanently in stable Rust per ADR-0009."
+  shulni: "Shulni compiles explicit effects and lexical arenas to strict ISO C11 and WASI 0.3. It powers Prangri UIs, constrained boards, MCUs, and local AI workflows."
+  prangri: "Prangri builds security-hardened Apache-2.0 UI in Shulni (.sn) for 512 MiB boards, mobile, tablet, desktop, web, and TV. It ships Safety Capsules behind StranglerSeam per ADR-0003."
   wings:
     - id: "sharbh"
       name: "Sharbh"

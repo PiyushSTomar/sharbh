@@ -502,7 +502,7 @@ fn print_usage() {
     );
     println!("  check             Run cargo check on shulni workspace (sn-base, sn-sys, srx-sn)");
     println!(
-        "  messaging-parity  Verify byte-identical Trinity descriptions across brand/messaging.yaml files"
+        "  messaging-parity  Verify byte-identical Trinity descriptions across brand/narrative.yaml (or legacy brand/messaging.yaml) files"
     );
     println!(
         "  test              Verify .srx/c11-toolchains.yaml digests and run shulni workspace tests"
@@ -618,8 +618,14 @@ fn parse_trinity_block(
             in_trinity = trimmed == "trinity:";
             continue;
         }
-        if in_trinity && let Some((k, v)) = trimmed.split_once(':') {
-            map.insert(k.trim().to_owned(), unquote_messaging_value(v));
+        if in_trinity
+            && indent == 2
+            && let Some((k, v)) = trimmed.split_once(':')
+        {
+            let key = k.trim();
+            if matches!(key, "sharbh" | "shulni" | "prangri") {
+                map.insert(key.to_owned(), unquote_messaging_value(v));
+            }
         }
     }
     for key in ["sharbh", "shulni", "prangri"] {
@@ -630,9 +636,25 @@ fn parse_trinity_block(
     Ok(map)
 }
 
+fn resolve_trinity_manifest(dir: &Path) -> Option<(&'static str, std::path::PathBuf)> {
+    let narrative = dir.join("brand/narrative.yaml");
+    if narrative.is_file()
+        && let Ok(raw) = fs::read_to_string(&narrative)
+        && parse_trinity_block(&raw, "brand/narrative.yaml").is_ok()
+    {
+        return Some(("brand/narrative.yaml", narrative));
+    }
+    let messaging = dir.join("brand/messaging.yaml");
+    if messaging.is_file() {
+        return Some(("brand/messaging.yaml", messaging));
+    }
+    None
+}
+
 pub fn verify_trinity_messaging_parity(repo_root: &Path) -> Result<(), String> {
-    let root_rel = "brand/messaging.yaml";
-    let root_path = repo_root.join(root_rel);
+    let (root_rel, root_path) = resolve_trinity_manifest(repo_root).ok_or_else(|| {
+        "Missing Trinity manifest: expected 'brand/narrative.yaml' (or legacy 'brand/messaging.yaml').".to_owned()
+    })?;
     let root_raw =
         fs::read_to_string(&root_path).map_err(|e| format!("Failed reading '{root_rel}': {e}"))?;
     let expected = parse_trinity_block(&root_raw, root_rel)?;
@@ -640,11 +662,15 @@ pub fn verify_trinity_messaging_parity(repo_root: &Path) -> Result<(), String> {
     let mut checked = 1usize;
     for sub in ["shulni", "prangri"] {
         let sub_dir = repo_root.join(sub);
-        let sub_manifest = sub_dir.join("brand/messaging.yaml");
         if !sub_dir.join("Cargo.toml").is_file() {
             continue;
         }
-        let label = format!("{sub}/brand/messaging.yaml");
+        let (sub_rel, sub_manifest) = resolve_trinity_manifest(&sub_dir).ok_or_else(|| {
+            format!(
+                "Missing Trinity manifest in '{sub}': expected 'brand/narrative.yaml' (or legacy 'brand/messaging.yaml')."
+            )
+        })?;
+        let label = format!("{sub}/{sub_rel}");
         let raw = fs::read_to_string(&sub_manifest)
             .map_err(|e| format!("Failed reading '{label}': {e}"))?;
         let actual = parse_trinity_block(&raw, &label)?;
@@ -3439,20 +3465,39 @@ tasks:
                 .map(|d| d.as_nanos())
                 .unwrap_or(0)
         ));
-        let matching = "trinity:\n  sharbh: \"S\"\n  shulni: \"L\"\n  prangri: \"P\"\n";
+        let matching_narrative = "trinity:\n  sharbh_share_pct: 90\n  sharbh: \"S\"\n  shulni: \"L\"\n  prangri: \"P\"\n  wings:\n    - id: \"sharbh\"\n      sharbh: \"NESTED_SHOULD_IGNORE\"\n";
+        let matching_legacy = "trinity:\n  sharbh: \"S\"\n  shulni: \"L\"\n  prangri: \"P\"\n";
         let drifted = "trinity:\n  sharbh: \"S\"\n  shulni: \"DIFFERENT\"\n  prangri: \"P\"\n";
         fs::create_dir_all(base.join("brand")).map_err(|e| e.to_string())?;
         fs::create_dir_all(base.join("shulni/brand")).map_err(|e| e.to_string())?;
-        fs::write(base.join("brand/messaging.yaml"), matching).map_err(|e| e.to_string())?;
+        fs::create_dir_all(base.join("prangri/brand")).map_err(|e| e.to_string())?;
+        fs::write(base.join("brand/narrative.yaml"), matching_narrative)
+            .map_err(|e| e.to_string())?;
         fs::write(base.join("shulni/Cargo.toml"), "[workspace]\n").map_err(|e| e.to_string())?;
-        fs::write(base.join("shulni/brand/messaging.yaml"), matching).map_err(|e| e.to_string())?;
+        fs::write(base.join("shulni/brand/narrative.yaml"), matching_narrative)
+            .map_err(|e| e.to_string())?;
+        fs::write(base.join("prangri/Cargo.toml"), "[workspace]\n").map_err(|e| e.to_string())?;
+        // Legacy messaging.yaml fallback for un-updated submodule.
+        fs::write(base.join("prangri/brand/messaging.yaml"), matching_legacy)
+            .map_err(|e| e.to_string())?;
         assert!(verify_trinity_messaging_parity(&base).is_ok());
 
-        fs::write(base.join("shulni/brand/messaging.yaml"), drifted).map_err(|e| e.to_string())?;
+        // Drift in narrative.yaml fails.
+        fs::write(base.join("shulni/brand/narrative.yaml"), drifted).map_err(|e| e.to_string())?;
         let err = verify_trinity_messaging_parity(&base)
             .err()
             .unwrap_or_default();
         assert!(err.contains("Trinity messaging drift"), "unexpected: {err}");
+
+        // Restore shulni and test drift in legacy messaging.yaml fallback.
+        fs::write(base.join("shulni/brand/narrative.yaml"), matching_narrative)
+            .map_err(|e| e.to_string())?;
+        fs::write(base.join("prangri/brand/messaging.yaml"), drifted).map_err(|e| e.to_string())?;
+        let err = verify_trinity_messaging_parity(&base)
+            .err()
+            .unwrap_or_default();
+        assert!(err.contains("Trinity messaging drift"), "unexpected: {err}");
+
         let _ = fs::remove_dir_all(&base);
         Ok(())
     }
