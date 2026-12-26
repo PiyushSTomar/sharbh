@@ -10316,6 +10316,8 @@ dependencies = [
  "srx-mcp",
  "srx-policy",
  "srx-proto",
+ "srx-pty",
+ "srx-pty-sys",
  "thiserror 2.0.21",
 ]
 
