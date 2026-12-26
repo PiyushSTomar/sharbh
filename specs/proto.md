@@ -2093,13 +2093,13 @@ CI executes every gate below before any commit lands on `main`.
 
 ### 5.3 Programmatic Tool Calling Wire Contracts ([ADR-0029](../adr/0029-ptc.md), `FF-039`)
 
-* **Capability and worker ID:** `CapFlags::PTC_V1 = 1 << 27`; `WORKER_ID_WASM_PTC_BYTES = 0x0194_0000_0000_7000_8000_0000_0000_0007`.
-* **Module (`srx_proto::ptc`):** Single source for `PtcScriptLimits` (`max_vm_ops`, `max_heap_bytes`, `max_bindings`, `vm_cpu_timeout_ms`, `per_host_call_timeout_ms`, `total_wall_timeout_ms`, `max_host_calls`, `max_parallel_fanout`, `max_output_bytes`), `McpScopePolicy::plan_readonly_allowlist`, `PtcOrigin` (`Clean | Single(u32) | Multi`), `PtcCasHandle`, `PtcDiagCode` (`E001`–`E010`), `PtcScriptOutcome`, and binary `postcard` IPC DTOs (`#[serde(deny_unknown_fields)]`).
+* **Capability and worker ID:** `CapFlags::PTC_V1 = 1 << 27` (`v0.1.0` `0G`); `CapFlags::PTC_V2 = 1 << 33` (`v0.2.0`, [ADR-0032](../adr/0032-codemode.md)); `WORKER_ID_WASM_PTC_BYTES = 0x0194_0000_0000_7000_8000_0000_0000_0007`.
+* **Module (`srx_proto::ptc`):** Single source for `PtcScriptLimits` (`max_vm_ops`, `max_heap_bytes`, `max_bindings`, `vm_cpu_timeout_ms`, `per_host_call_timeout_ms`, `total_wall_timeout_ms`, `max_host_calls`, `max_parallel_fanout`, `max_output_bytes`), `McpScopePolicy::plan_readonly_allowlist`, `PtcOrigin` (`Clean | Single(u32) | Multi`), `PtcCasHandle`, `PtcDiagCode` (`E001`–`E011`), `TurnRollbackHandle`, `PtcResumeReq`, `PtcScriptOutcome`, and binary `postcard` IPC DTOs (`#[serde(deny_unknown_fields)]`).
 
 | Opcode | Name | Direction | Notes |
 | :--- | :--- | :--- | :--- |
 | `0x0330` | `CMD_PTC_RUN` | `srx-agent -> srxd` | Run `ptc-js/v1` script or lowered `CodemodePlan` JSON. |
-| `0x0331` | `CMD_PTC_RESUME` | `srx-agent -> srxd` | Reserved for `v0.2.0`; rejected as unsupported in `0G`. |
+| `0x0331` | `CMD_PTC_RESUME` | `srx-agent -> srxd` | Resume AEAD `srx-ptc-ckpt-v1` checkpoint (`CapFlags::PTC_V2`, [ADR-0032](../adr/0032-codemode.md)). |
 | `0x0332` | `CMD_PTC_CANCEL` | `srx-agent -> srxd` | Cancel an active run; returns `bool`. |
 | `0x0333` | `CMD_PTC_STATUS` | `srx-agent -> srxd` | Query active worker count and resource meters. |
 | `0x0334` | `CMD_PTC_WORKER_START` | `srxd -> srx-wasm` | First frame over inherited anonymous worker FD/handle. |
@@ -2108,6 +2108,9 @@ CI executes every gate below before any commit lands on `main`.
 | `0x0337` | `CMD_PTC_WORKER_DONE` | `srx-wasm -> srxd` | Return terminal `PtcScriptOutcome`, log buffer, and trace. |
 | `0x0338` | `CMD_PTC_WORKER_CANCEL` | `srxd -> srx-wasm` | Signal cooperative cancel before grace timer kill (`<= 1 s`). |
 | `0x0339` | `CMD_MCP_SEARCH` | `srx-agent -> srxd` | Query compact `.d.ts` MCP tool stubs for `search_tools`. |
+| `0x033A` | `CMD_PTC_WORKER_SUSPEND` | `srxd -> srx-wasm` | Request bounded `postcard` VM checkpoint snapshot (`PTC_V2`). |
+| `0x033B` | `CMD_PTC_WORKER_CHECKPOINT` | `srx-wasm -> srxd` | Return VM checkpoint payload (`<= 15 MiB`, `PTC_V2`). |
+| `0x033C` | `CMD_PTC_WORKER_RESUME` | `srxd -> srx-wasm` | Restore VM checkpoint payload on `--resume` worker start (`PTC_V2`). |
 
 ### 5.4 Logseq Outliner and File Graph Wire Contracts ([outliner.md](../design/outliner.md), `FF-229`–`FF-232`)
 

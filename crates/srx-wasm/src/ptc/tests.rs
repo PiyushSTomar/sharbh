@@ -633,3 +633,69 @@ return s.split("");
     let _ = append_log_scrubbed(&mut log_buf, &[huge]);
     assert!(log_buf.len() <= PTC_MAX_LOG_BYTES);
 }
+
+#[test]
+fn ptc_js_v1_parser_matches_llm_grammar_corpus() {
+    let valid_corpus = [
+        r#"const r = await tools.call("read_file", { path: "src/lib.rs" });
+return { ok: r.ok };"#,
+        r#"const files = ["a.rs", "b.rs"];
+const { length: count } = files;
+let total = 0;
+for (const f of files) {
+  const tag = `file:${f}`;
+  if (tag?.length > 0 ?? false) {
+    total += 1;
+  }
+}
+const out = await Promise.all(files.map(f => tools.call("read_file", { path: f })));
+const mapped = out.map(r => r.tool).filter(t => t === "read_file");
+return { count, total, hits: mapped.length };"#,
+        r#"let sum = 0;
+for (let i = 0; i < 4; i += 1) {
+  if (i === 2) {
+    continue;
+  }
+  sum += i;
+}
+return sum;"#,
+        r#"const base = { a: 1 };
+const merged = { ...base, b: 2 };
+const list = [1, 2, ...[3]];
+return { merged, list };"#,
+        r#"const a = await tools.call("edit_file", { path: "existing.txt", target: "old", replacement: "new" });
+const b = await tools.call("write_file", { path: "created.txt", content: "ok" });
+return { a: a.ok, b: b.ok };"#,
+    ];
+    for (idx, src) in valid_corpus.iter().enumerate() {
+        let prog = parse_program(src);
+        assert!(
+            prog.is_ok(),
+            "expected valid corpus #{idx} to parse, got {:?}",
+            prog.err()
+        );
+    }
+
+    let reject_corpus = [
+        r#"const x: number = 1;
+return x;"#,
+        r#"if (a == b) {
+  return 1;
+}"#,
+        r#"if (a != b) {
+  return 1;
+}"#,
+        r#"const r = await tools[name]({});
+return r;"#,
+    ];
+    for (idx, src) in reject_corpus.iter().enumerate() {
+        let rejected = match parse_program(src) {
+            Err(_) => true,
+            Ok(prog) => check_program(prog, None, 16).is_err(),
+        };
+        assert!(
+            rejected,
+            "expected reject corpus #{idx} to fail parse or static check:\n{src}"
+        );
+    }
+}

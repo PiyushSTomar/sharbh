@@ -2,10 +2,10 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Draft
+* **Status:** Accepted
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Date:** `2026-12-26`
-* **Scope:** `v0.2.0` extensions to pure-Rust `srx-ptc` `Code Mode` (`FF-039`, [ADR-0029](../adr/0029-ptc.md), proposed `ADR-0032`): sequential in-script mutations with atomic local rollback, OS-keychain-backed AEAD `srx-ptc-ckpt-v1` resume on `CMD_PTC_RESUME` (`0x0331`), five-surface headless `srx-kit` trace UI, opt-in inbound BYO MCP, and local `llguidance` grammar guidance.
+* **Scope:** `v0.2.0` extensions to pure-Rust `srx-ptc` `Code Mode` (`FF-039`, [ADR-0029](../adr/0029-ptc.md), [ADR-0032](../adr/0032-codemode.md)): sequential in-script mutations with atomic local rollback, OS-keychain-backed AEAD `srx-ptc-ckpt-v1` resume on `CMD_PTC_RESUME` (`0x0331`), five-surface headless `srx-kit` trace UI, opt-in inbound BYO MCP, and local `llguidance` grammar guidance.
 * **Cross-References:** [ADR-0029: Pure-Rust PTC](../adr/0029-ptc.md) | [ADR-0007: PTC and Extension Boundary](../adr/0007-sandbox.md) | [ADR-0015: Unified Plugin Ecosystem](../adr/0015-plugin.md) | [PTC 0G Design](./ptc.md) | [Design Index](./README.md) | [Roadmap](./roadmap.md) | [Proto Spec](../specs/proto.md) | [Sandbox Spec](../specs/sandbox.md) | [Agent Spec](../specs/agent.md) | [Surfaces Spec](../specs/surfaces.md)
 
 ---
@@ -97,7 +97,7 @@ flowchart LR
 
 ### 2. Encrypted `CAS` Suspend and Resume (`srx-ptc-ckpt-v1`, `CMD_PTC_RESUME`, `NG-2`)
 
-* **Capability flag:** Allocate `CapFlags::PTC_V2 = 1 << 31` in `crates/srx-proto/src/version.rs` after `OPENCODE_SYNC_V1` (`1 << 30`). Activate reserved opcode `CMD_PTC_RESUME` (`0x0331`).
+* **Capability flag:** Allocate `CapFlags::PTC_V2 = 1 << 33` in `crates/srx-proto/src/version.rs` after `OUTLINER_GRAPH_V1` (`1 << 32`). Activate reserved opcode `CMD_PTC_RESUME` (`0x0331`).
 * **VM snapshot (`crates/srx-wasm/src/ptc/checkpoint.rs`):** Serialize explicit-stack `Vm` fields (`ip`, `stack`, `scopes`, `plan_slots`, `frames`, `loops`, `iters`, `tries`, `pc_taint`, `control_latch`, `heap`, `fuel`, `active_bindings`, `host_calls_used`, `batch_id`, `try_catches_used`, `global_min_trust`, `completed_calls`, `log_buf`) with `postcard` plus `script_sha256` and `BLAKE3` `pending_call_hash`. Cap plaintext snapshot size at `16 MiB` (`max_heap_bytes` bounded).
 * **AEAD envelope and key custody:** Store one 32-byte daemon seal key in the OS Keychain (macOS Keychain, Linux `oo7`, or Windows Credential Manager) through the existing broker keyring seam. Load it into `zeroize`-wrapped daemon memory. Derive a per-resume key with `ring::hkdf::HKDF_SHA256` (salt `b"srx:ptc:ckpt:v1"`, info `session_id || exec_id || resume_seq`). Seal with `ring::aead::AES_256_GCM` and AAD `session_id || exec_id || resume_seq || script_sha256 || workspace_head_oid || pending_call_hash || expires_ns`.
 * **Storage migration (`KERNEL_V11_DDL` in `crates/srx-store/src/ddl.rs`):** Add one `STRICT` table `ptc_checkpoints` after `KERNEL_V10_USER_VERSION`:
@@ -226,7 +226,7 @@ Lower TCO comes from keeping all state in existing SQLite + `CAS` storage with z
 ## Detailed Implementation Plan
 
 1. **Phase 1 — Protocol, Schema, and Policy (`srx-proto`, `srx-store`, `srx-policy`, `srx-kernel`):**
-   * Add `CapFlags::PTC_V2 = 1 << 31`, `PtcResumeReq`, `TurnRollbackHandle`, `PtcDiagCode::E011CheckpointDrift`, and `PtcScriptOutcome::Suspended` behind `PTC_V2` negotiation in `crates/srx-proto/src/{version,ptc}.rs`.
+   * Add `CapFlags::PTC_V2 = 1 << 33`, `PtcResumeReq`, `TurnRollbackHandle`, `PtcDiagCode::E011CheckpointDrift`, and `PtcScriptOutcome::Suspended` behind `PTC_V2` negotiation in `crates/srx-proto/src/{version,ptc}.rs`.
    * Add `KERNEL_V11_DDL` `ptc_checkpoints` migration in `crates/srx-store/src/{ddl,kernel_db}.rs`.
    * Extend `PtcConfig` (`inbound_mcp_enabled = false`, `checkpoint_ttl_secs = 86_400`, `max_checkpoints_per_session`) in `crates/srx-kernel/src/config.rs`.
    * Enable sequential `ActionRisk::LocalReversible` / `ExternalMutation` evaluation when `ptc_readonly_only = false` in `crates/srx-policy/src/gate.rs`.
@@ -241,4 +241,4 @@ Lower TCO comes from keeping all state in existing SQLite + `CAS` storage with z
    * Add opt-in inbound MCP server adapter stamping `TrustRank::UntrustedExternal`.
    * Add `crates/srx-llm/src/ptc_grammar.lark` wired via `GrammarConstraint::Ebnf` (`--features local-infer`) plus parser parity test.
    * Add crash-restart resume, nonce replay, drift reject, LIFO rollback, `UndoToast`, and TV read-only tests.
-   * Accept proposed `ADR-0032` and sync specs and `features/freeze.md`.
+   * Accept [ADR-0032](../adr/0032-codemode.md) and sync specs and `features/freeze.md`.

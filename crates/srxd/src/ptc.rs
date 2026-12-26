@@ -448,8 +448,26 @@ impl PtcSupervisor {
     where
         F: Fn(&str, &str, &serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync,
     {
+        self.run_ptc_with_posture(req, ctx, TrustRank::VerifiedArtifact, false)
+            .await
+    }
+
+    /// Runs one PTC execution with explicit caller taint floor and optional read-only lock.
+    pub async fn run_ptc_with_posture<F>(
+        &self,
+        req: PtcRunReq,
+        ctx: PtcRunCtx<'_, F>,
+        initial_taint: TrustRank,
+        force_readonly: bool,
+    ) -> Result<PtcRunRep, DaemonError>
+    where
+        F: Fn(&str, &str, &serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync,
+    {
         req.validate().map_err(DaemonError::BadRequest)?;
-        let cfg = self.current_config();
+        let mut cfg = self.current_config();
+        if force_readonly {
+            cfg.allow_mutations = false;
+        }
         if !cfg.enabled {
             return Err(DaemonError::BadRequest(
                 "ptc=off: ptc.enabled is false".to_owned(),
@@ -546,7 +564,8 @@ impl PtcSupervisor {
             1,
             Vec::new(),
             0,
-            TrustRank::OperatorSigned,
+            initial_taint,
+            initial_taint,
             None,
         )
         .await
@@ -868,6 +887,7 @@ impl PtcSupervisor {
             &mut cancel_rx_dummy,
             true,
             resume_req.declassification,
+            TrustRank::OperatorSigned,
         );
         let batch_rep = match resolved_rep {
             BatchOutcome::Reply(r) => r,
@@ -1050,6 +1070,7 @@ impl PtcSupervisor {
             payload.next_slot_id,
             payload.preimage_entries,
             payload.total_redacted_hits,
+            TrustRank::OperatorSigned,
             payload.min_taint_out,
             None,
         )
@@ -1080,6 +1101,7 @@ impl PtcSupervisor {
         mut next_slot_id: u32,
         mut preimage_entries: Vec<PtcPreimageEntry>,
         mut total_redacted_hits: u32,
+        initial_taint: TrustRank,
         mut min_taint_out: TrustRank,
         mut last_rule_id: Option<String>,
     ) -> Result<PtcRunRep, DaemonError>
@@ -1214,6 +1236,7 @@ impl PtcSupervisor {
                         &mut cancel_rx,
                         false,
                         None,
+                        initial_taint,
                     ) {
                         BatchOutcome::Reply(batch_rep) => {
                             total_redacted_hits =
@@ -1427,7 +1450,7 @@ impl PtcSupervisor {
                                     .unwrap_or(u32::MAX),
                                 peak_heap_bytes: ckpt_msg.peak_heap_bytes,
                                 wall_ms,
-                                taint_rank_in: TrustRank::OperatorSigned,
+                                taint_rank_in: initial_taint,
                                 taint_rank_out: min_taint_out,
                                 rule_id: Some(suspend.reason.clone()),
                                 redacted_hits: total_redacted_hits,
@@ -1530,7 +1553,7 @@ impl PtcSupervisor {
             host_calls_used: u32::try_from(done_result.completed_calls.len()).unwrap_or(u32::MAX),
             peak_heap_bytes: done_result.peak_heap_bytes,
             wall_ms,
-            taint_rank_in: TrustRank::OperatorSigned,
+            taint_rank_in: initial_taint,
             taint_rank_out: min_taint_out,
             rule_id: last_rule_id,
             redacted_hits: total_redacted_hits,
@@ -1563,6 +1586,7 @@ impl PtcSupervisor {
         cancel_rx: &mut watch::Receiver<bool>,
         human_approved: bool,
         declassification: Option<srx_proto::DeclassificationReceipt>,
+        initial_taint: TrustRank,
     ) -> BatchOutcome
     where
         F: Fn(&str, &str, &serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync,
@@ -1646,6 +1670,8 @@ impl PtcSupervisor {
                     .and_then(|v| v.as_str())
                     .unwrap_or(".")
                     .to_owned();
+                let eff_source_trust = source_trust.min(initial_taint);
+                let eff_tainted = tainted || initial_taint <= TrustRank::RepoUnverified;
                 let input = AgentToolPolicyInput {
                     session_id: run_req.session_id,
                     principal_id: "srx-ptc".to_owned(),
@@ -1658,8 +1684,8 @@ impl PtcSupervisor {
                     server_id: item.server_id.clone(),
                     resource_path: resource_path.clone(),
                     pinned_allowlist_match: pinned_match,
-                    tainted_by_untrusted_read: tainted,
-                    source_trust_rank: source_trust,
+                    tainted_by_untrusted_read: eff_tainted,
+                    source_trust_rank: eff_source_trust,
                     expected_source_digest: expected_digest,
                     declassification: declassification.clone(),
                     ptc_readonly_only: !cfg.allow_mutations,

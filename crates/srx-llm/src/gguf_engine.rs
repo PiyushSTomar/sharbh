@@ -122,6 +122,35 @@ pub struct GrammarTraceOutcome {
     pub total_bytes: usize,
 }
 
+/// Validates raw UTF-8 bytes against a Lark/EBNF grammar using `llguidance`.
+pub fn trace_ebnf_grammar_bytes(
+    grammar: &str,
+    input: &[u8],
+) -> Result<GrammarTraceOutcome, String> {
+    let env = ApproximateTokEnv::single_byte_env();
+    let mut factory =
+        ParserFactory::new_simple(&env).map_err(|e| format!("create llguidance factory: {e}"))?;
+    factory.quiet();
+    let tlg = compile_top_level_grammar(&GrammarConstraint::Ebnf(grammar.to_owned()))
+        .map_err(|e| format!("compile grammar: {e:?}"))?
+        .ok_or_else(|| "grammar constraint resolved to none".to_owned())?;
+    let mut matcher = llguidance::Matcher::new(factory.create_parser(tlg));
+    let mut toks = env.tokenize_bytes(input);
+    let total_bytes = toks.len();
+    if let Some(&eos) = env.tok_trie().eos_tokens().first() {
+        toks.push(eos);
+    }
+    let n = matcher
+        .validate_tokens(&toks)
+        .map_err(|e| format!("validate tokens: {e}"))?;
+    let accepted = n == toks.len();
+    Ok(GrammarTraceOutcome {
+        accepted,
+        accepted_bytes: n.min(total_bytes),
+        total_bytes,
+    })
+}
+
 /// Validates raw UTF-8 bytes against a JSON schema using a single-byte `TokTrie` and `llguidance`.
 pub fn trace_json_schema_bytes(schema: &str, input: &[u8]) -> Result<GrammarTraceOutcome, String> {
     let env = ApproximateTokEnv::single_byte_env();
@@ -1645,5 +1674,37 @@ mod tests {
             super::pick_argmax_tensor_vob(&wider, &short_mask).ok(),
             Some(Some(1))
         );
+    }
+
+    #[test]
+    fn ptc_js_v1_lark_grammar_accepts_corpus_and_rejects_disallowed_syntax() {
+        for (idx, src) in crate::ptc_grammar::PTC_JS_V1_PARITY_CORPUS
+            .iter()
+            .enumerate()
+        {
+            let res = super::trace_ebnf_grammar_bytes(
+                crate::ptc_grammar::PTC_JS_V1_LARK_GRAMMAR,
+                src.as_bytes(),
+            )
+            .unwrap_or_else(|e| panic!("grammar error on valid corpus #{idx}: {e}"));
+            assert!(
+                res.accepted,
+                "expected valid corpus #{idx} to be accepted, got {res:?}\n{src}"
+            );
+        }
+        for (idx, src) in crate::ptc_grammar::PTC_JS_V1_REJECT_CORPUS
+            .iter()
+            .enumerate()
+        {
+            let res = super::trace_ebnf_grammar_bytes(
+                crate::ptc_grammar::PTC_JS_V1_LARK_GRAMMAR,
+                src.as_bytes(),
+            )
+            .unwrap_or_else(|e| panic!("grammar error on reject corpus #{idx}: {e}"));
+            assert!(
+                !res.accepted,
+                "expected reject corpus #{idx} to be rejected, got {res:?}\n{src}"
+            );
+        }
     }
 }

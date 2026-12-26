@@ -974,7 +974,7 @@ Security, sandbox, egress, and budget keys obey tighten-only monotonicity agains
 * Every SSRF block, redirect block, CA rejection, and unapproved taint egress attempt.
 * Every `WASI 0.3` extension load with `cas_digest` and `SigstorePin` outcome.
 
-In `v0.1.0` `0G`, `srx-ptc` (`PtcVmRunner`) is read-only and has no `Suspended` or resume path (`CMD_PTC_RESUME` rejects as unsupported; see [ADR-0029](../adr/0029-ptc.md)). Encrypted cross-restart `CAS` resume checkpoints arrive in `v0.2.0`.
+In `v0.1.0` `0G`, `srx-ptc` (`PtcVmRunner`) is read-only ([ADR-0029](../adr/0029-ptc.md)). Under `v0.2.0` `CapFlags::PTC_V2` ([ADR-0032](../adr/0032-codemode.md)), `srxd` supports sequential mutations with LIFO `CAS` pre-image rollback, `HKDF-SHA256` + `AES-256-GCM` `srx-ptc-ckpt-v1` checkpoints in `KERNEL_V11` `ptc_checkpoints` (`24 h` TTL, `E011CheckpointDrift` guard, CRL purge), and opt-in inbound BYO MCP stamped `TrustRank::UntrustedExternal`.
 
 ### 3.9 Ephemeral Per-Branch Local Preview Proxy (`W-03`)
 

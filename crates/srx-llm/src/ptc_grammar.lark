@@ -1,0 +1,109 @@
+// Static syntax-only Lark CFG for untyped ptc-js/v1 (`GrammarConstraint::Ebnf`).
+// Security stays enforced by srx-ptc, srx-jail, and Cedar AgentPolicyGate.
+
+start: stmt+
+
+stmt: decl_stmt
+    | assign_stmt
+    | if_stmt
+    | for_of_stmt
+    | for_idx_stmt
+    | while_stmt
+    | return_stmt
+    | break_stmt
+    | continue_stmt
+    | block
+    | expr_stmt
+
+block: "{" stmt* "}"
+
+decl_stmt: ("const" | "let") pat "=" expr ";"
+
+pat: IDENT
+   | "[" (pat ("," pat)* ","?)? "]"
+   | "{" (obj_pat_item ("," obj_pat_item)* ","?)? "}"
+
+obj_pat_item: IDENT (":" pat)?
+
+assign_stmt: assign_target assign_op expr ";"
+assign_target: IDENT postfix_acc*
+postfix_acc: "." prop_name | "[" expr "]"
+assign_op: "=" | "+=" | "-=" | "*=" | "/="
+
+if_stmt: "if" "(" expr ")" block ("else" (if_stmt | block))?
+
+for_of_stmt: "for" "(" ("const" | "let") pat "of" expr ")" block
+
+for_idx_stmt: "for" "(" for_init? ";" expr? ";" for_update? ")" block
+for_init: ("const" | "let") pat "=" expr | assign_target assign_op expr
+for_update: assign_target assign_op expr | expr
+
+while_stmt: "while" "(" expr ")" block
+
+return_stmt: "return" expr? ";"
+break_stmt: "break" ";"
+continue_stmt: "continue" ";"
+expr_stmt: expr ";"
+
+expr: arrow_expr | ternary_expr
+
+arrow_expr: IDENT "=>" (block | expr)
+          | "(" (pat ("," pat)* ","?)? ")" "=>" (block | expr)
+
+ternary_expr: nullish_expr ("?" expr ":" expr)?
+nullish_expr: or_expr ("??" or_expr)*
+or_expr: and_expr ("||" and_expr)*
+and_expr: eq_expr ("&&" eq_expr)*
+eq_expr: rel_expr (("===" | "!==") rel_expr)*
+rel_expr: add_expr (("<" | "<=" | ">" | ">=") add_expr)*
+add_expr: mul_expr (("+" | "-") mul_expr)*
+mul_expr: unary_expr (("*" | "/" | "%") unary_expr)*
+
+unary_expr: ("!" | "-" | "+" | "typeof" | "await") unary_expr | postfix_expr
+
+postfix_expr: primary postfix_op*
+postfix_op: "." prop_name
+          | "?." prop_name
+          | "[" expr "]"
+          | "(" call_args? ")"
+
+call_args: call_arg ("," call_arg)* ","?
+call_arg: "..." expr | expr
+
+primary: tools_call
+       | promise_all
+       | IDENT
+       | NUMBER
+       | string_lit
+       | template_lit
+       | "true"
+       | "false"
+       | "null"
+       | array_lit
+       | object_lit
+       | "(" expr ")"
+
+tools_call: "tools" "." "call" "(" string_lit ("," expr)? ")"
+promise_all: "Promise" "." "all" "(" expr ")"
+
+array_lit: "[" (call_arg ("," call_arg)* ","?)? "]"
+object_lit: "{" (obj_item ("," obj_item)* ","?)? "}"
+obj_item: "..." expr
+        | prop_name ":" expr
+        | string_lit ":" expr
+        | prop_name
+
+prop_name: IDENT | "tools" | "call" | "of"
+
+string_lit: DOUBLE_STR | SINGLE_STR
+template_lit: "`" template_part* "`"
+template_part: TEMPLATE_TEXT | "${" expr "}"
+
+// Matches any JS identifier except the exact word "tools" so tools[expr] is rejected.
+IDENT: /(?:t(?:o(?:o(?:l(?:s[a-zA-Z0-9_$]+|[a-rt-zA-Z0-9_$][a-zA-Z0-9_$]*)|[a-km-zA-Z0-9_$][a-zA-Z0-9_$]*)|[a-np-zA-Z0-9_$][a-zA-Z0-9_$]*)|[a-np-zA-Z0-9_$][a-zA-Z0-9_$]*)|[a-su-zA-Z_$][a-zA-Z0-9_$]*|t|to|too|tool)/
+NUMBER: /\d+(?:\.\d+)?/
+DOUBLE_STR: /"([^"\\]|\\.)*"/
+SINGLE_STR: /'([^'\\]|\\.)*'/
+TEMPLATE_TEXT: /([^`\\$]|\\.)+/
+
+%ignore /[ \t\r\n]+/

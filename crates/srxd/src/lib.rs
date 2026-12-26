@@ -17,6 +17,7 @@ pub mod orchestration;
 pub mod proximity;
 pub mod ptc;
 pub mod ptc_crypto;
+pub mod ptc_mcp;
 pub mod pty_mgr;
 mod rpc_lanes;
 pub mod server;

@@ -22,6 +22,7 @@ pub mod lease;
 pub mod pipeline;
 pub mod pool;
 pub mod probe;
+pub mod ptc_grammar;
 pub mod quota;
 pub mod router;
 pub mod speculative;
@@ -108,6 +109,10 @@ pub use probe::{
     DEFAULT_PROBE_PORTS, DiscoveredLocalEngine, LocalEndpointProbe, MAX_HTTP_HEADER_BYTES,
     MAX_HTTP_HEADER_COUNT, MAX_HTTP_RESPONSE_BYTES, MAX_PROBE_BUDGET_MS, MAX_PROBE_TARGETS,
     engine_grammar_capability, validate_engine_grammar_output,
+};
+pub use ptc_grammar::{
+    PTC_JS_V1_GRAMMAR_ID, PTC_JS_V1_LARK_GRAMMAR, PTC_JS_V1_PARITY_CORPUS,
+    PTC_JS_V1_REJECT_CORPUS, ptc_js_v1_grammar_constraint,
 };
 pub use quota::{
     DEFAULT_FALLBACK_RESET_MS, DEFAULT_LOW_RATIO_BPS, DEFAULT_MAX_PAUSE_MS,
