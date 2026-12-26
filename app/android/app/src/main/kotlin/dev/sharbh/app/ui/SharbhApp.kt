@@ -99,8 +99,11 @@ import dev.sharbh.app.net.PlanDetailResp
 import dev.sharbh.app.net.PlanGraphResp
 import dev.sharbh.app.net.PlanListItem
 import dev.sharbh.app.net.DeltaSnapshotResponse
+import dev.sharbh.app.net.FederatedAttestationRecordDto
 import dev.sharbh.app.net.IdeImportResult
 import dev.sharbh.app.net.IdeStateSummary
+import dev.sharbh.app.net.IdentityProfileSummaryDto
+import dev.sharbh.app.net.IdentityVaultId
 import dev.sharbh.app.net.PluginSummary
 import dev.sharbh.app.net.PluginUiSlotSummary
 import dev.sharbh.app.net.PoolStatusDto
@@ -3456,6 +3459,12 @@ private fun AdeScreen(
     var identityStatus by remember { mutableStateOf<IdentityStatusResponse?>(null) }
     var identityDevices by remember { mutableStateOf(emptyList<IdentityDeviceDto>()) }
     var identityRecoverySummary by remember { mutableStateOf<IdentityRecoveryExportResponse?>(null) }
+    var identityFederationBindings by remember { mutableStateOf(emptyList<FederatedAttestationRecordDto>()) }
+    var identityProfiles by remember { mutableStateOf(emptyList<IdentityProfileSummaryDto>()) }
+    var identityRotationChecklist by remember { mutableStateOf(emptyList<String>()) }
+    var rotatePkRecHex by remember { mutableStateOf("") }
+    var rotateProvidersCsv by remember { mutableStateOf("") }
+    var rotateRequireXWing by remember { mutableStateOf(true) }
     var tvPairingCode by remember { mutableStateOf("") }
     var tvDeviceLabel by remember { mutableStateOf("Living Room TV") }
     var ideState by remember { mutableStateOf<IdeStateSummary?>(null) }
@@ -3467,6 +3476,14 @@ private fun AdeScreen(
     fun refreshIdentity() {
         runCatching { client.identityStatus() }.onSuccess { identityStatus = it }
         runCatching { client.identityDevices().devices }.onSuccess { identityDevices = it }
+        if (!client.tvKiosk) {
+            runCatching { client.listIdentityFederation().bindings }.onSuccess { identityFederationBindings = it }
+            runCatching { client.listIdentityProfiles().profiles }.onSuccess { identityProfiles = it }
+        } else {
+            identityFederationBindings = emptyList()
+            identityProfiles = emptyList()
+            identityRotationChecklist = emptyList()
+        }
     }
     fun refreshPlugins() {
         val pl = client.listPlugins()
@@ -3958,6 +3975,16 @@ private fun AdeScreen(
                     identityStatus?.srxId?.let { srxId ->
                         Text(srxId, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                     }
+                    val visibleVaults = identityStatus?.vaultEpochs.orEmpty().let { epochs ->
+                        if (client.tvKiosk) epochs.filter { it.vaultId == IdentityVaultId.APPEARANCE_WALLBOARD } else epochs
+                    }
+                    visibleVaults.forEach { v ->
+                        Text(
+                            "Vault ${v.vaultId.wire} (${v.vaultId.displayName}) · ep ${v.currentEpoch} · v${v.envelopeVer}${if (v.envelopeVer >= 2) " X-Wing" else ""}",
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     identityDevices.forEach { dev ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(
@@ -4019,6 +4046,9 @@ private fun AdeScreen(
                                     mainHandler.post {
                                         res.onSuccess {
                                             identityRecoverySummary = null
+                                            identityFederationBindings = emptyList()
+                                            identityProfiles = emptyList()
+                                            identityRotationChecklist = emptyList()
                                             coroutineScope.launch(Dispatchers.IO) { refreshIdentity() }
                                         }.onFailure { status = it.message ?: "identity unlink failed" }
                                     }
@@ -4036,6 +4066,63 @@ private fun AdeScreen(
                                 }
                             }
                         }) { Text("Link TV") }
+                        OutlinedTextField(value = rotatePkRecHex, onValueChange = { rotatePkRecHex = it }, label = { Text("New Recovery X25519 Hex") })
+                        OutlinedTextField(value = rotateProvidersCsv, onValueChange = { rotateProvidersCsv = it }, label = { Text("BYOK Providers (comma-separated)") })
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Require X-Wing (v2)", style = MaterialTheme.typography.bodySmall)
+                            Switch(checked = rotateRequireXWing, onCheckedChange = { rotateRequireXWing = it })
+                        }
+                        OutlinedButton(onClick = {
+                            val providers = rotateProvidersCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                            coroutineScope.launch(Dispatchers.IO) {
+                                val res = runCatching {
+                                    client.rotateIdentityRecovery(
+                                        rotatePkRecHex,
+                                        if (rotateRequireXWing) 2 else 1,
+                                        providers,
+                                    )
+                                }
+                                mainHandler.post {
+                                    res.onSuccess {
+                                        identityRotationChecklist = it.rotationChecklist
+                                        status = "Recovery key rotated (min v${it.minEnvelopeVer})"
+                                        coroutineScope.launch(Dispatchers.IO) { refreshIdentity() }
+                                    }.onFailure { status = it.message ?: "recovery rotate failed" }
+                                }
+                            }
+                        }) { Text("Rotate Recovery Key") }
+                        identityRotationChecklist.forEach { item ->
+                            Text("• $item", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text("Federation Bindings", style = MaterialTheme.typography.labelLarge)
+                        identityFederationBindings.forEach { binding ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    "${binding.kind.displayName} · ${binding.issuer} · ${binding.subject}${if (binding.revoked) " · revoked" else ""}",
+                                    fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                if (!binding.revoked) {
+                                    OutlinedButton(onClick = {
+                                        coroutineScope.launch(Dispatchers.IO) {
+                                            val res = runCatching { client.revokeIdentityFederation(binding.attestationIdHex) }
+                                            mainHandler.post {
+                                                res.onSuccess { coroutineScope.launch(Dispatchers.IO) { refreshIdentity() } }
+                                                    .onFailure { status = it.message ?: "federation revoke failed" }
+                                            }
+                                        }
+                                    }) { Text("Revoke") }
+                                }
+                            }
+                        }
+                        Text("Isolated Profiles", style = MaterialTheme.typography.labelLarge)
+                        identityProfiles.forEach { profile ->
+                            Text(
+                                "${profile.slug}${if (profile.isDefault) " (default)" else ""}${if (profile.active) " · active" else ""}",
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     } else {
                         Text("TV kiosk mode is read-only.", style = MaterialTheme.typography.bodySmall)
                     }
