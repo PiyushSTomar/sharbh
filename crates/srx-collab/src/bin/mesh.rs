@@ -601,12 +601,12 @@ async fn main() -> ExitCode {
     let leases = Arc::new(MeshLeaseTracker::new());
     let frame_handler: Arc<dyn MeshFrameHandler> = match (cli.worker_sock, cli.spec_sock) {
         (Some(sock), spec_sock) => Arc::new(
-            DaemonBridgeMeshFrameHandler::new(sock, relay_ledger, cli.allow_relay_bulk)
+            DaemonBridgeMeshFrameHandler::new(sock, relay_ledger.clone(), cli.allow_relay_bulk)
                 .with_spec_sock(spec_sock),
         ),
         (None, Some(spec_sock)) => Arc::new(SpecBridgeMeshFrameHandler::new(
             spec_sock,
-            relay_ledger,
+            relay_ledger.clone(),
             cli.allow_relay_bulk,
         )),
         (None, None) => Arc::new(DefaultMeshFrameHandler),
@@ -704,13 +704,17 @@ async fn main() -> ExitCode {
         let label = spec_proxy_sock.to_string_lossy().into_owned();
         let node_c = Arc::clone(&node);
         let sd_c = Arc::clone(&proxy_shutdown);
+        let ledger_c = relay_ledger.clone();
+        let allow_bulk = cli.allow_relay_bulk;
         let task = tokio::spawn(async move {
-            let _ = srx_collab::compute::serve_spec_proxy_listener(
+            let _ = srx_collab::compute::serve_spec_proxy_listener_with_relay(
                 listener,
                 spec_proxy_sock,
                 node_c,
                 peer_addr,
                 sd_c,
+                ledger_c,
+                allow_bulk,
             )
             .await;
         });

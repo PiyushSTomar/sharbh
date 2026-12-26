@@ -2593,4 +2593,190 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         Ok(())
     }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn spec_proxy_enforces_relay_usage_ledger_and_returns_relay_cap_exceeded()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use srx_collab::compute::{
+            MESH_HEADER_LEN, MeshFrame, RelayUsageLedger, SPEC_FLAG_OK, SPEC_FLAG_VERIFY_GREEDY,
+            SpecBridgeMeshFrameHandler, bind_spec_proxy_uds, current_utc_day, encode_mesh_frame,
+            serve_spec_proxy_listener_with_relay,
+        };
+        use srx_proto::{
+            HoldReason, MAX_SPEC_DRAFT_FRAME_BYTES, MeshFrameKind, SpecDraftBatchReq,
+            SpecVerifyBatchResp,
+        };
+        use std::io::{Read, Write};
+        use std::os::unix::net::{UnixListener, UnixStream};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let root = std::env::temp_dir().join(format!(
+            "srx-spec-relay-cap-{}-{}",
+            std::process::id(),
+            srx_collab::compute::current_unix_ms()
+        ));
+        let sock_dir = std::env::temp_dir().join(format!("srx-sr-{}", std::process::id()));
+        let coord_dir = root.join("coord");
+        let donor_dir = root.join("donor");
+        let ledger_path = root.join("mesh-relay-usage.json");
+        fs::create_dir_all(&coord_dir)?;
+        fs::create_dir_all(&donor_dir)?;
+        fs::create_dir_all(&sock_dir)?;
+        let spec_sock = sock_dir.join("v.sock");
+        let proxy_sock = sock_dir.join("p.sock");
+        let _ = fs::remove_file(&spec_sock);
+        let _ = fs::remove_file(&proxy_sock);
+
+        let listener = UnixListener::bind(&spec_sock)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_srv = Arc::clone(&stop);
+        let server = std::thread::spawn(move || {
+            for conn in listener.incoming() {
+                if stop_srv.load(Ordering::Acquire) {
+                    break;
+                }
+                let Ok(mut stream) = conn else {
+                    break;
+                };
+                let mut hdr = [0u8; MESH_HEADER_LEN];
+                if stream.read_exact(&mut hdr).is_err() {
+                    continue;
+                }
+                let len = u32::from_be_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]) as usize;
+                if len > MAX_SPEC_DRAFT_FRAME_BYTES {
+                    continue;
+                }
+                let mut payload = vec![0u8; len];
+                if stream.read_exact(&mut payload).is_err() {
+                    continue;
+                }
+                let Ok(req) = serde_json::from_slice::<SpecDraftBatchReq>(&payload) else {
+                    continue;
+                };
+                let resp = SpecVerifyBatchResp {
+                    session_id: req.session_id,
+                    round_seq: req.round_seq,
+                    accepted_count: u16::try_from(req.draft_tokens.len()).unwrap_or(0),
+                    bonus_token: Some(11),
+                    hold_reason: None,
+                };
+                let Ok(resp_bytes) = serde_json::to_vec(&resp) else {
+                    continue;
+                };
+                let Ok(wire) = encode_mesh_frame(&MeshFrame {
+                    kind: MeshFrameKind::SpecDraftVerify,
+                    flags: SPEC_FLAG_OK,
+                    payload: resp_bytes,
+                }) else {
+                    continue;
+                };
+                let _ = stream.write_all(&wire);
+                let _ = stream.flush();
+            }
+        });
+
+        let coord_leases = Arc::new(MeshLeaseTracker::new());
+        let coord_handler = MeshProtocolHandler::new(
+            coord_leases,
+            Some(BTreeSet::new()),
+            Arc::new(DefaultMeshFrameHandler),
+        );
+        let coord_node = Arc::new(
+            IrohBlobNode::start_with_mesh(&coord_dir, coord_handler, iroh::RelayMode::Disabled)
+                .await?,
+        );
+        let mut allow = BTreeSet::new();
+        allow.insert(*coord_node.endpoint_id().as_bytes());
+        let donor_leases = Arc::new(MeshLeaseTracker::new());
+        let donor_handler = MeshProtocolHandler::new(
+            donor_leases,
+            Some(allow),
+            Arc::new(SpecBridgeMeshFrameHandler::new(
+                spec_sock.clone(),
+                None,
+                false,
+            )),
+        );
+        let donor_node =
+            IrohBlobNode::start_with_mesh(&donor_dir, donor_handler, iroh::RelayMode::Disabled)
+                .await?;
+        let donor_addr = donor_node.endpoint_addr();
+
+        let ledger = RelayUsageLedger::with_caps(ledger_path.clone(), 65_536, 450);
+        let proxy_listener = bind_spec_proxy_uds(&proxy_sock)?;
+        let proxy_sd = Arc::new(AtomicBool::new(false));
+        let proxy_task = tokio::spawn(serve_spec_proxy_listener_with_relay(
+            proxy_listener,
+            proxy_sock.clone(),
+            Arc::clone(&coord_node),
+            donor_addr,
+            Arc::clone(&proxy_sd),
+            Some(ledger.clone()),
+            false,
+        ));
+
+        let send_one = |round_seq: u32| {
+            let sock = proxy_sock.clone();
+            async move {
+                let wire = encode_mesh_frame(&MeshFrame {
+                    kind: MeshFrameKind::SpecDraftVerify,
+                    flags: SPEC_FLAG_VERIFY_GREEDY,
+                    payload: serde_json::to_vec(&SpecDraftBatchReq {
+                        session_id: [0x55u8; 16],
+                        round_seq,
+                        tokenizer_sha256: [0x66u8; 32],
+                        prefix_len: 4,
+                        draft_tokens: vec![7, 8],
+                        draft_probs_bps: vec![9_000, 9_000],
+                    })?,
+                })?;
+                let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+                    let mut st = UnixStream::connect(&sock).map_err(|e| e.to_string())?;
+                    st.write_all(&wire).map_err(|e| e.to_string())?;
+                    st.flush().map_err(|e| e.to_string())?;
+                    let mut hdr = [0u8; MESH_HEADER_LEN];
+                    st.read_exact(&mut hdr).map_err(|e| e.to_string())?;
+                    let len = u32::from_be_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]) as usize;
+                    let mut buf = vec![0u8; len];
+                    st.read_exact(&mut buf).map_err(|e| e.to_string())?;
+                    Ok(buf)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                Ok::<SpecVerifyBatchResp, Box<dyn std::error::Error>>(serde_json::from_slice(
+                    &bytes,
+                )?)
+            }
+        };
+
+        let first = send_one(1).await?;
+        assert_eq!(first.hold_reason, None);
+        assert_eq!(first.accepted_count, 2);
+        let rec = ledger.load(&current_utc_day())?;
+        assert!(rec.bytes > 0);
+
+        let mut capped = false;
+        for seq in 2..=5 {
+            let resp = send_one(seq).await?;
+            if resp.hold_reason == Some(HoldReason::RelayCapExceeded) {
+                capped = true;
+                break;
+            }
+        }
+        assert!(capped, "expected RelayCapExceeded once daily cap is hit");
+
+        proxy_sd.store(true, Ordering::Release);
+        let _ = proxy_task.await;
+        stop.store(true, Ordering::Release);
+        let _ = UnixStream::connect(&spec_sock);
+        let _ = server.join();
+        if let Ok(owned) = Arc::try_unwrap(coord_node) {
+            let _ = owned.shutdown().await;
+        }
+        let _ = donor_node.shutdown().await;
+        let _ = fs::remove_dir_all(&sock_dir);
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
 }

@@ -309,6 +309,7 @@ pub struct RelayUsageLedger {
     path: PathBuf,
     per_transfer_cap_bytes: u64,
     daily_cap_bytes: u64,
+    io_lock: Arc<std::sync::Mutex<()>>,
 }
 
 impl RelayUsageLedger {
@@ -328,6 +329,7 @@ impl RelayUsageLedger {
             path,
             per_transfer_cap_bytes,
             daily_cap_bytes,
+            io_lock: Arc::new(std::sync::Mutex::new(())),
         }
     }
 
@@ -485,6 +487,10 @@ impl RelayUsageLedger {
         allow_relay_bulk: bool,
     ) -> Result<RelayUsageRecord, CollabError> {
         validate_utc_day(utc_day)?;
+        let _guard = self
+            .io_lock
+            .lock()
+            .map_err(|_| CollabError::Storage("relay ledger lock poisoned".to_owned()))?;
         let mut record = self.load(utc_day)?;
         if record.utc_day != utc_day {
             record = RelayUsageRecord {
@@ -1552,12 +1558,33 @@ async fn forward_spec_proxy_over_quic(
 /// Proxies local synchronous `SRXM` `SpecDraftVerify` UDS requests onto an authenticated
 /// `sharbh/mesh/1` QUIC peer.
 #[cfg(unix)]
+/// Proxies local synchronous `SRXM` `SpecDraftVerify` UDS requests onto an authenticated
+/// `sharbh/mesh/1` QUIC peer without enforcing relay byte caps.
+#[cfg(unix)]
 pub async fn serve_spec_proxy_listener(
     listener: tokio::net::UnixListener,
     sock_path: PathBuf,
     node: Arc<crate::iroh::IrohBlobNode>,
     peer_addr: iroh::EndpointAddr,
     shutdown: Arc<std::sync::atomic::AtomicBool>,
+) -> Result<(), CollabError> {
+    serve_spec_proxy_listener_with_relay(
+        listener, sock_path, node, peer_addr, shutdown, None, false,
+    )
+    .await
+}
+
+/// Proxies local synchronous `SRXM` `SpecDraftVerify` UDS requests onto an authenticated
+/// `sharbh/mesh/1` QUIC peer, optionally enforcing [`RelayUsageLedger`] caps under `InternetRelay`.
+#[cfg(unix)]
+pub async fn serve_spec_proxy_listener_with_relay(
+    listener: tokio::net::UnixListener,
+    sock_path: PathBuf,
+    node: Arc<crate::iroh::IrohBlobNode>,
+    peer_addr: iroh::EndpointAddr,
+    shutdown: Arc<std::sync::atomic::AtomicBool>,
+    relay_ledger: Option<RelayUsageLedger>,
+    allow_relay_bulk: bool,
 ) -> Result<(), CollabError> {
     use std::sync::atomic::Ordering;
     use std::time::Duration;
@@ -1580,18 +1607,48 @@ pub async fn serve_spec_proxy_listener(
             };
         let resp = match validate_spec_draft_verify_request(req.flags, &req.payload) {
             Err(reason) => deny_spec_draft_verify(reason),
-            Ok(()) => match tokio::time::timeout(
-                io_timeout,
-                forward_spec_proxy_over_quic(&node, &peer_addr, &mut cached_conn, &req),
-            )
-            .await
-            {
-                Ok(Ok(frame)) if validate_spec_verify_reply_frame(&frame).is_ok() => frame,
-                _ => {
-                    cached_conn = None;
-                    deny_spec_draft_verify(HoldReason::PlatformUnavailable)
+            Ok(()) => {
+                let req_capped = relay_ledger.as_ref().is_some_and(|ledger| {
+                    ledger
+                        .check_and_record(
+                            req.payload.len() as u64,
+                            &current_utc_day(),
+                            allow_relay_bulk,
+                        )
+                        .is_err()
+                });
+                if req_capped {
+                    deny_spec_draft_verify(HoldReason::RelayCapExceeded)
+                } else {
+                    match tokio::time::timeout(
+                        io_timeout,
+                        forward_spec_proxy_over_quic(&node, &peer_addr, &mut cached_conn, &req),
+                    )
+                    .await
+                    {
+                        Ok(Ok(frame)) if validate_spec_verify_reply_frame(&frame).is_ok() => {
+                            let resp_capped = relay_ledger.as_ref().is_some_and(|ledger| {
+                                ledger
+                                    .check_and_record(
+                                        frame.payload.len() as u64,
+                                        &current_utc_day(),
+                                        allow_relay_bulk,
+                                    )
+                                    .is_err()
+                            });
+                            if resp_capped {
+                                deny_spec_draft_verify(HoldReason::RelayCapExceeded)
+                            } else {
+                                frame
+                            }
+                        }
+                        _ => {
+                            cached_conn = None;
+                            deny_spec_draft_verify(HoldReason::PlatformUnavailable)
+                        }
+                    }
                 }
-            },
+            }
         };
         let _ =
             tokio::time::timeout(io_timeout, write_spec_uds_frame_async(&mut stream, &resp)).await;
