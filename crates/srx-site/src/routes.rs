@@ -1781,6 +1781,7 @@ pub(crate) const PARITY_HUB_LINKS: &[(&str, &str)] = &[
     ("/customizations/", "Customizations"),
     ("/ide/", "Native IDE &amp; RSCode"),
     ("/editor/", "Native Editor"),
+    ("/outliner/", "Native Outliner"),
     ("/zed/", "Zed &amp; Delta Parity"),
     ("/antigravity/", "Antigravity Parity"),
     ("/t3code/", "T3 Code Parity"),
@@ -1788,6 +1789,7 @@ pub(crate) const PARITY_HUB_LINKS: &[(&str, &str)] = &[
     ("/migrate/t3code/", "Migrate from T3 Code"),
     ("/migrate/zed/", "Migrate from Zed"),
     ("/migrate/sublime/", "Migrate from Sublime"),
+    ("/migrate/logseq/", "Migrate from Logseq"),
     ("/migrate/orca/", "Migrate from ORCA"),
     ("/migrate/vscode/", "Migrate from VS Code"),
     ("/migrate/antigravity/", "Migrate from Antigravity"),
@@ -2124,7 +2126,9 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         ("/migrate/orca/", "ORCA Migration Guide"),
         ("/migrate/vscode/", "VS Code & RSCode Migration Guide"),
         ("/migrate/sublime/", "Sublime Text Migration Guide"),
+        ("/migrate/logseq/", "Logseq Migration Guide"),
         ("/editor/", "Native Editor Parity"),
+        ("/outliner/", "Native Outliner & Logseq Parity"),
         ("/ide/", "Native IDE & RSCode Parity"),
         ("/antigravity/", "Antigravity Full-Surface Parity"),
         ("/migrate/antigravity/", "Antigravity Migration Guide"),
@@ -2809,6 +2813,16 @@ fn build_gh_pages(
             "Native IDE & RSCode Parity",
             "Complete clean-room pure-Rust IDE parity with RSCode across views, workflows, UX, DX, settings, and six surfaces.",
             &render_ide_parity_body(resolver, SiteTarget::GhPages, &p),
+        ),
+    );
+    pages.insert(
+        "/features/outliner/".to_owned(),
+        page_shell(
+            &ctx,
+            "/features/outliner/",
+            "Native Outliner & Logseq Parity",
+            "Clean-room pure-Rust dual-grammar outliner, lazy SQLite graph index, and passive Logseq migration across six surfaces.",
+            &crate::pages::render_outliner_page(resolver, is_pre_ga(data), SiteTarget::GhPages),
         ),
     );
     pages.insert(
@@ -3895,6 +3909,20 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         "Migrate from Sublime Text",
         "Passive keymap, project, and macro migration from Sublime Text to pure-Rust Sharbh.",
         &crate::pages::render_migrate_sublime_page(resolver),
+    );
+
+    insert(
+        "/outliner/",
+        "Native Outliner & Logseq Parity",
+        "Clean-room pure-Rust dual-grammar outliner, lazy SQLite graph index, and explicit vault workflows across six surfaces.",
+        &crate::pages::render_outliner_page(resolver, is_pre_ga(data), SiteTarget::Website),
+    );
+
+    insert(
+        "/migrate/logseq/",
+        "Migrate from Logseq",
+        "Passive pure-Rust EDN configuration import from Logseq to Sharbh with fail-closed script stripping.",
+        &crate::pages::render_migrate_logseq_page(resolver),
     );
 
     let enterprise_body = format!(

@@ -1,5 +1,6 @@
-//! Static `0 B JS` marketing and migration pages for Sublime-grade native editor parity.
+//! Static `0 B JS` marketing and migration pages for native editor and outliner parity.
 
+use crate::cli::SiteTarget;
 use crate::markdown::html_escape;
 use crate::routes::UrlResolver;
 use crate::theme::icon;
@@ -91,6 +92,119 @@ pub fn render_migrate_sublime_page(resolver: &UrlResolver) -> String {
 <h2>Next Steps</h2>\n\
 <p><a class=\"btn btn-primary\" href=\"{editor_href}\">Editor Overview {arrow}</a> \
 <a class=\"btn\" href=\"{drill_href}\">Editor Drill (0 B JS) {arrow}</a> \
+<a class=\"btn\" href=\"{bench_href}\">Benchmarks {arrow}</a> \
+<a class=\"btn\" href=\"{downloads_href}\">Downloads {arrow}</a></p>\n"
+    )
+}
+
+/// Renders `/outliner/` on `--target website` and `/features/outliner/` on `--target gh-pages`.
+pub fn render_outliner_page(resolver: &UrlResolver, is_pre_ga: bool, target: SiteTarget) -> String {
+    let ext_icon = icon("external-link");
+    let arrow = icon("arrow-right");
+    let web_lead_note = if is_pre_ga {
+        "<code>app.sharbh.dev/outliner</code> (<code>v0.1.0</code> planned &mdash; Pre-GA)"
+            .to_owned()
+    } else {
+        format!(
+            "<a href=\"https://app.sharbh.dev/outliner\" rel=\"noopener noreferrer\"><code>app.sharbh.dev/outliner</code> {ext_icon}</a>, <code>v0.1.0</code> local-first"
+        )
+    };
+    let actions_html = match target {
+        SiteTarget::Website => {
+            let migrate_href = html_escape(&resolver.href("/migrate/logseq/"));
+            let drill_href = html_escape(&resolver.href("/learn/play/outliner/"));
+            let editor_href = html_escape(&resolver.href("/editor/"));
+            let bench_href = html_escape(&resolver.href("/benchmarks/"));
+            let downloads_href = html_escape(&resolver.href("/downloads/"));
+            let primary_cta = if is_pre_ga {
+                format!(
+                    "<a class=\"btn btn-primary\" href=\"{migrate_href}\">Migrate from Logseq {arrow}</a>"
+                )
+            } else {
+                format!(
+                    "<a class=\"btn btn-primary\" href=\"https://app.sharbh.dev/outliner\" rel=\"noopener noreferrer\">Web Outliner {ext_icon}</a> \
+<a class=\"btn\" href=\"{migrate_href}\">Migrate from Logseq {arrow}</a>"
+                )
+            };
+            format!(
+                "{primary_cta} \
+<a class=\"btn\" href=\"{drill_href}\">Outliner Drill (0 B JS) {arrow}</a> \
+<a class=\"btn\" href=\"{editor_href}\">Native Editor {arrow}</a> \
+<a class=\"btn\" href=\"{bench_href}\">Benchmarks {arrow}</a> \
+<a class=\"btn\" href=\"{downloads_href}\">Downloads {arrow}</a>"
+            )
+        }
+        SiteTarget::GhPages => {
+            let drill_href = html_escape(&resolver.href("/games/outliner/"));
+            let editor_href = html_escape(&resolver.href("/features/editor/"));
+            let docs_href = html_escape(&resolver.href("/docs/"));
+            let ide_href = html_escape(&resolver.href("/ide/"));
+            format!(
+                "<a class=\"btn btn-primary\" href=\"{drill_href}\">Outliner Drill (0 B JS) {arrow}</a> \
+<a class=\"btn\" href=\"{editor_href}\">Editor Spec {arrow}</a> \
+<a class=\"btn\" href=\"{ide_href}\">Native IDE Parity {arrow}</a> \
+<a class=\"btn\" href=\"{docs_href}\">Docs Hub {arrow}</a>"
+            )
+        }
+    };
+
+    format!(
+        "<h1>Native Outliner Parity Across Six Surfaces</h1>\n\
+<p class=\"lead\">Clean-room pure-Rust knowledge graph and dual-grammar Markdown outliner with zero Electron, zero ClojureScript, and zero AGPL code. Use <code>srx journal</code> and <code>srx notes</code> locally, or inspect the web specification ({web_lead_note}).</p>\n\
+<div class=\"grid grid-2\">\n\
+<article class=\"card\"><h3>Explicit Vault Markers</h3><p class=\"muted\">Only directories with <code>.srx/vault.toml</code> or <code>logseq/config.edn</code> activate vault indexing. A bare <code>pages/</code> directory never triggers outliner mode or changes <code>ThreadFirst</code> cold-start.</p></article>\n\
+<article class=\"card\"><h3>Lossless Dual Grammar</h3><p class=\"muted\"><code>BulletOutliner</code> parses journals and block lists while <code>ProseSections</code> keeps ordinary Markdown and <code>srx:sync</code> markers byte-identical on round-trip.</p></article>\n\
+<article class=\"card\"><h3>Dormant SQLite Graph Worker</h3><p class=\"muted\"><code>srx-index</code> stays unspawned at daemon start, uses <code>STRICT</code> tables partitioned by <code>vault_id</code>, and enforces fail-closed read-only SQLite authorizers for flat <code>{{{{query ...}}}}</code> blocks.</p></article>\n\
+<article class=\"card\"><h3>CAS &amp; Secret-Safe Saves</h3><p class=\"muted\"><code>OutlinerPatchFile</code> checks path confinement, <code>expected_blake3</code> compare-and-swap, atomic rename, and <code>LinearSecretMatcher</code> auto-save pause before disk writes.</p></article>\n\
+</div>\n\
+<h2>Six Native Surfaces</h2>\n\
+<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Surface</th><th>Runtime</th><th>Outliner Capabilities</th><th>Hard Boundary</th></tr></thead><tbody>\
+<tr><td>Desktop GUI</td><td><code>srx-ui</code> (GPUI)</td><td><code>DocsOutline</code> peer stage, <code>BlockStack</code> drawer, 1&ndash;2 hop neighbors, static embed cards</td><td>Zero <code>rusqlite</code> or WebKit linkage</td></tr>\
+<tr><td>SSH TUI</td><td><code>srx-tui</code></td><td><code>/journal</code> and <code>/outliner</code>, split neighbors at <code>&gt;= 100</code> cols, <code>80x24</code> modal</td><td><code>ApprovalModal</code> keeps priority; <code>TuiPane::ALL</code> stays 6 panes</td></tr>\
+<tr><td>Web</td><td><code>srx-web</code> (<code>wasm32</code>)</td><td><code>0 B JS</code> SSR for <code>/notes</code>, <code>/journal</code>, <code>/agenda</code>, <code>/neighbors</code>; isolated <code>/outliner</code> island</td><td>Zero cookies, Web Storage, or Service Workers</td></tr>\
+<tr><td>Mobile</td><td><code>srx-mobile</code></td><td>Thin <code>OutlinerFrame</code> RPC and secret-checked offline draft queue</td><td>Frozen 8-symbol C-ABI; zero <code>srx-editor</code> linkage</td></tr>\
+<tr><td>CLI</td><td><code>srx</code></td><td><code>srx journal open|append</code>, <code>srx notes</code>, passive <code>srx import logseq</code></td><td>Fail-closed path confinement and read-only query lane</td></tr>\
+<tr><td>TV Kiosk</td><td><code>srx-kit::tv</code></td><td>Dormant graph status KPI and read-only agenda badge</td><td>No mutable editing; <code>BlockStack</code> stays unavailable</td></tr>\
+</tbody></table></div>\n\
+<h2>Scope &amp; Launch</h2>\n\
+<p class=\"prose\"><code>v0.1.0</code> ships dual-grammar blocks, daily journals, wiki links, backlinks, unlinked mentions (<code>&lt;= 100</code>), typed properties, flat queries (<code>&lt;= 2</code> joins), static embed cards, and passive EDN import. Stratified <code>#+BEGIN_QUERY</code> Datalog, SRS flashcards, physics graphs, live nested PTY embeds, whiteboards, and Org-mode stay deferred to <code>v0.4.0</code>.</p>\n\
+<p>{actions_html}</p>\n"
+    )
+}
+
+/// Renders `/migrate/logseq/` on `--target website` (`sharbh.dev`).
+pub fn render_migrate_logseq_page(resolver: &UrlResolver) -> String {
+    let outliner_href = html_escape(&resolver.href("/outliner/"));
+    let drill_href = html_escape(&resolver.href("/learn/play/outliner/"));
+    let downloads_href = html_escape(&resolver.href("/downloads/"));
+    let bench_href = html_escape(&resolver.href("/benchmarks/"));
+    let arrow = icon("arrow-right");
+
+    format!(
+        "<h1>Migrate from Logseq</h1>\n\
+<p class=\"lead\">Import safe Logseq vault settings from <code>logseq/config.edn</code> into pure-Rust Sharbh without running JavaScript, Clojure, or untrusted macros.</p>\n\
+<h2>1. Inspect &amp; Import Passively</h2>\n\
+<div class=\"code-frame cli-card\"><div class=\"code-head\"><span class=\"code-lang\">shell</span><span class=\"cli-hint\">Click command to select</span></div>\
+<pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">srx import logseq /path/to/vault/logseq/config.edn</span></span>\n\
+<span class=\"cli-line\"><span class=\"cli-cmd\">srx import logseq /path/to/vault/logseq/config.edn --apply --json</span></span></code></pre></div>\n\
+<p class=\"prose\">Run without <code>--apply</code> to preview every kept key, stripped script key, blocked shortcut, and Org-mode warning. Pass <code>--apply</code> only after you review the structured report.</p>\n\
+<h2>2. Open Your Daily Journal from CLI</h2>\n\
+<div class=\"code-frame cli-card\"><div class=\"code-head\"><span class=\"code-lang\">shell</span><span class=\"cli-hint\">Click command to select</span></div>\
+<pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">srx journal open --repo /path/to/vault</span></span>\n\
+<span class=\"cli-line\"><span class=\"cli-cmd\">srx notes backlinks --repo /path/to/vault --target Architecture</span></span></code></pre></div>\n\
+<p class=\"prose\">Markdown files stay plain text on disk under <code>journals/</code> and <code>pages/</code>. Sharbh builds its local SQLite graph index only when you run a notes or outliner command.</p>\n\
+<h2>3. Passive Safety Boundaries</h2>\n\
+<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Logseq Artifact</th><th>Sharbh Behavior</th><th>Reason</th></tr></thead><tbody>\
+<tr><td><code>logseq/config.edn</code></td><td>Imported with <code>1 MiB</code>, depth <code>16</code>, and <code>2,048</code>-entry caps</td><td>Blocks parser resource exhaustion and invalid syntax</td></tr>\
+<tr><td><code>:custom.js</code>, <code>:custom.css</code>, <code>:macros</code></td><td>Stripped and reported</td><td>Prevents arbitrary script or stylesheet injection</td></tr>\
+<tr><td><code>:default-queries</code>, <code>:view</code> lambdas</td><td>Stripped and reported</td><td>Defers Datalog and blocks executable view closures</td></tr>\
+<tr><td><code>SafetyCapsuleLock</code> shortcuts</td><td>Blocked during keymap import</td><td>Protects fail-closed safety chords from hijack</td></tr>\
+<tr><td><code>:preferred-format :org</code></td><td>Accepted with warning</td><td><code>v0.1.0</code> supports Markdown vaults; Org-mode is deferred</td></tr>\
+<tr><td>SVG assets (<code>.svg</code>, <code>.svgz</code>)</td><td>Rejected in outliner renderer</td><td>Blocks active SVG script payloads on Desktop and Web</td></tr>\
+</tbody></table></div>\n\
+<h2>Next Steps</h2>\n\
+<p><a class=\"btn btn-primary\" href=\"{outliner_href}\">Outliner Overview {arrow}</a> \
+<a class=\"btn\" href=\"{drill_href}\">Outliner Drill (0 B JS) {arrow}</a> \
 <a class=\"btn\" href=\"{bench_href}\">Benchmarks {arrow}</a> \
 <a class=\"btn\" href=\"{downloads_href}\">Downloads {arrow}</a></p>\n"
     )

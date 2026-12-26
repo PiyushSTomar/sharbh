@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "kind": "single_choice",
+  "game": "outliner",
+  "title": "Logseq-Grade Pure-Rust Outliner Parity",
+  "subtitle": "Master explicit vault markers, dual-grammar lossless round-trips, bounded flat queries, CAS secret guards, and passive Logseq import.",
+  "personas": ["intern", "developer"],
+  "spec_ref": "design/outliner.md",
+  "rounds": [
+    {
+      "id": "outliner-01",
+      "prompt": "A repository contains a bare pages/ directory for documentation without .srx/vault.toml or logseq/config.edn. Does Sharbh treat it as a Logseq vault?",
+      "choices": [
+        "Yes, any pages/ directory switches the workspace to Outliner mode automatically",
+        "No, Sharbh requires an explicit .srx/vault.toml or logseq/config.edn marker and leaves ThreadFirst unchanged",
+        "Yes, after scanning every Markdown file during daemon startup"
+      ],
+      "answer_index": 1,
+      "explanation": "Explicit vault markers prevent false positives on ordinary web and docs repositories, and the index worker stays dormant until invoked."
+    },
+    {
+      "id": "outliner-02",
+      "prompt": "You open README.md containing headings, paragraphs, and srx:sync comment markers in the outliner. How does Sharbh preserve file bytes?",
+      "choices": [
+        "Rewrite every paragraph into hyphenated Logseq bullets on save",
+        "Strip HTML sync markers before storing blocks in SQLite",
+        "Parse into ProseSections mode so lossless BlockTree round-trip preserves exact bytes"
+      ],
+      "answer_index": 2,
+      "explanation": "Dual-grammar parsing separates BulletOutliner from ProseSections so prose files and srx:sync markers remain intact."
+    },
+    {
+      "id": "outliner-03",
+      "prompt": "A note contains a #+BEGIN_QUERY Datalog block and a :view lambda. What does the v0.1.0 query engine return?",
+      "choices": [
+        "Execute the lambda in an embedded Clojure runtime",
+        "Reject :view with VIEW_LAMBDA_FORBIDDEN and defer #+BEGIN_QUERY with DATALOG_DEFERRED",
+        "Run raw SQL directly against the SQLite file"
+      ],
+      "answer_index": 1,
+      "explanation": "v0.1.0 supports bounded flat {{query ...}} with at most two joins and fails closed on Datalog blocks and executable :view lambdas."
+    },
+    {
+      "id": "outliner-04",
+      "prompt": "Two processes edit the same journal file concurrently, and one edit introduces an API token. What protects the file on save?",
+      "choices": [
+        "Last writer wins and auto-saves tokens directly to disk",
+        "expected_blake3 compare-and-swap detects conflict and LinearSecretMatcher pauses auto-save",
+        "The daemon spawns an extra SQLite writer thread to merge raw buffers"
+      ],
+      "answer_index": 1,
+      "explanation": "OutlinerPatchFile enforces path confinement, expected_blake3 CAS, atomic writes, and LinearSecretMatcher auto-save pausing."
+    },
+    {
+      "id": "outliner-05",
+      "prompt": "You run srx import logseq on an existing Logseq configuration directory. What happens to :custom.js, :macros, and Alt+A bindings?",
+      "choices": [
+        "Scripts execute during import to preserve full plugin behavior",
+        "Unsafe script keys are stripped, SafetyCapsuleLock chords are blocked, and :org triggers a warning",
+        "The importer overwrites UserGlobal security policy automatically"
+      ],
+      "answer_index": 1,
+      "explanation": "The pure-Rust EDN importer reads passively with depth and byte caps, strips executable keys, protects safety chords, and reports skipped items."
+    },
+    {
+      "id": "outliner-06",
+      "prompt": "How do the Web and Mobile surfaces expose outliner parity without weakening Sharbh security boundaries?",
+      "choices": [
+        "Web stores notes in IndexedDB and Mobile links srx-editor directly",
+        "Web serves 0 B JS SSR with zero browser storage, and Mobile keeps its frozen 8-symbol C-ABI with zero srx-editor linkage",
+        "Both surfaces embed a shared JavaScript runtime"
+      ],
+      "answer_index": 1,
+      "explanation": "srx-web enforces strict Document CSP and zero browser storage, while srx-mobile appends thin postcard tail variants behind the frozen 8-symbol C-ABI."
+    }
+  ]
+}

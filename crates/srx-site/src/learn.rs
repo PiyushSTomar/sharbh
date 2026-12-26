@@ -291,6 +291,7 @@ fn game_meta(game: &str) -> (&'static str, &'static str, &'static str, &'static 
             "icon-chip icon-chip--info",
         ),
         "editor" => ("EDITOR PARITY", "COMMAND", "terminal", "icon-chip"),
+        "outliner" => ("OUTLINER PARITY", "BLOCK", "layers", "icon-chip"),
         _ => ("INTERACTIVE DRILL", "ROUND", "gamepad-2", "icon-chip"),
     }
 }

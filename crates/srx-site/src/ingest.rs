@@ -1257,7 +1257,7 @@ fn load_scenarios(root: &Path) -> Result<Vec<GameScenario>, SiteError> {
     let mut out = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for slug in [
-        "cedar", "tokens", "lattice", "undo", "swarm", "voice", "editor",
+        "cedar", "tokens", "lattice", "undo", "swarm", "voice", "editor", "outliner",
     ] {
         let rel = format!("crates/srx-site/scenarios/{slug}.json");
         let path = root.join(&rel);

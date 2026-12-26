@@ -4679,6 +4679,100 @@ fn sublime_editor_routes_redirect_and_drill_verify_cleanly() {
 }
 
 #[test]
+fn logseq_outliner_routes_and_drill_verify_cleanly() {
+    let root = repo_root();
+    let web_out = temp_dir("logseq-outliner-website");
+    let gh_out = temp_dir("logseq-outliner-gh-pages");
+
+    build_site(&BuildOptions {
+        target: SiteTarget::Website,
+        repo: root.clone(),
+        out: web_out.clone(),
+        origin: "https://sharbh.dev".to_owned(),
+        base_path: "/".to_owned(),
+        mode: BuildMode::Slim,
+        release_manifest: None,
+        bench_receipt: None,
+        attack_proof: None,
+        arcade_dir: None,
+        island_dir: None,
+        flagship_dir: None,
+        pitch_media_dir: None,
+        fonts_dir: None,
+    })
+    .unwrap_or_else(|e| panic!("website build: {e}"));
+
+    srx_site::verify::verify_site(
+        &root,
+        &web_out,
+        SiteTarget::Website,
+        BuildMode::Slim,
+        "/",
+        false,
+    )
+    .unwrap_or_else(|e| panic!("website verify: {e}"));
+
+    let outliner_html = fs::read_to_string(web_out.join("outliner/index.html"))
+        .unwrap_or_else(|e| panic!("read outliner/index.html: {e}"));
+    assert!(!outliner_html.contains("href=\"https://app.sharbh.dev/outliner\""));
+    assert!(outliner_html.contains("app.sharbh.dev/outliner"));
+    assert!(!outliner_html.to_ascii_lowercase().contains("<script"));
+    assert!(!outliner_html.contains("style=\""));
+
+    let migrate_html = fs::read_to_string(web_out.join("migrate/logseq/index.html"))
+        .unwrap_or_else(|e| panic!("read migrate/logseq/index.html: {e}"));
+    assert!(migrate_html.contains("srx import logseq"));
+    assert!(!migrate_html.to_ascii_lowercase().contains("<script"));
+
+    let drill_html = fs::read_to_string(web_out.join("learn/play/outliner/index.html"))
+        .unwrap_or_else(|e| panic!("read learn/play/outliner/index.html: {e}"));
+    assert!(drill_html.contains("0 B JS"));
+    assert!(!drill_html.to_ascii_lowercase().contains("<script"));
+
+    build_site(&BuildOptions {
+        target: SiteTarget::GhPages,
+        repo: root.clone(),
+        out: gh_out.clone(),
+        origin: "https://sharbhdev.github.io".to_owned(),
+        base_path: "/sharbh/".to_owned(),
+        mode: BuildMode::Slim,
+        release_manifest: None,
+        bench_receipt: None,
+        attack_proof: None,
+        arcade_dir: None,
+        island_dir: None,
+        flagship_dir: None,
+        pitch_media_dir: None,
+        fonts_dir: None,
+    })
+    .unwrap_or_else(|e| panic!("gh-pages build: {e}"));
+
+    srx_site::verify::verify_site(
+        &root,
+        &gh_out,
+        SiteTarget::GhPages,
+        BuildMode::Slim,
+        "/sharbh/",
+        false,
+    )
+    .unwrap_or_else(|e| panic!("gh-pages verify: {e}"));
+
+    let gh_outliner = fs::read_to_string(gh_out.join("features/outliner/index.html"))
+        .unwrap_or_else(|e| panic!("read gh-pages features/outliner/index.html: {e}"));
+    assert!(!gh_outliner.to_ascii_lowercase().contains("<script"));
+    assert!(!gh_outliner.contains("style=\""));
+
+    let gh_drill = fs::read_to_string(gh_out.join("games/outliner/index.html"))
+        .unwrap_or_else(|e| panic!("read gh-pages games/outliner/index.html: {e}"));
+    assert!(gh_drill.contains("0 B JS"));
+    assert!(gh_drill.contains("0 B WASM"));
+    assert!(!gh_drill.to_ascii_lowercase().contains("<script"));
+
+    let _ = fs::remove_dir_all(&web_out);
+    let _ = fs::remove_dir_all(&gh_out);
+}
+
+#[test]
 fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
     let root = repo_root();
 
@@ -5156,6 +5250,7 @@ fn website_parity_hubs_cover_all_parity_and_migration_routes_with_escaped_html()
         "/customizations/",
         "/ide/",
         "/editor/",
+        "/outliner/",
         "/zed/",
         "/antigravity/",
         "/t3code/",
@@ -5163,6 +5258,7 @@ fn website_parity_hubs_cover_all_parity_and_migration_routes_with_escaped_html()
         "/migrate/t3code/",
         "/migrate/zed/",
         "/migrate/sublime/",
+        "/migrate/logseq/",
         "/migrate/orca/",
         "/migrate/vscode/",
         "/migrate/antigravity/",
