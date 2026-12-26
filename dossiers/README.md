@@ -1082,3 +1082,11 @@
 | Litmus | [litmus](./litmus/README.md) | Open-source, **Apache-2.0** *(ChaosCenter + ChaosHub)* | **Interop** |
 | OpenEBS | [openebs](./openebs/README.md) | Open-source, **Apache-2.0** *(Rust `mayastor/` + Local PV)* | **Interop** |
 | KubeVela | [kubevela](./kubevela/README.md) | Open-source, **Apache-2.0** *(formerly `oam-dev/kubevela`)* | **Interop** |
+| Skopeo | [skopeo](./skopeo/README.md) | Open-source, **Apache-2.0** *(formerly `containers/skopeo`, `projectatomic/skopeo`)* | **Interop** |
+| Buildah | [buildah](./buildah/README.md) | Open-source, **Apache-2.0** *(formerly `containers/buildah`, `projectatomic/buildah`)* | **Interop** |
+| RKE2 | [rke2](./rke2/README.md) | Open-source, **Apache-2.0** *(hardened K8s distro)* | **Interop** |
+| MicroK8s | [microk8s](./microk8s/README.md) | Open-source, **Apache-2.0** *(formerly `ubuntu/microk8s`)* | **Interop** |
+| Karmada | [karmada](./karmada/README.md) | Open-source, **Apache-2.0** *(multi-cluster K8s orchestration)* | **Interop** |
+| Submariner | [submariner](./submariner/README.md) | Open-source, **Apache-2.0** *(cross-cluster K8s networking)* | **Interop** |
+| werf | [werf](./werf/README.md) | Open-source, **Apache-2.0** *(formerly `flant/werf`)* | **Interop** |
+| kcp | [kcp](./kcp/README.md) | Open-source, **Apache-2.0** *(multi-tenant logical control planes)* | **Interop** |

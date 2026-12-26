@@ -1052,6 +1052,14 @@
 | **Litmus** (`litmus`) | Open-source, **Apache-2.0** | Go ChaosCenter + hub | Multi-cluster portal + ChaosHub (`3.33.0`, `5,766` stars). | **Interop** | Staging-only SSO portal; audit waivers (see [litmus](../dossiers/litmus/README.md)). |
 | **OpenEBS** (`openebs`) | Open-source, **Apache-2.0** | Rust (`mayastor/`) + Helm | NVMe-oF + Local PV storage (`v4.6.2`, `9,867` stars). | **Interop** | Read-only pool diagnostics; block PVC deletes (see [openebs](../dossiers/openebs/README.md)). |
 | **KubeVela** (`kubevela`) | Open-source, **Apache-2.0** | Go OAM controller | `vela-templates/`, `.clomonitor.yml` (`v1.12.0`, `7,950` stars). | **Interop** | Scoped namespace RBAC + reviewed Git specs (see [kubevela](../dossiers/kubevela/README.md)). |
+| **Skopeo** (`skopeo`) | Open-source, **Apache-2.0** | Go daemonless OCI CLI | `default-policy.json`, `vendor/`, `LLM_POLICY.md` (`v1.25.2`, `11,495` stars). | **Interop** | Digest pinning + vaulted registry auth (see [skopeo](../dossiers/skopeo/README.md)). |
+| **Buildah** (`buildah`) | Open-source, **Apache-2.0** | Go OCI builder | Rootless `seccomp.go`, `selinux.go`, `copier/` (`v1.46.1`, `9,237` stars). | **Interop** | Daemonless CI builds; block `ARG`/`ENV` secrets (see [buildah](../dossiers/buildah/README.md)). |
+| **RKE2** (`rke2`) | Open-source, **Apache-2.0** | Go hardened K8s distro | Air-gap `bundle/`, `channels.yaml`, Windows (`v1.37.4+rke2r1`, `2,442` stars). | **Interop** | Vault join tokens + verify bundle hashes (see [rke2](../dossiers/rke2/README.md)). |
+| **MicroK8s** (`microk8s`) | Open-source, **Apache-2.0** | Python/snap K8s distro | Single-package `snap/`, `upgrade-scripts/` (`v1.37`, `9,396` stars). | **Interop** | Pin snap channel; keep agents off admin group (see [microk8s](../dossiers/microk8s/README.md)). |
+| **Karmada** (`karmada`) | Open-source, **Apache-2.0** | Go multi-cluster K8s | `PropagationPolicy`, `operator/`, `SECURITY-INSIGHTS.yml` (`v1.19.2`, `5,798` stars). | **Interop** | Vault fleet creds; review override policies (see [karmada](../dossiers/karmada/README.md)). |
+| **Submariner** (`submariner`) | Open-source, **Apache-2.0** | Go cross-cluster L3 | `.grype.yaml`, `.lichen.yaml`, OVN E2E (`v0.25.0`, `2,718` stars). | **Interop** | Vault PSKs; enforce `NetworkPolicy` ACLs (see [submariner](../dossiers/submariner/README.md)). |
+| **werf** (`werf`) | Open-source, **Apache-2.0** | Go Git+Helm CI CLI | `stapel/`, `schemas/`, `trdl_channels.yaml` (`v3.15.0`, `4,740` stars). | **Interop** | Split build/deploy creds; pin `stable` track (see [werf](../dossiers/werf/README.md)). |
+| **kcp** (`kcp`) | Open-source, **Apache-2.0** | Go logical API planes | Workspaces, `staging/`, `DCO` (`v0.34.1`, `2,866` stars). | **Interop** | Vault tenant tokens; audit `APIExport` RBAC (see [kcp](../dossiers/kcp/README.md)). |
 
 ---
 

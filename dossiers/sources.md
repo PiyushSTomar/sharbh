@@ -249,6 +249,12 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `rancher/k3d` | [k3d](./k3d/README.md) | Transferred to `k3d-io/k3d` (verified 2026-12-26) |
 | `pingcap/chaos-mesh` | [chaos-mesh](./chaos-mesh/README.md) | Transferred to `chaos-mesh/chaos-mesh` (verified 2026-12-26) |
 | `oam-dev/kubevela` | [kubevela](./kubevela/README.md) | Transferred to `kubevela/kubevela` (verified 2026-12-26) |
+| `containers/skopeo` | [skopeo](./skopeo/README.md) | Transferred to `podman-container-tools/skopeo` (verified 2026-12-26) |
+| `projectatomic/skopeo` | [skopeo](./skopeo/README.md) | Transferred to `podman-container-tools/skopeo` (verified 2026-12-26) |
+| `containers/buildah` | [buildah](./buildah/README.md) | Transferred to `podman-container-tools/buildah` (verified 2026-12-26) |
+| `projectatomic/buildah` | [buildah](./buildah/README.md) | Transferred to `podman-container-tools/buildah` (verified 2026-12-26) |
+| `ubuntu/microk8s` | [microk8s](./microk8s/README.md) | Transferred to `canonical/microk8s` (verified 2026-12-26) |
+| `flant/werf` | [werf](./werf/README.md) | Transferred to `werf/werf` (verified 2026-12-26) |
 
 ---
 
