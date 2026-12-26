@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-25
 * **Version:** `0.0.1`
-* **Status:** Implemented (Phases 3-16 merged; Wave E complete)
+* **Status:** Implemented (Phases 3-18 merged; Wave F Phase 19 planned)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -303,3 +303,15 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 16 — `cagebench v0.0.3` Sync and Real Confinement Pipeline (Wave E)
 
 36. [x] Sync `/benchmarks/` and `README.md` from `cagebench v0.0.2` to `v0.0.3` (`24` probes, `16` adapters, `ADR-0023`), add `ADR-0023` Track B addendum, opt-in `--cagebench-receipt`, and `cargo xtask bench cagebench`.
+
+### Phase 17 — Replay v4 Unpinned Guard, `Opaque` Guard, and Modular `benchmarks.rs` (Wave F)
+
+37. [x] Add 1-click `#replay-load-unpinned-btn` reusing `#replay-sample-json`, lock `#v1=` summary link when `!pinnedKeyVerified`, fix `activeSample` edit-leakage on `#replay-vk-hex`, add `tier_b2_opaque` guard to `CagebenchReceipt`, and extract `/benchmarks/` into `crates/srx-site/src/benchmarks.rs`.
+
+### Phase 18 — Build-Verified Act-1 Proofs and Trika Tower Defense Footer (Wave F)
+
+38. [x] Add `crates/srx-site/src/proofs.rs` (`0 B` JS build-verified anchors for Orca, `pqc_strict_tls`, `IdentityDetailView`, live Code Mode, `/collab`, and Metal RoPE fusion), update `/learn/` (`FOUR-TAB`) and `/learn/play/` Trika TD triad footer, and sync `README.md`.
+
+### Phase 19 — Thin Act-2 Proof Cards and Wave F Live Audit (Wave F)
+
+39. [ ] Add `0 B` JS static proof cards and non-flagship TD triad footer cross-links on `shulni.dev` and `prangri.dev` (`0 B` WASM/`boot.js` changes), then run the live Wave F browser audit.

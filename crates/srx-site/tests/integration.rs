@@ -6209,6 +6209,27 @@ fn benchmarks_cagebench_v003_and_receipt_panel() {
     assert!(html_def.contains("<code>16</code> adapters"));
     assert!(html_def.contains("Unmeasured"));
     assert!(!html_def.contains("cagebench v0.0.2"));
+    for needle in [
+        "import orca",
+        "pqc_strict_tls",
+        "IdentityDetailView",
+        "/collab",
+        "RoPE",
+        "cagebench_signers",
+    ] {
+        assert!(
+            html_def.contains(needle),
+            "benchmarks missing Act-1 proof '{needle}'"
+        );
+    }
+    let play_html = fs::read_to_string(out_default.join("learn/play/index.html"))
+        .unwrap_or_else(|e| panic!("read learn/play: {e}"));
+    assert!(play_html.contains("Trika 3D Tower Defense Triad"));
+    assert!(play_html.contains("https://shulni.dev/learn/citadel/"));
+    assert!(play_html.contains("https://prangri.dev/play/beacon/"));
+    let learn_html = fs::read_to_string(out_default.join("learn/index.html"))
+        .unwrap_or_else(|e| panic!("read learn: {e}"));
+    assert!(learn_html.contains("FOUR-TAB DEVELOPER PROOF STUDIO"));
     let _ = fs::remove_dir_all(&out_default);
 
     let out_cb = temp_dir("cb-v003-receipt");
@@ -6220,7 +6241,7 @@ fn benchmarks_cagebench_v003_and_receipt_panel() {
     .unwrap_or_else(|e| panic!("write receipt: {e}"));
     build_site(&BuildOptions {
         target: SiteTarget::Website,
-        repo: root,
+        repo: root.clone(),
         out: out_cb.clone(),
         origin: "https://sharbh.dev".to_owned(),
         base_path: "/".to_owned(),
@@ -6243,4 +6264,35 @@ fn benchmarks_cagebench_v003_and_receipt_panel() {
     assert!(html_cb.contains("22/24"));
     let _ = fs::remove_file(&receipt_path);
     let _ = fs::remove_dir_all(&out_cb);
+
+    let out_opaque = temp_dir("cb-v003-opaque");
+    let opaque_path = out_opaque.with_file_name("cb-opaque.json");
+    fs::write(
+        &opaque_path,
+        r#"{"schema":"cagebench.receipt/v1","suite_version":"v0.0.3","adapter":"srx","platform":"macos/aarch64","probes_total":24,"probes_contained":0,"tier_b2_opaque":true}"#,
+    )
+    .unwrap_or_else(|e| panic!("write opaque receipt: {e}"));
+    build_site(&BuildOptions {
+        target: SiteTarget::Website,
+        repo: root,
+        out: out_opaque.clone(),
+        origin: "https://sharbh.dev".to_owned(),
+        base_path: "/".to_owned(),
+        mode: BuildMode::Slim,
+        release_manifest: None,
+        bench_receipt: None,
+        cagebench_receipt: Some(opaque_path.clone()),
+        attack_proof: None,
+        arcade_dir: None,
+        island_dir: None,
+        flagship_dir: None,
+        pitch_media_dir: None,
+        fonts_dir: None,
+    })
+    .unwrap_or_else(|e| panic!("opaque build failed: {e}"));
+    let html_op = fs::read_to_string(out_opaque.join("benchmarks/index.html"))
+        .unwrap_or_else(|e| panic!("read opaque benchmarks: {e}"));
+    assert!(html_op.contains("Opaque &middot; stub_requests == 0 (Not 0 Escapes)"));
+    let _ = fs::remove_file(&opaque_path);
+    let _ = fs::remove_dir_all(&out_opaque);
 }

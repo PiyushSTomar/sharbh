@@ -519,14 +519,15 @@ pub fn render_learn_hub(
     html.push_str("</div></div>\n");
     html.push_str(&format!(
         "<section class=\"card\" aria-label=\"Developer Proof Studio\">\n\
-<div class=\"eyebrow\">{} THREE-TAB DEVELOPER PROOF STUDIO</div>\n\
-<h2>Policy &amp; Org Lock, Air-Gap QR Transfer, and JSON Grammar Traces</h2>\n\
-<p class=\"muted\">Test tighten-only organization policy locks inside an SRI-pinned Rust-WASM island, inspect offline Base45 frontier frame rules, and read build-verified grammar traces with zero fake browser mocks.</p>\n\
-<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Open Proof Studio {}</a> <a class=\"btn\" href=\"{}#optical\">Air-Gap QR Transfer</a> <a class=\"btn\" href=\"{}#grammar\">JSON Grammar Traces</a></p>\n\
+<div class=\"eyebrow\">{} FOUR-TAB DEVELOPER PROOF STUDIO</div>\n\
+<h2>Policy &amp; Org Lock, Air-Gap QR Transfer, JSON Grammar Traces, and Sensitive Vaults</h2>\n\
+<p class=\"muted\">Test tighten-only organization policy locks inside an SRI-pinned Rust-WASM island, inspect offline Base45 frontier frame rules, read build-verified grammar traces, and mirror Vault 2&ndash;4 policies with zero fake browser mocks.</p>\n\
+<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Open Proof Studio {}</a> <a class=\"btn\" href=\"{}#optical\">Air-Gap QR Transfer</a> <a class=\"btn\" href=\"{}#grammar\">JSON Grammar Traces</a> <a class=\"btn\" href=\"{}#scrub\">Sensitive Vaults &amp; Scrub</a></p>\n\
 </section>\n",
         icon("shield"),
         href("/learn/studio/"),
         icon("arrow-right"),
+        href("/learn/studio/"),
         href("/learn/studio/"),
         href("/learn/studio/"),
     ));
@@ -722,8 +723,20 @@ pub fn render_play_hub(
         href("/learn/play/bastion/"),
         icon("arrow-right"),
     );
+    let trika_td_triad = format!(
+        "<section class=\"card\" aria-label=\"Trika 3D Tower Defense Triad\">\n\
+<div class=\"eyebrow\"><span class=\"status-pill status-pill--info\">Interactive Concept Trainer &middot; Not a Runtime Benchmark</span> &middot; Act-2 &lt;= 10% Footer</div>\n\
+<h2>Trika 3D Tower Defense Triad</h2>\n\
+<p class=\"muted\">Explore the three clean-room WebGL2 Tower Defense trainers across Sharbh, Shulni, and Prangri. Each game runs behind its own route-scoped CSP airlock.</p>\n\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Bastion (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/citadel/\" rel=\"noopener noreferrer\">Alloy Citadel (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/beacon/\" rel=\"noopener noreferrer\">Prism Beacon (Prangri) {}</a></p>\n\
+</section>\n",
+        href("/learn/play/bastion/"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+    );
     format!(
-        "{}{studio_callout}{flagship_callout}",
+        "{}{studio_callout}{flagship_callout}{trika_td_triad}",
         render_games_arcade(scenarios, href, games_base, &prefix)
     )
 }
