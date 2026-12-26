@@ -93,7 +93,9 @@ This domain covers QUIC transport, HTTP/3 framing, NAT hole punching, and Messag
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `validate`
 * **Summary:** This controlled evaluation measures 144,000 oblivious DNS queries across ODoQ, ODoH over HTTP/3, and ODoH over HTTP/2.
 * **Claim C1:** QUIC cuts 95th-percentile latency up to 2.3x under 5% loss; oblivious relay compute adds under 1.5 ms. **Evidence:** Controlled testbed across 50 and 100 ms RTT with reused, full-handshake, and 0-RTT sessions. **Sharbh Implication:** Keep persistent upstream connections inside `srx-relay` blind proxies to capture QUIC tail-latency gains. ([`specs/collab.md`](../specs/collab.md))
+* **Claim C2:** Warm-connection ODoQ stays within 1 ms of ODoH over HTTP/3 across every connection state. **Evidence:** Median resolution times matched across 144,000 queries; per-direction AES-GCM associated data prevents replay. **Sharbh Implication:** Use direction-bound AEAD associated data and prefer QUIC or HTTP/3 transport inside `srx-relay`. ([`adr/0006-transport.md`](../adr/0006-transport.md))
 * **Limitations:** RSA-OAEP key transport doubles wire query size (406 versus 216 bytes) relative to ODoH.
+* **Local Cache Verification:** PDF SHA-256 `d3bb4e189104263f` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2611.01989v1`](https://arxiv.org/abs/2611.01989v1) — Accelerating QUIC Encryption in WebAssembly Using WASM-SIMD
 

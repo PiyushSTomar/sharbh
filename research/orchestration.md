@@ -52,6 +52,9 @@ This domain covers specification-driven agent workflows, structured multi-agent 
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `threat`
 * **Summary:** Shows single-agent information-flow controls break down across inter-agent messages as untrusted taint labels drop and prompt infection spreads.
 * **Claim C1:** Single-agent taint tracking fails across agent boundaries unless opaque references and global taint labels govern inter-agent messages. **Evidence:** On Massette multi-agent suites across three models, MASIF global taint and opaque handles cut attack success to 0%-0.6%. **Sharbh Implication:** Propagate taint provenance and opaque `CAS` handles across `srx-kernel` inter-agent IPC messages and schema gates. ([`specs/kernel.md`](../specs/kernel.md))
+* **Claim C2:** A global variable store with schema-enforced boundaries stops attacker text from entry into privileged agent context. **Evidence:** On Massette multi-agent tasks across four agent hops, per-tool argument rules reduced attack success to zero. **Sharbh Implication:** Keep untrusted agent payloads in opaque `CAS` entries and pass typed schemas to privileged workers. ([`specs/kernel.md`](../specs/kernel.md))
+* **Limitations:** Assumes trusted framework code, intact tool-wrapper labels, and excludes availability attacks.
+* **Local Cache Verification:** PDF SHA-256 `3ca3c3a964df292d` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.38007v1`](https://arxiv.org/abs/2612.38007v1) — Where Does the Error Live? A Three-Level Framework for Evaluating Multi-Agent Workflows in Production
 

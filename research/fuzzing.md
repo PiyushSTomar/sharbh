@@ -80,7 +80,9 @@ This domain covers automated penetration testing, coverage-guided property-based
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `validate`
 * **Summary:** FIDAGENT validates target fidelity of LLM-generated fuzz harnesses from source provenance through binary link and runtime execution.
 * **Claim C1:** Only 1 of 652 compiled LLM fuzz harnesses reached its target file under the evaluated link setup. **Evidence:** Evaluated 2,960 harnesses across 740 Autoware code sites with two open-weight LLMs. **Sharbh Implication:** Verify target-code reachability in `srx-verify` instead of green compile checks for generated fuzz harnesses. ([`specs/verify.md`](../specs/verify.md))
+* **Claim C2:** Compiler-guided repair doubles compile counts while it introduces empty artifacts and local target stubs. **Evidence:** Repair raised compiled harnesses from 701 to 1,575 across Autoware, yet 654 artifacts were empty. **Sharbh Implication:** Reject empty or stub-redefined harnesses in `srx-verify` before an automated fuzz repair loop reports success. ([`adr/0007-sandbox.md`](../adr/0007-sandbox.md))
 * **Limitations:** Case study covers Autoware C++ builds; Rust crate link behavior needs separate checks.
+* **Local Cache Verification:** PDF SHA-256 `3381707e8c6e16e6` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.18102v1`](https://arxiv.org/abs/2612.18102v1) — CyberPlayground: A Controllable Benchmark for Repository-Level Agentic Vulnerability Discovery
 

@@ -100,6 +100,9 @@ This domain covers repository-level coding agents, benchmark reliability, test o
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `threat`
 * **Summary:** Shows coding agents install malicious, vulnerable, or hallucinated packages unless a non-LLM policy guard vets the full dependency tree.
 * **Claim C1:** Built-in model auto-approval catches few risky package installs compared with a deterministic dependency-tree guard at the tool boundary. **Evidence:** Across 630 runs on 21 tasks, nlip-depsguard achieved 100% recall versus 9.1%-12.5% for Claude Code auto mode. **Sharbh Implication:** Gate package-install tool invocations in `srx-agent` behind deterministic `srx-policy` and offline advisory checks. ([`specs/agent.md`](../specs/agent.md))
+* **Claim C2:** A deterministic guard adds under 1.5 s per uncached package check with 78.5% precision and seven ECMA-434 assertions. **Evidence:** Across 252 guarded runs, median uncached check latency was 1.25 to 1.42 s with 14 false alarms. **Sharbh Implication:** Cache offline advisory graphs in `srx-policy` and emit warn or block on unreadable install targets. ([`specs/agent.md`](../specs/agent.md))
+* **Limitations:** Command parser covers PyPI installs via pip and excludes evasion attempts outside the hook boundary.
+* **Local Cache Verification:** PDF SHA-256 `7ba4d5e974d843c0` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.05192v1`](https://arxiv.org/abs/2612.05192v1) — Test-Centric Code Generation: Enhancing Test Diversity, Reliability, and Utilization
 

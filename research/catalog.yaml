@@ -1,5 +1,5 @@
 schema: sharbh.research-catalog/v1
-updated: 2026-12-25
+updated: 2026-12-26
 domains:
   - slug: agents
     title: Coding Agents and ADE Benchmarks
@@ -7647,8 +7647,13 @@ papers:
         evidence: Standardized emulation pipeline producing labeled CLI behavior datasets for intrusion analysis.
         sharbh_implication: "Emit structured, redacted command-trace events from `srx-pty` for offline `Cedar` policy audits."
         target_artifact: specs/sandbox.md
+      - id: C2
+        claim: A modular pipeline over a MITRE ATT&CK graph separates command semantics from fixed label sets.
+        evidence: "ShellSleuth curates 64,132 labeled command blocks and a 200-command human benchmark, beating flat vector lookup."
+        sharbh_implication: "Store redacted command traces in `srx-pty` with updateable policy rules instead of fixed static labels."
+        target_artifact: specs/pty.md
     limitations: Focuses on Linux intrusion-detection corpora rather than cross-platform developer ADE workflows.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 4ad6708dbd69420ce5f76864dadbac1461537d82cb0e36fc90589d6dbb56910c
     cache_text_sha256: null
     admitted_on: 2026-12-21
   - canonical_id: arxiv:2612.04874
@@ -14508,8 +14513,13 @@ papers:
         evidence: "Across 630 runs on 21 tasks, nlip-depsguard achieved 100% recall versus 9.1%-12.5% for Claude Code auto mode."
         sharbh_implication: Gate package-install tool invocations in `srx-agent` behind deterministic `srx-policy` and offline advisory checks.
         target_artifact: specs/agent.md
-    limitations: ""
-    cache_pdf_sha256: null
+      - id: C2
+        claim: A deterministic guard adds under 1.5 s per uncached package check with 78.5% precision and seven ECMA-434 assertions.
+        evidence: "Across 252 guarded runs, median uncached check latency was 1.25 to 1.42 s with 14 false alarms."
+        sharbh_implication: "Cache offline advisory graphs in `srx-policy` and emit warn or block on unreadable install targets."
+        target_artifact: specs/agent.md
+    limitations: Command parser covers PyPI installs via pip and excludes evasion attempts outside the hook boundary.
+    cache_pdf_sha256: 7ba4d5e974d843c077adb50398650d68f09a79f648acf9f9d47975a1a2910390
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2606.18966
@@ -14547,8 +14557,13 @@ papers:
         evidence: "Formalizes Melda JSON delta-state reconstruction and proves non-divergence under arbitrary update injection, omission, and reordering."
         sharbh_implication: Keep `CrdtStore` delta ingestion strictly schema-validated and deterministically reconstructed with layered auth in `srx-collab`.
         target_artifact: specs/collab.md
-    limitations: ""
-    cache_pdf_sha256: null
+      - id: C2
+        claim: Optional authentication, authorization, and encryption layers refine the validity predicate without any effect on convergence.
+        evidence: All replicas with identical updates and trust configuration derive identical state via deterministic projection.
+        sharbh_implication: "Apply signature and confidentiality filters above `CrdtStore` merge logic with deterministic state projection."
+        target_artifact: specs/collab.md
+    limitations: Equivocation can still add extra update volume unless paired with identity or cost bounds.
+    cache_pdf_sha256: 15d264f34efd9a5e395c863a8b11ea33c6e2aeb12c9d5858f73ccfbc189980df
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.26615
@@ -14763,8 +14778,13 @@ papers:
         evidence: "On Massette multi-agent suites across three models, MASIF global taint and opaque handles cut attack success to 0%-0.6%."
         sharbh_implication: Propagate taint provenance and opaque `CAS` handles across `srx-kernel` inter-agent IPC messages and schema gates.
         target_artifact: specs/kernel.md
-    limitations: ""
-    cache_pdf_sha256: null
+      - id: C2
+        claim: A global variable store with schema-enforced boundaries stops attacker text from entry into privileged agent context.
+        evidence: "On Massette multi-agent tasks across four agent hops, per-tool argument rules reduced attack success to zero."
+        sharbh_implication: "Keep untrusted agent payloads in opaque `CAS` entries and pass typed schemas to privileged workers."
+        target_artifact: specs/kernel.md
+    limitations: "Assumes trusted framework code, intact tool-wrapper labels, and excludes availability attacks."
+    cache_pdf_sha256: 3ca3c3a964df292de9d7dce680ffe1d31365b9512a233b25e30b6dbe60872c94
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2609.06322
@@ -15803,8 +15823,13 @@ papers:
         evidence: Evaluated six sparse MoE models across three cache budgets with a 3.31x search speedup.
         sharbh_implication: Validate `srx llm kv-quant` profiles via end-to-end task divergence rather than local layer error alone.
         target_artifact: specs/agent.md
+      - id: C2
+        claim: Group precision interactions flip marginal KV gains across equal-budget sparse MoE configurations.
+        evidence: "On Qwen3-30B-A3B, two equal-budget Q8 backgrounds gave Spearman 0.321, and G11 changed sign."
+        sharbh_implication: "Test complete mixed-precision KV profiles in `srx-llm` instead of per-layer greedy error ranks."
+        target_artifact: adr/0006-transport.md
     limitations: Search targets sparse MoE models; dense local model gains require separate measurement.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 162a92e6bcca67d6e3a39ba2df3aaa27ddcc947c04f2f7cd84336ead3633269f
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.37066
@@ -15845,8 +15870,13 @@ papers:
         evidence: Three LLMs evaluated over five runs per setup; 86.0% endorsed the taxonomy for human comments.
         sharbh_implication: Limit inline `srx-editor` review context to bounded reply threads and flag vague or wrong draft notes.
         target_artifact: specs/surfaces.md
+      - id: C2
+        claim: Neither manual nor BM25 exemplar selection nor project-doc RAG reliably beat zero-shot smell detection.
+        evidence: "Adding replies raised median macro-F1 for GPT-5-mini (0.4244 to 0.4521) and LLaMA-3.3 (0.3908 to 0.4221)."
+        sharbh_implication: "Omit heavy RAG lookups for inline draft review checks in `srx-editor`; prioritize Incorrect and Vague smells."
+        target_artifact: adr/0004-buffer.md
     limitations: Single OpenStack Nova corpus; macro-F1 remains below 0.50 on nuanced smell classes.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 008e6a7910aaa901cebeae307b840173603382a3f11eec38fcf422e674c69020
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.19864
@@ -15888,8 +15918,13 @@ papers:
         evidence: "Evaluated 2,960 harnesses across 740 Autoware code sites with two open-weight LLMs."
         sharbh_implication: Verify target-code reachability in `srx-verify` instead of green compile checks for generated fuzz harnesses.
         target_artifact: specs/verify.md
+      - id: C2
+        claim: Compiler-guided repair doubles compile counts while it introduces empty artifacts and local target stubs.
+        evidence: "Repair raised compiled harnesses from 701 to 1,575 across Autoware, yet 654 artifacts were empty."
+        sharbh_implication: "Reject empty or stub-redefined harnesses in `srx-verify` before an automated fuzz repair loop reports success."
+        target_artifact: adr/0007-sandbox.md
     limitations: Case study covers Autoware C++ builds; Rust crate link behavior needs separate checks.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 3381707e8c6e16e6399f0585034fcaaa720128e847cd7639095536bda1639585
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.33656
@@ -15930,8 +15965,13 @@ papers:
         evidence: "Six-benchmark audit of 11,861 query-code pairs plus MegaCode evaluation across 0.5B to 7B embedding models."
         sharbh_implication: Supplement exact-match `srx-index` retrieval checks with multi-reference relevance labels in offline evaluations.
         target_artifact: specs/agent.md
+      - id: C2
+        claim: Manual review confirms 93.1% of judged hidden positives across six code retrieval benchmarks.
+        evidence: "Reviewers confirmed 1,437 of 1,543 label-0 pairs; MegaCode trained 0.5B to 7B models on 192.9M pairs."
+        sharbh_implication: "Curate semantically filtered positive pairs and hard negatives for local `srx-index` embedding evaluations."
+        target_artifact: adr/0003-search.md
     limitations: Unified LLM judge annotations can introduce shared model-preference bias across evaluated rankers.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: d346c712d629b02829871610aca51e551d70058504bd908f4f9afe555ff5ac53
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.38059
@@ -15975,8 +16015,13 @@ papers:
         evidence: Implemented architecture with security boundary analysis and test evaluations across external MCP and client links.
         sharbh_implication: Validate `srx-sandbox` private-vs-egress worker splits alongside `Cedar` `AgentPolicyGate` taint rules.
         target_artifact: specs/sandbox.md
+      - id: C2
+        claim: Per-agent sandboxes alone fail via mediation, policy-inconsistency, and shared-kernel isolation leaks.
+        evidence: "Six scripted attacks leaked secrets under Landlock ABI 6 and Seatbelt; 3,516 tests passed under AgentBridge."
+        sharbh_implication: "Require one broker in `srx-sandbox` to build both worker policies, apply namespaces, and encrypt paused private state."
+        target_artifact: adr/0007-sandbox.md
     limitations: Screened templates limit arbitrary unstructured data transfer between private and public agents.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: bf8467d916ed5c698a64df1231d605c993beb1ac66d226144c6dac83cae07e1e
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.01665
@@ -16017,8 +16062,13 @@ papers:
         evidence: "Controlled testbed across 50 and 100 ms RTT with reused, full-handshake, and 0-RTT sessions."
         sharbh_implication: Keep persistent upstream connections inside `srx-relay` blind proxies to capture QUIC tail-latency gains.
         target_artifact: specs/collab.md
+      - id: C2
+        claim: Warm-connection ODoQ stays within 1 ms of ODoH over HTTP/3 across every connection state.
+        evidence: "Median resolution times matched across 144,000 queries; per-direction AES-GCM associated data prevents replay."
+        sharbh_implication: "Use direction-bound AEAD associated data and prefer QUIC or HTTP/3 transport inside `srx-relay`."
+        target_artifact: adr/0006-transport.md
     limitations: RSA-OAEP key transport doubles wire query size (406 versus 216 bytes) relative to ODoH.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: d3bb4e189104263f0d90a6eb2ca5e102f0f10a52c2d499fb778bcc4c629f5021
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2611.25599
@@ -16061,8 +16111,13 @@ papers:
         evidence: Evaluated on benign and adversarial coding-agent benchmarks over syscall-derived abstract semantics.
         sharbh_implication: Validate stateful `Cedar` taint invariants in `srx-verify` against syscall side effects from ephemeral runs.
         target_artifact: specs/verify.md
+      - id: C2
+        claim: Speculative CoW execution lets a Lean-verified monitor roll back policy-violating multi-step shell side effects.
+        evidence: "On MonitoringBenchHonest and LinuxArena, Tether achieved 100% in-scope recall with 2.3% to 5.0% false positives."
+        sharbh_implication: "Run multi-step shell commands inside ephemeral CoW layers in `srx-sandbox` and commit only approved effects."
+        target_artifact: adr/0007-sandbox.md
     limitations: Ephemeral replay before commit adds sandbox latency for long multi-step shell actions.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 551f3bde19de6888c7ea877cd55bee0f2d54f51eaf0ae0b6622eba1e13d92e6a
     cache_text_sha256: null
     admitted_on: 2026-12-26
   - canonical_id: arxiv:2612.30293
@@ -16101,8 +16156,13 @@ papers:
         evidence: Evaluated three full-duplex assistants across web queries and six software products; retrieval skips exceed 20%.
         sharbh_implication: Score `srx-voice` latency by complete correct answer deadline rather than first-audio onset alone.
         target_artifact: specs/collab.md
+      - id: C2
+        claim: One extra retrieval adds 36 percentage points when earlier results lack evidence, yet under 1 point otherwise.
+        evidence: "Across 1,092 calls, 605 of 1,151 follow-up searches occurred while required evidence stayed absent."
+        sharbh_implication: "Track retrieved evidence coverage in `srx-voice` and trigger follow-up lookups only for absent required facts."
+        target_artifact: adr/0006-transport.md
     limitations: Scripted English calls omit noisy hands-free environments and multi-speaker code-review sessions.
-    cache_pdf_sha256: null
+    cache_pdf_sha256: 408e2f8dd5ab0a21c74dd06c2163a1fec853683da44b0b785bfe1b2239450768
     cache_text_sha256: null
     admitted_on: 2026-12-26
 rejected:

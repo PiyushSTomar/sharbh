@@ -59,7 +59,9 @@ This domain covers hierarchical agent memory, temporal knowledge graphs, hybrid 
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `validate`
 * **Summary:** This audit shows that six code-retrieval benchmarks label many valid alternative implementations as false negatives.
 * **Claim C1:** Between 58.9% and 92.6% of relevant top-10 candidates are absent from original benchmark positive labels. **Evidence:** Six-benchmark audit of 11,861 query-code pairs plus MegaCode evaluation across 0.5B to 7B embedding models. **Sharbh Implication:** Supplement exact-match `srx-index` retrieval checks with multi-reference relevance labels in offline evaluations. ([`specs/agent.md`](../specs/agent.md))
+* **Claim C2:** Manual review confirms 93.1% of judged hidden positives across six code retrieval benchmarks. **Evidence:** Reviewers confirmed 1,437 of 1,543 label-0 pairs; MegaCode trained 0.5B to 7B models on 192.9M pairs. **Sharbh Implication:** Curate semantically filtered positive pairs and hard negatives for local `srx-index` embedding evaluations. ([`adr/0003-search.md`](../adr/0003-search.md))
 * **Limitations:** Unified LLM judge annotations can introduce shared model-preference bias across evaluated rankers.
+* **Local Cache Verification:** PDF SHA-256 `d346c712d629b028` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.21492v1`](https://arxiv.org/abs/2612.21492v1) — Uproot: Black-Box Discovery of Re-Derivation Routes for Fact Forgetting in LLM Agent Memory
 

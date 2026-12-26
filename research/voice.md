@@ -73,7 +73,9 @@ This domain covers linear-complexity conformer encoders, token-and-duration tran
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `validate`
 * **Summary:** AICC Bench evaluates full-duplex voice assistants across 1,092 calls by answer deadline and retrieval decision quality.
 * **Claim C1:** Only half of correct full-duplex replies finish within 5 s even though most start by 2 s. **Evidence:** Evaluated three full-duplex assistants across web queries and six software products; retrieval skips exceed 20%. **Sharbh Implication:** Score `srx-voice` latency by complete correct answer deadline rather than first-audio onset alone. ([`specs/collab.md`](../specs/collab.md))
+* **Claim C2:** One extra retrieval adds 36 percentage points when earlier results lack evidence, yet under 1 point otherwise. **Evidence:** Across 1,092 calls, 605 of 1,151 follow-up searches occurred while required evidence stayed absent. **Sharbh Implication:** Track retrieved evidence coverage in `srx-voice` and trigger follow-up lookups only for absent required facts. ([`adr/0006-transport.md`](../adr/0006-transport.md))
 * **Limitations:** Scripted English calls omit noisy hands-free environments and multi-speaker code-review sessions.
+* **Local Cache Verification:** PDF SHA-256 `408e2f8dd5ab0a21` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.13684v1`](https://arxiv.org/abs/2612.13684v1) — AmphionLive: An Open-Source Full-Duplex Voice Interaction Agent
 

@@ -111,7 +111,9 @@ This domain covers Rust verification harnesses, aliasing semantics, SMT solvers,
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `validate`
 * **Summary:** Tether encodes stateful IFC and security policies in Lean 4 and validates them over syscall side effects in ephemeral sandboxes.
 * **Claim C1:** One verified stateful policy blocks 100% of in-scope agent attacks with under 5% benign false positives. **Evidence:** Evaluated on benign and adversarial coding-agent benchmarks over syscall-derived abstract semantics. **Sharbh Implication:** Validate stateful `Cedar` taint invariants in `srx-verify` against syscall side effects from ephemeral runs. ([`specs/verify.md`](../specs/verify.md))
+* **Claim C2:** Speculative CoW execution lets a Lean-verified monitor roll back policy-violating multi-step shell side effects. **Evidence:** On MonitoringBenchHonest and LinuxArena, Tether achieved 100% in-scope recall with 2.3% to 5.0% false positives. **Sharbh Implication:** Run multi-step shell commands inside ephemeral CoW layers in `srx-sandbox` and commit only approved effects. ([`adr/0007-sandbox.md`](../adr/0007-sandbox.md))
 * **Limitations:** Ephemeral replay before commit adds sandbox latency for long multi-step shell actions.
+* **Local Cache Verification:** PDF SHA-256 `551f3bde19de6888` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`10.1145/3798277`](https://doi.org/10.1145/3798277) — A Mixed Methods Study on the Implications of Unsafe Rust for Interoperation, Encapsulation, and Tooling
 

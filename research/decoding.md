@@ -55,7 +55,9 @@ This domain covers grammar-constrained decoding speed, parser bias correction, d
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `validate`
 * **Summary:** KVSteer validates configuration-aware mixed-precision KV cache allocation on six sparse MoE models via functional end-to-end feedback.
 * **Claim C1:** Configuration-aware KV precision cuts KL divergence by 7.2% at 5 bits over static sensitivity heuristics. **Evidence:** Evaluated six sparse MoE models across three cache budgets with a 3.31x search speedup. **Sharbh Implication:** Validate `srx llm kv-quant` profiles via end-to-end task divergence rather than local layer error alone. ([`specs/agent.md`](../specs/agent.md))
+* **Claim C2:** Group precision interactions flip marginal KV gains across equal-budget sparse MoE configurations. **Evidence:** On Qwen3-30B-A3B, two equal-budget Q8 backgrounds gave Spearman 0.321, and G11 changed sign. **Sharbh Implication:** Test complete mixed-precision KV profiles in `srx-llm` instead of per-layer greedy error ranks. ([`adr/0006-transport.md`](../adr/0006-transport.md))
 * **Limitations:** Search targets sparse MoE models; dense local model gains require separate measurement.
+* **Local Cache Verification:** PDF SHA-256 `162a92e6bcca67d6` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.26615v1`](https://arxiv.org/abs/2612.26615v1) — Beyond KV Isolation: Cross-Tenant Leakage from Shared Speculative Corpora in LLM Serving
 

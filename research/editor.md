@@ -53,7 +53,9 @@ This domain covers rope buffers, versioned text structures, incremental GLR pars
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `validate`
 * **Summary:** This empirical study evaluates code-review comment smell detection on 448 OpenStack Nova comments with 43 practitioner surveys.
 * **Claim C1:** Bounded thread context beats unconditional PR context; 83.7% of practitioners favor real-time draft comment checks. **Evidence:** Three LLMs evaluated over five runs per setup; 86.0% endorsed the taxonomy for human comments. **Sharbh Implication:** Limit inline `srx-editor` review context to bounded reply threads and flag vague or wrong draft notes. ([`specs/surfaces.md`](../specs/surfaces.md))
+* **Claim C2:** Neither manual nor BM25 exemplar selection nor project-doc RAG reliably beat zero-shot smell detection. **Evidence:** Adding replies raised median macro-F1 for GPT-5-mini (0.4244 to 0.4521) and LLaMA-3.3 (0.3908 to 0.4221). **Sharbh Implication:** Omit heavy RAG lookups for inline draft review checks in `srx-editor`; prioritize Incorrect and Vague smells. ([`adr/0004-buffer.md`](../adr/0004-buffer.md))
 * **Limitations:** Single OpenStack Nova corpus; macro-F1 remains below 0.50 on nuanced smell classes.
+* **Local Cache Verification:** PDF SHA-256 `008e6a7910aaa901` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.33110v1`](https://arxiv.org/abs/2612.33110v1) — Measuring and Explaining the Detection Boundary of Static Security Analysis for Model Context Protocol Servers: A Mutation-Based Study
 

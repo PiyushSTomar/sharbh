@@ -68,7 +68,9 @@ This domain covers command-line agent benchmarks, general terminal computer use,
 * **Assessment:** Tier `T1` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`indirectness`) | Relation `baseline`
 * **Summary:** Presents ShellSleuth, a standardized pipeline and dataset for labeling command-line behavior traces and detecting malicious shell activity.
 * **Claim C1:** Inconsistent shell trace labels hinder automated monitoring of computer-use and CLI agent sessions. **Evidence:** Standardized emulation pipeline producing labeled CLI behavior datasets for intrusion analysis. **Sharbh Implication:** Emit structured, redacted command-trace events from `srx-pty` for offline `Cedar` policy audits. ([`specs/sandbox.md`](../specs/sandbox.md))
+* **Claim C2:** A modular pipeline over a MITRE ATT&CK graph separates command semantics from fixed label sets. **Evidence:** ShellSleuth curates 64,132 labeled command blocks and a 200-command human benchmark, beating flat vector lookup. **Sharbh Implication:** Store redacted command traces in `srx-pty` with updateable policy rules instead of fixed static labels. ([`specs/pty.md`](../specs/pty.md))
 * **Limitations:** Focuses on Linux intrusion-detection corpora rather than cross-platform developer ADE workflows.
+* **Local Cache Verification:** PDF SHA-256 `4ad6708dbd69420c` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.04874v1`](https://arxiv.org/abs/2612.04874v1) — TMin: Efficiently Post-Training Terminal Agents Enables Studying Reward Hacking with Academic Compute
 

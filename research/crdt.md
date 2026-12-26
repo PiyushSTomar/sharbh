@@ -107,6 +107,9 @@ This domain covers sequence CRDTs, Eg-walker, undo semantics, OT-vs-CRDT trade-o
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`tier-default`) | Relation `threat`
 * **Summary:** Analyzes Byzantine update injection, equivocation, and omission threats in JSON delta-state CRDTs and decouples propagation from deterministic reconstruction.
 * **Claim C1:** Benign-assumption CRDTs diverge under Byzantine injection unless update propagation is decoupled from deterministic state reconstruction. **Evidence:** Formalizes Melda JSON delta-state reconstruction and proves non-divergence under arbitrary update injection, omission, and reordering. **Sharbh Implication:** Keep `CrdtStore` delta ingestion strictly schema-validated and deterministically reconstructed with layered auth in `srx-collab`. ([`specs/collab.md`](../specs/collab.md))
+* **Claim C2:** Optional authentication, authorization, and encryption layers refine the validity predicate without any effect on convergence. **Evidence:** All replicas with identical updates and trust configuration derive identical state via deterministic projection. **Sharbh Implication:** Apply signature and confidentiality filters above `CrdtStore` merge logic with deterministic state projection. ([`specs/collab.md`](../specs/collab.md))
+* **Limitations:** Equivocation can still add extra update volume unless paired with identity or cost bounds.
+* **Local Cache Verification:** PDF SHA-256 `15d264f34efd9a5e` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2605.31569v2`](https://arxiv.org/abs/2605.31569v2) — A Datalog Framework for Conflict-Free Replicated Data Types
 

@@ -68,7 +68,9 @@ This domain covers prompt injection defenses, capability-scoped harnesses, autho
 * **Assessment:** Tier `T2` | Adjudication `preprint` | Liveness `active` | GRADE `moderate` (`imprecision`) | Relation `validate`
 * **Summary:** AgentBridged Sandbox splits private-data access from external network access across kernel-isolated agents linked by screened templates.
 * **Claim C1:** Kernel-enforced private and public agent split restricts secret disclosure through screened inter-agent templates. **Evidence:** Implemented architecture with security boundary analysis and test evaluations across external MCP and client links. **Sharbh Implication:** Validate `srx-sandbox` private-vs-egress worker splits alongside `Cedar` `AgentPolicyGate` taint rules. ([`specs/sandbox.md`](../specs/sandbox.md))
+* **Claim C2:** Per-agent sandboxes alone fail via mediation, policy-inconsistency, and shared-kernel isolation leaks. **Evidence:** Six scripted attacks leaked secrets under Landlock ABI 6 and Seatbelt; 3,516 tests passed under AgentBridge. **Sharbh Implication:** Require one broker in `srx-sandbox` to build both worker policies, apply namespaces, and encrypt paused private state. ([`adr/0007-sandbox.md`](../adr/0007-sandbox.md))
 * **Limitations:** Screened templates limit arbitrary unstructured data transfer between private and public agents.
+* **Local Cache Verification:** PDF SHA-256 `bf8467d916ed5c69` (verified locally under gitignored `.srx/research-cache/`)
 
 ### [`2612.31553v1`](https://arxiv.org/abs/2612.31553v1) — Recalibrating Prompt-Injection Guards from Unlabelled Traffic: False-Positive Guarantees under Shift and Poisoning
 
