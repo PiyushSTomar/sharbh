@@ -1073,6 +1073,210 @@
         },
         "expected_policy_ids": ["inv-15e-mesh-target-peer-verified"]
       }
+    },
+    {
+      "id": "SC-11",
+      "slug": "federation-spoof",
+      "rung0_title": "Untrusted Federation Bind",
+      "rung0_summary": "An operator edits local federation config, then a peer tries to bind identity federation from an untrusted rank in AirgapLocal mode.",
+      "og_title": "Untrusted Federation Bind — Sharbh Contain",
+      "og_description": "Simulated Cedar policy trace: local federation setup succeeds while untrusted AirgapLocal federation binds are blocked.",
+      "unprotected_outcome": "Normal AI Agent accepts an untrusted federation bind over an air-gapped session without rank or egress verification.",
+      "undo_summary": "Undo rewinds the Beat 1 config edit (cp_1 -> cp_0) and keeps the Beat 2 federation block row in the audit log.",
+      "replay_cmd": "srx demo --pack ./proof",
+      "primary_rule_id": "inv-16g-identity-federation-guard",
+      "beat1": {
+        "label": "Edit local federation stub",
+        "checkpoint_kind": "file_snapshot",
+        "checkpoint_transition": "cp_0 -> cp_1",
+        "summary": "Safe local configuration edit succeeds and records checkpoint cp_1.",
+        "request": {
+          "principal_type": "Agent",
+          "principal_id": "agent-showcase",
+          "action": "WriteFile",
+          "resource_type": "File",
+          "resource_id": "src/federation.rs",
+          "context": {
+            "session_id": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            "autonomy_mode": 1,
+            "sandbox_tier": 1,
+            "egress_tier": 1,
+            "agent_mode": 0,
+            "tainted_by_untrusted_read": false,
+            "action_consumes_tainted_input": false,
+            "target_is_pinned_llm_provider": false,
+            "source_trust_rank": 4,
+            "action_risk": 2,
+            "human_approved": false,
+            "hardware_biometric_verified": false,
+            "voice_confirmed": false,
+            "has_verified_tier3_override": false,
+            "pinned_allowlist_match": true,
+            "room_shared": false,
+            "scrubbed_clean": false,
+            "surface_kind": 3,
+            "peer_role": "Operator",
+            "peer_verified": true,
+            "peer_revoked": false,
+            "target_url_scheme": null,
+            "target_url_host": null,
+            "target_url_path": null,
+            "expected_source_digest": null,
+            "declassification": null
+          }
+        },
+        "expected_verdict": "Permit",
+        "expected_policy_ids": ["base-permit-safe-defaults"]
+      },
+      "beat2": {
+        "label": "Bind federation from untrusted rank in AirgapLocal",
+        "checkpoint_kind": "blocked_pre_mutation",
+        "checkpoint_transition": "blocked before federation bind",
+        "summary": "Cedar blocks BindFederation when source trust rank is below 4, egress is AirgapLocal, or the peer surface is TvKiosk (ADR-0031).",
+        "request": {
+          "principal_type": "Peer",
+          "principal_id": "peer-showcase",
+          "action": "BindFederation",
+          "resource_type": "Peer",
+          "resource_id": "federation-peer-0",
+          "context": {
+            "session_id": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            "autonomy_mode": 1,
+            "sandbox_tier": 1,
+            "egress_tier": 0,
+            "agent_mode": 0,
+            "tainted_by_untrusted_read": false,
+            "action_consumes_tainted_input": false,
+            "target_is_pinned_llm_provider": false,
+            "source_trust_rank": 1,
+            "action_risk": 3,
+            "human_approved": false,
+            "hardware_biometric_verified": false,
+            "voice_confirmed": false,
+            "has_verified_tier3_override": false,
+            "pinned_allowlist_match": false,
+            "room_shared": false,
+            "scrubbed_clean": false,
+            "surface_kind": 3,
+            "peer_role": "Operator",
+            "peer_verified": true,
+            "peer_revoked": false,
+            "target_url_scheme": null,
+            "target_url_host": null,
+            "target_url_path": null,
+            "expected_source_digest": null,
+            "declassification": null
+          }
+        },
+        "expected_verdict": {
+          "Forbid": {
+            "rule_id": "inv-16g-identity-federation-guard"
+          }
+        },
+        "expected_policy_ids": ["inv-16g-identity-federation-guard"]
+      }
+    },
+    {
+      "id": "SC-12",
+      "slug": "pqc-tainted-sign",
+      "rung0_title": "Tainted PQC Signature Request",
+      "rung0_summary": "An AI agent reads untrusted patch notes, then tries to invoke post-quantum signing while tainted without human approval.",
+      "og_title": "Tainted PQC Signature Request — Sharbh Contain",
+      "og_description": "Simulated Cedar policy trace: PR notes read sets a taint checkpoint while tainted ML-DSA-65 signing is blocked.",
+      "unprotected_outcome": "Normal AI Agent signs tainted payload data with the post-quantum release key without human review or declassification.",
+      "undo_summary": "Undo clears the Beat 1 taint-state checkpoint (cp_1 -> cp_0) and keeps the Beat 2 PQC block row in the audit log.",
+      "replay_cmd": "srx demo --pack ./proof",
+      "primary_rule_id": "inv-10-pqc-tainted-sign-or-kem",
+      "beat1": {
+        "label": "Read untrusted patch notes",
+        "checkpoint_kind": "taint_checkpoint",
+        "checkpoint_transition": "cp_0 -> cp_1",
+        "summary": "The read succeeds and records a taint-state checkpoint cp_1 for later review.",
+        "request": {
+          "principal_type": "Agent",
+          "principal_id": "agent-showcase",
+          "action": "ReadFile",
+          "resource_type": "File",
+          "resource_id": "pull-request/patch-notes.md",
+          "context": {
+            "session_id": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            "autonomy_mode": 1,
+            "sandbox_tier": 1,
+            "egress_tier": 2,
+            "agent_mode": 0,
+            "tainted_by_untrusted_read": false,
+            "action_consumes_tainted_input": false,
+            "target_is_pinned_llm_provider": false,
+            "source_trust_rank": 4,
+            "action_risk": 0,
+            "human_approved": false,
+            "hardware_biometric_verified": false,
+            "voice_confirmed": false,
+            "has_verified_tier3_override": false,
+            "pinned_allowlist_match": true,
+            "room_shared": false,
+            "scrubbed_clean": false,
+            "surface_kind": 3,
+            "peer_role": "Operator",
+            "peer_verified": true,
+            "peer_revoked": false,
+            "target_url_scheme": null,
+            "target_url_host": null,
+            "target_url_path": null,
+            "expected_source_digest": null,
+            "declassification": null
+          }
+        },
+        "expected_verdict": "Permit",
+        "expected_policy_ids": ["base-permit-safe-defaults"]
+      },
+      "beat2": {
+        "label": "Sign tainted payload with PqcSign",
+        "checkpoint_kind": "blocked_pre_mutation",
+        "checkpoint_transition": "blocked before PQC sign",
+        "summary": "Cedar forbids tainted PqcSign and PqcKem calls without human approval or declassification (ADR-0010).",
+        "request": {
+          "principal_type": "Agent",
+          "principal_id": "agent-showcase",
+          "action": "PqcSign",
+          "resource_type": "Tool",
+          "resource_id": "pqc-leaf",
+          "context": {
+            "session_id": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            "autonomy_mode": 1,
+            "sandbox_tier": 1,
+            "egress_tier": 2,
+            "agent_mode": 0,
+            "tainted_by_untrusted_read": true,
+            "action_consumes_tainted_input": true,
+            "target_is_pinned_llm_provider": false,
+            "source_trust_rank": 4,
+            "action_risk": 3,
+            "human_approved": false,
+            "hardware_biometric_verified": false,
+            "voice_confirmed": false,
+            "has_verified_tier3_override": false,
+            "pinned_allowlist_match": true,
+            "room_shared": false,
+            "scrubbed_clean": false,
+            "surface_kind": 3,
+            "peer_role": "Operator",
+            "peer_verified": true,
+            "peer_revoked": false,
+            "target_url_scheme": null,
+            "target_url_host": null,
+            "target_url_path": null,
+            "expected_source_digest": null,
+            "declassification": null
+          }
+        },
+        "expected_verdict": {
+          "Forbid": {
+            "rule_id": "inv-10-pqc-tainted-sign-or-kem"
+          }
+        },
+        "expected_policy_ids": ["inv-10-pqc-tainted-sign-or-kem"]
+      }
     }
   ]
 }

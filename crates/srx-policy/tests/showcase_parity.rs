@@ -81,10 +81,12 @@ fn showcase_scenarios_match_baseline_cedar_exactly() {
         "airgap-breakout",
         "vault-exfil",
         "mesh-airgap",
+        "federation-spoof",
+        "pqc-tainted-sign",
     ]
     .into_iter()
     .collect();
-    assert_eq!(catalog.scenarios.len(), 10);
+    assert_eq!(catalog.scenarios.len(), 12);
 
     let engine =
         CedarPolicyEngine::new([0u8; 32]).unwrap_or_else(|e| panic!("engine init failed: {e}"));
