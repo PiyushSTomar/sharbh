@@ -81,8 +81,9 @@ pub use ui::{
     render_file_icon_use, render_icon_use, render_marketplace_page,
     render_marketplace_page_for_tap, render_plugin_catalog_html, render_posture_badges_html,
     render_ptc_trace_card_html, render_sandboxed_plugin_iframe_html,
-    render_tv_plugin_approval_chip_html, render_tv_wallboard, render_workspace_page,
-    render_workspace_page_for_view, theme_css_href,
+    render_tv_plugin_approval_chip_html, render_tv_wallboard, render_tv_wallboard_with_ptc_trace,
+    render_workspace_page, render_workspace_page_for_view, render_workspace_page_with_ptc_trace,
+    theme_css_href,
 };
 pub use wasm_abi::{
     MAX_WASM_IO_BYTES, RC_EDIT_FAILED, RC_INVALID_UTF8, RC_NO_CHANGE, RC_OK, RC_OUT_OF_RANGE,

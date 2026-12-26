@@ -116,7 +116,10 @@ pub fn build_tv_wallboard_model(
                     "CLEAR"
                 },
                 format!("{pending_approvals} pending · {open_gates} gates"),
-                "Approve on desktop or phone only".to_owned(),
+                view.shell
+                    .ptc_status_pill()
+                    .map(|pill| pill.badge_text.clone())
+                    .unwrap_or_else(|| "Approve on desktop or phone only".to_owned()),
             ),
             _ => (
                 "Daemon & Health",
@@ -426,6 +429,47 @@ mod tests {
         assert_eq!(
             view.paste_into_terminal("echo blocked"),
             Err(SurfaceError::TvKioskReadOnly)
+        );
+    }
+
+    #[test]
+    fn tv_wallboard_surfaces_readonly_ptc_status_pill_only() {
+        let mut view = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        let rep = srx_proto::PtcRunRep {
+            outcome: srx_proto::PtcScriptOutcome::Suspended {
+                checkpoint_id: [0x11; 16],
+                approval_nonce: [0x22; 32],
+                tool_name: "http_post".to_owned(),
+                server_id: Some("prod".to_owned()),
+                resource_path: "https://example.test".to_owned(),
+                action_risk: srx_proto::ActionRisk::ExternalMutation,
+                non_reversible: true,
+                reason: "Confirm".to_owned(),
+                expires_ns: 9_000,
+            },
+            log_utf8: Vec::new(),
+            trace: srx_proto::PtcExecutionTrace {
+                exec_id: 5,
+                script_sha256: srx_proto::ContentDigest([0xAA; 32]),
+                vm_ops_used: 10,
+                host_calls_used: 1,
+                peak_heap_bytes: 512,
+                wall_ms: 4,
+                taint_rank_in: srx_proto::TrustRank::VerifiedArtifact,
+                taint_rank_out: srx_proto::TrustRank::UntrustedExternal,
+                rule_id: None,
+                redacted_hits: 0,
+                completed_calls: Vec::new(),
+                rolled_back_paths: Vec::new(),
+                rollback_handle: None,
+            },
+        };
+        view.shell.apply_ptc_run_rep(&rep);
+        let model = build_tv_wallboard_model(&view, 1920, 1080, 0, 1);
+        let safety_tile = model.tiles.iter().find(|t| t.tile_id == 3);
+        assert_eq!(
+            safety_tile.map(|t| t.detail_line.as_str()),
+            Some("PTC PAUSED · Read-only TV")
         );
     }
 }

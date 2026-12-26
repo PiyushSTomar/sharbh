@@ -25,7 +25,7 @@ pub use cas::{
 };
 pub use codemode::{
     AgentCodemodeClient, DEFAULT_PTC_OUTPUT_BYTES, MAX_PTC_RPC_PAYLOAD_BYTES, PtcDispatcher,
-    ToolOutputEnvelope, build_ptc_output_envelope,
+    ToolOutputEnvelope, build_ptc_output_envelope, ptc_local_grammar_constraint,
 };
 pub use contract::{ContractError, SrxContract, TOOL_ENVELOPE_DELIM, split_tool_envelope};
 pub use edit::{

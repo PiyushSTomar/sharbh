@@ -4,13 +4,14 @@
 
 use crate::goal::digest_hex;
 use crate::prompt::cached_secret_matcher;
-use crate::{AgentError, BlobDigest, MemoryCasStore};
+use crate::{AgentError, BlobDigest, GrammarConstraint, MemoryCasStore};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use srx_policy::SecretMatcher;
 use srx_proto::ptc::{
     HARD_MAX_PTC_OUTPUT_BYTES, McpSearchReq, PTC_MAX_LOG_BYTES, PTC_MAX_SCRIPT_BYTES, PtcCancelReq,
-    PtcDiagCode, PtcDiagnostic, PtcRunRep, PtcRunReq, PtcScriptOutcome, PtcStatusRep, PtcStatusReq,
+    PtcDiagCode, PtcDiagnostic, PtcResumeReq, PtcRunRep, PtcRunReq, PtcScriptOutcome, PtcStatusRep,
+    PtcStatusReq, TurnRollbackHandle,
 };
 use srx_proto::{MAX_FRAME_BYTES, TrustRank};
 
@@ -85,6 +86,14 @@ impl AgentCodemodeClient {
             check_clean_metadata("declared_capability", cap)?;
         }
         encode_postcard_bounded("PtcRunReq", req)
+    }
+
+    /// Validates and encodes a [`PtcResumeReq`] payload for `CMD_PTC_RESUME` (`0x0331`).
+    pub fn encode_resume_req(&self, req: &PtcResumeReq) -> Result<Vec<u8>, AgentError> {
+        req.validate().map_err(|reason| AgentError::PolicyDenied {
+            reason: format!("invalid PtcResumeReq: {reason}"),
+        })?;
+        encode_postcard_bounded("PtcResumeReq", req)
     }
 
     /// Encodes a [`PtcCancelReq`] payload for `CMD_PTC_CANCEL` (`0x0332`).
@@ -273,6 +282,12 @@ pub trait PtcDispatcher: Send + Sync + 'static {
     async fn cancel_ptc(&self, req: PtcCancelReq) -> Result<bool, AgentError>;
     /// Queries active worker status and resource meters (`CMD_PTC_STATUS`).
     async fn status_ptc(&self, req: PtcStatusReq) -> Result<PtcStatusRep, AgentError>;
+    /// Resumes a suspended `v0.2.0` PTC checkpoint (`CMD_PTC_RESUME`).
+    async fn resume_ptc(&self, _req: PtcResumeReq) -> Result<PtcRunRep, AgentError> {
+        Err(AgentError::TransportFailed {
+            detail: "CMD_PTC_RESUME unsupported by dispatcher".to_owned(),
+        })
+    }
 }
 
 #[async_trait]
@@ -287,6 +302,20 @@ impl PtcDispatcher for crate::ipc::AgentIpcClient {
 
     async fn status_ptc(&self, req: PtcStatusReq) -> Result<PtcStatusRep, AgentError> {
         self.ptc_status(&req).await
+    }
+
+    async fn resume_ptc(&self, req: PtcResumeReq) -> Result<PtcRunRep, AgentError> {
+        self.ptc_resume(&req).await
+    }
+}
+
+/// Returns a syntax-only [`GrammarConstraint::Ebnf`] for local `ptc-js/v1` models without
+/// introducing an `srx-llm` dependency edge inside `srx-agent`.
+#[must_use]
+pub fn ptc_local_grammar_constraint(grammar_lark: Option<&str>) -> GrammarConstraint {
+    match grammar_lark.map(str::trim).filter(|g| !g.is_empty()) {
+        Some(g) => GrammarConstraint::Ebnf(g.to_owned()),
+        None => GrammarConstraint::None,
     }
 }
 
@@ -304,6 +333,10 @@ pub struct ToolOutputEnvelope {
     pub log_buf: String,
     pub taint_rank: TrustRank,
     pub diagnostic: Option<PtcDiagnostic>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollback_handle: Option<TurnRollbackHandle>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rolled_back_paths: Vec<String>,
 }
 
 /// Wraps a scrubbed [`PtcRunRep`] inside a bounded [`ToolOutputEnvelope`], spilling full output
@@ -327,6 +360,14 @@ pub fn build_ptc_output_envelope(
         PTC_MAX_LOG_BYTES,
     )
     .to_owned();
+    let rollback_handle = scrubbed.trace.rollback_handle.clone();
+    let matcher = cached_secret_matcher();
+    let rolled_back_paths: Vec<String> = scrubbed
+        .trace
+        .rolled_back_paths
+        .iter()
+        .map(|p| matcher.redact(p).0)
+        .collect();
 
     match scrubbed.outcome {
         PtcScriptOutcome::Completed { output_json } => {
@@ -345,6 +386,8 @@ pub fn build_ptc_output_envelope(
                     taint_rank: scrubbed.trace.taint_rank_out,
                     diagnostic: None,
                     fallback_direct_tools: false,
+                    rollback_handle,
+                    rolled_back_paths,
                 })
             } else {
                 let digest = cas.put_sync(&output_json)?;
@@ -371,6 +414,8 @@ pub fn build_ptc_output_envelope(
                     taint_rank: scrubbed.trace.taint_rank_out,
                     diagnostic: None,
                     fallback_direct_tools: false,
+                    rollback_handle,
+                    rolled_back_paths,
                 })
             }
         }
@@ -389,6 +434,8 @@ pub fn build_ptc_output_envelope(
                 taint_rank: scrubbed.trace.taint_rank_out,
                 diagnostic: Some(diagnostic),
                 fallback_direct_tools,
+                rollback_handle,
+                rolled_back_paths,
             })
         }
         PtcScriptOutcome::BudgetExceeded { kind } => {
@@ -405,6 +452,8 @@ pub fn build_ptc_output_envelope(
                 taint_rank: scrubbed.trace.taint_rank_out,
                 diagnostic: None,
                 fallback_direct_tools: false,
+                rollback_handle,
+                rolled_back_paths,
             })
         }
         PtcScriptOutcome::Cancelled { reason } => {
@@ -421,6 +470,8 @@ pub fn build_ptc_output_envelope(
                 taint_rank: scrubbed.trace.taint_rank_out,
                 diagnostic: None,
                 fallback_direct_tools: false,
+                rollback_handle,
+                rolled_back_paths,
             })
         }
         PtcScriptOutcome::Suspended {
@@ -439,7 +490,52 @@ pub fn build_ptc_output_envelope(
                 taint_rank: scrubbed.trace.taint_rank_out,
                 diagnostic: None,
                 fallback_direct_tools: false,
+                rollback_handle,
+                rolled_back_paths,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod ptc_v2_tests {
+    use super::*;
+    use srx_proto::{ContentDigest, SessionId};
+
+    #[test]
+    fn encode_resume_req_validates_and_local_grammar_helper_trims() {
+        let client = AgentCodemodeClient::new();
+        let valid = PtcResumeReq {
+            checkpoint_id: [0x11; 16],
+            session_id: SessionId([0x22; 16]),
+            approval_nonce: [0x33; 32],
+            approved: true,
+            approval_receipt: None,
+            declassification: None,
+        };
+        let bytes = client
+            .encode_resume_req(&valid)
+            .unwrap_or_else(|e| panic!("encode valid resume failed: {e}"));
+        let decoded: PtcResumeReq =
+            postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("decode failed: {e}"));
+        assert_eq!(decoded, valid);
+
+        let invalid = PtcResumeReq {
+            checkpoint_id: [0u8; 16],
+            ..valid
+        };
+        assert!(client.encode_resume_req(&invalid).is_err());
+
+        assert_eq!(ptc_local_grammar_constraint(None), GrammarConstraint::None);
+        assert_eq!(
+            ptc_local_grammar_constraint(Some("   ")),
+            GrammarConstraint::None
+        );
+        assert_eq!(
+            ptc_local_grammar_constraint(Some("start: \"ok\"")),
+            GrammarConstraint::Ebnf("start: \"ok\"".to_owned())
+        );
+
+        let _ = ContentDigest([0u8; 32]);
     }
 }

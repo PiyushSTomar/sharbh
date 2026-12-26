@@ -1013,6 +1013,9 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             toast_style,
         )));
     }
+    if app.ptc_trace.is_some() {
+        lines.extend(render_ptc_trace_lines(app));
+    }
     let widget = Paragraph::new(lines).block(block).wrap(Wrap { trim: true });
     frame.render_widget(widget, area);
 }
@@ -2332,5 +2335,74 @@ mod plugin_render_tests {
         assert!(text.contains("Alt+A"));
         assert!(text.contains("Shift+Esc"));
         assert!(text.contains("UndoToast"));
+    }
+
+    #[test]
+    fn render_app_displays_live_ptc_trace_panel_in_diff_pane() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.active_pane = crate::TuiPane::DiffReview;
+        let rep = srx_proto::PtcRunRep {
+            outcome: srx_proto::PtcScriptOutcome::Suspended {
+                checkpoint_id: [0x11; 16],
+                approval_nonce: [0x22; 32],
+                tool_name: "http_post".to_owned(),
+                server_id: Some("remote".to_owned()),
+                resource_path: "https://example.test/hook".to_owned(),
+                action_risk: srx_proto::ActionRisk::ExternalMutation,
+                non_reversible: true,
+                reason: "External call".to_owned(),
+                expires_ns: 9_000,
+            },
+            log_utf8: Vec::new(),
+            trace: srx_proto::PtcExecutionTrace {
+                exec_id: 10,
+                script_sha256: srx_proto::ContentDigest([0x55; 32]),
+                vm_ops_used: 120,
+                host_calls_used: 1,
+                peak_heap_bytes: 4_096,
+                wall_ms: 12,
+                taint_rank_in: srx_proto::TrustRank::VerifiedArtifact,
+                taint_rank_out: srx_proto::TrustRank::UntrustedExternal,
+                rule_id: None,
+                redacted_hits: 0,
+                completed_calls: vec![srx_proto::PtcCallSummary {
+                    index: 0,
+                    tool_name: "read_file".to_owned(),
+                    ok: true,
+                    byte_len: 512,
+                    trust_rank: srx_proto::TrustRank::ToolOutput,
+                }],
+                rolled_back_paths: Vec::new(),
+                rollback_handle: Some(srx_proto::TurnRollbackHandle {
+                    exec_id: 10,
+                    session_id: srx_proto::SessionId([0x01; 16]),
+                    entries: vec![srx_proto::PtcPreimageEntry {
+                        rel_path: "src/app.rs".to_owned(),
+                        pre_digest: Some(srx_proto::ContentDigest([0x02; 32])),
+                        post_digest: Some(srx_proto::ContentDigest([0x03; 32])),
+                    }],
+                }),
+            },
+        };
+        app.apply_ptc_run_rep(&rep);
+
+        let backend = TestBackend::new(140, 40);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let _ = terminal.draw(|f| render_app(f, &app));
+        let rendered: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<Vec<_>>()
+            .join("");
+        assert!(rendered.contains("PTC PAUSED"));
+        assert!(rendered.contains("read_file"));
+        assert!(rendered.contains("NON-REVERSIBLE"));
+        assert!(rendered.contains("UndoToast"));
     }
 }

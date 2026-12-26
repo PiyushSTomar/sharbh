@@ -2170,6 +2170,57 @@ pub fn render_workspace_page(view: &WorkspaceView<'_>) -> String {
     render_workspace_page_for_view(view, "threads")
 }
 
+/// Renders the interactive workspace page with an optional zero-JS Code Mode trace card.
+pub fn render_workspace_page_with_ptc_trace(
+    view: &WorkspaceView<'_>,
+    ptc_trace: Option<&srx_kit::PtcTraceViewModel>,
+) -> String {
+    let html = render_workspace_page(view);
+    let Some(trace) = ptc_trace else {
+        return html;
+    };
+    let card = render_ptc_trace_card_html(trace);
+    if let Some(pos) = html.rfind("</main>") {
+        let mut out = String::with_capacity(html.len() + card.len());
+        out.push_str(&html[..pos]);
+        out.push_str(&card);
+        out.push_str(&html[pos..]);
+        out
+    } else {
+        format!("{html}{card}")
+    }
+}
+
+/// Renders the read-only 10-foot TV wallboard with a strictly read-only PTC status pill.
+pub fn render_tv_wallboard_with_ptc_trace(
+    view: &TvWallboardView<'_>,
+    ptc_trace: Option<&srx_kit::PtcTraceViewModel>,
+) -> String {
+    let html = render_tv_wallboard(view);
+    let Some(trace) = ptc_trace else {
+        return html;
+    };
+    let pill_html = if trace.is_tv_readonly() {
+        render_ptc_trace_card_html(trace)
+    } else {
+        format!(
+            "<div class=\"card\" id=\"ptc-status-pill\" data-readonly=\"true\">\
+<span class=\"badge\">{badge} · Read-only TV</span>\
+</div>\n",
+            badge = html_escape(&trace.status_pill.badge_text),
+        )
+    };
+    if let Some(pos) = html.rfind("</main>") {
+        let mut out = String::with_capacity(html.len() + pill_html.len());
+        out.push_str(&html[..pos]);
+        out.push_str(&pill_html);
+        out.push_str(&html[pos..]);
+        out
+    } else {
+        format!("{html}{pill_html}")
+    }
+}
+
 /// Renders the authenticated interactive workspace with the specified active tab checked.
 pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &str) -> String {
     let active_view = match active_view {
@@ -6204,6 +6255,25 @@ mod plugin_ui_tests {
         assert!(!tv_html.contains("<button"));
         assert!(!tv_html.contains("<form"));
         assert!(!tv_html.contains("read&lt;file&gt;"));
+
+        let tv_view = TvWallboardView {
+            egress: EgressTier::AirgapLocal,
+            workspace_label: "demo",
+            active_sessions: 1,
+            plan_board: &WorkspacePlanBoard::default(),
+            daemon: &DaemonSnapshot::default(),
+            disconnected_secs: 0,
+            refresh_secs: Some(5),
+            focus_tile: 1,
+            oled_minute_tick: 0,
+        };
+        let tv_page = render_tv_wallboard_with_ptc_trace(&tv_view, Some(&interactive));
+        assert!(tv_page.contains("ptc-status-pill"));
+        assert!(tv_page.contains("Read-only TV"));
+        assert!(!tv_page.contains("ptc-approval-banner"));
+        assert!(!tv_page.contains("<button"));
+        assert!(!tv_page.contains("<form"));
+        assert!(!tv_page.contains("<script"));
     }
 
     #[test]

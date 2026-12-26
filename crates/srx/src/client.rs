@@ -117,6 +117,32 @@ pub fn rpc_call_structured<Req: Serialize, Resp: DeserializeOwned>(
     })
 }
 
+/// Sends a binary `postcard` RPC request and returns raw response bytes.
+#[cfg(unix)]
+pub fn rpc_call_postcard_raw(
+    state_dir: &Path,
+    plane: SocketPlane,
+    kind: u16,
+    body: Vec<u8>,
+) -> Result<Vec<u8>, RpcClientError> {
+    validate_state_dir_for_rpc(state_dir).map_err(|message| RpcClientError {
+        code: Some("invalid_path".to_owned()),
+        message,
+    })?;
+    let sock = match plane {
+        SocketPlane::Admin => state_dir.join("admin.sock"),
+        _ => state_dir.join("client.sock"),
+    };
+    let mut client = LocalRpcClient::connect(&sock, plane).map_err(|e| RpcClientError {
+        code: None,
+        message: format!(
+            "cannot connect to srxd at {} ({e}); run `srx daemon start`",
+            sock.display()
+        ),
+    })?;
+    client.call_raw(kind, body).map_err(parse_proto_error)
+}
+
 /// Sends an empty-body RPC request and preserves structured [`ErrorPayload`] codes.
 #[cfg(unix)]
 pub fn rpc_call_empty_structured<Resp: DeserializeOwned>(

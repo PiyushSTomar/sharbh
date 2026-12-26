@@ -8,12 +8,13 @@ use crate::AgentError;
 use crate::codemode::{AgentCodemodeClient, MAX_PTC_RPC_PAYLOAD_BYTES};
 #[cfg(unix)]
 use srx_proto::ptc::{
-    CMD_MCP_SEARCH, CMD_PTC_CANCEL, CMD_PTC_RUN, CMD_PTC_STATUS, McpSearchRep, McpSearchReq,
-    PtcCancelReq, PtcRunRep, PtcRunReq, PtcStatusRep, PtcStatusReq,
+    CMD_MCP_SEARCH, CMD_PTC_CANCEL, CMD_PTC_RESUME, CMD_PTC_RUN, CMD_PTC_STATUS, McpSearchRep,
+    McpSearchReq, PtcCancelReq, PtcResumeReq, PtcRunRep, PtcRunReq, PtcStatusRep, PtcStatusReq,
 };
 #[cfg(not(unix))]
 use srx_proto::ptc::{
-    McpSearchRep, McpSearchReq, PtcCancelReq, PtcRunRep, PtcRunReq, PtcStatusRep, PtcStatusReq,
+    McpSearchRep, McpSearchReq, PtcCancelReq, PtcResumeReq, PtcRunRep, PtcRunReq, PtcStatusRep,
+    PtcStatusReq,
 };
 #[cfg(unix)]
 use srx_proto::rpc_kind::{CMD_LLM_CANCEL, CMD_LLM_INFER};
@@ -202,7 +203,7 @@ impl AgentIpcClient {
             max_ver: ProtoVersion::CURRENT,
             plane: SocketPlane::Worker,
             client_nonce: fresh_nonce(),
-            client_caps: CapFlags::PTC_V1.bits(),
+            client_caps: CapFlags::PTC_V1.bits() | CapFlags::PTC_V2.bits(),
             auth: HandshakeAuth::OsPeerCredOnly,
         };
         tokio::time::timeout(HANDSHAKE_TIMEOUT, write_handshake(&mut writer, &hello))
@@ -730,6 +731,16 @@ impl AgentIpcClient {
         let timeout_ms = req.limits.total_wall_timeout_ms.saturating_add(5_000);
         let reply = self
             .send_raw_oneshot(CMD_PTC_RUN, body, Duration::from_millis(timeout_ms))
+            .await?;
+        client.decode_run_rep(&reply)
+    }
+
+    /// Dispatches `CMD_PTC_RESUME` (`0x0331`) with binary `postcard` framing and secret scrubbing.
+    pub async fn ptc_resume(&self, req: &PtcResumeReq) -> Result<PtcRunRep, AgentError> {
+        let client = AgentCodemodeClient::new();
+        let body = client.encode_resume_req(req)?;
+        let reply = self
+            .send_raw_oneshot(CMD_PTC_RESUME, body, Duration::from_millis(35_000))
             .await?;
         client.decode_run_rep(&reply)
     }

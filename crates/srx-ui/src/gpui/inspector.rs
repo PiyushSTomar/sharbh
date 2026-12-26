@@ -431,6 +431,66 @@ fn render_diff_body(
         );
     }
 
+    if !kiosk && let Some(ptc) = view.shell.ptc_trace.as_ref() {
+        let mut ptc_card = div()
+            .id("insp-ptc-trace-card")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .rounded(px(card_r))
+            .border_1()
+            .border_color(rgba8(border))
+            .bg(rgba8(chrome.bg_recessed))
+            .text_xs()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgba8(chrome.fg_primary))
+                    .child(format!("Code Mode · {}", ptc.status_pill.badge_text)),
+            );
+        for step in &ptc.steps {
+            let status_mark = if step.ok { "+" } else { "!" };
+            ptc_card = ptc_card.child(div().text_color(rgba8(chrome.fg_secondary)).child(format!(
+                "[{status_mark}] #{} {} ({} B)",
+                step.index, step.tool_name, step.byte_len
+            )));
+        }
+        let paths = view.shell.ptc_diff_drawer_paths();
+        if !paths.is_empty() {
+            ptc_card = ptc_card.child(
+                div()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .child(format!("Paths: {}", paths.join(", "))),
+            );
+        }
+        if let Some(banner) = ptc.approval_banner.as_ref() {
+            let rev_tag = if banner.non_reversible {
+                " [NON-REVERSIBLE]"
+            } else {
+                ""
+            };
+            ptc_card = ptc_card
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.status_warn))
+                        .child(format!(
+                            "Approval{rev_tag}: {} · Origin: {}",
+                            banner.tool_name,
+                            srx_kit::trust_rank_label(banner.taint_rank)
+                        )),
+                )
+                .child(
+                    div()
+                        .text_color(rgba8(chrome.fg_muted))
+                        .child(banner.esc_micro_hint.clone()),
+                );
+        }
+        col = col.child(ptc_card);
+    }
+
     if let Some(toast) = &view.shell.diff_review.active_toast {
         let secs = toast.remaining_ms.div_ceil(1_000);
         col = col.child(

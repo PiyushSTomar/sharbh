@@ -1799,6 +1799,7 @@ pub struct AgentLoopRunner<T: LlmTransport> {
     mcp_scope: McpScopePolicy,
     ptc_dispatcher: Option<Arc<dyn PtcDispatcher>>,
     ptc_config: PtcConfig,
+    ptc_local_grammar: Option<String>,
     next_ptc_exec_id: AtomicU64,
     spent_usd_micros: u64,
     run_counter: u64,
@@ -1855,6 +1856,7 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
             },
             ptc_dispatcher: None,
             ptc_config: PtcConfig::default(),
+            ptc_local_grammar: None,
             next_ptc_exec_id: AtomicU64::new(1),
             spent_usd_micros: 0,
             run_counter: 0,
@@ -1934,6 +1936,58 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
     pub fn with_ptc_config(mut self, cfg: PtcConfig) -> Self {
         self.ptc_config = cfg;
         self
+    }
+
+    /// Attaches an optional syntax-only `ptc-js/v1` Lark grammar for local `srx-llm` decoding.
+    pub fn with_ptc_local_grammar(mut self, grammar_lark: Option<String>) -> Self {
+        self.ptc_local_grammar = grammar_lark;
+        self
+    }
+
+    /// Returns the local `ptc-js/v1` grammar constraint only when PTC is enabled and active.
+    #[must_use]
+    pub fn ptc_grammar_for_local_llm(&self) -> GrammarConstraint {
+        if !self.ptc_config.enabled || self.thrash.ptc_fallback_active() {
+            return GrammarConstraint::None;
+        }
+        crate::codemode::ptc_local_grammar_constraint(self.ptc_local_grammar.as_deref())
+    }
+
+    /// Resumes a suspended `v0.2.0` PTC checkpoint via `CMD_PTC_RESUME` (`0x0331`).
+    pub async fn resume_ptc_checkpoint(
+        &mut self,
+        req: srx_proto::ptc::PtcResumeReq,
+    ) -> Result<crate::codemode::ToolOutputEnvelope, AgentError> {
+        if !self.ptc_config.enabled {
+            return Err(AgentError::PolicyDenied {
+                reason: "CMD_PTC_RESUME disabled by ptc.enabled=false".to_owned(),
+            });
+        }
+        let dispatcher =
+            self.ptc_dispatcher
+                .clone()
+                .ok_or_else(|| AgentError::TransportFailed {
+                    detail: "CMD_PTC_RESUME unavailable: no srxd PTC dispatcher attached"
+                        .to_owned(),
+                })?;
+        let _ = AgentCodemodeClient::new().encode_resume_req(&req)?;
+        let rep = dispatcher.resume_ptc(req).await?;
+        let fallback_direct_tools = match &rep.outcome {
+            PtcScriptOutcome::Completed { .. } => {
+                self.thrash.reset_ptc_syntax_streak();
+                false
+            }
+            PtcScriptOutcome::Failed { diagnostic }
+            | PtcScriptOutcome::PolicyBlocked { diagnostic } => {
+                self.thrash.record_ptc_syntax_error(diagnostic.code)
+            }
+            PtcScriptOutcome::BudgetExceeded { .. }
+            | PtcScriptOutcome::Cancelled { .. }
+            | PtcScriptOutcome::Suspended { .. } => false,
+        };
+        self.taint.observe(rep.trace.taint_rank_out);
+        let max_out = self.ptc_config.limits.max_output_bytes as usize;
+        build_ptc_output_envelope(&rep, max_out, &self.tools.cas, fallback_direct_tools)
     }
 
     /// Attaches a circuit breaker ledger for `/goal` spend and dispatch checks.
@@ -4186,5 +4240,133 @@ mod batch_ag_tests {
         assert!(ok, "skill_search should succeed");
         assert!(out.contains("safe workspace skill"));
         assert!(!out.contains("leaked outside secret skill"));
+    }
+
+    #[tokio::test]
+    async fn ptc_resume_checkpoint_and_local_grammar_hook_work_end_to_end() {
+        struct MockResumeDispatcher {
+            rep: srx_proto::ptc::PtcRunRep,
+        }
+        #[async_trait::async_trait]
+        impl PtcDispatcher for MockResumeDispatcher {
+            async fn run_ptc(
+                &self,
+                _req: srx_proto::ptc::PtcRunReq,
+            ) -> Result<srx_proto::ptc::PtcRunRep, AgentError> {
+                Ok(self.rep.clone())
+            }
+            async fn cancel_ptc(
+                &self,
+                _req: srx_proto::ptc::PtcCancelReq,
+            ) -> Result<bool, AgentError> {
+                Ok(false)
+            }
+            async fn status_ptc(
+                &self,
+                _req: srx_proto::ptc::PtcStatusReq,
+            ) -> Result<srx_proto::ptc::PtcStatusRep, AgentError> {
+                Ok(srx_proto::ptc::PtcStatusRep {
+                    active_workers: 0,
+                    max_workers: 1,
+                    vm_ops_used: 0,
+                    host_calls_used: 0,
+                    peak_heap_bytes: 0,
+                })
+            }
+            async fn resume_ptc(
+                &self,
+                _req: srx_proto::ptc::PtcResumeReq,
+            ) -> Result<srx_proto::ptc::PtcRunRep, AgentError> {
+                Ok(self.rep.clone())
+            }
+        }
+        struct DummyTransport;
+        #[async_trait::async_trait]
+        impl LlmTransport for DummyTransport {
+            async fn complete(
+                &self,
+                _account: &AccountHandle,
+                _req: LlmRequest,
+            ) -> Result<(String, crate::LlmUsage), crate::LlmError> {
+                Err(crate::LlmError::TransportFailed {
+                    detail: "unused".to_owned(),
+                })
+            }
+            async fn stream(
+                &self,
+                _account: &AccountHandle,
+                _req: LlmRequest,
+                _cancel: CancelToken,
+            ) -> Result<(Vec<crate::StreamChunk>, crate::LlmUsage), crate::LlmError> {
+                Err(crate::LlmError::TransportFailed {
+                    detail: "unused".to_owned(),
+                })
+            }
+            async fn soft_unload(&self, _timeout_ms: u64) -> Result<(), crate::LlmError> {
+                Ok(())
+            }
+        }
+
+        let root = temp_dir("ptc-resume");
+        let _ = std::fs::create_dir_all(&root);
+        let rollback = srx_proto::ptc::TurnRollbackHandle {
+            exec_id: 77,
+            session_id: SessionId([0x42; 16]),
+            entries: vec![srx_proto::ptc::PtcPreimageEntry {
+                rel_path: "src/lib.rs".to_owned(),
+                pre_digest: Some(srx_proto::ContentDigest([0x01; 32])),
+                post_digest: Some(srx_proto::ContentDigest([0x02; 32])),
+            }],
+        };
+        let rep = srx_proto::ptc::PtcRunRep {
+            outcome: PtcScriptOutcome::Completed {
+                output_json: br#"{"done":true}"#.to_vec(),
+            },
+            log_utf8: Vec::new(),
+            trace: srx_proto::ptc::PtcExecutionTrace {
+                exec_id: 77,
+                script_sha256: srx_proto::ContentDigest([0x09; 32]),
+                vm_ops_used: 12,
+                host_calls_used: 1,
+                peak_heap_bytes: 1024,
+                wall_ms: 3,
+                taint_rank_in: TrustRank::VerifiedArtifact,
+                taint_rank_out: TrustRank::UntrustedExternal,
+                rule_id: None,
+                redacted_hits: 0,
+                completed_calls: Vec::new(),
+                rolled_back_paths: vec!["src/tmp.rs".to_owned()],
+                rollback_handle: Some(rollback.clone()),
+            },
+        };
+        let mut cfg = AgentLoopConfig::for_workspace(root.clone(), "test-model");
+        cfg.session_id = SessionId([0x42; 16]);
+        let mut runner = AgentLoopRunner::new(DummyTransport, cfg)
+            .unwrap_or_else(|e| panic!("runner init: {e}"))
+            .with_ptc_dispatcher(Arc::new(MockResumeDispatcher { rep }))
+            .with_ptc_local_grammar(Some("start: \"ok\"".to_owned()));
+
+        assert_eq!(
+            runner.ptc_grammar_for_local_llm(),
+            GrammarConstraint::Ebnf("start: \"ok\"".to_owned())
+        );
+
+        let env = runner
+            .resume_ptc_checkpoint(srx_proto::ptc::PtcResumeReq {
+                checkpoint_id: [0x11; 16],
+                session_id: SessionId([0x42; 16]),
+                approval_nonce: [0x22; 32],
+                approved: true,
+                approval_receipt: None,
+                declassification: None,
+            })
+            .await
+            .unwrap_or_else(|e| panic!("resume failed: {e}"));
+        assert!(env.ok);
+        assert_eq!(env.rollback_handle, Some(rollback));
+        assert_eq!(env.rolled_back_paths, vec!["src/tmp.rs".to_owned()]);
+        assert_eq!(env.taint_rank, TrustRank::UntrustedExternal);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

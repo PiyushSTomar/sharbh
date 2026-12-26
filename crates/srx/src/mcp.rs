@@ -12,7 +12,7 @@ use srx_proto::{
     SocketPlane,
 };
 use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -132,6 +132,16 @@ pub enum McpAction {
         state_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
+    },
+    /// Serve opt-in inbound BYO MCP (search_tools, execute_code) over NDJSON stdin/stdout.
+    ServePtc {
+        /// Caller identifier logged for audit (1..=128 chars, no control/bidi chars).
+        #[arg(long, default_value = "external-mcp-cli")]
+        caller_id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        workspace: Option<PathBuf>,
     },
 }
 
@@ -834,5 +844,442 @@ pub fn cmd_mcp(action: McpAction) -> Result<ExitCode, String> {
                 ExitCode::FAILURE
             })
         }
+        McpAction::ServePtc {
+            caller_id,
+            state_dir,
+            workspace,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let ws = workspace.unwrap_or_else(|| PathBuf::from("."));
+            let ptc_cfg = resolve_layered_ptc_config(&dir, &ws);
+            let session_id = srx_proto::SessionId(*uuid::Uuid::now_v7().as_bytes());
+            let stdin = std::io::stdin();
+            let stdout = std::io::stdout();
+            let dir_for_search = dir.clone();
+            let dir_for_run = dir;
+            serve_ptc_streams(
+                stdin.lock(),
+                stdout.lock(),
+                &ptc_cfg,
+                &caller_id,
+                session_id,
+                move |query| {
+                    #[cfg(unix)]
+                    {
+                        let req = srx_proto::ptc::McpSearchReq {
+                            session_id,
+                            query: query.to_owned(),
+                            max_results: 16,
+                        };
+                        let body = postcard::to_allocvec(&req).map_err(|e| e.to_string())?;
+                        let raw = crate::client::rpc_call_postcard_raw(
+                            &dir_for_search,
+                            SocketPlane::Worker,
+                            srx_proto::ptc::CMD_MCP_SEARCH,
+                            body,
+                        )
+                        .map_err(|e| e.to_string())?;
+                        let (rep, rest): (srx_proto::ptc::McpSearchRep, &[u8]) =
+                            postcard::take_from_bytes(&raw).map_err(|e| e.to_string())?;
+                        if !rest.is_empty() {
+                            return Err("trailing bytes in CMD_MCP_SEARCH reply".to_owned());
+                        }
+                        serde_json::to_value(&rep).map_err(|e| e.to_string())
+                    }
+                    #[cfg(not(unix))]
+                    {
+                        let _ = (query, &dir_for_search);
+                        Err("serve-ptc requires Unix local RPC".to_owned())
+                    }
+                },
+                move |ptc_req| {
+                    #[cfg(unix)]
+                    {
+                        let body = postcard::to_allocvec(&ptc_req).map_err(|e| e.to_string())?;
+                        let raw = crate::client::rpc_call_postcard_raw(
+                            &dir_for_run,
+                            SocketPlane::Worker,
+                            srx_proto::ptc::CMD_PTC_RUN,
+                            body,
+                        )
+                        .map_err(|e| e.to_string())?;
+                        let (rep, rest): (srx_proto::ptc::PtcRunRep, &[u8]) =
+                            postcard::take_from_bytes(&raw).map_err(|e| e.to_string())?;
+                        if !rest.is_empty() {
+                            return Err("trailing bytes in CMD_PTC_RUN reply".to_owned());
+                        }
+                        serde_json::to_value(&rep).map_err(|e| e.to_string())
+                    }
+                    #[cfg(not(unix))]
+                    {
+                        let _ = (ptc_req, &dir_for_run);
+                        Err("serve-ptc requires Unix local RPC".to_owned())
+                    }
+                },
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+const MAX_PTC_CALLER_ID_BYTES: usize = 128;
+const JSONRPC_ERR_INBOUND_PTC_DISABLED: i32 = -32001;
+
+fn is_valid_ptc_caller_id(id: &str) -> bool {
+    let trimmed = id.trim();
+    !trimmed.is_empty()
+        && trimmed.len() <= MAX_PTC_CALLER_ID_BYTES
+        && !trimmed
+            .chars()
+            .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
+}
+
+fn resolve_layered_ptc_config(state_dir: &Path, workspace: &Path) -> srx_kernel::PtcConfig {
+    let user_cfg = fs::read_to_string(state_dir.join("config.toml")).ok();
+    let repo_cfg = fs::read_to_string(workspace.join(".srx").join("config.toml")).ok();
+    let extract_ptc_json = |raw: Option<String>| -> Option<String> {
+        let txt = raw?;
+        let val: toml::Value = toml::from_str(&txt).ok()?;
+        let ptc = val.get("ptc")?;
+        serde_json::to_string(ptc).ok()
+    };
+    let user_json = extract_ptc_json(user_cfg);
+    let repo_json = extract_ptc_json(repo_cfg);
+    srx_kernel::DefaultConfigResolver::resolve_ptc_config(
+        user_json.as_deref(),
+        repo_json.as_deref(),
+        repo_json.is_some(),
+        None,
+        None,
+    )
+    .unwrap_or_default()
+}
+
+fn write_jsonrpc_line<W: Write>(
+    writer: &mut W,
+    resp: &srx_mcp::JsonRpcResponse,
+) -> Result<(), String> {
+    let line = serde_json::to_string(resp).map_err(|e| e.to_string())?;
+    writer
+        .write_all(line.as_bytes())
+        .and_then(|()| writer.write_all(b"\n"))
+        .and_then(|()| writer.flush())
+        .map_err(|e| e.to_string())
+}
+
+/// Serves opt-in inbound BYO MCP (`search_tools`, `execute_code`) over NDJSON streams.
+///
+/// Fails closed with JSON-RPC error `-32001` when `cfg.inbound_mcp_enabled` is false.
+pub fn serve_ptc_streams<R, W, FSearch, FRun>(
+    reader: R,
+    mut writer: W,
+    cfg: &srx_kernel::PtcConfig,
+    caller_id: &str,
+    session_id: srx_proto::SessionId,
+    search_fn: FSearch,
+    run_fn: FRun,
+) -> Result<(), String>
+where
+    R: BufRead,
+    W: Write,
+    FSearch: Fn(&str) -> Result<serde_json::Value, String>,
+    FRun: Fn(srx_proto::ptc::PtcRunReq) -> Result<serde_json::Value, String>,
+{
+    if !is_valid_ptc_caller_id(caller_id) {
+        return Err("invalid serve-ptc caller_id".to_owned());
+    }
+    let mut exec_counter = 1u64;
+    for line_res in reader.lines() {
+        let line = line_res.map_err(|e| e.to_string())?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.len() > srx_mcp::MAX_JSONRPC_FRAME_BYTES {
+            let err = srx_mcp::JsonRpcResponse::err(0, -32600, "JSON-RPC frame exceeds cap");
+            write_jsonrpc_line(&mut writer, &err)?;
+            continue;
+        }
+        if srx_mcp::check_json_depth(
+            &serde_json::from_str::<serde_json::Value>(trimmed).unwrap_or(serde_json::Value::Null),
+            srx_mcp::MAX_JSON_NESTING_DEPTH,
+        )
+        .is_err()
+        {
+            let err = srx_mcp::JsonRpcResponse::err(0, -32600, "JSON-RPC nesting too deep");
+            write_jsonrpc_line(&mut writer, &err)?;
+            continue;
+        }
+        let val: serde_json::Value = match serde_json::from_str(trimmed) {
+            Ok(v) => v,
+            Err(_) => {
+                let err = srx_mcp::JsonRpcResponse::err(0, -32700, "invalid JSON-RPC payload");
+                write_jsonrpc_line(&mut writer, &err)?;
+                continue;
+            }
+        };
+        let id = val
+            .get("id")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        let method = val
+            .get("method")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        if val.get("jsonrpc").and_then(serde_json::Value::as_str) != Some("2.0") {
+            let err = srx_mcp::JsonRpcResponse::err(id, -32600, "jsonrpc must be 2.0");
+            write_jsonrpc_line(&mut writer, &err)?;
+            continue;
+        }
+        let resp = match method {
+            "notifications/initialized" => continue,
+            "initialize" => srx_mcp::JsonRpcResponse::ok(
+                id,
+                serde_json::json!({
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": { "tools": {} },
+                    "serverInfo": {
+                        "name": "sharbh-ptc-mcp",
+                        "version": env!("CARGO_PKG_VERSION"),
+                        "callerId": caller_id.trim(),
+                        "trustRank": "UntrustedExternal"
+                    }
+                }),
+            ),
+            "ping" => srx_mcp::JsonRpcResponse::ok(id, serde_json::json!({})),
+            "tools/list" => {
+                if !cfg.inbound_mcp_enabled {
+                    srx_mcp::JsonRpcResponse::err(
+                        id,
+                        JSONRPC_ERR_INBOUND_PTC_DISABLED,
+                        "ptc.inbound_mcp_enabled is false",
+                    )
+                } else {
+                    srx_mcp::JsonRpcResponse::ok(
+                        id,
+                        serde_json::json!({
+                            "tools": [
+                                {
+                                    "name": "search_tools",
+                                    "description": "Search available Sharbh tool definitions (read-only).",
+                                    "inputSchema": {
+                                        "type": "object",
+                                        "properties": { "query": { "type": "string" } },
+                                        "additionalProperties": false
+                                    }
+                                },
+                                {
+                                    "name": "execute_code",
+                                    "description": "Run a confined ptc-js/v1 script as TrustRank::UntrustedExternal.",
+                                    "inputSchema": {
+                                        "type": "object",
+                                        "required": ["script"],
+                                        "properties": {
+                                            "script": { "type": "string" },
+                                            "exec_id": { "type": "integer", "minimum": 1 },
+                                            "declared_capabilities": {
+                                                "type": "array",
+                                                "items": { "type": "string" }
+                                            }
+                                        },
+                                        "additionalProperties": false
+                                    }
+                                }
+                            ]
+                        }),
+                    )
+                }
+            }
+            "tools/call" => {
+                if !cfg.inbound_mcp_enabled {
+                    srx_mcp::JsonRpcResponse::err(
+                        id,
+                        JSONRPC_ERR_INBOUND_PTC_DISABLED,
+                        "ptc.inbound_mcp_enabled is false",
+                    )
+                } else {
+                    let params = val
+                        .get("params")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!({}));
+                    let tool_name = params
+                        .get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("");
+                    let args = params
+                        .get("arguments")
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!({}));
+                    match tool_name {
+                        "search_tools" => {
+                            let query = args
+                                .get("query")
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or("");
+                            match search_fn(query) {
+                                Ok(v) => srx_mcp::JsonRpcResponse::ok(id, v),
+                                Err(e) => srx_mcp::JsonRpcResponse::err(id, -32002, e),
+                            }
+                        }
+                        "execute_code" => {
+                            let Some(script) =
+                                args.get("script").and_then(serde_json::Value::as_str)
+                            else {
+                                write_jsonrpc_line(
+                                    &mut writer,
+                                    &srx_mcp::JsonRpcResponse::err(
+                                        id,
+                                        -32602,
+                                        "execute_code requires string arguments.script",
+                                    ),
+                                )?;
+                                continue;
+                            };
+                            let exec_id = args
+                                .get("exec_id")
+                                .and_then(serde_json::Value::as_u64)
+                                .filter(|&v| v != 0)
+                                .unwrap_or_else(|| {
+                                    let next = exec_counter;
+                                    exec_counter = exec_counter.saturating_add(1);
+                                    next
+                                });
+                            let declared_capabilities = args
+                                .get("declared_capabilities")
+                                .and_then(serde_json::Value::as_array)
+                                .map(|arr| {
+                                    arr.iter()
+                                        .take(srx_proto::ptc::MAX_PTC_DECLARED_CAPABILITIES)
+                                        .filter_map(serde_json::Value::as_str)
+                                        .map(str::to_owned)
+                                        .collect::<Vec<_>>()
+                                })
+                                .unwrap_or_default();
+                            let ptc_req = srx_proto::ptc::PtcRunReq {
+                                exec_id,
+                                session_id,
+                                script_utf8: script.as_bytes().to_vec(),
+                                is_codemode_plan_json: false,
+                                limits: cfg.limits,
+                                declared_capabilities,
+                            };
+                            if let Err(reason) = ptc_req.validate() {
+                                srx_mcp::JsonRpcResponse::err(id, -32602, reason)
+                            } else {
+                                match run_fn(ptc_req) {
+                                    Ok(v) => srx_mcp::JsonRpcResponse::ok(id, v),
+                                    Err(e) => srx_mcp::JsonRpcResponse::err(id, -32002, e),
+                                }
+                            }
+                        }
+                        _ => srx_mcp::JsonRpcResponse::err(
+                            id,
+                            -32601,
+                            "unknown inbound PTC MCP tool",
+                        ),
+                    }
+                }
+            }
+            _ => srx_mcp::JsonRpcResponse::err(id, -32601, "unsupported MCP method"),
+        };
+        write_jsonrpc_line(&mut writer, &resp)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod serve_ptc_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn serve_ptc_streams_enforces_default_off_allowlist_and_caller_id() {
+        let sid = srx_proto::SessionId([0x11; 16]);
+        let off_cfg = srx_kernel::PtcConfig::default();
+        let reqs = concat!(
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"search_tools","arguments":{"query":"read"}}}"#,
+            "\n",
+        );
+        let mut out = Vec::new();
+        serve_ptc_streams(
+            Cursor::new(reqs.as_bytes()),
+            &mut out,
+            &off_cfg,
+            "cli-a",
+            sid,
+            |_| Ok(serde_json::json!({"tools": []})),
+            |_| Ok(serde_json::json!({"ok": true})),
+        )
+        .unwrap_or_else(|e| panic!("default-off stream failed: {e}"));
+        let lines: Vec<serde_json::Value> = String::from_utf8_lossy(&out)
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
+        assert_eq!(lines.len(), 4);
+        assert_eq!(
+            lines[0]["result"]["serverInfo"]["trustRank"],
+            "UntrustedExternal"
+        );
+        assert_eq!(lines[1]["result"], serde_json::json!({}));
+        assert_eq!(lines[2]["error"]["code"], JSONRPC_ERR_INBOUND_PTC_DISABLED);
+        assert_eq!(lines[3]["error"]["code"], JSONRPC_ERR_INBOUND_PTC_DISABLED);
+
+        let on_cfg = srx_kernel::PtcConfig {
+            inbound_mcp_enabled: true,
+            ..srx_kernel::PtcConfig::default()
+        };
+        let on_reqs = concat!(
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"shell_exec","arguments":{}}}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_tools","arguments":{"query":"read"}}}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"execute_code","arguments":{"script":"return 1;"}}}"#,
+            "\n",
+        );
+        let mut on_out = Vec::new();
+        serve_ptc_streams(
+            Cursor::new(on_reqs.as_bytes()),
+            &mut on_out,
+            &on_cfg,
+            "cli-b",
+            sid,
+            |q| Ok(serde_json::json!({"query": q})),
+            |r| Ok(serde_json::json!({"exec_id": r.exec_id, "ok": true})),
+        )
+        .unwrap_or_else(|e| panic!("enabled stream failed: {e}"));
+        let on_lines: Vec<serde_json::Value> = String::from_utf8_lossy(&on_out)
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
+        assert_eq!(on_lines.len(), 4);
+        assert_eq!(
+            on_lines[0]["result"]["tools"].as_array().map(Vec::len),
+            Some(2)
+        );
+        assert_eq!(on_lines[1]["error"]["code"], -32601);
+        assert_eq!(on_lines[2]["result"]["query"], "read");
+        assert_eq!(on_lines[3]["result"]["ok"], true);
+
+        let mut bad_out = Vec::new();
+        assert!(
+            serve_ptc_streams(
+                Cursor::new(b""),
+                &mut bad_out,
+                &on_cfg,
+                "bad\u{202E}id",
+                sid,
+                |_| Ok(serde_json::json!({})),
+                |_| Ok(serde_json::json!({})),
+            )
+            .is_err()
+        );
     }
 }
