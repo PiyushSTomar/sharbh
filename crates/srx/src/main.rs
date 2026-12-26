@@ -3954,10 +3954,13 @@ fn cmd_doctor(
                     "has_display": hw_probes.has_display,
                     "remote_session": raw_remote_state_str(hw_probes.remote_state),
                     "probe_health": {
+                        "display": if hw_probes.has_display { "live" } else { "unsupported" },
+                        "gpu": "unsupported",
                         "memory": raw_probe_status_str(hw_probes.memory_status),
                         "power": raw_probe_status_str(hw_probes.power_status),
                         "thermal": raw_probe_status_str(hw_probes.thermal_status),
                         "remote": raw_probe_status_str(hw_probes.remote_status),
+                        "accessibility": "unsupported",
                     }
                 }),
             );

@@ -2410,6 +2410,17 @@ pub fn render_morph_popover(
         );
     }
 
+    let breaker_label = if view.shell.shader_breaker.is_tripped() {
+        "tripped"
+    } else {
+        "armed"
+    };
+    let offscreen_kib = view.shell.offscreen_targets.allocated_bytes() / 1024;
+    let reclaims = view.shell.offscreen_targets.reclaim_count();
+    let phase_b_line = format!(
+        "Shader breaker: {breaker_label} · Offscreen: {offscreen_kib} KiB (reclaims: {reclaims})"
+    );
+
     div()
         .id("morph-popover-overlay")
         .debug_selector(|| "morph-popover-overlay".to_owned())
@@ -2461,6 +2472,12 @@ pub fn render_morph_popover(
         )
         .child(level_row)
         .child(backdrop_row)
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgba8(chrome.fg_muted))
+                .child(phase_b_line),
+        )
         .child(
             div()
                 .text_xs()

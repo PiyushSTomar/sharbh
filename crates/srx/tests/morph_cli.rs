@@ -32,7 +32,23 @@ fn doctor_json_reports_adaptive_fidelity_flags_and_env_override() -> Result<(), 
     assert!(af["cpu_cores"].as_u64().is_some_and(|c| c >= 1));
     assert!(af["power_state"].is_string());
     assert!(af["thermal_state"].is_string());
-    assert!(af["probe_health"]["remote"].is_string());
+    for key in [
+        "display",
+        "gpu",
+        "memory",
+        "power",
+        "thermal",
+        "remote",
+        "accessibility",
+    ] {
+        let val = af["probe_health"][key]
+            .as_str()
+            .ok_or_else(|| format!("missing probe_health.{key}"))?;
+        assert!(
+            matches!(val, "live" | "degraded" | "unsupported"),
+            "unexpected probe_health.{key}: {val}"
+        );
+    }
 
     let env_out = Command::new(SRX_BIN)
         .args(["doctor", "--json"])
