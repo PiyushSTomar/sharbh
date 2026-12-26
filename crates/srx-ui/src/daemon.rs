@@ -209,7 +209,9 @@ fn validate_blob_filter(raw: &str) -> Result<String, SurfaceError> {
     let clean = raw.trim();
     if clean.is_empty()
         || clean.len() > srx_kit::MAX_BLOB_LABEL_BYTES
-        || clean.chars().any(char::is_control)
+        || clean
+            .chars()
+            .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
         || clean.contains('/')
         || clean.contains('\\')
         || clean.contains("..")
@@ -225,7 +227,12 @@ fn validate_blob_stop_id(raw: &str) -> Result<String, SurfaceError> {
     let clean = raw.trim();
     if clean.is_empty()
         || clean.len() > srx_kit::MAX_BLOB_LABEL_BYTES
-        || clean.chars().any(|c| c.is_control() || c.is_whitespace())
+        || clean
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || srx_policy::is_invisible_format(c))
+        || clean.contains('/')
+        || clean.contains('\\')
+        || clean.contains("..")
     {
         return Err(SurfaceError::Platform(
             "Blob stop id must be 1..=128 non-whitespace printable bytes.".to_owned(),
@@ -240,7 +247,7 @@ fn validate_blob_explain_target(raw: &str) -> Result<String, SurfaceError> {
         || clean.len() > 2048
         || clean
             .chars()
-            .any(|c| matches!(c, '\u{0000}'..='\u{001F}' | '\u{007F}'))
+            .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
     {
         return Err(SurfaceError::Platform(
             "Blob explain target must be 1..=2048 bytes without control characters.".to_owned(),
@@ -255,10 +262,9 @@ fn fetch_blob_surface(
     egress_tier: Option<srx_proto::EgressTier>,
     name: Option<String>,
 ) -> srx_kit::BlobSurfaceView {
-    if egress_tier == Some(srx_proto::EgressTier::AirgapLocal) {
+    let Some(tier) = egress_tier.filter(|t| *t != srx_proto::EgressTier::AirgapLocal) else {
         return srx_kit::BlobSurfaceView::for_airgap_override();
-    }
-    let tier = egress_tier.unwrap_or(srx_proto::EgressTier::AirgapLocal);
+    };
     let Ok(body) = serde_json::to_vec(&srx_proto::BlobStatusRequest { name }) else {
         return srx_kit::BlobSurfaceView::empty(tier);
     };

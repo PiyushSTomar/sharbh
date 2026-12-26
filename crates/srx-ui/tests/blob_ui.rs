@@ -79,10 +79,10 @@ fn desktop_shell_blob_actions_roundtrip_live_uds_daemon() -> Result<(), Box<dyn 
                     break;
                 };
                 let body = match req.kind {
-                    CMD_PING => {
-                        serde_json::to_vec(&serde_json::json!({ "egress_tier": "lan_vpn_mesh" }))
-                            .unwrap_or_default()
-                    }
+                    CMD_PING => serde_json::to_vec(&serde_json::json!({
+                        "egress_tier": EgressTier::LanVpnMesh,
+                    }))
+                    .unwrap_or_default(),
                     rpc_kind::CMD_BLOB_STATUS => {
                         let parsed: Result<BlobStatusRequest, _> =
                             serde_json::from_slice(&req.body_bytes);
@@ -178,7 +178,11 @@ fn desktop_shell_blob_actions_roundtrip_live_uds_daemon() -> Result<(), Box<dyn 
 
     // 1. Unfiltered status updates shell.blob_view and posture_badges().
     let res = shell.dispatch_live_action(DesktopLiveAction::BlobStatus(None))?;
-    assert!(matches!(res, DesktopLiveResult::BlobSurface(ref v) if v.active_count == 2));
+    assert!(matches!(
+        res,
+        DesktopLiveResult::BlobSurface(ref v)
+            if v.active_count == 2 && v.egress_tier == EgressTier::LanVpnMesh
+    ));
     assert_eq!(shell.blob_view.active_count, 2);
     assert_eq!(shell.blob_view.entries[0].name, "weights");
     assert!(shell.posture_badges().iter().any(|b| b == "BLOB:1D/1S"));
@@ -210,23 +214,50 @@ fn desktop_shell_blob_actions_roundtrip_live_uds_daemon() -> Result<(), Box<dyn 
     ));
 
     // 5. Reject invalid inputs fail-closed.
-    assert!(
-        shell
-            .dispatch_live_action(DesktopLiveAction::BlobStatus(Some("../etc".to_owned())))
-            .is_err()
-    );
-    assert!(
-        shell
-            .dispatch_live_action(DesktopLiveAction::BlobStop("bad id".to_owned()))
-            .is_err()
-    );
-    assert!(
-        shell
-            .dispatch_live_action(DesktopLiveAction::BlobExplain(
-                "bad\u{0000}target".to_owned()
-            ))
-            .is_err()
-    );
+    for bad_filter in [
+        "../etc",
+        "bad\u{3164}name",
+        "bad\u{202E}name",
+        "bad\u{009B}name",
+        "bad\u{E0001}name",
+    ] {
+        assert!(
+            shell
+                .dispatch_live_action(DesktopLiveAction::BlobStatus(Some(bad_filter.to_owned())))
+                .is_err(),
+            "BlobStatus must reject `{bad_filter}`"
+        );
+    }
+    for bad_stop in [
+        "bad id",
+        "bad\u{3164}id",
+        "bad\u{202E}id",
+        "bad\u{009B}id",
+        "bad\u{E0001}id",
+        "../x",
+        "a/b",
+    ] {
+        assert!(
+            shell
+                .dispatch_live_action(DesktopLiveAction::BlobStop(bad_stop.to_owned()))
+                .is_err(),
+            "BlobStop must reject `{bad_stop}`"
+        );
+    }
+    for bad_target in [
+        "bad\u{0000}target",
+        "bad\u{3164}target",
+        "bad\u{202E}target",
+        "bad\u{009B}target",
+        "bad\u{E0001}target",
+    ] {
+        assert!(
+            shell
+                .dispatch_live_action(DesktopLiveAction::BlobExplain(bad_target.to_owned()))
+                .is_err(),
+            "BlobExplain must reject `{bad_target}`"
+        );
+    }
 
     // Close persistent client before waking listener loop to exit cleanly.
     drop(shell);

@@ -112,7 +112,7 @@ pub fn sanitize_terminal_text(input: &str) -> String {
                 Some(']') => {
                     let _ = chars.next();
                     while let Some(next) = chars.next() {
-                        if next == '\x07' {
+                        if next == '\x07' || next == '\u{009C}' {
                             break;
                         }
                         if next == '\x1b' && chars.peek() == Some(&'\\') {
@@ -124,6 +124,9 @@ pub fn sanitize_terminal_text(input: &str) -> String {
                 Some('P' | 'X' | '^' | '_') => {
                     let _ = chars.next();
                     while let Some(next) = chars.next() {
+                        if next == '\u{009C}' {
+                            break;
+                        }
                         if next == '\x1b' && chars.peek() == Some(&'\\') {
                             let _ = chars.next();
                             break;
@@ -137,11 +140,38 @@ pub fn sanitize_terminal_text(input: &str) -> String {
             }
             continue;
         }
+        if c == '\u{009B}' {
+            for next in chars.by_ref() {
+                if ('\x40'..='\x7E').contains(&next) {
+                    break;
+                }
+            }
+            continue;
+        }
+        if matches!(
+            c,
+            '\u{0090}' | '\u{0098}' | '\u{009D}' | '\u{009E}' | '\u{009F}'
+        ) {
+            while let Some(next) = chars.next() {
+                if next == '\x07' || next == '\u{009C}' {
+                    break;
+                }
+                if next == '\x1b' && chars.peek() == Some(&'\\') {
+                    let _ = chars.next();
+                    break;
+                }
+            }
+            continue;
+        }
         if matches!(c, '\n' | '\t') {
             out.push(c);
             continue;
         }
-        if c < '\u{20}' || c == '\u{7F}' || ('\u{80}'..='\u{9F}').contains(&c) || is_bidi_control(c)
+        if c < '\u{20}'
+            || c == '\u{7F}'
+            || ('\u{80}'..='\u{9F}').contains(&c)
+            || is_bidi_control(c)
+            || srx_policy::is_invisible_format(c)
         {
             continue;
         }
@@ -2526,5 +2556,24 @@ mod ide_dx_tests {
             Ok(ApprovalDecisionOption::AllowOnce)
         );
         assert!(!rev.dwell_hint_visible);
+    }
+
+    #[test]
+    fn sanitize_terminal_text_strips_c1_sequences_and_invisible_format_before_redact() {
+        let dirty = "ok\u{009B}31m!\u{009D}52;c;abc\u{009C}a\u{3164}b\u{200B}c\u{E0001}d";
+        assert_eq!(sanitize_terminal_text(dirty), "ok!abcd");
+
+        let app = TuiApp::new();
+        let split_tok =
+            format!("token=ghp\u{009B}31m_\u{200B}a1b2c3d4e5f6\u{3164}g7h8i9j0k1l2m3n4o5p6");
+        let scrubbed = app.scrub_text(&split_tok);
+        assert!(
+            !scrubbed.contains("ghp_"),
+            "must redact split token: {scrubbed}"
+        );
+        assert!(
+            scrubbed.contains("[REDACTED"),
+            "expected redaction marker: {scrubbed}"
+        );
     }
 }

@@ -201,18 +201,71 @@ fn tui_blobs_command_roundtrips_live_uds_daemon() -> Result<(), Box<dyn std::err
     )));
 
     // 5. Validation and usage errors.
-    dispatch_blobs_command(&mut app, "status ../etc", Some(&bridge));
-    assert!(
-        app.chat_lines
-            .iter()
-            .any(|l| l.contains("invalid filter name"))
-    );
-    dispatch_blobs_command(&mut app, "stop bad id", Some(&bridge));
-    assert!(app.chat_lines.iter().any(|l| l.contains("invalid stop id")));
+    for bad_filter in [
+        "../etc",
+        "bad\u{3164}name",
+        "bad\u{202E}name",
+        "bad\u{009B}name",
+        "bad\u{E0001}name",
+    ] {
+        let before = app.chat_lines.len();
+        dispatch_blobs_command(&mut app, &format!("status {bad_filter}"), Some(&bridge));
+        assert!(
+            app.chat_lines[before..]
+                .iter()
+                .any(|l| l.contains("invalid filter name")),
+            "status must reject `{bad_filter}`"
+        );
+    }
+    for bad_stop in [
+        "bad id",
+        "bad\u{3164}id",
+        "bad\u{202E}id",
+        "bad\u{009B}id",
+        "bad\u{E0001}id",
+        "../x",
+        "a/b",
+    ] {
+        let before = app.chat_lines.len();
+        dispatch_blobs_command(&mut app, &format!("stop {bad_stop}"), Some(&bridge));
+        assert!(
+            app.chat_lines[before..]
+                .iter()
+                .any(|l| l.contains("invalid stop id")),
+            "stop must reject `{bad_stop}`"
+        );
+    }
+    for bad_target in [
+        "bad\u{3164}target",
+        "bad\u{202E}target",
+        "bad\u{009B}target",
+        "bad\u{E0001}target",
+    ] {
+        let before = app.chat_lines.len();
+        dispatch_blobs_command(&mut app, &format!("explain {bad_target}"), Some(&bridge));
+        assert!(
+            app.chat_lines[before..]
+                .iter()
+                .any(|l| l.contains("invalid explain target")),
+            "explain must reject `{bad_target}`"
+        );
+    }
     dispatch_blobs_command(&mut app, "foo", Some(&bridge));
     assert!(app.chat_lines.iter().any(|l| {
         l.contains("[blobs] usage: /blobs [status [name] | stop <id> | explain <target>]")
     }));
+
+    // 6. AirgapLocal fails closed without attempting daemon IPC.
+    let mut airgap_app = TuiApp::new();
+    airgap_app.set_airgap_posture(EgressTier::AirgapLocal, HostRadioAdvisory::Partial);
+    let airgap_bridge = DaemonBridge::new(std::path::PathBuf::from("/nonexistent/srx-airgap-tui"));
+    dispatch_blobs_command(&mut airgap_app, "", Some(&airgap_bridge));
+    assert!(
+        airgap_app
+            .chat_lines
+            .iter()
+            .any(|l| l.contains("active=0") && l.contains("tier=AirgapLocal"))
+    );
 
     stop.store(true, Ordering::Release);
     let _ = std::os::unix::net::UnixStream::connect(&sock);

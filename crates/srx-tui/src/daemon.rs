@@ -1664,6 +1664,9 @@ impl DaemonBridge {
         name: Option<String>,
         egress: srx_proto::EgressTier,
     ) -> Result<srx_kit::BlobSurfaceView, String> {
+        if egress == srx_proto::EgressTier::AirgapLocal {
+            return Ok(srx_kit::BlobSurfaceView::for_airgap_override());
+        }
         let resp: srx_proto::BlobStatusResponse = self.call_json(
             srx_proto::rpc_kind::CMD_BLOB_STATUS,
             &srx_proto::BlobStatusRequest { name },

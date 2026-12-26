@@ -1008,7 +1008,9 @@ impl DesktopShell {
         &mut self,
         action: DesktopLiveAction,
     ) -> Result<DesktopLiveResult, SurfaceError> {
-        if self.kiosk_tv && action.is_mutating() {
+        if self.kiosk_tv
+            && (action.is_mutating() || matches!(action, DesktopLiveAction::BlobExplain(_)))
+        {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         let Some(client) = self.daemon_client.clone() else {
@@ -1870,6 +1872,10 @@ mod mesh_tests {
         );
         let err = kiosk.dispatch_live_action(DesktopLiveAction::BlobStop("weights".to_owned()));
         assert!(matches!(err, Err(SurfaceError::TvKioskReadOnly)));
+        let explain_err = kiosk.dispatch_live_action(DesktopLiveAction::BlobExplain(
+            ".srx/blobs/model.toml".to_owned(),
+        ));
+        assert!(matches!(explain_err, Err(SurfaceError::TvKioskReadOnly)));
     }
 
     #[test]

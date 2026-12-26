@@ -788,7 +788,9 @@ fn validate_blob_filter(raw: &str) -> Result<String, &'static str> {
     let clean = raw.trim();
     if clean.is_empty()
         || clean.len() > srx_kit::MAX_BLOB_LABEL_BYTES
-        || clean.chars().any(char::is_control)
+        || clean
+            .chars()
+            .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
         || clean.contains('/')
         || clean.contains('\\')
         || clean.contains("..")
@@ -802,7 +804,12 @@ fn validate_blob_stop_id(raw: &str) -> Result<String, &'static str> {
     let clean = raw.trim();
     if clean.is_empty()
         || clean.len() > srx_kit::MAX_BLOB_LABEL_BYTES
-        || clean.chars().any(|c| c.is_control() || c.is_whitespace())
+        || clean
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || srx_policy::is_invisible_format(c))
+        || clean.contains('/')
+        || clean.contains('\\')
+        || clean.contains("..")
     {
         return Err("invalid stop id");
     }
@@ -815,7 +822,7 @@ fn validate_blob_explain_target(raw: &str) -> Result<String, &'static str> {
         || clean.len() > 2048
         || clean
             .chars()
-            .any(|c| matches!(c, '\u{0000}'..='\u{001F}' | '\u{007F}'))
+            .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
     {
         return Err("invalid explain target");
     }
