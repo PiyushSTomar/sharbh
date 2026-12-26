@@ -351,10 +351,10 @@ Run these checks independently inside each standalone repository (`sharbh`, `pra
 
 | Paper | Relation | Domain | Grounding in This Design |
 | :--- | :--- | :--- | :--- |
-| Saltzer and Schroeder, *The Protection of Information in Computer Systems* (Proc. IEEE 1975), [`10.1109/proc.1975.9939`](https://doi.org/10.1109/proc.1975.9939) | `baseline` | [security](../research/security.md) | Fail-safe defaults and separation of privilege ground `script-src 'none'` hub routes and server-side SSH signature enforcement. |
+| Saltzer and Schroeder, *The Protection of Information in Computer Systems* (Proc. IEEE 1975), [`10.1109/proc.1975.9939`](https://doi.org/10.1109/proc.1975.9939) | `adopt` | [security](../research/security.md) | Fail-safe defaults and separation of privilege ground `script-src 'none'` hub routes and server-side SSH signature enforcement. |
 | Cutler et al., *Cedar: A New Language for Expressive, Fast, Safe, and Analyzable Authorization* (OOPSLA 2024), [`10.1145/3649835`](https://doi.org/10.1145/3649835) | `adopt` | [security](../research/security.md) | Grounds Sharbh policy concepts explained in `learn/README.md` and `learn/quickstart.md`. |
 | Jimenez et al., *SWE-bench: Can Language Models Resolve Real-World GitHub Issues?* (ICLR 2024), [`2310.06770`](https://arxiv.org/abs/2310.06770) | `baseline` | [agents](../research/agents.md) | Repository-level engineering workflows ground contributor-first `.agents/doors/` front-doors (`/start`, `/land`). |
-| Li et al., *Reward Hacking in Coding Agents* (2025), [`2511.16858v3`](https://arxiv.org/abs/2511.16858v3) | `threat` | [agents](../research/agents.md) | Bypass risks motivate path-scoped local checks paired with full mandatory server-side CI gates. |
+| Ahmed, Ganhotra, Shinnar et al., *Investigating Test Overfitting on SWE-bench* (2025), [`2511.16858v3`](https://arxiv.org/abs/2511.16858v3) | `threat` | [agents](../research/agents.md) | Test-overfitting risks motivate path-scoped local checks paired with full mandatory server-side CI gates. |
 
 ---
 
