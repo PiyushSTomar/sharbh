@@ -631,7 +631,7 @@ impl WebClientRuntime {
             if tv_mode {
                 FidelityProfile::Flat
             } else {
-                FidelityProfile::Full
+                FidelityProfile::Layered
             },
         );
         let mut morph_engine = MorphPolicyEngine::new(tier_range);
@@ -804,18 +804,18 @@ mod editor_island_tests {
         let mut rt = WebClientRuntime::new(1440, 900, true, false);
         assert_eq!(rt.effect_intent.profile, FidelityProfile::Balanced);
 
-        // Promote to Full at 144 Hz after stability window.
+        // Promote to Layered at 144 Hz after stability window.
         let _ = rt.update_web_display_refresh_mhz(144_000, 0);
         let promoted = rt.evaluate_morph(6_000);
-        assert_eq!(promoted.profile, FidelityProfile::Full);
+        assert_eq!(promoted.profile, FidelityProfile::Layered);
 
-        // Sustained slow frames demote below Full.
+        // Sustained slow frames demote below Layered.
         let mut now_ms = 6_250u64;
         while now_ms <= 11_250 {
             let _ = rt.record_web_frame_time_us(30_000, now_ms);
             now_ms += 250;
         }
-        assert!((rt.effect_intent.profile as u8) < (FidelityProfile::Full as u8));
+        assert!((rt.effect_intent.profile as u8) < (FidelityProfile::Layered as u8));
 
         // GPUDevice.lost failover past reinit budget clamps immediately to Flat with zero blur.
         let backend = rt.on_gpu_device_lost(12_000);
@@ -828,7 +828,7 @@ mod editor_island_tests {
         assert_eq!(tv.effect_intent.profile, FidelityProfile::Flat);
         assert!(tv.host_snapshot.true_black_oled);
         assert_eq!(
-            tv.set_morph_slider(false, 100, Some(FidelityProfile::Full), 100),
+            tv.set_morph_slider(false, 100, Some(FidelityProfile::Optical), 100),
             Err(SurfaceError::TvKioskReadOnly)
         );
     }

@@ -469,10 +469,13 @@ mod tests {
         app.outliner
             .load_document("journals/morph.md", "- TODO Check border morph\n");
 
-        app.morph_slider.active_profile = srx_proto::FidelityProfile::Full;
+        app.morph_slider.active_profile = srx_proto::FidelityProfile::Optical;
         app.output_cap = OutputCapability::TrueColor;
         let full = render_text(&app, 120, 30);
-        assert!(full.contains('╭'), "expected rounded corners for F4 Full");
+        assert!(
+            full.contains('╭'),
+            "expected rounded corners for F5 Optical"
+        );
 
         app.output_cap = OutputCapability::NoColor;
         let nocolor = render_text(&app, 120, 30);
@@ -497,12 +500,12 @@ mod tests {
             "did not expect rounded corners for F2 Flat profile"
         );
 
-        app.morph_slider.active_profile = srx_proto::FidelityProfile::Full;
+        app.morph_slider.active_profile = srx_proto::FidelityProfile::Optical;
         app.outliner.toggle_block_stack_modal();
         let modal_full = render_text(&app, 80, 24);
         assert!(
             modal_full.contains('╭'),
-            "expected rounded corners for F4 modal"
+            "expected rounded corners for F5 modal"
         );
     }
 }

@@ -28,6 +28,11 @@ fn doctor_json_reports_adaptive_fidelity_flags_and_env_override() -> Result<(), 
         .get("adaptive_fidelity")
         .ok_or_else(|| "missing adaptive_fidelity object".to_owned())?;
     assert_eq!(af["requested_profile"], "flat");
+    assert!(af["effective_profile"].is_string());
+    assert!(af["clamp_reason"].is_null() || af["clamp_reason"].is_string());
+    assert_eq!(af["shader_pass"], "none");
+    assert_eq!(af["shader_breaker_tripped"], false);
+    assert_eq!(af["offscreen_targets_allocated"], 0);
     assert_eq!(af["backdrop_mode"], "opaque");
     assert!(af["cpu_cores"].as_u64().is_some_and(|c| c >= 1));
     assert!(af["power_state"].is_string());
@@ -67,8 +72,29 @@ fn doctor_json_reports_adaptive_fidelity_flags_and_env_override() -> Result<(), 
         "balanced"
     );
 
+    // Legacy v0.0.1 alias "full" resolves to canonical "layered"; "f5" resolves to "optical".
+    let full_out = Command::new(SRX_BIN)
+        .args(["--fidelity-profile", "full", "doctor", "--json"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    assert!(full_out.status.success());
+    let full_doc: serde_json::Value =
+        serde_json::from_slice(&full_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(
+        full_doc["adaptive_fidelity"]["requested_profile"],
+        "layered"
+    );
+    let opt_out = Command::new(SRX_BIN)
+        .args(["--fidelity-profile", "f5", "doctor", "--json"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    assert!(opt_out.status.success());
+    let opt_doc: serde_json::Value =
+        serde_json::from_slice(&opt_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(opt_doc["adaptive_fidelity"]["requested_profile"], "optical");
+
     let bad = Command::new(SRX_BIN)
-        .args(["--fidelity-profile", "ultra", "doctor", "--json"])
+        .args(["--fidelity-profile", "bogus", "doctor", "--json"])
         .output()
         .map_err(|e| e.to_string())?;
     assert!(!bad.status.success());

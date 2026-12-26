@@ -359,13 +359,16 @@ pub fn parse_ui_density(raw: &str) -> Result<UiDensity, WebError> {
     }
 }
 
-/// Validates an adaptive fidelity profile string (`"auto"` or `"f0"`..=`"f4"`).
+/// Validates an adaptive fidelity profile string (`"auto"`, `"f0"`..=`"f5"`, or canonical/legacy name).
 pub fn validate_morph_profile(raw: &str) -> Result<String, WebError> {
     let norm = raw.trim().to_ascii_lowercase();
-    match norm.as_str() {
-        "auto" | "f0" | "f1" | "f2" | "f3" | "f4" => Ok(norm),
-        _ => Err(WebError::BadRequest("Invalid morph profile.".to_owned())),
+    if norm == "auto" {
+        return Ok(norm);
     }
+    if let Some(p) = srx_proto::FidelityProfile::parse_str(&norm) {
+        return Ok(p.short_code().to_ascii_lowercase());
+    }
+    Err(WebError::BadRequest("Invalid morph profile.".to_owned()))
 }
 
 /// In-memory authenticated web session (never stored in cookies or Web Storage).

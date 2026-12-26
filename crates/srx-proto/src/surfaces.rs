@@ -199,38 +199,147 @@ pub struct ApprovalReceipt {
 pub const WORKER_ID_UI_EFFECTS_BYTES: [u8; 16] =
     0x0194_0000_0000_7000_8000_0000_0000_0007u128.to_be_bytes();
 
-/// Five-step adaptive fidelity ladder (`F0`–`F4`), orthogonal to `WorkspaceMode`.
+/// Six-step pure-visual adaptive fidelity ladder (`F0 Plain`–`F5 Optical`), orthogonal to `WorkspaceMode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum FidelityProfile {
-    Terminal = 0,
-    Embedded = 1,
+    #[serde(alias = "Terminal")]
+    Plain = 0,
+    #[serde(alias = "Embedded")]
+    Solid = 1,
     Flat = 2,
     Balanced = 3,
-    Full = 4,
+    #[serde(alias = "Full")]
+    Layered = 4,
+    Optical = 5,
 }
 
 impl FidelityProfile {
+    /// All canonical fidelity profiles in ascending visual-complexity order.
+    pub const ALL: [Self; 6] = [
+        Self::Plain,
+        Self::Solid,
+        Self::Flat,
+        Self::Balanced,
+        Self::Layered,
+        Self::Optical,
+    ];
+
     /// Returns the canonical lowercase configuration string for this profile.
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Terminal => "terminal",
-            Self::Embedded => "embedded",
+            Self::Plain => "plain",
+            Self::Solid => "solid",
             Self::Flat => "flat",
             Self::Balanced => "balanced",
-            Self::Full => "full",
+            Self::Layered => "layered",
+            Self::Optical => "optical",
         }
     }
 
-    /// Parses a lowercase canonical profile name into [`FidelityProfile`].
-    pub fn parse_str(s: &str) -> Option<Self> {
-        match s {
-            "terminal" | "f0" => Some(Self::Terminal),
-            "embedded" | "f1" => Some(Self::Embedded),
-            "flat" | "f2" => Some(Self::Flat),
-            "balanced" | "f3" => Some(Self::Balanced),
-            "full" | "f4" => Some(Self::Full),
+    /// Returns the short human-readable display label for this profile.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Plain => "Plain",
+            Self::Solid => "Solid",
+            Self::Flat => "Flat",
+            Self::Balanced => "Balanced",
+            Self::Layered => "Layered",
+            Self::Optical => "Optical",
+        }
+    }
+
+    /// Returns the short `F0`–`F5` code for compact status chips and rails.
+    pub const fn short_code(self) -> &'static str {
+        match self {
+            Self::Plain => "F0",
+            Self::Solid => "F1",
+            Self::Flat => "F2",
+            Self::Balanced => "F3",
+            Self::Layered => "F4",
+            Self::Optical => "F5",
+        }
+    }
+
+    /// Returns the stable `u8` wire discriminant (`0..=5`).
+    pub const fn to_u8(self) -> u8 {
+        self as u8
+    }
+
+    /// Decodes a stable `u8` wire discriminant (`0..=5`) into [`FidelityProfile`].
+    pub const fn from_u8(raw: u8) -> Option<Self> {
+        match raw {
+            0 => Some(Self::Plain),
+            1 => Some(Self::Solid),
+            2 => Some(Self::Flat),
+            3 => Some(Self::Balanced),
+            4 => Some(Self::Layered),
+            5 => Some(Self::Optical),
             _ => None,
+        }
+    }
+
+    /// Returns the exact canonical slider detent percentage (`0, 20, 40, 60, 80, 100`).
+    pub const fn default_level_pct(self) -> u8 {
+        match self {
+            Self::Plain => 0,
+            Self::Solid => 20,
+            Self::Flat => 40,
+            Self::Balanced => 60,
+            Self::Layered => 80,
+            Self::Optical => 100,
+        }
+    }
+
+    /// Returns the exact canonical effect mix in basis points (`0..=10_000`, `2_000 bps` per step).
+    pub const fn default_effect_mix_bps(self) -> u16 {
+        match self {
+            Self::Plain => 0,
+            Self::Solid => 2_000,
+            Self::Flat => 4_000,
+            Self::Balanced => 6_000,
+            Self::Layered => 8_000,
+            Self::Optical => 10_000,
+        }
+    }
+
+    /// Clamps `Optical` (`F5`) down to `Layered` (`F4`) when a peer lacks `MORPH_FIDELITY_V2`.
+    pub const fn clamp_for_caps(self, negotiated_caps: u64) -> Self {
+        if matches!(self, Self::Optical)
+            && (negotiated_caps & crate::CapFlags::MORPH_FIDELITY_V2.bits()) == 0
+        {
+            Self::Layered
+        } else {
+            self
+        }
+    }
+
+    /// Parses a canonical profile name, `f0`–`f5` code, or `v0.0.1` legacy alias.
+    pub fn parse_str(s: &str) -> Option<Self> {
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("plain")
+            || trimmed.eq_ignore_ascii_case("terminal")
+            || trimmed.eq_ignore_ascii_case("f0")
+        {
+            Some(Self::Plain)
+        } else if trimmed.eq_ignore_ascii_case("solid")
+            || trimmed.eq_ignore_ascii_case("embedded")
+            || trimmed.eq_ignore_ascii_case("f1")
+        {
+            Some(Self::Solid)
+        } else if trimmed.eq_ignore_ascii_case("flat") || trimmed.eq_ignore_ascii_case("f2") {
+            Some(Self::Flat)
+        } else if trimmed.eq_ignore_ascii_case("balanced") || trimmed.eq_ignore_ascii_case("f3") {
+            Some(Self::Balanced)
+        } else if trimmed.eq_ignore_ascii_case("layered")
+            || trimmed.eq_ignore_ascii_case("full")
+            || trimmed.eq_ignore_ascii_case("f4")
+        {
+            Some(Self::Layered)
+        } else if trimmed.eq_ignore_ascii_case("optical") || trimmed.eq_ignore_ascii_case("f5") {
+            Some(Self::Optical)
+        } else {
+            None
         }
     }
 }
@@ -1513,5 +1622,56 @@ mod plugin_tests {
         let mut with_filler = valid;
         with_filler.bucket_summary = vec!["Files\u{034F}: ok".to_string()];
         assert!(encode_plugin_push_payload(&with_filler).is_err());
+    }
+
+    #[test]
+    fn fidelity_profile_six_tier_pure_visual_contract() {
+        assert_eq!(FidelityProfile::ALL.len(), 6);
+        for (idx, profile) in FidelityProfile::ALL.into_iter().enumerate() {
+            assert_eq!(profile.to_u8(), idx as u8);
+            assert_eq!(FidelityProfile::from_u8(idx as u8), Some(profile));
+            assert_eq!(profile.default_level_pct(), (idx as u8) * 20);
+            assert_eq!(profile.default_effect_mix_bps(), (idx as u16) * 2_000);
+            assert_eq!(FidelityProfile::parse_str(profile.as_str()), Some(profile));
+            assert_eq!(
+                FidelityProfile::parse_str(profile.short_code()),
+                Some(profile)
+            );
+        }
+        assert_eq!(FidelityProfile::from_u8(6), None);
+        // Legacy v0.0.1 string and serde aliases map cleanly; "ultra" fails closed.
+        assert_eq!(
+            FidelityProfile::parse_str("terminal"),
+            Some(FidelityProfile::Plain)
+        );
+        assert_eq!(
+            FidelityProfile::parse_str("embedded"),
+            Some(FidelityProfile::Solid)
+        );
+        assert_eq!(
+            FidelityProfile::parse_str("full"),
+            Some(FidelityProfile::Layered)
+        );
+        assert_eq!(FidelityProfile::parse_str("ultra"), None);
+        assert_eq!(
+            serde_json::from_str::<FidelityProfile>("\"Terminal\"").ok(),
+            Some(FidelityProfile::Plain)
+        );
+        assert_eq!(
+            serde_json::from_str::<FidelityProfile>("\"Embedded\"").ok(),
+            Some(FidelityProfile::Solid)
+        );
+        assert_eq!(
+            serde_json::from_str::<FidelityProfile>("\"Full\"").ok(),
+            Some(FidelityProfile::Layered)
+        );
+        assert_eq!(
+            FidelityProfile::Optical.clamp_for_caps(crate::CapFlags::MORPH_FIDELITY_V1.bits()),
+            FidelityProfile::Layered
+        );
+        assert_eq!(
+            FidelityProfile::Optical.clamp_for_caps(crate::CapFlags::MORPH_FIDELITY_V2.bits()),
+            FidelityProfile::Optical
+        );
     }
 }

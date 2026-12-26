@@ -311,27 +311,30 @@ mod tests {
     fn morph_effect_intent_gates_shadows_and_zone1_linear_scrim() {
         let flat = srx_kit::EffectIntent {
             profile: srx_proto::FidelityProfile::Flat,
-            effect_mix_bps: 0,
+            effect_mix_bps: 4_000,
             blur_enabled: false,
             shadow_enabled: false,
             motion_horizon_ms: 0,
             shader_pass: srx_kit::ShaderPassId::None,
+            color_space: srx_kit::DisplayColorSpace::Srgb,
         };
         let balanced = srx_kit::EffectIntent {
             profile: srx_proto::FidelityProfile::Balanced,
-            effect_mix_bps: 5_000,
+            effect_mix_bps: 6_000,
             blur_enabled: false,
             shadow_enabled: true,
-            motion_horizon_ms: 250,
+            motion_horizon_ms: 150,
             shader_pass: srx_kit::ShaderPassId::None,
+            color_space: srx_kit::DisplayColorSpace::Srgb,
         };
         let full_blur = srx_kit::EffectIntent {
-            profile: srx_proto::FidelityProfile::Full,
+            profile: srx_proto::FidelityProfile::Optical,
             effect_mix_bps: 10_000,
             blur_enabled: true,
             shadow_enabled: true,
-            motion_horizon_ms: 250,
+            motion_horizon_ms: 300,
             shader_pass: srx_kit::ShaderPassId::None,
+            color_space: srx_kit::DisplayColorSpace::HdrEdr,
         };
 
         assert!(!allows_elevation_shadow_for_intent(

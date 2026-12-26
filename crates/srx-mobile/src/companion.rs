@@ -3900,7 +3900,7 @@ impl MobileMorphState {
             if is_tv {
                 FidelityProfile::Flat
             } else {
-                FidelityProfile::Full
+                FidelityProfile::Layered
             },
         );
         let mut morph_engine = MorphPolicyEngine::new(tier_range);
@@ -4005,7 +4005,7 @@ mod morph_tests {
         let mut phone = MobileMorphState::new(SurfaceKind::Mobile);
         assert!((phone.active_intent().profile as u8) <= (FidelityProfile::Balanced as u8));
 
-        // On AC with 120 Hz, Nominal thermal, and 6 GiB RAM, stability promotes to Full.
+        // On AC with 120 Hz, Nominal thermal, and 6 GiB RAM, stability promotes to Layered.
         let _ = phone.update_device_telemetry(
             120_000,
             PowerSource::Ac,
@@ -4014,15 +4014,15 @@ mod morph_tests {
             0,
         );
         let promoted = phone.evaluate(6_000);
-        assert_eq!(promoted.profile, FidelityProfile::Full);
+        assert_eq!(promoted.profile, FidelityProfile::Layered);
 
-        // Sustained slow frames demote below Full.
+        // Sustained slow frames demote below Layered.
         let mut now_ms = 6_250u64;
         while now_ms <= 11_250 {
             let _ = phone.record_frame_time_us(30_000, now_ms);
             now_ms += 250;
         }
-        assert!((phone.active_intent().profile as u8) < (FidelityProfile::Full as u8));
+        assert!((phone.active_intent().profile as u8) < (FidelityProfile::Layered as u8));
 
         // ThermalLevel::Serious drops immediately to Flat.
         let thermal = phone.update_device_telemetry(
@@ -4039,7 +4039,7 @@ mod morph_tests {
         assert_eq!(tv.active_intent().profile, FidelityProfile::Flat);
         assert!(tv.host_snapshot.true_black_oled);
         assert!(matches!(
-            tv.set_morph_slider(false, 100, Some(FidelityProfile::Full), 100),
+            tv.set_morph_slider(false, 100, Some(FidelityProfile::Optical), 100),
             Err(MobileError::TvRemoteConfirmRejected)
         ));
     }
@@ -4050,16 +4050,9 @@ const fn pack_rgba8(c: srx_icons::theme::Rgba8) -> u32 {
     ((c.r as u32) << 24) | ((c.g as u32) << 16) | ((c.b as u32) << 8) | (c.a as u32)
 }
 
-/// Converts a `FidelityProfile` byte (`0..=4`) into the typed enum.
+/// Converts a `FidelityProfile` byte (`0..=5`) into the typed enum.
 const fn fidelity_from_u8(raw: u8) -> Option<FidelityProfile> {
-    match raw {
-        0 => Some(FidelityProfile::Terminal),
-        1 => Some(FidelityProfile::Embedded),
-        2 => Some(FidelityProfile::Flat),
-        3 => Some(FidelityProfile::Balanced),
-        4 => Some(FidelityProfile::Full),
-        _ => None,
-    }
+    FidelityProfile::from_u8(raw)
 }
 
 /// Returns the human-readable display name for one built-in `ThemeId`.

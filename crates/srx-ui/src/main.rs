@@ -36,13 +36,13 @@ fn print_help() {
     println!("srx-ui - Sharbh desktop and TV kiosk shell");
     println!("Usage:");
     println!(
-        "  srx-ui [--window] [--workspace <path>] [--state-dir <path>] [--theme <slug>] [--font-profile <slug>] [--fidelity-profile <auto|f0..f4|flat|balanced|full>] [--backdrop-mode <auto|vibrancy|opaque>] [--cvd-safe] [--kiosk-tv]"
+        "  srx-ui [--window] [--workspace <path>] [--state-dir <path>] [--theme <slug>] [--font-profile <slug>] [--fidelity-profile <auto|f0..f5|plain|solid|flat|balanced|layered|optical>] [--backdrop-mode <auto|vibrancy|opaque>] [--cvd-safe] [--kiosk-tv]"
     );
     println!(
-        "  srx-ui --smoke-render [--kiosk-tv] [--theme <slug>] [--cvd-safe] [--font-profile <slug>] [--fidelity-profile <auto|f0..f4|flat|balanced|full>] [--backdrop-mode <auto|vibrancy|opaque>] [--state-dir <path>] [--ui-state <path>] [--srxcap-dir <path>]"
+        "  srx-ui --smoke-render [--kiosk-tv] [--theme <slug>] [--cvd-safe] [--font-profile <slug>] [--fidelity-profile <auto|f0..f5|plain|solid|flat|balanced|layered|optical>] [--backdrop-mode <auto|vibrancy|opaque>] [--state-dir <path>] [--ui-state <path>] [--srxcap-dir <path>]"
     );
     println!(
-        "  srx-ui --headless-bench [--frames <N>] [--theme <slug>] [--json] [--fidelity-profile <auto|f0..f4|flat|balanced|full>] [--backdrop-mode <auto|vibrancy|opaque>]"
+        "  srx-ui --headless-bench [--frames <N>] [--theme <slug>] [--json] [--fidelity-profile <auto|f0..f5|plain|solid|flat|balanced|layered|optical>] [--backdrop-mode <auto|vibrancy|opaque>]"
     );
     println!("  srx-ui --live-status --state-dir <path> [--json] [--kiosk-tv]");
     println!("  srx-ui --version | --help");
@@ -67,26 +67,23 @@ fn resolve_fidelity_and_backdrop(
     let explicit_raw_profile = cli_fidelity.or(env_profile.as_deref());
     let (profile, level_pct) = if let Some(raw) = explicit_raw_profile {
         let norm = raw.trim().to_ascii_lowercase();
-        let parsed = match norm.as_str() {
-            "" | "auto" => None,
-            "terminal" | "f0" => Some(srx_proto::FidelityProfile::Terminal),
-            "embedded" | "f1" => Some(srx_proto::FidelityProfile::Embedded),
-            "flat" | "f2" => Some(srx_proto::FidelityProfile::Flat),
-            "balanced" | "f3" => Some(srx_proto::FidelityProfile::Balanced),
-            "full" | "f4" => Some(srx_proto::FidelityProfile::Full),
-            other => {
-                return Err(format!(
-                    "invalid --fidelity-profile value '{other}' (expected auto, f0..f4, terminal, embedded, flat, balanced, full)"
-                ));
-            }
+        let parsed = if norm.is_empty() || norm == "auto" {
+            None
+        } else if let Some(p) = srx_proto::FidelityProfile::parse_str(&norm) {
+            Some(p)
+        } else {
+            return Err(format!(
+                "invalid --fidelity-profile value '{norm}' (expected auto, f0..f5, plain, solid, flat, balanced, layered, optical)"
+            ));
         };
-        (parsed, parsed.map(level_pct_for_profile))
+        (
+            parsed,
+            parsed.map(srx_proto::FidelityProfile::default_level_pct),
+        )
     } else {
         match user_cfg.profile {
             Some(srx_kit::SurfaceProfilePref::Fixed(p)) => {
-                let pct = user_cfg
-                    .level_pct
-                    .unwrap_or_else(|| level_pct_for_profile(p));
+                let pct = user_cfg.level_pct.unwrap_or_else(|| p.default_level_pct());
                 (Some(p), Some(pct))
             }
             Some(srx_kit::SurfaceProfilePref::Auto) | None => (None, None),
@@ -112,13 +109,7 @@ fn resolve_fidelity_and_backdrop(
 }
 
 fn level_pct_for_profile(profile: srx_proto::FidelityProfile) -> u8 {
-    match profile {
-        srx_proto::FidelityProfile::Terminal => 0,
-        srx_proto::FidelityProfile::Embedded => 20,
-        srx_proto::FidelityProfile::Flat => 40,
-        srx_proto::FidelityProfile::Balanced => 60,
-        srx_proto::FidelityProfile::Full => 100,
-    }
+    profile.default_level_pct()
 }
 
 fn run() -> Result<(), String> {

@@ -468,15 +468,16 @@ fn morph_popover_renders_persists_surface_config_and_restores_focus_in_headless_
     assert_eq!(active_input, InputTarget::None);
 
     for (profile, pct, insp_tab) in [
-        (srx_proto::FidelityProfile::Terminal, 0, InspectorTab::Diff),
-        (srx_proto::FidelityProfile::Embedded, 20, InspectorTab::Plan),
+        (srx_proto::FidelityProfile::Plain, 0, InspectorTab::Diff),
+        (srx_proto::FidelityProfile::Solid, 20, InspectorTab::Plan),
         (srx_proto::FidelityProfile::Flat, 40, InspectorTab::Agents),
         (
             srx_proto::FidelityProfile::Balanced,
             60,
             InspectorTab::Plugins,
         ),
-        (srx_proto::FidelityProfile::Full, 100, InspectorTab::Diff),
+        (srx_proto::FidelityProfile::Layered, 80, InspectorTab::Diff),
+        (srx_proto::FidelityProfile::Optical, 100, InspectorTab::Plan),
     ] {
         for mode in [
             srx_kit::WorkspaceMode::ThreadFirst,

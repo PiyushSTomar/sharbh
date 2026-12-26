@@ -269,7 +269,7 @@ impl HardwareTier {
         match self {
             Self::CiSoftware | Self::Low => srx_proto::FidelityProfile::Flat,
             Self::Mid => srx_proto::FidelityProfile::Balanced,
-            Self::High => srx_proto::FidelityProfile::Full,
+            Self::High => srx_proto::FidelityProfile::Layered,
         }
     }
 }
@@ -1369,7 +1369,7 @@ mod morph_gate_tests {
         );
         assert_eq!(
             HardwareTier::High.default_fidelity_profile(),
-            srx_proto::FidelityProfile::Full
+            srx_proto::FidelityProfile::Layered
         );
         assert_eq!(display_target_budget_us(0), 16_666);
         assert_eq!(display_target_budget_us(60_000), 16_666);

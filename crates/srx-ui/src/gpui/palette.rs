@@ -1303,49 +1303,31 @@ pub fn render_settings(
                                     .child("ADAPTIVE FIDELITY & BACKDROP"),
                             )
                             .child({
-                                let mut row = div().flex().flex_wrap().gap_1();
-                                let levels: [(&str, &str, bool, u8, Option<FidelityProfile>); 6] = [
-                                    ("set-morph-auto", "Auto", true, 100, None),
-                                    (
-                                        "set-morph-f0",
-                                        "F0",
-                                        false,
-                                        0,
-                                        Some(FidelityProfile::Terminal),
-                                    ),
-                                    (
-                                        "set-morph-f1",
-                                        "F1",
-                                        false,
-                                        20,
-                                        Some(FidelityProfile::Embedded),
-                                    ),
-                                    ("set-morph-f2", "F2", false, 40, Some(FidelityProfile::Flat)),
-                                    (
-                                        "set-morph-f3",
-                                        "F3",
-                                        false,
-                                        60,
-                                        Some(FidelityProfile::Balanced),
-                                    ),
-                                    (
-                                        "set-morph-f4",
-                                        "F4",
-                                        false,
-                                        100,
-                                        Some(FidelityProfile::Full),
-                                    ),
-                                ];
-                                for (id, label, auto, pct, pref) in levels {
-                                    let active = if auto {
-                                        view.shell.morph_slider.auto
-                                    } else {
-                                        !view.shell.morph_slider.auto
-                                            && view.shell.morph_slider.preferred_profile == pref
+                                let active_auto = view.shell.morph_slider.auto;
+                                let eff = view.shell.active_effect_intent().profile;
+                                let status_line = if active_auto {
+                                    format!("Auto · {} {}", eff.short_code(), eff.label())
+                                } else {
+                                    format!("Manual · {} {}", eff.short_code(), eff.label())
+                                };
+                                let mut rail = div().flex().flex_row().gap_1();
+                                for profile in FidelityProfile::ALL {
+                                    let id = match profile {
+                                        FidelityProfile::Plain => "set-morph-f0",
+                                        FidelityProfile::Solid => "set-morph-f1",
+                                        FidelityProfile::Flat => "set-morph-f2",
+                                        FidelityProfile::Balanced => "set-morph-f3",
+                                        FidelityProfile::Layered => "set-morph-f4",
+                                        FidelityProfile::Optical => "set-morph-f5",
                                     };
-                                    row = row.child(
+                                    let active = !active_auto
+                                        && view.shell.morph_slider.preferred_profile
+                                            == Some(profile);
+                                    let pct = profile.default_level_pct();
+                                    rail = rail.child(
                                         div()
                                             .id(id)
+                                            .flex_1()
                                             .px_2()
                                             .py_1()
                                             .rounded(px(chip_r))
@@ -1364,13 +1346,63 @@ pub fn render_settings(
                                             }))
                                             .cursor_pointer()
                                             .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.apply_morph_slider_change(auto, pct, pref);
+                                                this.apply_morph_slider_change(
+                                                    false,
+                                                    pct,
+                                                    Some(profile),
+                                                );
                                                 cx.notify();
                                             }))
-                                            .child(label),
+                                            .child(profile.short_code()),
                                     );
                                 }
-                                row
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .id("set-morph-auto")
+                                                    .px_2()
+                                                    .py_1()
+                                                    .rounded(px(chip_r))
+                                                    .bg(rgba8(if active_auto {
+                                                        chrome.accent_primary
+                                                    } else {
+                                                        chrome.bg_elevated
+                                                    }))
+                                                    .border_1()
+                                                    .border_color(rgba8(border))
+                                                    .text_xs()
+                                                    .text_color(rgba8(if active_auto {
+                                                        chrome.accent_on_primary
+                                                    } else {
+                                                        chrome.fg_primary
+                                                    }))
+                                                    .cursor_pointer()
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.apply_morph_slider_change(
+                                                            true, 100, None,
+                                                        );
+                                                        cx.notify();
+                                                    }))
+                                                    .child("Auto"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(rgba8(chrome.fg_muted))
+                                                    .child(status_line),
+                                            ),
+                                    )
+                                    .child(rail)
                             })
                             .child({
                                 let mut row = div().flex().flex_wrap().gap_1();
@@ -2301,46 +2333,67 @@ pub fn render_morph_popover(
     let chip_r = morph_chip_radius_px(intent);
     let shadows_allowed = allows_elevation_shadow_for_intent_ref(theme_id, intent);
     let border = zone1_accent_border_ref(theme_id, chrome, intent);
-    let levels: [(&str, &str, bool, u8, Option<FidelityProfile>); 6] = [
-        ("morph-pop-auto", "Auto", true, 100, None),
-        (
-            "morph-pop-f0",
-            "F0",
-            false,
-            0,
-            Some(FidelityProfile::Terminal),
-        ),
-        (
-            "morph-pop-f1",
-            "F1",
-            false,
-            20,
-            Some(FidelityProfile::Embedded),
-        ),
-        ("morph-pop-f2", "F2", false, 40, Some(FidelityProfile::Flat)),
-        (
-            "morph-pop-f3",
-            "F3",
-            false,
-            60,
-            Some(FidelityProfile::Balanced),
-        ),
-        (
-            "morph-pop-f4",
-            "F4",
-            false,
-            100,
-            Some(FidelityProfile::Full),
-        ),
-    ];
-    let mut level_row = div().flex().flex_row().gap_1();
-    for (id, label, auto, pct, pref) in levels {
-        let active = if auto {
-            view.shell.morph_slider.auto
-        } else {
-            !view.shell.morph_slider.auto && view.shell.morph_slider.preferred_profile == pref
+    let active_auto = view.shell.morph_slider.auto;
+    let eff = intent.profile;
+    let mode_caption = if active_auto {
+        format!("Auto · {} {}", eff.short_code(), eff.label())
+    } else {
+        format!("Manual · {} {}", eff.short_code(), eff.label())
+    };
+    let auto_row = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            div()
+                .id("morph-pop-auto")
+                .px_2()
+                .py_1()
+                .rounded(px(chip_r))
+                .bg(rgba8(if active_auto {
+                    chrome.accent_primary
+                } else {
+                    chrome.bg_elevated
+                }))
+                .border_1()
+                .border_color(rgba8(border))
+                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgba8(if active_auto {
+                    chrome.accent_on_primary
+                } else {
+                    chrome.fg_primary
+                }))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.apply_morph_slider_change(true, 100, None);
+                    cx.notify();
+                }))
+                .child("Auto"),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgba8(chrome.fg_muted))
+                .child(mode_caption),
+        );
+
+    let mut rail_row = div().flex().flex_row().gap_1();
+    for profile in FidelityProfile::ALL {
+        let id = match profile {
+            FidelityProfile::Plain => "morph-pop-f0",
+            FidelityProfile::Solid => "morph-pop-f1",
+            FidelityProfile::Flat => "morph-pop-f2",
+            FidelityProfile::Balanced => "morph-pop-f3",
+            FidelityProfile::Layered => "morph-pop-f4",
+            FidelityProfile::Optical => "morph-pop-f5",
         };
-        level_row = level_row.child(
+        let active = !active_auto && view.shell.morph_slider.preferred_profile == Some(profile);
+        let pct = profile.default_level_pct();
+        rail_row = rail_row.child(
             div()
                 .id(id)
                 .flex_1()
@@ -2363,12 +2416,18 @@ pub fn render_morph_popover(
                 }))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.apply_morph_slider_change(auto, pct, pref);
+                    this.apply_morph_slider_change(false, pct, Some(profile));
                     cx.notify();
                 }))
-                .child(label),
+                .child(profile.short_code()),
         );
     }
+    let level_row = div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(auto_row)
+        .child(rail_row);
 
     let mut backdrop_row = div().flex().flex_row().gap_1();
     for (id, label, mode) in [
@@ -2533,12 +2592,13 @@ pub(crate) fn pool_exhaustion_summary(
                     .collect()
             })
             .unwrap_or_default();
-        let all_windows_empty = !acct_windows.is_empty()
-            && acct_windows.iter().all(|w| {
-                let req_empty = matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0);
-                let tok_empty = matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0);
-                req_empty || tok_empty
-            });
+        let all_windows_empty = !acct_windows.is_empty() && acct_windows.iter().all(|w| {
+            let req_empty =
+                matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0);
+            let tok_empty =
+                matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0);
+            req_empty || tok_empty
+        });
 
         if acct.status == "active" && !acct.draining && !all_windows_empty {
             return None;

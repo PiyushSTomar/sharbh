@@ -2971,15 +2971,10 @@ impl SharbhDesktopView {
                 } else {
                     None
                 };
-                let resp = bridge
-                    .search_marketplace(&req)
-                    .map_err(|e| format!("{e}"));
+                let resp = bridge.search_marketplace(&req).map_err(|e| format!("{e}"));
                 Box::new(move |view| {
                     if let Some(s) = shards {
-                        view.shell
-                            .subsystems_mut()
-                            .marketplace
-                            .apply_shard_list(&s);
+                        view.shell.subsystems_mut().marketplace.apply_shard_list(&s);
                     }
                     match resp {
                         Ok(r) => {
@@ -5720,7 +5715,11 @@ impl SharbhDesktopView {
                 );
             }
             "Morph Level: Full (F4)" => {
-                self.apply_morph_slider_change(false, 100, Some(srx_proto::FidelityProfile::Full));
+                self.apply_morph_slider_change(
+                    false,
+                    srx_proto::FidelityProfile::Optical.default_level_pct(),
+                    Some(srx_proto::FidelityProfile::Optical),
+                );
             }
             "Sync Daemon State" => self.refresh_daemon(),
             "Editor: Undo" => {
@@ -6567,15 +6566,14 @@ impl SharbhDesktopView {
                     let canonical_url = validated.canonical_url;
                     self.status_message = "Joining collaboration room...".to_owned();
                     let _ = self.dispatch_bg_ipc(move || {
-                        let result = DesktopDaemonClient::new(dir).collab_join(
-                            &srx_proto::CollabJoinReq {
+                        let result =
+                            DesktopDaemonClient::new(dir).collab_join(&srx_proto::CollabJoinReq {
                                 thread_id,
                                 relay_url: Some(canonical_url.clone()),
                                 egress: srx_proto::EgressTier::InternetRelay,
                                 plane: srx_proto::SocketPlane::Client,
                                 proto_version: srx_proto::ProtoVersion::CURRENT,
-                            },
-                        );
+                            });
                         Box::new(move |view| match result {
                             Ok(_) => {
                                 view.zed_collab.relay_url = Some(canonical_url);
@@ -7012,9 +7010,8 @@ impl SharbhDesktopView {
                 if let Some(sd) = self.shell.daemon_state_dir() {
                     let worktree_id = next_id.clone();
                     let _ = self.dispatch_bg_ipc(move || {
-                        let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_switch_worktree(
-                            &srx_proto::DeltaSwitchReq { worktree_id },
-                        );
+                        let _ = crate::daemon::DesktopDaemonClient::new(sd)
+                            .delta_switch_worktree(&srx_proto::DeltaSwitchReq { worktree_id });
                         Box::new(|_| {})
                     });
                 }
@@ -7093,9 +7090,8 @@ impl SharbhDesktopView {
                                         op.author_label, op.change_id_hex, op.summary
                                     );
                                 } else {
-                                    view.status_message = format!(
-                                        "No Delta provenance recorded for {rel_bg}:{ln}."
-                                    );
+                                    view.status_message =
+                                        format!("No Delta provenance recorded for {rel_bg}:{ln}.");
                                 }
                             })
                         });
@@ -10478,23 +10474,25 @@ impl SharbhDesktopView {
             return true;
         }
         if self.morph_popover_open {
-            let steps: [(bool, u8, Option<srx_proto::FidelityProfile>); 6] = [
+            let steps: [(bool, u8, Option<srx_proto::FidelityProfile>); 7] = [
                 (true, 100, None),
-                (false, 0, Some(srx_proto::FidelityProfile::Terminal)),
-                (false, 20, Some(srx_proto::FidelityProfile::Embedded)),
+                (false, 0, Some(srx_proto::FidelityProfile::Plain)),
+                (false, 20, Some(srx_proto::FidelityProfile::Solid)),
                 (false, 40, Some(srx_proto::FidelityProfile::Flat)),
                 (false, 60, Some(srx_proto::FidelityProfile::Balanced)),
-                (false, 100, Some(srx_proto::FidelityProfile::Full)),
+                (false, 80, Some(srx_proto::FidelityProfile::Layered)),
+                (false, 100, Some(srx_proto::FidelityProfile::Optical)),
             ];
             let current_idx: usize = if self.shell.morph_slider.auto {
                 0
             } else {
                 match self.shell.morph_slider.preferred_profile {
-                    Some(srx_proto::FidelityProfile::Terminal) => 1,
-                    Some(srx_proto::FidelityProfile::Embedded) => 2,
+                    Some(srx_proto::FidelityProfile::Plain) => 1,
+                    Some(srx_proto::FidelityProfile::Solid) => 2,
                     Some(srx_proto::FidelityProfile::Flat) => 3,
                     Some(srx_proto::FidelityProfile::Balanced) => 4,
-                    Some(srx_proto::FidelityProfile::Full) => 5,
+                    Some(srx_proto::FidelityProfile::Layered) => 5,
+                    Some(srx_proto::FidelityProfile::Optical) => 6,
                     None => 0,
                 }
             };
@@ -10510,6 +10508,7 @@ impl SharbhDesktopView {
                 "2" => apply_step(self, 3),
                 "3" => apply_step(self, 4),
                 "4" => apply_step(self, 5),
+                "5" => apply_step(self, 6),
                 "left" => apply_step(self, current_idx.saturating_sub(1)),
                 "right" => apply_step(self, (current_idx + 1).min(steps.len() - 1)),
                 "home" => apply_step(self, 0),
@@ -14895,13 +14894,8 @@ pub fn run_native_window_with_morph_level(
                             );
                             let _ = view.shell.set_backdrop_mode(backdrop_mode, 0);
                             if let Some(profile) = requested_profile {
-                                let pct = requested_level_pct.unwrap_or(match profile {
-                                    srx_proto::FidelityProfile::Terminal => 0,
-                                    srx_proto::FidelityProfile::Embedded => 20,
-                                    srx_proto::FidelityProfile::Flat => 40,
-                                    srx_proto::FidelityProfile::Balanced => 60,
-                                    srx_proto::FidelityProfile::Full => 100,
-                                });
+                                let pct =
+                                    requested_level_pct.unwrap_or_else(|| profile.default_level_pct());
                                 let _ = view
                                     .shell
                                     .set_morph_slider(false, pct, Some(profile), 0);

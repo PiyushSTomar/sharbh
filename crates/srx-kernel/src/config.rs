@@ -2741,14 +2741,7 @@ fn scrub_invalid_surface_value(raw: &str) -> String {
 }
 
 fn fidelity_rank(s: &str) -> Option<u8> {
-    match s {
-        "terminal" => Some(0),
-        "embedded" => Some(1),
-        "flat" => Some(2),
-        "balanced" => Some(3),
-        "full" => Some(4),
-        _ => None,
-    }
+    srx_proto::FidelityProfile::parse_str(s).map(srx_proto::FidelityProfile::to_u8)
 }
 
 /// Parses `OrgMdm`, `UserGlobal`, and untrusted repo TOML layers into a [`SurfaceConfig`].
@@ -2766,10 +2759,13 @@ pub fn parse_surface_config_layers(
         && let Ok(val) = toml::from_str::<toml::Value>(raw)
         && let Some(surf_tbl) = val.get("surface").and_then(toml::Value::as_table)
     {
-        if let Some(s) = surf_tbl.get("max_fidelity").and_then(toml::Value::as_str)
-            && fidelity_rank(s).is_some()
-        {
-            cfg.org_mdm_max_fidelity = Some(s.to_owned());
+        if let Some(s) = surf_tbl.get("max_fidelity").and_then(toml::Value::as_str) {
+            cfg.org_mdm_max_fidelity = Some(
+                srx_proto::FidelityProfile::parse_str(s)
+                    .unwrap_or(srx_proto::FidelityProfile::Flat)
+                    .as_str()
+                    .to_owned(),
+            );
         }
         if let Some(d) = surf_tbl.get("density").and_then(toml::Value::as_str)
             && let Some(parsed) = srx_proto::UiDensity::parse_str(d)
@@ -2782,10 +2778,12 @@ pub fn parse_surface_config_layers(
         && let Ok(val) = toml::from_str::<toml::Value>(raw)
         && let Some(surf_tbl) = val.get("surface").and_then(toml::Value::as_table)
     {
-        if let Some(p) = surf_tbl.get("profile").and_then(toml::Value::as_str)
-            && (p == "auto" || fidelity_rank(p).is_some())
-        {
-            cfg.profile = p.to_owned();
+        if let Some(p) = surf_tbl.get("profile").and_then(toml::Value::as_str) {
+            if p.eq_ignore_ascii_case("auto") {
+                cfg.profile = "auto".to_owned();
+            } else if let Some(parsed) = srx_proto::FidelityProfile::parse_str(p) {
+                cfg.profile = parsed.as_str().to_owned();
+            }
         }
         if let Some(pct) = surf_tbl.get("level_pct").and_then(toml::Value::as_integer)
             && (0..=100).contains(&pct)

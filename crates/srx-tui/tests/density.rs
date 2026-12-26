@@ -235,8 +235,8 @@ fn density_clamp_80x24_minimal_vs_full_and_inline_notice() {
 #[test]
 fn border_types_are_plain_or_rounded_only_never_double() {
     for profile in [
-        FidelityProfile::Terminal,
-        FidelityProfile::Embedded,
+        FidelityProfile::Plain,
+        FidelityProfile::Solid,
         FidelityProfile::Flat,
     ] {
         assert_eq!(
@@ -248,7 +248,11 @@ fn border_types_are_plain_or_rounded_only_never_double() {
             BorderType::Plain
         );
     }
-    for profile in [FidelityProfile::Balanced, FidelityProfile::Full] {
+    for profile in [
+        FidelityProfile::Balanced,
+        FidelityProfile::Layered,
+        FidelityProfile::Optical,
+    ] {
         assert_eq!(
             tui_border_type_for_morph(profile, true, false),
             BorderType::Rounded
@@ -260,7 +264,7 @@ fn border_types_are_plain_or_rounded_only_never_double() {
     }
 
     let mut app = TuiApp::new();
-    app.morph_slider.active_profile = FidelityProfile::Full;
+    app.morph_slider.active_profile = FidelityProfile::Optical;
     let screen = buffer_text(&render_to_term(&app, 100, 30));
     assert!(screen.contains('╭'));
     assert!(!screen.contains('╔'));

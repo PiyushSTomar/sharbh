@@ -3738,18 +3738,14 @@ fn resolve_requested_fidelity(
         .unwrap_or("auto")
         .trim()
         .to_ascii_lowercase();
-    let profile = match raw_profile.as_str() {
-        "" | "auto" => "auto",
-        "terminal" | "f0" => "terminal",
-        "embedded" | "f1" => "embedded",
-        "flat" | "f2" => "flat",
-        "balanced" | "f3" => "balanced",
-        "full" | "f4" => "full",
-        other => {
-            return Err(format!(
-                "invalid fidelity profile '{other}' (expected auto, terminal, embedded, flat, balanced, full)"
-            ));
-        }
+    let profile = if raw_profile.is_empty() || raw_profile == "auto" {
+        "auto"
+    } else if let Some(parsed) = srx_proto::FidelityProfile::parse_str(&raw_profile) {
+        parsed.as_str()
+    } else {
+        return Err(format!(
+            "invalid fidelity profile '{raw_profile}' (expected auto, f0..f5, plain, solid, flat, balanced, layered, optical)"
+        ));
     };
     let backdrop = if let Some(raw) = cli_backdrop {
         match raw.trim().to_ascii_lowercase().as_str() {
@@ -3952,10 +3948,74 @@ fn cmd_doctor(
                 "plugins".to_owned(),
                 serde_json::to_value(plugin_summary).map_err(|e| e.to_string())?,
             );
+            let morph_snap = srx_kit::HostCapabilitySnapshot {
+                total_ram_bytes: hw_probes.total_ram_bytes,
+                available_ram_bytes: hw_probes.available_ram_bytes,
+                power_source: match hw_probes.power_state {
+                    srx_sys::RawPowerState::Ac => srx_kit::PowerSource::Ac,
+                    srx_sys::RawPowerState::Battery => srx_kit::PowerSource::Battery,
+                    srx_sys::RawPowerState::LowPower => srx_kit::PowerSource::LowPower,
+                    srx_sys::RawPowerState::Unknown => srx_kit::PowerSource::Unknown,
+                },
+                thermal_state: match hw_probes.thermal_state {
+                    srx_sys::RawThermalState::Nominal => srx_kit::ThermalLevel::Nominal,
+                    srx_sys::RawThermalState::Fair => srx_kit::ThermalLevel::Fair,
+                    srx_sys::RawThermalState::Serious => srx_kit::ThermalLevel::Serious,
+                    srx_sys::RawThermalState::Critical => srx_kit::ThermalLevel::Critical,
+                    srx_sys::RawThermalState::Unknown => srx_kit::ThermalLevel::Unknown,
+                },
+                remote_session: match hw_probes.remote_state {
+                    srx_sys::RawRemoteState::Local => srx_kit::RemoteKind::Local,
+                    srx_sys::RawRemoteState::Ssh => srx_kit::RemoteKind::Ssh,
+                    srx_sys::RawRemoteState::Rdp => srx_kit::RemoteKind::Rdp,
+                    srx_sys::RawRemoteState::VirtualDisplay => srx_kit::RemoteKind::VirtualDisplay,
+                    srx_sys::RawRemoteState::Unknown => srx_kit::RemoteKind::Unknown,
+                },
+                backdrop_mode,
+                health: srx_kit::ProbeHealthMap {
+                    display: if hw_probes.has_display {
+                        srx_kit::ProbeHealth::Live
+                    } else {
+                        srx_kit::ProbeHealth::Unsupported
+                    },
+                    gpu: srx_kit::ProbeHealth::Unsupported,
+                    memory: srx_kit::ProbeHealth::Live,
+                    power: srx_kit::ProbeHealth::Live,
+                    thermal: srx_kit::ProbeHealth::Unsupported,
+                    remote: srx_kit::ProbeHealth::Live,
+                    accessibility: srx_kit::ProbeHealth::Unsupported,
+                },
+                ..srx_kit::HostCapabilitySnapshot::default()
+            };
+            let morph_slider = if fidelity_req == "auto" {
+                srx_kit::MorphSliderState::default()
+            } else if let Some(pref) = srx_proto::FidelityProfile::parse_str(fidelity_req) {
+                srx_kit::MorphSliderState {
+                    auto: false,
+                    level_pct: pref.default_level_pct(),
+                    preferred_profile: Some(pref),
+                    active_profile: pref,
+                    clamped_ceiling: None,
+                    clamp_reason: None,
+                }
+            } else {
+                srx_kit::MorphSliderState::default()
+            };
+            let mut morph_engine = srx_kit::MorphPolicyEngine::new(srx_kit::TierRange::new(
+                srx_proto::FidelityProfile::Flat,
+                srx_proto::FidelityProfile::Optical,
+            ));
+            let morph_intent = morph_engine.evaluate(&morph_snap, &morph_slider, &[], 0);
+            let morph_diag = morph_engine.diagnostics_snapshot(&morph_snap, &morph_slider, 0);
             obj.insert(
                 "adaptive_fidelity".to_owned(),
                 serde_json::json!({
                     "requested_profile": fidelity_req,
+                    "effective_profile": morph_intent.profile.as_str(),
+                    "clamp_reason": morph_diag.clamp_reason.map(srx_kit::ClampReason::as_str),
+                    "shader_pass": "none",
+                    "shader_breaker_tripped": false,
+                    "offscreen_targets_allocated": 0,
                     "backdrop_mode": backdrop_mode.as_str(),
                     "cpu_cores": hw_probes.cpu_cores,
                     "total_ram_bytes": hw_probes.total_ram_bytes,

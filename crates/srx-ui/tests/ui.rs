@@ -1746,7 +1746,7 @@ fn desktop_shell_morph_policy_slider_pressure_and_status_chip() {
     assert!(tv.host_snapshot.true_black_oled);
     let tv_a11y_before = tv.a11y().live_announcements().len();
     assert_eq!(
-        tv.set_morph_slider(false, 100, Some(FidelityProfile::Full), 100),
+        tv.set_morph_slider(false, 100, Some(FidelityProfile::Optical), 100),
         Err(SurfaceError::TvKioskReadOnly)
     );
     assert_eq!(
@@ -1873,13 +1873,13 @@ fn desktop_shell_record_frame_time_us_triggers_hysteresis_step_down() {
     shell.host_snapshot.health = ProbeHealthMap::all_live();
     shell.morph_engine.reset_backoff();
 
-    // Opt into Auto before testing stability step-up to Full.
+    // Opt into Auto before testing stability step-up to Layered/Optical.
     let _ = shell
         .set_morph_slider(true, 100, None, 0)
         .unwrap_or_else(|e| panic!("slider auto: {e}"));
     let _ = shell.evaluate_morph(0);
     let promoted = shell.evaluate_morph(6_000);
-    assert_eq!(promoted.profile, FidelityProfile::Full);
+    assert_eq!(promoted.profile, FidelityProfile::Layered);
 
     // Feed sustained slow frames (30 ms > 144 Hz budget) across 5 seconds.
     let mut now_ms = 6_250u64;
@@ -1889,8 +1889,8 @@ fn desktop_shell_record_frame_time_us_triggers_hysteresis_step_down() {
     }
 
     assert!(
-        (shell.active_effect_intent().profile as u8) < (FidelityProfile::Full as u8),
-        "expected step-down below Full, got {:?}",
+        (shell.active_effect_intent().profile as u8) < (FidelityProfile::Layered as u8),
+        "expected step-down below Layered, got {:?}",
         shell.active_effect_intent().profile
     );
     assert!(!shell.telemetry.morph_transitions().is_empty());

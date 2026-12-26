@@ -3696,7 +3696,7 @@ done\n",
             let stale = UiEffectsYieldAck {
                 seq: 1,
                 reclaimed_bytes: 0,
-                active_profile: FidelityProfile::Full,
+                active_profile: FidelityProfile::Optical,
                 effects_paused: false,
             };
             let resp_stale = client

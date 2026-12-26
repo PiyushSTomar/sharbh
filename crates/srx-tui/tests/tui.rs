@@ -1826,21 +1826,32 @@ fn tui_morph_slider_command_settings_render_and_toml_writer() {
     let mut app = TuiApp::new();
     let ctx = PathRedactionContext::default();
     assert!(app.morph_slider.auto);
-    assert_eq!(app.morph_slider_bar(), "[>Auto< | F0 | F1 | F2 | F3 | F4]");
+    assert_eq!(
+        app.morph_slider_bar(),
+        "[>Auto< | F0 | F1 | F2 | F3 | F4 | F5]"
+    );
 
-    // Cycle all 6 stops forward and verify wrap-around.
-    let expected = ["terminal", "embedded", "flat", "balanced", "full", "auto"];
+    // Cycle all 7 stops forward and verify wrap-around.
+    let expected = [
+        "plain", "solid", "flat", "balanced", "layered", "optical", "auto",
+    ];
     for exp in expected {
         assert_eq!(app.step_morph_slider(1), exp);
     }
-    assert_eq!(app.step_morph_slider(-1), "full");
-    assert_eq!(app.morph_slider_bar(), "[Auto | F0 | F1 | F2 | F3 | >F4<]");
+    assert_eq!(app.step_morph_slider(-1), "optical");
+    assert_eq!(
+        app.morph_slider_bar(),
+        "[Auto | F0 | F1 | F2 | F3 | F4 | >F5<]"
+    );
 
     assert_eq!(
         app.handle_slash_command("/morph f2", ctx.clone()),
         SlashCommandResult::MorphLevelChanged("flat".to_owned())
     );
-    assert_eq!(app.morph_slider_bar(), "[Auto | F0 | F1 | >F2< | F3 | F4]");
+    assert_eq!(
+        app.morph_slider_bar(),
+        "[Auto | F0 | F1 | >F2< | F3 | F4 | F5]"
+    );
 
     // Settings overlay displays the Morph Level bar.
     app.overlay = TuiOverlay::Settings;
@@ -1857,7 +1868,7 @@ fn tui_morph_slider_command_settings_render_and_toml_writer() {
         }
         flat.push('\n');
     }
-    assert!(flat.contains("Morph Level: [Auto | F0 | F1 | >F2< | F3 | F4]"));
+    assert!(flat.contains("Morph Level: [Auto | F0 | F1 | >F2< | F3 | F4 | F5]"));
 
     // Comment-preserving atomic TOML writer + symlink rejection.
     let dir = std::env::temp_dir().join(format!("srx-tui-morph-cfg-{}", std::process::id()));
@@ -1919,10 +1930,17 @@ fn tui_app_apply_surface_config_honors_env_override_and_user_cfg() {
     // Valid SRX_RENDER_PROFILE overrides config.toml.
     app.apply_surface_config(cfg, Some("f4"));
     assert!(!app.morph_slider.auto);
+    assert_eq!(app.morph_slider.level_pct, 80);
+    assert_eq!(
+        app.morph_slider.preferred_profile,
+        Some(FidelityProfile::Layered)
+    );
+    app.apply_surface_config(cfg, Some("f5"));
+    assert!(!app.morph_slider.auto);
     assert_eq!(app.morph_slider.level_pct, 100);
     assert_eq!(
         app.morph_slider.preferred_profile,
-        Some(FidelityProfile::Full)
+        Some(FidelityProfile::Optical)
     );
 
     // Invalid env falls back to config.toml instead of panicking or clearing preference.

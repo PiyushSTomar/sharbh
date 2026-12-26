@@ -1062,7 +1062,7 @@ pub fn render_status_bar(
                         .px_2()
                         .rounded(px(status_chip_r))
                         .when(
-                            matches!(status_intent.profile, srx_proto::FidelityProfile::Full),
+                            srx_kit::tier_capabilities(status_intent.profile).has_p3_material,
                             |el| {
                                 el.bg(rgba8(chrome.accent_primary))
                                     .text_color(rgba8(chrome.accent_on_primary))

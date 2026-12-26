@@ -2092,7 +2092,7 @@ fn morph_popover_steps_levels_cycles_backdrop_and_restores_focus() {
     assert!(!view.shell.morph_slider.auto);
     assert_eq!(
         view.shell.morph_slider.preferred_profile,
-        Some(srx_proto::FidelityProfile::Terminal)
+        Some(srx_proto::FidelityProfile::Plain)
     );
     assert!(view.handle_key_input_full("left", None, false, false, false, false));
     assert!(view.shell.morph_slider.auto);
@@ -2157,7 +2157,7 @@ fn morph_slider_and_backdrop_changes_persist_to_surface_config_path() {
     // TV kiosk refuses mutation and does not overwrite config.toml.
     let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
     kiosk.set_surface_config_path(Some(cfg_path.clone()));
-    kiosk.apply_morph_slider_change(false, 100, Some(srx_proto::FidelityProfile::Full));
+    kiosk.apply_morph_slider_change(false, 100, Some(srx_proto::FidelityProfile::Optical));
     kiosk.apply_backdrop_mode_change(srx_kit::BackdropMode::Vibrancy);
     let after_kiosk =
         std::fs::read_to_string(&cfg_path).unwrap_or_else(|e| panic!("read kiosk cfg: {e}"));
@@ -2291,7 +2291,7 @@ fn native_window_background_latches_opaque_above_144hz_and_for_hc_or_kiosk() {
         resolve_native_window_background(
             srx_kit::BackdropMode::Auto,
             144_000,
-            Some(srx_proto::FidelityProfile::Full),
+            Some(srx_proto::FidelityProfile::Layered),
             false,
             ThemeId::SharbhDark,
             true,
@@ -2302,7 +2302,7 @@ fn native_window_background_latches_opaque_above_144hz_and_for_hc_or_kiosk() {
         resolve_native_window_background(
             srx_kit::BackdropMode::Auto,
             240_000,
-            Some(srx_proto::FidelityProfile::Full),
+            Some(srx_proto::FidelityProfile::Layered),
             false,
             ThemeId::SharbhDark,
             true,
@@ -2545,7 +2545,7 @@ fn safety_capsule_keyboard_navigation_and_morph_popover_home_end() {
     assert!(!view.shell.morph_slider.auto);
     assert_eq!(
         view.shell.morph_slider.preferred_profile,
-        Some(srx_proto::FidelityProfile::Full)
+        Some(srx_proto::FidelityProfile::Optical)
     );
     assert!(view.handle_key_input_with_modifiers("home", None, false, false, false));
     assert!(view.shell.morph_slider.auto);
@@ -2883,12 +2883,13 @@ fn community_theme_ref_materializes_distinct_palette_and_preserves_opaque_floors
     assert_ne!(nord_pal.chrome().bg_canvas, cat_pal.chrome().bg_canvas);
 
     let full_blur = EffectIntent {
-        profile: FidelityProfile::Full,
+        profile: FidelityProfile::Optical,
         effect_mix_bps: 10_000,
         blur_enabled: true,
         shadow_enabled: true,
         motion_horizon_ms: 200,
         shader_pass: ShaderPassId::None,
+        color_space: srx_kit::DisplayColorSpace::HdrEdr,
     };
     for id in [ThemeId::HcDark, ThemeId::HcLight, ThemeId::ShunyaDark] {
         view.shell.set_theme(id, false);

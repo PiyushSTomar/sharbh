@@ -258,6 +258,7 @@ pub fn host_snapshot_from_sys(
         high_contrast: theme_id.is_high_contrast(),
         true_black_oled: theme_id == ThemeId::ShunyaDark,
         backdrop_mode,
+        display_color_space: srx_kit::DisplayColorSpace::Srgb,
         max_refresh_hz: None,
         org_mdm_max_fidelity: None,
         health: ProbeHealthMap {

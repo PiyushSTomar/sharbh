@@ -1609,13 +1609,15 @@ fn morph_canonical_golden_vectors_match_checked_in_fixture() {
     let actual = srx_kit::morph::canonical_golden_vectors_yaml();
     let expected = include_str!("fixtures/morph_golden_vectors.yaml");
     assert_eq!(actual, expected);
-    assert_eq!(actual.matches("  - name: ").count(), 18);
+    assert_eq!(actual.matches("  - name: ").count(), 20);
     for needle in [
-        "name: manual_240hz_full_opaque",
+        "name: manual_240hz_layered_opaque",
         "name: manual_240hz_explicit_vibrancy",
-        "name: manual_360hz_full_opaque",
-        "name: manual_480hz_full_opaque",
-        "name: manual_540hz_full_opaque",
+        "name: manual_360hz_layered_opaque",
+        "name: manual_480hz_layered_opaque",
+        "name: manual_540hz_layered_opaque",
+        "name: manual_144hz_optical_workstation",
+        "name: manual_480hz_optical_opaque",
         "name: zero_refresh_fallback_60hz",
         "name: org_mdm_tighten_only_flat",
         "name: thermal_critical_clamp",
@@ -1639,11 +1641,12 @@ fn morph_28_curated_vectors_match_prangri_fixture() {
     use srx_proto::FidelityProfile;
 
     let parse_tier = |raw: &str| match raw {
-        "0" => FidelityProfile::Terminal,
-        "1" => FidelityProfile::Embedded,
+        "0" => FidelityProfile::Plain,
+        "1" => FidelityProfile::Solid,
         "2" => FidelityProfile::Flat,
         "3" => FidelityProfile::Balanced,
-        "4" => FidelityProfile::Full,
+        "4" => FidelityProfile::Layered,
+        "5" => FidelityProfile::Optical,
         other => panic!("invalid tier '{other}'"),
     };
     let parse_bool = |raw: &str| match raw {
@@ -1743,11 +1746,12 @@ fn morph_28_curated_vectors_match_prangri_fixture() {
         let mut kernel = FidelityPolicyKernel::new(snap, 0);
         let req_mode = match cols[17] {
             "auto" => FidelityMode::Auto,
-            "p0" => FidelityMode::Pinned(FidelityProfile::Terminal),
-            "p1" => FidelityMode::Pinned(FidelityProfile::Embedded),
+            "p0" => FidelityMode::Pinned(FidelityProfile::Plain),
+            "p1" => FidelityMode::Pinned(FidelityProfile::Solid),
             "p2" => FidelityMode::Pinned(FidelityProfile::Flat),
             "p3" => FidelityMode::Pinned(FidelityProfile::Balanced),
-            "p4" => FidelityMode::Pinned(FidelityProfile::Full),
+            "p4" => FidelityMode::Pinned(FidelityProfile::Layered),
+            "p5" => FidelityMode::Pinned(FidelityProfile::Optical),
             other => panic!("{id}: bad req_mode '{other}'"),
         };
         let _ = kernel.set_mode(req_mode, 0);
@@ -1823,7 +1827,7 @@ fn morph_28_curated_vectors_match_prangri_fixture() {
         );
         executed += 1;
     }
-    assert_eq!(executed, 28, "expected 28 curated vectors, got {executed}");
+    assert_eq!(executed, 30, "expected 30 curated vectors, got {executed}");
 }
 
 #[test]
@@ -1919,8 +1923,8 @@ backdrop_mode = \"opaque\x07\"
     write_user_surface_config(
         &cfg_path,
         UserSurfaceConfig {
-            profile: Some(SurfaceProfilePref::Fixed(FidelityProfile::Full)),
-            level_pct: Some(100),
+            profile: Some(SurfaceProfilePref::Fixed(FidelityProfile::Layered)),
+            level_pct: Some(80),
             backdrop_mode: Some(BackdropMode::Opaque),
             density: None,
         },
@@ -1930,9 +1934,9 @@ backdrop_mode = \"opaque\x07\"
     let round_trip = read_user_global_surface_config_from_text(&text);
     assert_eq!(
         round_trip.profile,
-        Some(SurfaceProfilePref::Fixed(FidelityProfile::Full))
+        Some(SurfaceProfilePref::Fixed(FidelityProfile::Layered))
     );
-    assert_eq!(round_trip.level_pct, Some(100));
+    assert_eq!(round_trip.level_pct, Some(80));
     assert_eq!(round_trip.backdrop_mode, Some(BackdropMode::Opaque));
 
     #[cfg(unix)]
@@ -2015,7 +2019,7 @@ fn srx_cap_ring_exports_morph_and_density_and_fixes_ts_zero_drop() {
     });
     ring.record_morph_transition(MorphTransitionRecord {
         from: FidelityProfile::Flat,
-        to: FidelityProfile::Full,
+        to: FidelityProfile::Layered,
         reason: None,
         cooldown_ms: 500,
         reported_display_hz: 120,
@@ -2070,7 +2074,7 @@ fn srx_cap_ring_exports_morph_and_density_and_fixes_ts_zero_drop() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("[morph_transition] from=flat to=full"))
+            .any(|l| l.starts_with("[morph_transition] from=flat to=layered"))
     );
     assert!(
         lines

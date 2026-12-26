@@ -1042,7 +1042,7 @@ pub fn build_app_css() -> String {
 .thread-card { display: flex; flex-direction: column; gap: var(--sp-item-gap); padding: var(--sp-card-pad); border-radius: 10px; border: 1px solid var(--border); background: var(--elev); margin-bottom: var(--sp-item-gap); }\n\
 .ws-jump { text-decoration: none; cursor: pointer; }\n\
 .ws-jump:hover { border-color: var(--border-hi); color: var(--ink); }\n\
-/* --- Zero-JS Adaptive Fidelity FX Popover & F0-F4 Morph Transforms --- */\n\
+/* --- Zero-JS Adaptive Fidelity FX Popover & F0-F5 Morph Transforms --- */\n\
 .morph-trigger { display: inline-flex; align-items: center; gap: 0.3rem; font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; background: var(--elev); color: var(--accent-hi); border: 1px solid var(--border-hi); border-radius: 999px; padding: 0.2rem 0.56rem; cursor: pointer; }\n\
 .morph-trigger:hover { background: var(--panel); color: var(--ink); }\n\
 .morph-trigger-val::after { content: \"Auto\"; color: var(--muted); font-weight: 600; }\n\
@@ -1051,12 +1051,15 @@ pub fn build_app_css() -> String {
 :root:has(#morph-f2:checked) .morph-trigger-val::after { content: \"F2\"; color: var(--ink); }\n\
 :root:has(#morph-f3:checked) .morph-trigger-val::after { content: \"F3\"; color: var(--accent-hi); }\n\
 :root:has(#morph-f4:checked) .morph-trigger-val::after { content: \"F4\"; color: var(--accent-hi); }\n\
-:root:has(#morph-f4:checked) .morph-trigger { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 28%, transparent); }\n\
-.morph-pop { margin: 0; inset: auto 1rem auto auto; top: 56px; width: min(296px, calc(100vw - 2rem)); padding: 0.75rem; border-radius: 12px; border: 1px solid var(--border-hi); background: var(--panel); color: var(--ink); box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42); }\n\
+:root:has(#morph-f5:checked) .morph-trigger-val::after { content: \"F5\"; color: var(--accent-hi); }\n\
+:root:has(#morph-f4:checked) .morph-trigger, :root:has(#morph-f5:checked) .morph-trigger { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 28%, transparent); }\n\
+.morph-pop { margin: 0; inset: auto 1rem auto auto; top: 56px; width: min(312px, calc(100vw - 2rem)); padding: 0.75rem; border-radius: 12px; border: 1px solid var(--border-hi); background: var(--panel); color: var(--ink); box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42); }\n\
 .morph-pop::backdrop { background: transparent; }\n\
 .morph-pop-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.03em; color: var(--muted); }\n\
+.morph-auto-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; }\n\
+.morph-auto-pill { padding: 0.24rem 0.65rem; min-height: 28px; border-radius: 999px; border: 1px solid var(--border); background: var(--elev); }\n\
 .morph-seg { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.22rem; padding: 0.2rem; border-radius: 8px; border: 1px solid var(--border); background: var(--elev); }\n\
-.morph-opt { display: inline-flex; align-items: center; justify-content: center; min-height: 28px; border-radius: 6px; font-family: var(--font-mono); font-size: 0.7rem; font-weight: 700; color: var(--muted); cursor: pointer; }\n\
+.morph-opt { display: inline-flex; align-items: center; justify-content: center; min-height: 30px; border-radius: 6px; font-family: var(--font-mono); font-size: 0.7rem; font-weight: 700; color: var(--muted); cursor: pointer; }\n\
 .morph-opt:hover { color: var(--ink); background: var(--panel); }\n\
 .morph-cap-box { margin: 0.48rem 0 0; font-size: 0.7rem; color: var(--muted); line-height: 1.35; }\n\
 .morph-cap { display: none; }\n\
@@ -1065,25 +1068,29 @@ pub fn build_app_css() -> String {
 :root:has(#morph-f1:checked) .morph-cap--f1,\n\
 :root:has(#morph-f2:checked) .morph-cap--f2,\n\
 :root:has(#morph-f3:checked) .morph-cap--f3,\n\
-:root:has(#morph-f4:checked) .morph-cap--f4 { display: block; }\n\
+:root:has(#morph-f4:checked) .morph-cap--f4,\n\
+:root:has(#morph-f5:checked) .morph-cap--f5 { display: block; }\n\
 :root:has(#morph-auto:checked) .morph-opt[for=\"morph-auto\"],\n\
 :root:has(#morph-f0:checked) .morph-opt[for=\"morph-f0\"],\n\
 :root:has(#morph-f1:checked) .morph-opt[for=\"morph-f1\"],\n\
 :root:has(#morph-f2:checked) .morph-opt[for=\"morph-f2\"],\n\
 :root:has(#morph-f3:checked) .morph-opt[for=\"morph-f3\"],\n\
-:root:has(#morph-f4:checked) .morph-opt[for=\"morph-f4\"] { background: var(--cta-bg); color: var(--cta-ink); }\n\
+:root:has(#morph-f4:checked) .morph-opt[for=\"morph-f4\"],\n\
+:root:has(#morph-f5:checked) .morph-opt[for=\"morph-f5\"] { background: var(--cta-bg); color: var(--cta-ink); }\n\
 :root:has(#morph-f0:checked) body, :root:has(#morph-f0:checked) .card { font-family: var(--font-mono); }\n\
 :root:has(#morph-f0:checked) .card, :root:has(#morph-f0:checked) .ws-nav, :root:has(#morph-f0:checked) .thread-card, :root:has(#morph-f0:checked) .morph-pop, :root:has(#morph-f0:checked) .ws-tab, :root:has(#morph-f0:checked) .ws-pop, :root:has(#morph-f0:checked) .ws-kbd-pop { border-radius: 0; border-style: dashed; box-shadow: none; backdrop-filter: none; }\n\
 :root:has(#morph-f0:checked) * { transition: none !important; animation: none !important; }\n\
 :root:has(#morph-f1:checked) .card, :root:has(#morph-f1:checked) .ws-nav, :root:has(#morph-f1:checked) .thread-card, :root:has(#morph-f1:checked) .morph-pop, :root:has(#morph-f1:checked) .ws-pop, :root:has(#morph-f1:checked) .ws-kbd-pop { border-radius: 2px; box-shadow: none; backdrop-filter: none; }\n\
 :root:has(#morph-f1:checked) * { transition: none !important; animation: none !important; }\n\
-:root:has(#morph-f2:checked) .card, :root:has(#morph-f2:checked) .ws-nav, :root:has(#morph-f2:checked) .morph-pop, :root:has(#morph-f2:checked) .ws-pop, :root:has(#morph-f2:checked) .ws-kbd-pop { border-radius: 8px; box-shadow: none; backdrop-filter: none; }\n\
-:root:has(#morph-f3:checked) .card, :root:has(#morph-f3:checked) .thread-card, :root:has(#morph-f3:checked) .ws-kbd-pop { border-radius: 12px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24); border-color: var(--border-hi); }\n\
-:root:has(#morph-f3:checked) .site-header, :root:has(#morph-f3:checked) .ws-nav { backdrop-filter: blur(8px) saturate(1.15); }\n\
-:root:has(#morph-f4:checked) body { background-image: radial-gradient(960px 440px at 12% -6%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 64%), radial-gradient(780px 400px at 88% 6%, color-mix(in srgb, var(--accent-hi) 22%, transparent), transparent 62%); background-attachment: fixed; }\n\
-:root:has(#morph-f4:checked) .site-header, :root:has(#morph-f4:checked) .ws-nav, :root:has(#morph-f4:checked) .morph-pop, :root:has(#morph-f4:checked) .ws-pop, :root:has(#morph-f4:checked) .ws-kbd-pop { background: color-mix(in srgb, var(--panel) 74%, transparent); backdrop-filter: blur(18px) saturate(1.45); border-color: color-mix(in srgb, var(--accent) 38%, var(--border-hi)); }\n\
-:root:has(#morph-f4:checked) .card, :root:has(#morph-f4:checked) .thread-card { border-radius: 16px; background: color-mix(in srgb, var(--panel) 84%, transparent); backdrop-filter: blur(12px) saturate(1.3); border-color: color-mix(in srgb, var(--accent) 44%, var(--border-hi)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 18%, transparent), 0 18px 42px rgba(0, 0, 0, 0.36), 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent); }\n\
-.approval-capsule-active, .badge { backdrop-filter: none !important; box-shadow: none !important; border-style: solid !important; }\n\
+:root:has(#morph-f2:checked) .card, :root:has(#morph-f2:checked) .ws-nav, :root:has(#morph-f2:checked) .morph-pop, :root:has(#morph-f2:checked) .ws-pop, :root:has(#morph-f2:checked) .ws-kbd-pop { border-radius: 4px; box-shadow: none; backdrop-filter: none; }\n\
+:root:has(#morph-f3:checked) .card, :root:has(#morph-f3:checked) .thread-card, :root:has(#morph-f3:checked) .ws-kbd-pop { border-radius: 6px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24); border-color: var(--border-hi); }\n\
+:root:has(#morph-f4:checked) body { background-image: radial-gradient(880px 400px at 14% -6%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 64%); background-attachment: fixed; }\n\
+:root:has(#morph-f4:checked) .site-header, :root:has(#morph-f4:checked) .ws-nav, :root:has(#morph-f4:checked) .morph-pop, :root:has(#morph-f4:checked) .ws-pop, :root:has(#morph-f4:checked) .ws-kbd-pop { background: color-mix(in srgb, var(--panel) 80%, transparent); backdrop-filter: blur(14px) saturate(1.3); border-color: color-mix(in srgb, var(--accent) 32%, var(--border-hi)); }\n\
+:root:has(#morph-f4:checked) .card, :root:has(#morph-f4:checked) .thread-card { border-radius: 8px; background: color-mix(in srgb, var(--panel) 88%, transparent); border-color: color-mix(in srgb, var(--accent) 32%, var(--border-hi)); }\n\
+:root:has(#morph-f5:checked) body { background-image: radial-gradient(960px 440px at 12% -6%, color-mix(in srgb, var(--accent) 32%, transparent), transparent 64%), radial-gradient(780px 400px at 88% 6%, color-mix(in srgb, var(--accent-hi) 24%, transparent), transparent 62%); background-attachment: fixed; }\n\
+:root:has(#morph-f5:checked) .site-header, :root:has(#morph-f5:checked) .ws-nav, :root:has(#morph-f5:checked) .morph-pop, :root:has(#morph-f5:checked) .ws-pop, :root:has(#morph-f5:checked) .ws-kbd-pop { background: color-mix(in srgb, var(--panel) 72%, transparent); backdrop-filter: blur(20px) saturate(1.5); border-color: color-mix(in srgb, var(--accent) 44%, var(--border-hi)); }\n\
+:root:has(#morph-f5:checked) .card, :root:has(#morph-f5:checked) .thread-card { border-radius: 12px; background: color-mix(in srgb, var(--panel) 82%, transparent); backdrop-filter: blur(14px) saturate(1.35); border-color: color-mix(in srgb, var(--accent) 48%, var(--border-hi)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 20%, transparent), 0 18px 42px rgba(0, 0, 0, 0.38), 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent); }\n\
+.approval-capsule-active, .badge { backdrop-filter: none !important; box-shadow: none !important; border-style: solid !important; }\n\\
 :root:has(#cvd-safe:checked) .card, :root:has(#cvd-safe:checked) .morph-pop, :root:has(#cvd-safe:checked) .ws-pop, :root:has(#cvd-safe:checked) .ws-kbd-pop { border-color: var(--border-hi); }\n\
 @media (prefers-reduced-motion: reduce) { .ws-tab, .morph-trigger, .morph-opt, .card { transition: none !important; animation: none !important; } }\n",
     );
@@ -1799,6 +1806,7 @@ fn render_shell(
 <input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f2\"{}>\n\
 <input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f3\"{}>\n\
 <input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f4\"{}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f5\"{}>\n\
 <input class=\"sr-only\" type=\"checkbox\" id=\"cvd-safe\"{cvd_chk}>\n\
 {fams}\n\
 <header class=\"site-header\"><div class=\"header-inner\">\n\
@@ -1807,22 +1815,24 @@ fn render_shell(
 <div class=\"pills\">\
 <button class=\"badge morph-trigger\" type=\"button\" popovertarget=\"srx-morph-pop\" aria-label=\"Morph visual fidelity\">FX <span class=\"morph-trigger-val\" aria-hidden=\"true\"></span></button>\
 <div id=\"srx-morph-pop\" class=\"morph-pop\" popover=\"auto\" role=\"group\" aria-label=\"Morph visual fidelity\">\
-<div class=\"morph-pop-hd\"><span>Morph Fidelity</span><span>0 B JS</span></div>\
+<div class=\"morph-pop-hd\"><span>Visual Fidelity</span><span>0 B JS</span></div>\
+<div class=\"morph-auto-row\"><label class=\"morph-opt morph-auto-pill\" for=\"morph-auto\">Auto</label><span class=\"morph-trigger-val\" aria-hidden=\"true\"></span></div>\
 <div class=\"morph-seg\">\
-<label class=\"morph-opt\" for=\"morph-auto\">Auto</label>\
 <label class=\"morph-opt\" for=\"morph-f0\">F0</label>\
 <label class=\"morph-opt\" for=\"morph-f1\">F1</label>\
 <label class=\"morph-opt\" for=\"morph-f2\">F2</label>\
 <label class=\"morph-opt\" for=\"morph-f3\">F3</label>\
 <label class=\"morph-opt\" for=\"morph-f4\">F4</label>\
+<label class=\"morph-opt\" for=\"morph-f5\">F5</label>\
 </div>\
 <p class=\"morph-cap-box\">\
 <span class=\"morph-cap morph-cap--auto\">Auto follows system motion, contrast, and display capabilities. Zone-0 safety badges stay opaque.</span>\
-<span class=\"morph-cap morph-cap--f0\">F0 Terminal uses monospace wireframe, 0 px dashed borders, and zero motion. Zone-0 stays opaque.</span>\
-<span class=\"morph-cap morph-cap--f1\">F1 Embedded keeps static flat panels for low-power devices. Zone-0 stays opaque.</span>\
+<span class=\"morph-cap morph-cap--f0\">F0 Plain uses monospace wireframe, 0 px dashed borders, and zero motion. Zone-0 stays opaque.</span>\
+<span class=\"morph-cap morph-cap--f1\">F1 Solid keeps flat opaque panels with 2 px corners. Zone-0 stays opaque.</span>\
 <span class=\"morph-cap morph-cap--f2\">F2 Flat disables shadows and glass blur for sharp contrast. Zone-0 stays opaque.</span>\
-<span class=\"morph-cap morph-cap--f3\">F3 Balanced adds soft depth and subtle chrome blur. Zone-0 stays opaque.</span>\
-<span class=\"morph-cap morph-cap--f4\">F4 Full unlocks frosted glass, specular highlights, and radiant aura. Zone-0 stays opaque.</span>\
+<span class=\"morph-cap morph-cap--f3\">F3 Balanced adds soft depth shadows and short transitions. Zone-0 stays opaque.</span>\
+<span class=\"morph-cap morph-cap--f4\">F4 Layered adds Display-P3 accents and frosted surface layers. Zone-0 stays opaque.</span>\
+<span class=\"morph-cap morph-cap--f5\">F5 Optical unlocks specular highlights, Dual Kawase blur, and radiant aura. Zone-0 stays opaque.</span>\
 </p>\
 </div>\
 <div class=\"mode-switch\" role=\"group\" aria-label=\"Color mode\">\
@@ -1843,6 +1853,7 @@ fn render_shell(
         morph_chk("f2"),
         morph_chk("f3"),
         morph_chk("f4"),
+        morph_chk("f5"),
         posture_badges,
     )
 }
@@ -6341,6 +6352,8 @@ mod wave2_ui_tests {
             ".morph-trigger-val",
             ".morph-cap--f0",
             ".morph-cap--f4",
+            ".morph-cap--f5",
+            ".morph-auto-row",
             "border-style: dashed",
             "backdrop-filter: none !important",
             "#morph-f0:checked",
@@ -6348,8 +6361,10 @@ mod wave2_ui_tests {
             "#morph-f2:checked",
             "#morph-f3:checked",
             "#morph-f4:checked",
+            "#morph-f5:checked",
             ":root:has(#morph-f0:checked) .ws-kbd-pop",
             ":root:has(#morph-f4:checked) .ws-kbd-pop",
+            ":root:has(#morph-f5:checked) .ws-kbd-pop",
             "prefers-reduced-motion",
             "#cvd-safe:checked",
         ] {

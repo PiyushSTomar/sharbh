@@ -22,7 +22,7 @@ const BOTTOM_HINT_BAR: &str = "[/] cmd  [Ctrl+P] palette  [Tab] pane  [?] help";
 
 /// Maps the active adaptive fidelity profile onto `Plain` or `Rounded` Ratatui borders only.
 ///
-/// Never emits `BorderType::Double` for `F3` (`Balanced`) or `F4` (`Full`).
+/// Never emits `BorderType::Double`.
 #[must_use]
 pub const fn tui_border_type_for_morph(
     profile: srx_proto::FidelityProfile,
@@ -33,12 +33,12 @@ pub const fn tui_border_type_for_morph(
         return BorderType::Plain;
     }
     match profile {
-        srx_proto::FidelityProfile::Terminal
-        | srx_proto::FidelityProfile::Embedded
+        srx_proto::FidelityProfile::Plain
+        | srx_proto::FidelityProfile::Solid
         | srx_proto::FidelityProfile::Flat => BorderType::Plain,
-        srx_proto::FidelityProfile::Balanced | srx_proto::FidelityProfile::Full => {
-            BorderType::Rounded
-        }
+        srx_proto::FidelityProfile::Balanced
+        | srx_proto::FidelityProfile::Layered
+        | srx_proto::FidelityProfile::Optical => BorderType::Rounded,
     }
 }
 
@@ -1985,8 +1985,8 @@ mod plugin_render_tests {
         use srx_proto::FidelityProfile;
 
         for profile in [
-            FidelityProfile::Terminal,
-            FidelityProfile::Embedded,
+            FidelityProfile::Plain,
+            FidelityProfile::Solid,
             FidelityProfile::Flat,
         ] {
             assert_eq!(
@@ -1998,7 +1998,11 @@ mod plugin_render_tests {
                 BorderType::Plain
             );
         }
-        for profile in [FidelityProfile::Balanced, FidelityProfile::Full] {
+        for profile in [
+            FidelityProfile::Balanced,
+            FidelityProfile::Layered,
+            FidelityProfile::Optical,
+        ] {
             assert_eq!(
                 tui_border_type_for_morph(profile, true, false),
                 BorderType::Rounded
@@ -2009,7 +2013,7 @@ mod plugin_render_tests {
             );
         }
         assert_eq!(
-            tui_border_type_for_morph(FidelityProfile::Full, true, true),
+            tui_border_type_for_morph(FidelityProfile::Optical, true, true),
             BorderType::Plain
         );
 
@@ -2033,7 +2037,7 @@ mod plugin_render_tests {
                 .join("")
         };
 
-        let f0 = render_text(FidelityProfile::Terminal);
+        let f0 = render_text(FidelityProfile::Plain);
         assert!(f0.contains('┌'));
         assert!(!f0.contains('╭'));
         assert!(!f0.contains('╔'));
@@ -2042,9 +2046,9 @@ mod plugin_render_tests {
         assert!(f3.contains('╭'));
         assert!(!f3.contains('╔'));
 
-        let f4 = render_text(FidelityProfile::Full);
-        assert!(f4.contains('╭'));
-        assert!(!f4.contains('╔'));
+        let f5 = render_text(FidelityProfile::Optical);
+        assert!(f5.contains('╭'));
+        assert!(!f5.contains('╔'));
 
         let render_overlay_text = |profile: FidelityProfile, cap: OutputCapability| -> String {
             let mut app = TuiApp::new();
@@ -2067,12 +2071,13 @@ mod plugin_render_tests {
                 .join("")
         };
 
-        let overlay_f4 = render_overlay_text(FidelityProfile::Full, OutputCapability::TrueColor);
-        assert!(overlay_f4.contains("Leader"));
-        assert!(overlay_f4.contains('╭'));
-        assert!(!overlay_f4.contains('╔'));
+        let overlay_f5 = render_overlay_text(FidelityProfile::Optical, OutputCapability::TrueColor);
+        assert!(overlay_f5.contains("Leader"));
+        assert!(overlay_f5.contains('╭'));
+        assert!(!overlay_f5.contains('╔'));
 
-        let overlay_nocolor = render_overlay_text(FidelityProfile::Full, OutputCapability::NoColor);
+        let overlay_nocolor =
+            render_overlay_text(FidelityProfile::Optical, OutputCapability::NoColor);
         assert!(overlay_nocolor.contains("Leader"));
         assert!(!overlay_nocolor.contains('╔'));
         assert!(!overlay_nocolor.contains('╭'));

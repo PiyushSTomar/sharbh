@@ -213,6 +213,7 @@ bitflags! {
         const OUTLINER_GRAPH_V1     = 1 << 32;
         const PTC_V2                = 1 << 33;
         const INLINE_EDIT_V1        = 1 << 34;
+        const MORPH_FIDELITY_V2     = 1 << 35;
     }
 }
 

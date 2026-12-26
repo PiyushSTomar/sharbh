@@ -2179,7 +2179,8 @@ impl DaemonRuntime {
             | CapFlags::COLLAB_LIVE_V1.bits()
             | CapFlags::OUTLINER_GRAPH_V1.bits()
             | CapFlags::PTC_V2.bits()
-            | CapFlags::INLINE_EDIT_V1.bits(),
+            | CapFlags::INLINE_EDIT_V1.bits()
+            | CapFlags::MORPH_FIDELITY_V2.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].

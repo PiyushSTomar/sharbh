@@ -150,7 +150,7 @@ impl DesktopShell {
         let tier_range = if kiosk_tv {
             TierRange::new(FidelityProfile::Flat, FidelityProfile::Flat)
         } else {
-            TierRange::new(FidelityProfile::Flat, FidelityProfile::Full)
+            TierRange::new(FidelityProfile::Flat, FidelityProfile::Optical)
         };
         let mut morph_engine = MorphPolicyEngine::new(tier_range);
         let startup_profile = morph_engine.active_profile();
@@ -643,13 +643,17 @@ impl DesktopShell {
             && (auto
                 || matches!(
                     preferred_profile,
-                    Some(FidelityProfile::Balanced | FidelityProfile::Full)
+                    Some(
+                        FidelityProfile::Balanced
+                            | FidelityProfile::Layered
+                            | FidelityProfile::Optical
+                    )
                 ))
             && self.morph_engine.active_profile() == FidelityProfile::Flat
         {
             self.morph_engine = MorphPolicyEngine::new(TierRange::new(
                 FidelityProfile::Flat,
-                FidelityProfile::Full,
+                FidelityProfile::Optical,
             ));
         }
         self.morph_slider.auto = auto;
@@ -861,13 +865,8 @@ impl DesktopShell {
 
     /// Formats the active fidelity profile, mode, display refresh rate, and backdrop setting.
     pub fn morph_summary_line(&self) -> String {
-        let profile = match self.morph_engine.active_profile() {
-            FidelityProfile::Terminal => "F0 Terminal",
-            FidelityProfile::Embedded => "F1 Embedded",
-            FidelityProfile::Flat => "F2 Flat",
-            FidelityProfile::Balanced => "F3 Balanced",
-            FidelityProfile::Full => "F4 Full",
-        };
+        let p = self.morph_engine.active_profile();
+        let profile = format!("{} {}", p.short_code(), p.label());
         let mode = if self.morph_slider.auto {
             "Auto"
         } else {
@@ -882,26 +881,14 @@ impl DesktopShell {
     pub fn morph_status_chip(&self, narrow_desktop: bool) -> String {
         let profile = self.morph_engine.active_profile();
         if narrow_desktop {
-            let tier = match profile {
-                FidelityProfile::Terminal => "F0",
-                FidelityProfile::Embedded => "F1",
-                FidelityProfile::Flat => "F2",
-                FidelityProfile::Balanced => "F3",
-                FidelityProfile::Full => "F4",
-            };
+            let tier = profile.short_code();
             if self.morph_slider.auto {
                 format!("FX: A-{tier}")
             } else {
                 format!("FX: {tier}")
             }
         } else {
-            let label = match profile {
-                FidelityProfile::Terminal => "Terminal",
-                FidelityProfile::Embedded => "Embedded",
-                FidelityProfile::Flat => "Flat",
-                FidelityProfile::Balanced => "Balanced",
-                FidelityProfile::Full => "Full",
-            };
+            let label = profile.label();
             if self.morph_slider.auto {
                 format!("FX: Auto ({label})")
             } else {

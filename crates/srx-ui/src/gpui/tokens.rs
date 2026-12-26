@@ -195,28 +195,28 @@ pub fn zone1_overlay_bg_palette(palette: &ThemePalette, intent: srx_kit::EffectI
     with_alpha(base, alpha_u8)
 }
 
-/// Highlights active Zone-1 popover frames in `F4 Full` without weakening `hc-*` borders.
+/// Highlights active Zone-1 popover frames in `F4 Layered` / `F5 Optical` without weakening `hc-*` borders.
 #[must_use]
 pub const fn zone1_accent_border(
     theme_id: ThemeId,
     chrome: &ChromeTokens,
     intent: srx_kit::EffectIntent,
 ) -> Rgba8 {
-    if matches!(intent.profile, srx_proto::FidelityProfile::Full) && !theme_id.is_high_contrast() {
+    if srx_kit::tier_capabilities(intent.profile).has_p3_material && !theme_id.is_high_contrast() {
         chrome.accent_primary
     } else {
         chrome_border(theme_id, chrome)
     }
 }
 
-/// Highlights active Zone-1 popover frames in `F4 Full` for any [`ThemeRef`].
+/// Highlights active Zone-1 popover frames in `F4 Layered` / `F5 Optical` for any [`ThemeRef`].
 #[must_use]
 pub const fn zone1_accent_border_ref(
     theme_ref: ThemeRef,
     chrome: &ChromeTokens,
     intent: srx_kit::EffectIntent,
 ) -> Rgba8 {
-    if matches!(intent.profile, srx_proto::FidelityProfile::Full) && !theme_ref.is_high_contrast() {
+    if srx_kit::tier_capabilities(intent.profile).has_p3_material && !theme_ref.is_high_contrast() {
         chrome.accent_primary
     } else {
         chrome_border_ref(theme_ref, chrome)
@@ -227,11 +227,12 @@ pub const fn zone1_accent_border_ref(
 #[must_use]
 pub const fn morph_card_radius_px(intent: srx_kit::EffectIntent) -> f32 {
     match intent.profile {
-        srx_proto::FidelityProfile::Terminal => 0.0,
-        srx_proto::FidelityProfile::Embedded => 2.0,
-        srx_proto::FidelityProfile::Flat => 6.0,
-        srx_proto::FidelityProfile::Balanced => 10.0,
-        srx_proto::FidelityProfile::Full => 14.0,
+        srx_proto::FidelityProfile::Plain => 0.0,
+        srx_proto::FidelityProfile::Solid => 2.0,
+        srx_proto::FidelityProfile::Flat => 4.0,
+        srx_proto::FidelityProfile::Balanced => 6.0,
+        srx_proto::FidelityProfile::Layered => 8.0,
+        srx_proto::FidelityProfile::Optical => 12.0,
     }
 }
 
@@ -239,10 +240,11 @@ pub const fn morph_card_radius_px(intent: srx_kit::EffectIntent) -> f32 {
 #[must_use]
 pub const fn morph_chip_radius_px(intent: srx_kit::EffectIntent) -> f32 {
     match intent.profile {
-        srx_proto::FidelityProfile::Terminal | srx_proto::FidelityProfile::Embedded => 0.0,
+        srx_proto::FidelityProfile::Plain | srx_proto::FidelityProfile::Solid => 0.0,
         srx_proto::FidelityProfile::Flat => 4.0,
         srx_proto::FidelityProfile::Balanced => 6.0,
-        srx_proto::FidelityProfile::Full => 999.0,
+        srx_proto::FidelityProfile::Layered => 8.0,
+        srx_proto::FidelityProfile::Optical => 999.0,
     }
 }
 
@@ -299,43 +301,48 @@ mod tests {
     fn intent_for(profile: FidelityProfile, blur_enabled: bool) -> EffectIntent {
         EffectIntent {
             profile,
-            effect_mix_bps: 0,
+            effect_mix_bps: profile.default_effect_mix_bps(),
             blur_enabled,
             shadow_enabled: false,
             motion_horizon_ms: 0,
             shader_pass: srx_kit::ShaderPassId::None,
+            color_space: srx_kit::DisplayColorSpace::Srgb,
         }
     }
 
     #[test]
     fn morph_tokens_scale_radii_and_preserve_opaque_safety_floors() {
         assert_eq!(
-            morph_card_radius_px(intent_for(FidelityProfile::Terminal, false)),
+            morph_card_radius_px(intent_for(FidelityProfile::Plain, false)),
             0.0
         );
         assert_eq!(
-            morph_card_radius_px(intent_for(FidelityProfile::Embedded, false)),
+            morph_card_radius_px(intent_for(FidelityProfile::Solid, false)),
             2.0
         );
         assert_eq!(
             morph_card_radius_px(intent_for(FidelityProfile::Flat, false)),
-            6.0
+            4.0
         );
         assert_eq!(
             morph_card_radius_px(intent_for(FidelityProfile::Balanced, false)),
-            10.0
+            6.0
         );
         assert_eq!(
-            morph_card_radius_px(intent_for(FidelityProfile::Full, true)),
-            14.0
+            morph_card_radius_px(intent_for(FidelityProfile::Layered, true)),
+            8.0
+        );
+        assert_eq!(
+            morph_card_radius_px(intent_for(FidelityProfile::Optical, true)),
+            12.0
         );
 
         assert_eq!(
-            morph_chip_radius_px(intent_for(FidelityProfile::Terminal, false)),
+            morph_chip_radius_px(intent_for(FidelityProfile::Plain, false)),
             0.0
         );
         assert_eq!(
-            morph_chip_radius_px(intent_for(FidelityProfile::Embedded, false)),
+            morph_chip_radius_px(intent_for(FidelityProfile::Solid, false)),
             0.0
         );
         assert_eq!(
@@ -347,7 +354,11 @@ mod tests {
             6.0
         );
         assert_eq!(
-            morph_chip_radius_px(intent_for(FidelityProfile::Full, true)),
+            morph_chip_radius_px(intent_for(FidelityProfile::Layered, true)),
+            8.0
+        );
+        assert_eq!(
+            morph_chip_radius_px(intent_for(FidelityProfile::Optical, true)),
             999.0
         );
 
@@ -365,14 +376,19 @@ mod tests {
             1.0
         );
         assert_eq!(
-            morph_chrome_bg(ThemeId::HcDark, hc, intent_for(FidelityProfile::Full, true)).a,
+            morph_chrome_bg(
+                ThemeId::HcDark,
+                hc,
+                intent_for(FidelityProfile::Optical, true)
+            )
+            .a,
             1.0
         );
         assert_eq!(
             morph_chrome_bg(
                 ThemeId::ShunyaDark,
                 oled,
-                intent_for(FidelityProfile::Full, true)
+                intent_for(FidelityProfile::Optical, true)
             )
             .a,
             1.0
@@ -381,12 +397,12 @@ mod tests {
         let expected_alpha = (srx_icons::theme::zone1_scrim_alpha_min(sharbh, 4.5) * 255.0)
             .ceil()
             .clamp(0.0, 255.0) as u8;
-        let full_bg = morph_chrome_bg(
+        let layered_bg = morph_chrome_bg(
             ThemeId::SharbhDark,
             sharbh,
-            intent_for(FidelityProfile::Full, true),
+            intent_for(FidelityProfile::Layered, true),
         );
-        assert!((full_bg.a - f32::from(expected_alpha) / 255.0).abs() < 1e-6);
+        assert!((layered_bg.a - f32::from(expected_alpha) / 255.0).abs() < 1e-6);
     }
 
     #[test]

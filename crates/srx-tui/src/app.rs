@@ -1100,7 +1100,7 @@ impl TuiApp {
             pending_device_approvals: 0,
             settings_model: srx_kit::WorkspaceSettingsModel::default(),
             morph_slider: srx_kit::MorphSliderState {
-                active_profile: srx_proto::FidelityProfile::Terminal,
+                active_profile: srx_proto::FidelityProfile::Plain,
                 ..srx_kit::MorphSliderState::default()
             },
             editor: crate::editor::TuiEditorState::new_scratch(),
@@ -1125,17 +1125,10 @@ impl TuiApp {
             .unwrap_or(srx_kit::SurfaceProfilePref::Auto);
         let (auto, default_pct, preferred, active) = match effective {
             srx_kit::SurfaceProfilePref::Auto => {
-                (true, 100, None, srx_proto::FidelityProfile::Terminal)
+                (true, 100, None, srx_proto::FidelityProfile::Plain)
             }
             srx_kit::SurfaceProfilePref::Fixed(profile) => {
-                let pct = match profile {
-                    srx_proto::FidelityProfile::Terminal => 0,
-                    srx_proto::FidelityProfile::Embedded => 15,
-                    srx_proto::FidelityProfile::Flat => 25,
-                    srx_proto::FidelityProfile::Balanced => 60,
-                    srx_proto::FidelityProfile::Full => 100,
-                };
-                (false, pct, Some(profile), profile)
+                (false, profile.default_level_pct(), Some(profile), profile)
             }
         };
         let level_pct = if used_cfg && cfg.profile.is_some() {
@@ -1181,57 +1174,23 @@ impl TuiApp {
         self.density_source = source;
     }
 
-    /// Sets the TUI Morph Slider stop (`auto`, `f0`..`f4`, or canonical profile name).
+    /// Sets the TUI Morph Slider stop (`auto`, `f0`..`f5`, or canonical/legacy profile name).
     pub fn set_morph_level(&mut self, raw: &str) -> Result<&'static str, String> {
         let key = raw.trim().to_ascii_lowercase();
-        let (auto, level_pct, preferred, active, label) = match key.as_str() {
-            "auto" => (
-                true,
-                100,
-                None,
-                srx_proto::FidelityProfile::Terminal,
-                "auto",
-            ),
-            "f0" | "terminal" => (
+        let (auto, level_pct, preferred, active, label) = if key == "auto" {
+            (true, 100, None, srx_proto::FidelityProfile::Plain, "auto")
+        } else if let Some(profile) = srx_proto::FidelityProfile::parse_str(&key) {
+            (
                 false,
-                0,
-                Some(srx_proto::FidelityProfile::Terminal),
-                srx_proto::FidelityProfile::Terminal,
-                "terminal",
-            ),
-            "f1" | "embedded" => (
-                false,
-                15,
-                Some(srx_proto::FidelityProfile::Embedded),
-                srx_proto::FidelityProfile::Embedded,
-                "embedded",
-            ),
-            "f2" | "flat" => (
-                false,
-                25,
-                Some(srx_proto::FidelityProfile::Flat),
-                srx_proto::FidelityProfile::Flat,
-                "flat",
-            ),
-            "f3" | "balanced" => (
-                false,
-                60,
-                Some(srx_proto::FidelityProfile::Balanced),
-                srx_proto::FidelityProfile::Balanced,
-                "balanced",
-            ),
-            "f4" | "full" => (
-                false,
-                100,
-                Some(srx_proto::FidelityProfile::Full),
-                srx_proto::FidelityProfile::Full,
-                "full",
-            ),
-            other => {
-                return Err(format!(
-                    "unknown morph level '{other}' (expected auto, f0..f4, terminal, embedded, flat, balanced, full)"
-                ));
-            }
+                profile.default_level_pct(),
+                Some(profile),
+                profile,
+                profile.as_str(),
+            )
+        } else {
+            return Err(format!(
+                "unknown morph level '{key}' (expected auto, f0..f5, plain, solid, flat, balanced, layered, optical)"
+            ));
         };
         self.morph_slider.auto = auto;
         self.morph_slider.level_pct = level_pct;
@@ -1241,18 +1200,14 @@ impl TuiApp {
         Ok(label)
     }
 
-    /// Steps the TUI Morph Slider across `[Auto, F0, F1, F2, F3, F4]`.
+    /// Steps the TUI Morph Slider across `[Auto, F0, F1, F2, F3, F4, F5]`.
     pub fn step_morph_slider(&mut self, delta: i8) -> &'static str {
-        const STOPS: [&str; 6] = ["auto", "f0", "f1", "f2", "f3", "f4"];
+        const STOPS: [&str; 7] = ["auto", "f0", "f1", "f2", "f3", "f4", "f5"];
         let cur: i8 = if self.morph_slider.auto {
             0
         } else {
             match self.morph_slider.preferred_profile {
-                Some(srx_proto::FidelityProfile::Terminal) => 1,
-                Some(srx_proto::FidelityProfile::Embedded) => 2,
-                Some(srx_proto::FidelityProfile::Flat) => 3,
-                Some(srx_proto::FidelityProfile::Balanced) => 4,
-                Some(srx_proto::FidelityProfile::Full) => 5,
+                Some(p) => (p.to_u8() as i8) + 1,
                 None => 0,
             }
         };
@@ -1266,15 +1221,11 @@ impl TuiApp {
             0
         } else {
             match self.morph_slider.preferred_profile {
-                Some(srx_proto::FidelityProfile::Terminal) => 1,
-                Some(srx_proto::FidelityProfile::Embedded) => 2,
-                Some(srx_proto::FidelityProfile::Flat) => 3,
-                Some(srx_proto::FidelityProfile::Balanced) => 4,
-                Some(srx_proto::FidelityProfile::Full) => 5,
+                Some(p) => usize::from(p.to_u8()) + 1,
                 None => 0,
             }
         };
-        let labels = ["Auto", "F0", "F1", "F2", "F3", "F4"];
+        let labels = ["Auto", "F0", "F1", "F2", "F3", "F4", "F5"];
         let parts: Vec<String> = labels
             .iter()
             .enumerate()

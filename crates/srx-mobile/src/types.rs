@@ -235,7 +235,7 @@ pub struct MobileAppearanceDto {
     pub touch_target_android_dp: u16,
     /// Effective 10-foot TV touch target floor (`>= 64 pt`).
     pub tv_touch_target_pt: u16,
-    /// Resolved `FidelityProfile` byte (`0=F0..4=F4`, default `F2 Flat = 2`).
+    /// Resolved `FidelityProfile` byte (`0=F0..5=F5`, default `F2 Flat = 2`).
     pub fidelity_u8: u8,
     pub clamp_reason: Option<String>,
     // Chrome tokens (`0xRRGGBBAA`) from `spec.chrome()`.

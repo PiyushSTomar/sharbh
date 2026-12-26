@@ -590,7 +590,7 @@ fn run_bench(repo_root: &Path, frames: u64, json: bool) -> Result<(), String> {
         return Err("srx doctor --json did not return a JSON object.".to_owned());
     }
 
-    let tiers = ["flat", "balanced", "full"];
+    let tiers = ["flat", "balanced", "layered", "optical"];
     let mut results: Vec<(&'static str, String)> = Vec::with_capacity(tiers.len());
     for tier in tiers {
         let mut bench_cmd = Command::new("cargo");
