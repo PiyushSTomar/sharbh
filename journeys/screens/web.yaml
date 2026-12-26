@@ -224,3 +224,19 @@ screens:
           h: 520
         z_layer: 0
         anchor: mesh-status-card
+  - id: web_identity_detail
+    title: Web Identity Detail Card
+    mode: StaticZeroJs
+    viewport_note: "Zero-JS SSR read-only identity card (kiosk filtered)"
+    slots:
+      - id: identity_card
+        label: IdentityDetailCard
+        role: safety
+        parent: null
+        rect:
+          x: 160
+          y: 120
+          w: 960
+          h: 520
+        z_layer: 0
+        anchor: srx-identity-detail

@@ -109,4 +109,13 @@
   <rect x="103" y="2006" width="402" height="182" fill="#0D1117" stroke="#16A34A" stroke-width="1"/>
   <text x="107" y="2018" fill="#F8FAFC" font-family="monospace" font-size="9">MeshStatusCard</text>
   <text x="107" y="2029" fill="#94A3B8" font-family="monospace" font-size="8">#mesh-status-card</text>
+  <rect x="608" y="1916" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
+  <text x="620" y="1938" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">Web Identity Detail Card (web_identity_detail)</text>
+  <rect x="1088" y="1926" width="68" height="18" rx="4" fill="#16A34A"/>
+  <text x="1122" y="1939" fill="#070A0F" font-family="monospace" font-size="10" font-weight="700" text-anchor="middle">WIRED</text>
+  <text x="620" y="1954" fill="#94A3B8" font-family="monospace" font-size="10">StaticZeroJs | Zero-JS SSR read-only identity card (kiosk filtered)</text>
+  <rect x="620" y="1964" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
+  <rect x="687" y="2006" width="402" height="182" fill="#0D1117" stroke="#F87171" stroke-width="1"/>
+  <text x="691" y="2018" fill="#F8FAFC" font-family="monospace" font-size="9">IdentityDetailCard</text>
+  <text x="691" y="2029" fill="#94A3B8" font-family="monospace" font-size="8">#srx-identity-detail</text>
 </svg>

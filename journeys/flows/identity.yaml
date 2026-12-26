@@ -1,0 +1,103 @@
+schema_version: 1
+id: J17
+slug: identity
+title: Sovereign Identity, PQC Vaults, and Multi-Profile Isolation
+summary: Initialize a local SrxId, inspect read-only devices, federation bindings, isolated profiles, and PQC X-Wing status while enforcing AirgapLocal and TvKiosk guards across all six surfaces.
+initial_state: standalone
+states:
+  - id: standalone
+    label: Standalone (No SrxId)
+    kind: initial
+  - id: initialized
+    label: SrxId Initialized
+    kind: active
+  - id: synced
+    label: Vault Envelope Synced
+    kind: terminal
+transitions:
+  - id: t_init
+    from: standalone
+    to: initialized
+    event: init_srx_id
+    guard: null
+    mutating: false
+  - id: t_sync
+    from: initialized
+    to: synced
+    event: sync_vault_envelope
+    guard: null
+    mutating: false
+forbidden_transitions:
+  - id: f_airgap_remote_sync
+    from: initialized
+    event: sync_vault_envelope
+    expected_outcome: AirgapBlocked
+    invariant_id: INV-AIRGAP-01
+    surfaces: [desktop, tui, web, mobile, cli]
+  - id: f_tv_identity_mutate
+    from: initialized
+    event: sync_vault_envelope
+    expected_outcome: TvKioskReadOnly
+    invariant_id: INV-SURF-10
+    surfaces: [tv]
+surfaces:
+  desktop:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [identity_popover]
+    test_ref:
+      crate: srx-ui
+      test_file: journeys_desktop.rs
+      test_fn: j17_identity_desktop_popover_and_kiosk_guard
+      receipt_id: j17_desktop_identity
+  tui:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tui_identity_overlay]
+    test_ref:
+      crate: srx-tui
+      test_file: journeys_tui.rs
+      test_fn: j17_identity_tui_overlay_and_airgap_override
+      receipt_id: j17_tui_identity
+  web:
+    projection: observer
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [web_identity_detail]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: j17_identity_web_detail_card_and_kiosk_guard
+      receipt_id: j17_web_identity
+  mobile:
+    projection: observer
+    verification_tier: view_model_abi_contract
+    maturity: wired
+    screens: [mobile_identity_sync]
+    test_ref:
+      crate: srx-mobile
+      test_file: journeys_mobile.rs
+      test_fn: j17_identity_mobile_wakeup_and_secret_block
+      receipt_id: j17_mobile_identity
+  cli:
+    projection: command
+    verification_tier: live_cli_process
+    maturity: wired
+    screens: [cli_identity_ops]
+    test_ref:
+      crate: srx
+      test_file: journeys_cli.rs
+      test_fn: j17_identity_cli_id_help
+      receipt_id: j17_cli_identity
+  tv:
+    projection: policy_denied
+    verification_tier: rendered_backend
+    maturity: wired
+    screens: [tv_wallboard_web]
+    test_ref:
+      crate: srx-web
+      test_file: journeys_web.rs
+      test_fn: tv_web_wallboard_readonly_contracts
+      receipt_id: j17_tv_readonly

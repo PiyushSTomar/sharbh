@@ -6,7 +6,7 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Cross-References:** [Journeys Synthesis](../design/journeys.md) | [Parallel Workflows](../design/workflows.md) | [Desktop Workbench](../design/workbench.md) | [Trinity Testing](../design/testing.md) | [Surfaces Spec](../specs/surfaces.md) | [Diagrams](./diagrams.md)
 
-This directory stores machine-checkable YAML specifications for the 16 canonical Sharbh developer journeys (`J01`–`J16`) and reusable screen wireframes across all 6 surfaces (`desktop`, `tui`, `web`, `mobile`, `cli`, and `tv`).
+This directory stores machine-checkable YAML specifications for the 17 canonical Sharbh developer journeys (`J01`–`J17`) and reusable screen wireframes across all 6 surfaces (`desktop`, `tui`, `web`, `mobile`, `cli`, and `tv`).
 
 It does not replace [design/workflows.md](../design/workflows.md) (Refinery parallel merge queues), `cargo xtask flow` (`srx-flow`), or `.github/workflows/` (CI pipelines).
 
@@ -17,7 +17,7 @@ These contracts are subordinate to `principles/`, `adr/`, and `specs/`. They bin
 ## Generated Summary and Surface Matrix
 
 <!-- srx:journeys:start:summary -->
-* **Journeys:** `16` | **Surface cells:** `96` (`96` wired, `0` planned, `14` policy-denied) | **Wireframe SVGs:** `6` atlases
+* **Journeys:** `17` | **Surface cells:** `102` (`102` wired, `0` planned, `15` policy-denied) | **Wireframe SVGs:** `6` atlases
 
 | ID | Journey | Desktop | TUI | Web | Mobile | CLI | TV |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -37,6 +37,7 @@ These contracts are subordinate to `principles/`, `adr/`, and `specs/`. They bin
 | `J14` | Multi-Account Provider Failover and Airgap Switchover | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
 | `J15` | Compute Mesh and Proximity P2P Sync | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
 | `J16` | Offline Security Wedge and Containment Drill | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
+| `J17` | Sovereign Identity, PQC Vaults, and Multi-Profile Isolation | `wired` | `wired` | `wired` | `wired` | `wired` | `wired (deny)` |
 
 ### Generated Surface Wireframe Atlases
 

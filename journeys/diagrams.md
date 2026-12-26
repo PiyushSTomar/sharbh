@@ -271,4 +271,21 @@ flowchart LR
   J16_contained -.->|"load_inline_script blocked"| J16_deny_f_web_wedge_script
 ```
 
+## J17: Sovereign Identity, PQC Vaults, and Multi-Profile Isolation (`identity`)
+
+Initialize a local SrxId, inspect read-only devices, federation bindings, isolated profiles, and PQC X-Wing status while enforcing AirgapLocal and TvKiosk guards across all six surfaces.
+
+```mermaid
+flowchart LR
+  J17_standalone["Standalone (No SrxId) (initial)"]
+  J17_initialized["SrxId Initialized (active)"]
+  J17_synced["Vault Envelope Synced (terminal)"]
+  J17_standalone -->|"init_srx_id"| J17_initialized
+  J17_initialized -->|"sync_vault_envelope"| J17_synced
+  J17_deny_f_airgap_remote_sync["DENY INV-AIRGAP-01: AirgapBlocked"]
+  J17_initialized -.->|"sync_vault_envelope blocked"| J17_deny_f_airgap_remote_sync
+  J17_deny_f_tv_identity_mutate["DENY INV-SURF-10: TvKioskReadOnly"]
+  J17_initialized -.->|"sync_vault_envelope blocked"| J17_deny_f_tv_identity_mutate
+```
+
 <!-- srx:journeys:end:diagrams -->

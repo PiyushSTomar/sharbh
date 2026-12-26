@@ -219,6 +219,7 @@ fn tv_web_wallboard_readonly_contracts() {
     emit_receipt("tv_web.jsonl", "J11", "tv", "j11_tv_readonly");
     emit_receipt("tv_web.jsonl", "J14", "tv", "j14_tv_readonly");
     emit_receipt("tv_web.jsonl", "J15", "tv", "j15_tv_readonly");
+    emit_receipt("tv_web.jsonl", "J17", "tv", "j17_tv_readonly");
 }
 
 #[test]
@@ -394,6 +395,32 @@ fn contracts_surface_topology_and_anchors() {
                         peers: Vec::new(),
                     },
                 ),
+                "web_identity_detail" => {
+                    let status = srx_proto::IdStatusResp {
+                        active: true,
+                        srx_id: Some("srx:id:1122334455667788".to_owned()),
+                        egress_tier: EgressTier::LanVpnMesh,
+                        device_count: 1,
+                        revoked_count: 0,
+                        vault_epochs: vec![srx_proto::VaultEpochSummary {
+                            vault_id: srx_proto::VaultId::Secrets,
+                            current_epoch: 1,
+                            envelope_ver: 2,
+                        }],
+                    };
+                    let detail = srx_kit::IdentityDetailView::from_responses(
+                        &status,
+                        Some(EgressTier::LanVpnMesh),
+                        None,
+                        None,
+                        None,
+                    );
+                    srx_web::ui::render_identity_detail_card_html(
+                        EgressTier::LanVpnMesh,
+                        false,
+                        &detail,
+                    )
+                }
                 "web_tv_wallboard" => render_tv_wallboard(&TvWallboardView {
                     egress: EgressTier::AirgapLocal,
                     workspace_label: "sharbh",
@@ -490,4 +517,62 @@ fn j16_wedge_web_posture_badges_and_zero_js() {
     assert!(DOCUMENT_CSP.contains("script-src 'none'"));
     assert!(EDITOR_DOCUMENT_CSP.contains("wasm-unsafe-eval"));
     emit_receipt("web.jsonl", "J16", "web", "j16_web_wedge");
+}
+
+#[test]
+fn j17_identity_web_detail_card_and_kiosk_guard() {
+    let status = srx_proto::IdStatusResp {
+        active: true,
+        srx_id: Some("srx:id:1122334455667788".to_owned()),
+        egress_tier: EgressTier::LanVpnMesh,
+        device_count: 2,
+        revoked_count: 0,
+        vault_epochs: vec![
+            srx_proto::VaultEpochSummary {
+                vault_id: srx_proto::VaultId::AppearanceWallboard,
+                current_epoch: 1,
+                envelope_ver: 1,
+            },
+            srx_proto::VaultEpochSummary {
+                vault_id: srx_proto::VaultId::Secrets,
+                current_epoch: 2,
+                envelope_ver: 2,
+            },
+        ],
+    };
+    let devices = srx_proto::IdDeviceListResp {
+        srx_id: Some("srx:id:1122334455667788".to_owned()),
+        devices: vec![srx_proto::IdDeviceRecord {
+            node_id_hex: "aabbccddeeff0011".to_owned(),
+            device_label: "web-journey-node".to_owned(),
+            surface_kind: srx_proto::SurfaceKind::Web,
+            vault_mask: 0b1_1111,
+            role: srx_proto::SignerRole::Operational,
+            revoked: false,
+        }],
+    };
+    let detail = srx_kit::IdentityDetailView::from_responses(
+        &status,
+        Some(EgressTier::LanVpnMesh),
+        Some(&devices),
+        None,
+        None,
+    );
+    let html = srx_web::ui::render_identity_detail_card_html(EgressTier::LanVpnMesh, false, &detail);
+    assert!(html.contains("srx-identity-detail"));
+    assert!(html.contains("Active (v2)"));
+    assert!(html.contains("web-journey-node"));
+    assert!(!html.contains("<script"));
+    assert!(!html.contains("<form"));
+    assert!(!html.contains("style=\""));
+
+    let airgap = srx_web::ui::render_identity_detail_card_html(EgressTier::AirgapLocal, false, &detail);
+    assert!(airgap.contains("ID:LOCAL-ONLY"));
+    assert!(airgap.contains("Airgap Local-Only"));
+
+    let kiosk = srx_web::ui::render_identity_detail_card_html(EgressTier::LanVpnMesh, true, &detail);
+    assert!(kiosk.contains("kiosk mode"));
+    assert!(!kiosk.contains("web-journey-node"));
+    assert!(!kiosk.contains("Secrets"));
+    emit_receipt("web.jsonl", "J17", "web", "j17_web_identity");
 }

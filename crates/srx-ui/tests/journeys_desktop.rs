@@ -124,7 +124,7 @@ fn j03_plan_safety_capsule_blocks_escape() {
     assert!(
         contracts["journeys"]
             .as_array()
-            .is_some_and(|a| a.len() == 16)
+            .is_some_and(|a| a.len() == 17)
     );
     let mut cx = TestAppContext::single();
     let (view, vcx) = open_view(&mut cx, false);
@@ -725,4 +725,86 @@ fn j16_wedge_desktop_trust_and_capsule_containment() {
     let _ = must_bounds(vcx, "capsule-esc-hint");
     let _ = must_bounds(vcx, "status-trust-badge");
     emit_receipt("desktop.jsonl", "J16", "desktop", "j16_desktop_wedge");
+}
+
+#[test]
+fn j17_identity_desktop_popover_and_kiosk_guard() {
+    let status = srx_proto::IdStatusResp {
+        active: true,
+        srx_id: Some("srx:id:1122334455667788".to_owned()),
+        egress_tier: srx_proto::EgressTier::LanVpnMesh,
+        device_count: 2,
+        revoked_count: 1,
+        vault_epochs: vec![
+            srx_proto::VaultEpochSummary {
+                vault_id: srx_proto::VaultId::AppearanceWallboard,
+                current_epoch: 1,
+                envelope_ver: 1,
+            },
+            srx_proto::VaultEpochSummary {
+                vault_id: srx_proto::VaultId::Secrets,
+                current_epoch: 4,
+                envelope_ver: 2,
+            },
+        ],
+    };
+    let devices = srx_proto::IdDeviceListResp {
+        srx_id: Some("srx:id:1122334455667788".to_owned()),
+        devices: vec![srx_proto::IdDeviceRecord {
+            node_id_hex: "aabbccddeeff0011".to_owned(),
+            device_label: "desktop-journey".to_owned(),
+            surface_kind: srx_proto::SurfaceKind::DesktopGui,
+            vault_mask: 0b1_1111,
+            role: srx_proto::SignerRole::DeviceAdmin,
+            revoked: false,
+        }],
+    };
+    let detail = srx_kit::IdentityDetailView::from_responses(
+        &status,
+        Some(srx_proto::EgressTier::LanVpnMesh),
+        Some(&devices),
+        None,
+        None,
+    );
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_view(&mut cx, false);
+    view.update(vcx, |v, cx| {
+        v.shell.set_airgap_posture(
+            srx_proto::EgressTier::LanVpnMesh,
+            srx_proto::HostRadioAdvisory::Partial,
+        );
+        v.shell.set_identity_detail(detail.clone());
+        v.open_identity_popover();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let _ = must_bounds(vcx, "identity-popover-overlay");
+    let _ = must_bounds(vcx, "status-identity-badge");
+    let _ = must_bounds(vcx, "status-trust-badge");
+
+    view.update(vcx, |v, cx| {
+        assert!(v.handle_key_input_full("escape", None, false, false, false, false));
+        assert!(!v.identity_popover_open);
+        v.shell.set_airgap_posture(
+            srx_proto::EgressTier::AirgapLocal,
+            srx_proto::HostRadioAdvisory::Partial,
+        );
+        assert!(v.shell.identity_view.is_airgap_paused());
+        cx.notify();
+    });
+
+    let mut kiosk =
+        SharbhDesktopView::with_workspace(None, None, true, ThemeId::SharbhDark, false);
+    kiosk.shell.set_airgap_posture(
+        srx_proto::EgressTier::LanVpnMesh,
+        srx_proto::HostRadioAdvisory::Partial,
+    );
+    kiosk.shell.set_identity_detail(detail);
+    let tv_lines = kiosk.shell.identity_detail_lines().join("\n");
+    assert!(tv_lines.contains("Kiosk mode"));
+    assert!(!tv_lines.contains("desktop-journey"));
+    assert!(!tv_lines.contains("Secrets"));
+    emit_receipt("desktop.jsonl", "J17", "desktop", "j17_desktop_identity");
 }

@@ -165,3 +165,19 @@ screens:
           h: 640
         z_layer: 0
         anchor: MobileEvalGateState
+  - id: mobile_identity_sync
+    title: Mobile Identity Sync Wakeup
+    mode: CompanionAbi
+    viewport_note: "PushBoxDecryptor wakeup guard"
+    slots:
+      - id: identity_card
+        label: IdentitySyncCard
+        role: safety
+        parent: null
+        rect:
+          x: 16
+          y: 96
+          w: 360
+          h: 640
+        z_layer: 0
+        anchor: MobileIdentitySync

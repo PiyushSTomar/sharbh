@@ -87,4 +87,13 @@
   <rect x="125" y="1288" width="357" height="175" fill="#161D29" stroke="#F87171" stroke-width="1"/>
   <text x="129" y="1300" fill="#F8FAFC" font-family="monospace" font-size="9">EvalGateOverlay</text>
   <text x="129" y="1311" fill="#94A3B8" font-family="monospace" font-size="8">#tui-eval-overlay z2</text>
+  <rect x="608" y="1188" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
+  <text x="620" y="1210" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">TUI Identity Detail Overlay (tui_identity_overlay)</text>
+  <rect x="1088" y="1198" width="68" height="18" rx="4" fill="#16A34A"/>
+  <text x="1122" y="1211" fill="#070A0F" font-family="monospace" font-size="10" font-weight="700" text-anchor="middle">WIRED</text>
+  <text x="620" y="1226" fill="#94A3B8" font-family="monospace" font-size="10">Overlay | /id read-only identity detail overlay</text>
+  <rect x="620" y="1236" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
+  <rect x="694" y="1275" width="386" height="201" fill="#161D29" stroke="#F87171" stroke-width="1"/>
+  <text x="698" y="1287" fill="#F8FAFC" font-family="monospace" font-size="9">IdentityOverlay</text>
+  <text x="698" y="1298" fill="#94A3B8" font-family="monospace" font-size="8">#tui-identity-overlay z2</text>
 </svg>

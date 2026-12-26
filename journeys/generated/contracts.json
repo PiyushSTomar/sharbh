@@ -104,6 +104,16 @@
             { "id": "cmd", "label": "srx demo --help", "role": "safety", "parent": null, "rect": { "x": 24, "y": 24, "w": 752, "h": 60 }, "z_layer": 0, "anchor": "demo --help" },
             { "id": "out", "label": "WedgeCommands", "role": "primary", "parent": null, "rect": { "x": 24, "y": 100, "w": 752, "h": 356 }, "z_layer": 0, "anchor": "scan/wrap/init --help" }
           ]
+        },
+        {
+          "id": "cli_identity_ops",
+          "title": "srx id CLI",
+          "mode": "CommandIo",
+          "viewport_note": "Sovereign Identity CLI commands",
+          "slots": [
+            { "id": "cmd", "label": "srx id --help", "role": "safety", "parent": null, "rect": { "x": 24, "y": 24, "w": 752, "h": 60 }, "z_layer": 0, "anchor": "id --help" },
+            { "id": "out", "label": "IdentityCommands", "role": "primary", "parent": null, "rect": { "x": 24, "y": 100, "w": 752, "h": 356 }, "z_layer": 0, "anchor": "federation/profile --help" }
+          ]
         }
       ]
     },
@@ -231,6 +241,17 @@
             { "id": "verdict", "label": "EvalGateVerdict", "role": "safety", "parent": null, "rect": { "x": 0, "y": 708, "w": 1360, "h": 120 }, "z_layer": 0, "anchor": "eval-gate-verdict" },
             { "id": "status", "label": "StatusBar", "role": "status", "parent": null, "rect": { "x": 0, "y": 828, "w": 1360, "h": 32 }, "z_layer": 0, "anchor": "status-trust-badge" }
           ]
+        },
+        {
+          "id": "identity_popover",
+          "title": "Sovereign Identity Detail Popover",
+          "mode": "Overlay",
+          "viewport_note": "Read-only Identity popover (Airgap & kiosk guarded)",
+          "slots": [
+            { "id": "badge", "label": "IdentityBadge", "role": "badge", "parent": null, "rect": { "x": 0, "y": 828, "w": 240, "h": 32 }, "z_layer": 0, "anchor": "status-identity-badge" },
+            { "id": "status", "label": "StatusBar", "role": "status", "parent": null, "rect": { "x": 240, "y": 828, "w": 1120, "h": 32 }, "z_layer": 0, "anchor": "status-trust-badge" },
+            { "id": "overlay", "label": "IdentityPopover", "role": "safety", "parent": null, "rect": { "x": 968, "y": 500, "w": 380, "h": 320 }, "z_layer": 2, "anchor": "identity-popover-overlay" }
+          ]
         }
       ]
     },
@@ -312,6 +333,15 @@
           "slots": [
             { "id": "eval_card", "label": "MobileEvalGateState", "role": "safety", "parent": null, "rect": { "x": 16, "y": 96, "w": 360, "h": 640 }, "z_layer": 0, "anchor": "MobileEvalGateState" }
           ]
+        },
+        {
+          "id": "mobile_identity_sync",
+          "title": "Mobile Identity Sync Wakeup",
+          "mode": "CompanionAbi",
+          "viewport_note": "PushBoxDecryptor wakeup guard",
+          "slots": [
+            { "id": "identity_card", "label": "IdentitySyncCard", "role": "safety", "parent": null, "rect": { "x": 16, "y": 96, "w": 360, "h": 640 }, "z_layer": 0, "anchor": "MobileIdentitySync" }
+          ]
         }
       ]
     },
@@ -390,6 +420,15 @@
           "viewport_note": "/eval structured output gate",
           "slots": [
             { "id": "overlay", "label": "EvalGateOverlay", "role": "safety", "parent": null, "rect": { "x": 160, "y": 120, "w": 640, "h": 400 }, "z_layer": 2, "anchor": "tui-eval-overlay" }
+          ]
+        },
+        {
+          "id": "tui_identity_overlay",
+          "title": "TUI Identity Detail Overlay",
+          "mode": "Overlay",
+          "viewport_note": "/id read-only identity detail overlay",
+          "slots": [
+            { "id": "overlay", "label": "IdentityOverlay", "role": "safety", "parent": null, "rect": { "x": 134, "y": 90, "w": 692, "h": 460 }, "z_layer": 2, "anchor": "tui-identity-overlay" }
           ]
         }
       ]
@@ -534,6 +573,15 @@
           "viewport_note": "Zero-JS SSR, empty in AirgapLocal",
           "slots": [
             { "id": "mesh_card", "label": "MeshStatusCard", "role": "status", "parent": null, "rect": { "x": 160, "y": 120, "w": 960, "h": 520 }, "z_layer": 0, "anchor": "mesh-status-card" }
+          ]
+        },
+        {
+          "id": "web_identity_detail",
+          "title": "Web Identity Detail Card",
+          "mode": "StaticZeroJs",
+          "viewport_note": "Zero-JS SSR read-only identity card (kiosk filtered)",
+          "slots": [
+            { "id": "identity_card", "label": "IdentityDetailCard", "role": "safety", "parent": null, "rect": { "x": 160, "y": 120, "w": 960, "h": 520 }, "z_layer": 0, "anchor": "srx-identity-detail" }
           ]
         }
       ]
@@ -967,6 +1015,33 @@
         "tui": { "projection": "interactive", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_full", "tui_approval_modal"], "receipt_id": "j16_tui_wedge" },
         "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_gpui"], "receipt_id": "j16_tv_readonly" },
         "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_workspace", "web_editor_island"], "receipt_id": "j16_web_wedge" }
+      }
+    },
+    {
+      "id": "J17",
+      "slug": "identity",
+      "title": "Sovereign Identity, PQC Vaults, and Multi-Profile Isolation",
+      "initial_state": "standalone",
+      "states": [
+        { "id": "standalone", "label": "Standalone (No SrxId)", "kind": "initial" },
+        { "id": "initialized", "label": "SrxId Initialized", "kind": "active" },
+        { "id": "synced", "label": "Vault Envelope Synced", "kind": "terminal" }
+      ],
+      "transitions": [
+        { "id": "t_init", "from": "standalone", "to": "initialized", "event": "init_srx_id", "mutating": false },
+        { "id": "t_sync", "from": "initialized", "to": "synced", "event": "sync_vault_envelope", "mutating": false }
+      ],
+      "forbidden_transitions": [
+        { "id": "f_airgap_remote_sync", "from": "initialized", "event": "sync_vault_envelope", "expected_outcome": "AirgapBlocked", "invariant_id": "INV-AIRGAP-01", "surfaces": ["desktop", "tui", "web", "mobile", "cli"] },
+        { "id": "f_tv_identity_mutate", "from": "initialized", "event": "sync_vault_envelope", "expected_outcome": "TvKioskReadOnly", "invariant_id": "INV-SURF-10", "surfaces": ["tv"] }
+      ],
+      "surfaces": {
+        "cli": { "projection": "command", "verification_tier": "live_cli_process", "maturity": "wired", "screens": ["cli_identity_ops"], "receipt_id": "j17_cli_identity" },
+        "desktop": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["identity_popover"], "receipt_id": "j17_desktop_identity" },
+        "mobile": { "projection": "observer", "verification_tier": "view_model_abi_contract", "maturity": "wired", "screens": ["mobile_identity_sync"], "receipt_id": "j17_mobile_identity" },
+        "tui": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tui_identity_overlay"], "receipt_id": "j17_tui_identity" },
+        "tv": { "projection": "policy_denied", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["tv_wallboard_web"], "receipt_id": "j17_tv_readonly" },
+        "web": { "projection": "observer", "verification_tier": "rendered_backend", "maturity": "wired", "screens": ["web_identity_detail"], "receipt_id": "j17_web_identity" }
       }
     }
   ]

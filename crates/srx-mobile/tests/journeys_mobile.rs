@@ -356,3 +356,19 @@ fn j16_wedge_mobile_secret_and_scheme_containment() {
     assert!(MobileBrowserGuard::validate_url("file:///etc/passwd").is_err());
     emit_receipt("mobile.jsonl", "J16", "mobile", "j16_mobile_wedge");
 }
+
+#[test]
+fn j17_identity_mobile_wakeup_and_secret_block() {
+    assert_eq!(srx_mobile::SRX_MOBILE_ABI_VERSION, 1);
+    let ok = srx_mobile::PushBoxDecryptor::decode_identity_sync_wakeup(b"srx:id-sync:epoch=2");
+    assert_eq!(ok.as_deref(), Ok("srx:id-sync:epoch=2"));
+    assert!(
+        srx_mobile::PushBoxDecryptor::decode_identity_sync_wakeup(b"SRX-RK1-SECRET").is_err(),
+        "must block recovery kit secret in push wakeup"
+    );
+    assert!(
+        srx_mobile::PushBoxDecryptor::decode_identity_sync_wakeup(b"bad\nctrl").is_err(),
+        "must block control characters in push wakeup"
+    );
+    emit_receipt("mobile.jsonl", "J17", "mobile", "j17_mobile_identity");
+}

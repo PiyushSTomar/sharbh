@@ -479,3 +479,56 @@ fn j16_wedge_tui_secret_scrub_and_trust_posture() {
     assert!(!screen.contains("sk-proj-secret1234567890"));
     emit_receipt("J16", "j16_tui_wedge");
 }
+
+#[test]
+fn j17_identity_tui_overlay_and_airgap_override() {
+    let mut app = TuiApp::new();
+    let status = srx_proto::IdStatusResp {
+        active: true,
+        srx_id: Some("srx:id:1122334455667788".to_owned()),
+        egress_tier: srx_proto::EgressTier::LanVpnMesh,
+        device_count: 2,
+        revoked_count: 0,
+        vault_epochs: vec![srx_proto::VaultEpochSummary {
+            vault_id: srx_proto::VaultId::Secrets,
+            current_epoch: 3,
+            envelope_ver: 2,
+        }],
+    };
+    let fed = srx_proto::IdFederationListResp {
+        bindings: vec![srx_proto::FederatedAttestationRecord {
+            attestation_id_hex: "0123456789abcdef".to_owned(),
+            kind: srx_proto::FederationKind::OidcJwks,
+            issuer: "https://idp.example.com".to_owned(),
+            subject: "SRX-RK1-LEAK".to_owned(),
+            audience: "sharbh".to_owned(),
+            jwks_kid: "kid-1".to_owned(),
+            did_web: None,
+            issued_ns: 1,
+            expires_ns: 2,
+            revoked: false,
+        }],
+    };
+    let detail = srx_kit::IdentityDetailView::from_responses(
+        &status,
+        Some(srx_proto::EgressTier::LanVpnMesh),
+        None,
+        Some(&fed),
+        None,
+    );
+    app.set_identity_detail(detail);
+    let _ = app.handle_slash_command("/id", srx_kernel::PathRedactionContext::default());
+    let screen = draw_text(&app, 140, 32);
+    assert!(screen.contains("PQC X-Wing: Active (v2)"));
+    assert!(screen.contains("[REDACTED]"));
+    assert!(!screen.contains("SRX-RK1-"));
+
+    app.set_airgap_posture(
+        srx_proto::EgressTier::AirgapLocal,
+        srx_proto::HostRadioAdvisory::Clear,
+    );
+    let airgap_screen = draw_text(&app, 140, 32);
+    assert!(airgap_screen.contains("ID:LOCAL-ONLY"));
+    assert!(airgap_screen.contains("Airgap Local-Only"));
+    emit_receipt("J17", "j17_tui_identity");
+}

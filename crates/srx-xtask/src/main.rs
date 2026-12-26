@@ -59,7 +59,7 @@ fn print_usage() {
         "  morph <check|probe>    Run VER-SURF-72..=VER-SURF-77 adaptive fidelity gates and host probe"
     );
     println!(
-        "  journeys <sync|check|verify>  Compile, validate, render, and verify 16 journeys and 6-surface wireframes"
+        "  journeys <sync|check|verify>  Compile, validate, render, and verify 17 journeys and 6-surface wireframes"
     );
     println!(
         "  pqc <check|test|kat|ct|deny|verify-archive|linked-e2e|cross-track|all>  Run Track A srx-pqc-sys archive checks (ADR-0010)"

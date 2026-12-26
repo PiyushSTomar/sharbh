@@ -422,3 +422,41 @@ screens:
           h: 32
         z_layer: 0
         anchor: status-trust-badge
+  - id: identity_popover
+    title: Sovereign Identity Detail Popover
+    mode: Overlay
+    viewport_note: "Read-only Identity popover (Airgap & kiosk guarded)"
+    slots:
+      - id: badge
+        label: IdentityBadge
+        role: badge
+        parent: null
+        rect:
+          x: 0
+          y: 828
+          w: 240
+          h: 32
+        z_layer: 0
+        anchor: status-identity-badge
+      - id: status
+        label: StatusBar
+        role: status
+        parent: null
+        rect:
+          x: 240
+          y: 828
+          w: 1120
+          h: 32
+        z_layer: 0
+        anchor: status-trust-badge
+      - id: overlay
+        label: IdentityPopover
+        role: safety
+        parent: null
+        rect:
+          x: 968
+          y: 500
+          w: 380
+          h: 320
+        z_layer: 2
+        anchor: identity-popover-overlay

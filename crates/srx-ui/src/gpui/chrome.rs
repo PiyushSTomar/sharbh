@@ -959,6 +959,7 @@ pub fn render_status_bar(
                     el.child(
                         div()
                             .id("status-identity-badge")
+                            .debug_selector(|| "status-identity-badge".to_owned())
                             .flex()
                             .flex_row()
                             .items_center()

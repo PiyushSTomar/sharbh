@@ -139,4 +139,15 @@
   <text x="40" y="2206" fill="#F8FAFC" font-family="monospace" font-size="9">EvalGateVerdict</text>
   <text x="40" y="2217" fill="#94A3B8" font-family="monospace" font-size="8">#eval-gate-verdict</text>
   <rect x="36" y="2233" width="536" height="16" fill="#0D1117" stroke="#16A34A" stroke-width="1"/>
+  <rect x="608" y="1916" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
+  <text x="620" y="1938" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">Sovereign Identity Detail Popover (identity_popover)</text>
+  <rect x="1088" y="1926" width="68" height="18" rx="4" fill="#16A34A"/>
+  <text x="1122" y="1939" fill="#070A0F" font-family="monospace" font-size="10" font-weight="700" text-anchor="middle">WIRED</text>
+  <text x="620" y="1954" fill="#94A3B8" font-family="monospace" font-size="10">Overlay | Read-only Identity popover (Airgap &amp; kiosk guarded)</text>
+  <rect x="620" y="1964" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
+  <rect x="620" y="2233" width="94" height="16" fill="#0D1117" stroke="#16A34A" stroke-width="1"/>
+  <rect x="714" y="2233" width="441" height="16" fill="#0D1117" stroke="#16A34A" stroke-width="1"/>
+  <rect x="1001" y="2126" width="149" height="104" fill="#161D29" stroke="#F87171" stroke-width="1"/>
+  <text x="1005" y="2138" fill="#F8FAFC" font-family="monospace" font-size="9">IdentityPopover</text>
+  <text x="1005" y="2149" fill="#94A3B8" font-family="monospace" font-size="8">#identity-popover-over..</text>
 </svg>

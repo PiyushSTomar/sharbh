@@ -14,9 +14,9 @@ const MAX_RATCHET_STDERR_BYTES: usize = 64 * 1024;
 const RATCHET_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 pub const SURFACES: [&str; 6] = ["desktop", "tui", "web", "mobile", "cli", "tv"];
-pub const EXPECTED_JOURNEY_IDS: [&str; 16] = [
+pub const EXPECTED_JOURNEY_IDS: [&str; 17] = [
     "J01", "J02", "J03", "J04", "J05", "J06", "J07", "J08", "J09", "J10", "J11", "J12", "J13",
-    "J14", "J15", "J16",
+    "J14", "J15", "J16", "J17",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -682,7 +682,7 @@ pub fn validate_repo(
         }
     }
 
-    // 2. Exactly 16 journeys (J01..=J16).
+    // 2. Exactly 17 journeys (J01..=J17).
     let expected: BTreeSet<&str> = EXPECTED_JOURNEY_IDS.into_iter().collect();
     let actual: BTreeSet<&str> = repo.flows.keys().map(String::as_str).collect();
     if actual != expected {

@@ -363,3 +363,19 @@ fn j16_wedge_cli_demo_scan_wrap_init_help() {
     }
     emit_receipt("J16", "j16_cli_wedge");
 }
+
+#[test]
+fn j17_identity_cli_id_help() {
+    for args in [
+        &["id", "--help"][..],
+        &["id", "federation", "--help"][..],
+        &["id", "profile", "--help"][..],
+    ] {
+        let out = Command::new(SRX_BIN)
+            .args(args)
+            .output()
+            .unwrap_or_else(|e| panic!("spawn srx {args:?}: {e}"));
+        assert!(out.status.success(), "srx {args:?} failed");
+    }
+    emit_receipt("J17", "j17_cli_identity");
+}

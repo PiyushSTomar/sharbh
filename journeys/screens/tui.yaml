@@ -226,3 +226,19 @@ screens:
           h: 400
         z_layer: 2
         anchor: tui-eval-overlay
+  - id: tui_identity_overlay
+    title: TUI Identity Detail Overlay
+    mode: Overlay
+    viewport_note: "/id read-only identity detail overlay"
+    slots:
+      - id: overlay
+        label: IdentityOverlay
+        role: safety
+        parent: null
+        rect:
+          x: 134
+          y: 90
+          w: 692
+          h: 460
+        z_layer: 2
+        anchor: tui-identity-overlay
