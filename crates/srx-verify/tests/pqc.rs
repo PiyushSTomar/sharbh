@@ -995,6 +995,44 @@ fn live_archive_hybrid_release_manifest_end_to_end() -> Result<(), String> {
         let self_stdout = String::from_utf8_lossy(&self_out.stdout);
         assert!(self_stdout.contains("pqc_manifest=pass"));
         assert!(!self_stdout.contains("pqc_archive=live"));
+
+        let emit_dir = cli_tmp.join("emit_unlinked");
+        std::fs::create_dir_all(emit_dir.join("bin"))
+            .map_err(|e| format!("mkdir emit_unlinked: {e}"))?;
+        std::fs::write(emit_dir.join("bin/srx"), b"hello")
+            .map_err(|e| format!("write emit_unlinked artifact: {e}"))?;
+        let sums = emit_dir.join("SHA256SUMS");
+        std::fs::write(
+            &sums,
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824  bin/srx\n",
+        )
+        .map_err(|e| format!("write emit_unlinked sums: {e}"))?;
+        let em_m = emit_dir.join("manifest.json");
+        let em_k = emit_dir.join("signer_key.json");
+        let em_t = emit_dir.join("trust_root.json");
+        let emit_out = std::process::Command::new(bin)
+            .args([
+                "pqc",
+                "--emit-manifest",
+                "--release-version",
+                "0.0.1",
+                "--artifacts-dir",
+            ])
+            .arg(&emit_dir)
+            .arg("--sha256sums")
+            .arg(&sums)
+            .arg("--out-manifest")
+            .arg(&em_m)
+            .arg("--out-signer-key")
+            .arg(&em_k)
+            .arg("--out-trust-root")
+            .arg(&em_t)
+            .arg("--ephemeral-test-key")
+            .output()
+            .map_err(|e| format!("spawn unlinked emit-manifest: {e}"))?;
+        assert!(!emit_out.status.success());
+        assert!(!em_m.exists() && !em_k.exists() && !em_t.exists());
+
         let _ = std::fs::remove_dir_all(&cli_tmp);
         return Ok(());
     }
@@ -1393,6 +1431,192 @@ fn live_archive_hybrid_release_manifest_end_to_end() -> Result<(), String> {
     assert!(self_stdout.contains("pqc_manifest=pass"));
     assert!(self_stdout.contains("pqc_archive=live"));
 
+    // Live `srx-verify pqc --emit-manifest` -> verify -> replay-reject -> env-var -> SHA mismatch.
+    let emit_dir = cli_tmp.join("emit_live");
+    std::fs::create_dir_all(emit_dir.join("bin")).map_err(|e| format!("mkdir emit bin: {e}"))?;
+    std::fs::create_dir_all(emit_dir.join("share"))
+        .map_err(|e| format!("mkdir emit share: {e}"))?;
+    let bin_bytes = b"sharbh-binary-payload";
+    let note_bytes = b"release-notes-payload";
+    std::fs::write(emit_dir.join("bin/srx"), bin_bytes)
+        .map_err(|e| format!("write emit bin: {e}"))?;
+    std::fs::write(emit_dir.join("share/notes.txt"), note_bytes)
+        .map_err(|e| format!("write emit note: {e}"))?;
+    let sha_hex = |data: &[u8]| -> String {
+        use sha2::{Digest, Sha256};
+        let d = Sha256::digest(data);
+        let mut s = String::with_capacity(64);
+        for b in d {
+            s.push_str(&format!("{b:02x}"));
+        }
+        s
+    };
+    let sums_path = emit_dir.join("SHA256SUMS");
+    let sums_text = format!(
+        "{}  bin/srx\n{}  share/notes.txt\n",
+        sha_hex(bin_bytes),
+        sha_hex(note_bytes)
+    );
+    std::fs::write(&sums_path, sums_text).map_err(|e| format!("write sums: {e}"))?;
+    let em_m = emit_dir.join("manifest.json");
+    let em_k = emit_dir.join("signer_key.json");
+    let em_t = emit_dir.join("trust_root.json");
+    let emit_out = std::process::Command::new(bin)
+        .args([
+            "pqc",
+            "--emit-manifest",
+            "--release-version",
+            "0.0.1",
+            "--artifacts-dir",
+        ])
+        .arg(&emit_dir)
+        .arg("--sha256sums")
+        .arg(&sums_path)
+        .arg("--out-manifest")
+        .arg(&em_m)
+        .arg("--out-signer-key")
+        .arg(&em_k)
+        .arg("--out-trust-root")
+        .arg(&em_t)
+        .args(["--ephemeral-test-key", "--eval-now-ns", "500", "--json"])
+        .output()
+        .map_err(|e| format!("spawn live emit-manifest: {e}"))?;
+    assert!(
+        emit_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&emit_out.stderr)
+    );
+    let emit_json: serde_json::Value =
+        serde_json::from_slice(&emit_out.stdout).map_err(|e| format!("parse emit json: {e}"))?;
+    assert_eq!(emit_json["ok"], true);
+    assert_eq!(emit_json["artifacts"], 2);
+
+    let emit_replay_db = emit_dir.join("emit_replay.db");
+    let verify_em_ok = std::process::Command::new(bin)
+        .args(["pqc", "--manifest-json"])
+        .arg(&em_m)
+        .arg("--signer-key-json")
+        .arg(&em_k)
+        .arg("--trust-root-json")
+        .arg(&em_t)
+        .arg("--replay-db")
+        .arg(&emit_replay_db)
+        .args([
+            "--release-version",
+            "0.0.1",
+            "--eval-now-ns",
+            "500",
+            "--json",
+        ])
+        .output()
+        .map_err(|e| format!("spawn verify emitted manifest: {e}"))?;
+    assert!(
+        verify_em_ok.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&verify_em_ok.stderr)
+    );
+    let verify_em_json: serde_json::Value = serde_json::from_slice(&verify_em_ok.stdout)
+        .map_err(|e| format!("parse verify emit json: {e}"))?;
+    assert_eq!(verify_em_json["ok"], true);
+
+    let verify_em_replay = std::process::Command::new(bin)
+        .args(["pqc", "--manifest-json"])
+        .arg(&em_m)
+        .arg("--signer-key-json")
+        .arg(&em_k)
+        .arg("--trust-root-json")
+        .arg(&em_t)
+        .arg("--replay-db")
+        .arg(&emit_replay_db)
+        .args(["--release-version", "0.0.1", "--eval-now-ns", "500"])
+        .output()
+        .map_err(|e| format!("spawn replay emitted manifest: {e}"))?;
+    assert!(!verify_em_replay.status.success());
+
+    // Env-var signing mode roundtrip.
+    let env_m = emit_dir.join("env_manifest.json");
+    let env_k = emit_dir.join("env_signer_key.json");
+    let env_t = emit_dir.join("env_trust_root.json");
+    let env_emit = std::process::Command::new(bin)
+        .env("SRX_TEST_ED_SEED", "11".repeat(32))
+        .env("SRX_TEST_MLDSA_SEED", "22".repeat(32))
+        .args([
+            "pqc",
+            "--emit-manifest",
+            "--release-version",
+            "0.0.1",
+            "--artifacts-dir",
+        ])
+        .arg(&emit_dir)
+        .arg("--sha256sums")
+        .arg(&sums_path)
+        .arg("--out-manifest")
+        .arg(&env_m)
+        .arg("--out-signer-key")
+        .arg(&env_k)
+        .arg("--out-trust-root")
+        .arg(&env_t)
+        .args([
+            "--ed25519-seed-env",
+            "SRX_TEST_ED_SEED",
+            "--mldsa65-seed-env",
+            "SRX_TEST_MLDSA_SEED",
+            "--eval-now-ns",
+            "600",
+            "--json",
+        ])
+        .output()
+        .map_err(|e| format!("spawn env emit-manifest: {e}"))?;
+    assert!(
+        env_emit.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&env_emit.stderr)
+    );
+    let env_verify = std::process::Command::new(bin)
+        .args(["pqc", "--manifest-json"])
+        .arg(&env_m)
+        .arg("--signer-key-json")
+        .arg(&env_k)
+        .arg("--trust-root-json")
+        .arg(&env_t)
+        .args(["--release-version", "0.0.1", "--eval-now-ns", "600"])
+        .output()
+        .map_err(|e| format!("spawn env verify emitted manifest: {e}"))?;
+    assert!(
+        env_verify.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&env_verify.stderr)
+    );
+
+    // Corrupt artifact must fail SHA-256 verification and emit zero files.
+    std::fs::write(emit_dir.join("bin/srx"), b"tampered-binary-payload")
+        .map_err(|e| format!("corrupt emit bin: {e}"))?;
+    let bad_m = emit_dir.join("bad_manifest.json");
+    let bad_k = emit_dir.join("bad_signer_key.json");
+    let bad_t = emit_dir.join("bad_trust_root.json");
+    let bad_emit = std::process::Command::new(bin)
+        .args([
+            "pqc",
+            "--emit-manifest",
+            "--release-version",
+            "0.0.1",
+            "--artifacts-dir",
+        ])
+        .arg(&emit_dir)
+        .arg("--sha256sums")
+        .arg(&sums_path)
+        .arg("--out-manifest")
+        .arg(&bad_m)
+        .arg("--out-signer-key")
+        .arg(&bad_k)
+        .arg("--out-trust-root")
+        .arg(&bad_t)
+        .args(["--ephemeral-test-key", "--eval-now-ns", "700"])
+        .output()
+        .map_err(|e| format!("spawn corrupt emit-manifest: {e}"))?;
+    assert!(!bad_emit.status.success());
+    assert!(!bad_m.exists() && !bad_k.exists() && !bad_t.exists());
+
     let _ = std::fs::remove_dir_all(&cli_tmp);
     Ok(())
 }
@@ -1741,6 +1965,111 @@ fn sqlite_nonce_replay_store_rejects_bad_paths_symlink_parent_journal_and_uses_f
             reopened.record_once("nonce-1", "0.0.1", "key-1", 101),
             Err(SupplyChainError::ReplayDetected(_))
         ));
+    }
+
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(())
+}
+
+#[test]
+fn pqc_cli_emit_manifest_validates_flags_and_fails_closed_when_unlinked() -> Result<(), String> {
+    use std::process::Command;
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!(
+        "srx-verify-pqc-emit-flags-{}-{nanos}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(tmp.join("bin")).map_err(|e| format!("mkdir tmp: {e}"))?;
+    std::fs::write(tmp.join("bin/srx"), b"hello").map_err(|e| format!("write bin: {e}"))?;
+    let sums = tmp.join("SHA256SUMS");
+    std::fs::write(
+        &sums,
+        "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824  bin/srx\n",
+    )
+    .map_err(|e| format!("write sums: {e}"))?;
+    let em_m = tmp.join("manifest.json");
+    let em_k = tmp.join("signer_key.json");
+    let em_t = tmp.join("trust_root.json");
+    let bin = env!("CARGO_BIN_EXE_srx-verify");
+
+    // Missing --artifacts-dir fails closed.
+    let missing_dir = Command::new(bin)
+        .args(["pqc", "--emit-manifest", "--release-version", "0.0.1"])
+        .output()
+        .map_err(|e| format!("spawn missing dir: {e}"))?;
+    assert!(!missing_dir.status.success());
+
+    // Combining --ephemeral-test-key and --ed25519-seed-env fails closed.
+    let conflict_key = Command::new(bin)
+        .args([
+            "pqc",
+            "--emit-manifest",
+            "--release-version",
+            "0.0.1",
+            "--artifacts-dir",
+        ])
+        .arg(&tmp)
+        .arg("--sha256sums")
+        .arg(&sums)
+        .arg("--out-manifest")
+        .arg(&em_m)
+        .arg("--out-signer-key")
+        .arg(&em_k)
+        .arg("--out-trust-root")
+        .arg(&em_t)
+        .args([
+            "--ephemeral-test-key",
+            "--ed25519-seed-env",
+            "SRX_TEST_ED_SEED",
+            "--mldsa65-seed-env",
+            "SRX_TEST_MLDSA_SEED",
+        ])
+        .output()
+        .map_err(|e| format!("spawn conflict key: {e}"))?;
+    assert!(!conflict_key.status.success());
+
+    // Mixing --emit-manifest with --ct-json fails closed.
+    let mix_mode = Command::new(bin)
+        .args(["pqc", "--emit-manifest", "--ct-json"])
+        .arg(&sums)
+        .output()
+        .map_err(|e| format!("spawn mix mode: {e}"))?;
+    assert!(!mix_mode.status.success());
+
+    // Without pqc-archive feature, a valid invocation fails closed and writes no files.
+    #[cfg(not(feature = "pqc-archive"))]
+    {
+        let unlinked = Command::new(bin)
+            .args([
+                "pqc",
+                "--emit-manifest",
+                "--release-version",
+                "0.0.1",
+                "--artifacts-dir",
+            ])
+            .arg(&tmp)
+            .arg("--sha256sums")
+            .arg(&sums)
+            .arg("--out-manifest")
+            .arg(&em_m)
+            .arg("--out-signer-key")
+            .arg(&em_k)
+            .arg("--out-trust-root")
+            .arg(&em_t)
+            .arg("--ephemeral-test-key")
+            .output()
+            .map_err(|e| format!("spawn unlinked emit: {e}"))?;
+        assert!(!unlinked.status.success());
+        let stderr = String::from_utf8_lossy(&unlinked.stderr);
+        assert!(
+            stderr.contains("pqc-archive"),
+            "expected pqc-archive error message, got: {stderr}"
+        );
+        assert!(!em_m.exists() && !em_k.exists() && !em_t.exists());
     }
 
     let _ = std::fs::remove_dir_all(&tmp);

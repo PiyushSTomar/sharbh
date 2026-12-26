@@ -107,6 +107,9 @@ fn print_help() {
     println!(
         "  srx-verify pqc (--ct-json <path> | --rp2350-json <path> | --manifest-json <path> --signer-key-json <path> --trust-root-json <path> --release-version <semver> [--min-trust-root-version <u64>] [--eval-now-ns <i64>] [--require-slh-dsa] [--slh-ctx <str>] [--replay-db <path>]) [--cache-db <path>] [--json]"
     );
+    println!(
+        "  srx-verify pqc --emit-manifest --release-version <semver> --artifacts-dir <dir> --sha256sums <path> --out-manifest <path> --out-signer-key <path> --out-trust-root <path> (--ed25519-seed-env <VAR> --mldsa65-seed-env <VAR> | --ephemeral-test-key) [--key-id <id>] [--context <ctx>] [--nonce <nonce>] [--eval-utc <rfc3339>] [--eval-now-ns <i64>] [--trust-root-version <u64>] [--json]"
+    );
     println!("  srx-verify --self-test");
     println!("  srx-verify --help");
     println!("  srx-verify --version");
@@ -2372,10 +2375,88 @@ fn is_unsafe_pqc_cli_char(c: char) -> bool {
         )
 }
 
+fn is_valid_env_var_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes.len() > 128 {
+        return false;
+    }
+    if !(bytes[0].is_ascii_alphabetic() || bytes[0] == b'_') {
+        return false;
+    }
+    bytes[1..]
+        .iter()
+        .all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+}
+
+#[cfg(feature = "pqc-archive")]
+fn is_all_zero_32(bytes: &[u8; 32]) -> bool {
+    let mut acc = 0u8;
+    for &b in bytes {
+        acc |= b;
+    }
+    core::hint::black_box(acc) == 0
+}
+
+#[cfg(feature = "pqc-archive")]
+fn hash_confined_artifact(
+    confined: &ConfinedDir,
+    rel_path: &str,
+    expected_sha256_hex: &str,
+) -> Result<HybridManifestArtifact, String> {
+    use sha2::{Digest, Sha256, Sha384};
+    use std::io::Read;
+
+    const MAX_PQC_ARTIFACT_BYTES: u64 = 512 * 1024 * 1024;
+    let mut file = srx_sys::NativeFs
+        .open_read_nofollow_under(confined, rel_path)
+        .map_err(|e| format!("cannot open artifact '{rel_path}': {e}"))?;
+    let mut sha256_hasher = Sha256::new();
+    let mut sha384_hasher = Sha384::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut total_bytes = 0u64;
+    loop {
+        let n = file
+            .read(&mut buf)
+            .map_err(|e| format!("failed reading artifact '{rel_path}': {e}"))?;
+        if n == 0 {
+            break;
+        }
+        total_bytes = total_bytes
+            .checked_add(n as u64)
+            .ok_or_else(|| format!("artifact '{rel_path}' size overflow"))?;
+        if total_bytes > MAX_PQC_ARTIFACT_BYTES {
+            return Err(format!(
+                "artifact '{rel_path}' exceeds {MAX_PQC_ARTIFACT_BYTES} byte cap"
+            ));
+        }
+        sha256_hasher.update(&buf[..n]);
+        sha384_hasher.update(&buf[..n]);
+    }
+    let sha256_digest = sha256_hasher.finalize();
+    let sha384_digest = sha384_hasher.finalize();
+    let mut sha256 = [0u8; 32];
+    sha256.copy_from_slice(&sha256_digest);
+    let mut sha384 = [0u8; 48];
+    sha384.copy_from_slice(&sha384_digest);
+    let actual_hex = to_hex(&sha256);
+    if actual_hex != expected_sha256_hex {
+        return Err(format!(
+            "SHA-256 mismatch for artifact '{rel_path}': expected {expected_sha256_hex}, got {actual_hex}"
+        ));
+    }
+    Ok(HybridManifestArtifact {
+        rel_path: rel_path.to_owned(),
+        sha256,
+        sha384: Sha384Digest(sha384),
+        size_bytes: total_bytes,
+    })
+}
+
 fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
     let mut ct_path: Option<PathBuf> = None;
     let mut rp2350_path: Option<PathBuf> = None;
     let mut manifest_path: Option<PathBuf> = None;
+    let mut emit_manifest = false;
     let mut signer_key_path: Option<PathBuf> = None;
     let mut trust_root_path: Option<PathBuf> = None;
     let mut release_version: Option<String> = None;
@@ -2384,6 +2465,19 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
     let mut require_slh_dsa = false;
     let mut slh_ctx: Option<String> = None;
     let mut replay_db_path: Option<PathBuf> = None;
+    let mut artifacts_dir: Option<PathBuf> = None;
+    let mut sha256sums_path: Option<PathBuf> = None;
+    let mut out_manifest: Option<PathBuf> = None;
+    let mut out_signer_key: Option<PathBuf> = None;
+    let mut out_trust_root: Option<PathBuf> = None;
+    let mut ed25519_seed_env: Option<String> = None;
+    let mut mldsa65_seed_env: Option<String> = None;
+    let mut ephemeral_test_key = false;
+    let mut key_id_arg: Option<String> = None;
+    let mut context_arg: Option<String> = None;
+    let mut nonce_arg: Option<String> = None;
+    let mut eval_utc_arg: Option<String> = None;
+    let mut trust_root_version: Option<u64> = None;
     let mut cache_db: Option<PathBuf> = None;
     let mut json_out = false;
 
@@ -2405,6 +2499,12 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
                 PathBuf::from(next_flag(args, &mut i, "--manifest-json")?),
                 "--manifest-json",
             )?,
+            "--emit-manifest" => {
+                if emit_manifest {
+                    return Err("duplicate flag --emit-manifest".to_owned());
+                }
+                emit_manifest = true;
+            }
             "--signer-key-json" => set_once(
                 &mut signer_key_path,
                 PathBuf::from(next_flag(args, &mut i, "--signer-key-json")?),
@@ -2455,6 +2555,77 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
                 PathBuf::from(next_flag(args, &mut i, "--replay-db")?),
                 "--replay-db",
             )?,
+            "--artifacts-dir" => set_once(
+                &mut artifacts_dir,
+                PathBuf::from(next_flag(args, &mut i, "--artifacts-dir")?),
+                "--artifacts-dir",
+            )?,
+            "--sha256sums" => set_once(
+                &mut sha256sums_path,
+                PathBuf::from(next_flag(args, &mut i, "--sha256sums")?),
+                "--sha256sums",
+            )?,
+            "--out-manifest" => set_once(
+                &mut out_manifest,
+                PathBuf::from(next_flag(args, &mut i, "--out-manifest")?),
+                "--out-manifest",
+            )?,
+            "--out-signer-key" => set_once(
+                &mut out_signer_key,
+                PathBuf::from(next_flag(args, &mut i, "--out-signer-key")?),
+                "--out-signer-key",
+            )?,
+            "--out-trust-root" => set_once(
+                &mut out_trust_root,
+                PathBuf::from(next_flag(args, &mut i, "--out-trust-root")?),
+                "--out-trust-root",
+            )?,
+            "--ed25519-seed-env" => set_once(
+                &mut ed25519_seed_env,
+                next_flag(args, &mut i, "--ed25519-seed-env")?.to_owned(),
+                "--ed25519-seed-env",
+            )?,
+            "--mldsa65-seed-env" => set_once(
+                &mut mldsa65_seed_env,
+                next_flag(args, &mut i, "--mldsa65-seed-env")?.to_owned(),
+                "--mldsa65-seed-env",
+            )?,
+            "--ephemeral-test-key" => {
+                if ephemeral_test_key {
+                    return Err("duplicate flag --ephemeral-test-key".to_owned());
+                }
+                ephemeral_test_key = true;
+            }
+            "--key-id" => set_once(
+                &mut key_id_arg,
+                next_flag(args, &mut i, "--key-id")?.to_owned(),
+                "--key-id",
+            )?,
+            "--context" => set_once(
+                &mut context_arg,
+                next_flag(args, &mut i, "--context")?.to_owned(),
+                "--context",
+            )?,
+            "--nonce" => set_once(
+                &mut nonce_arg,
+                next_flag(args, &mut i, "--nonce")?.to_owned(),
+                "--nonce",
+            )?,
+            "--eval-utc" => set_once(
+                &mut eval_utc_arg,
+                next_flag(args, &mut i, "--eval-utc")?.to_owned(),
+                "--eval-utc",
+            )?,
+            "--trust-root-version" => {
+                let raw = next_flag(args, &mut i, "--trust-root-version")?;
+                let parsed = raw
+                    .parse::<u64>()
+                    .map_err(|e| format!("invalid --trust-root-version '{raw}': {e}"))?;
+                if parsed == 0 {
+                    return Err("--trust-root-version must be >= 1".to_owned());
+                }
+                set_once(&mut trust_root_version, parsed, "--trust-root-version")?;
+            }
             "--cache-db" => set_once(
                 &mut cache_db,
                 PathBuf::from(next_flag(args, &mut i, "--cache-db")?),
@@ -2468,26 +2639,339 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
 
     let mode_count = usize::from(ct_path.is_some())
         + usize::from(rp2350_path.is_some())
-        + usize::from(manifest_path.is_some());
+        + usize::from(manifest_path.is_some())
+        + usize::from(emit_manifest);
     if mode_count != 1 {
         return Err(
-            "pqc requires exactly one of --ct-json, --rp2350-json, or --manifest-json".to_owned(),
+            "pqc requires exactly one of --ct-json, --rp2350-json, --manifest-json, or --emit-manifest"
+                .to_owned(),
         );
     }
 
-    let has_manifest_opts = signer_key_path.is_some()
+    let has_verify_only_opts = signer_key_path.is_some()
         || trust_root_path.is_some()
-        || release_version.is_some()
         || min_trust_root_version.is_some()
-        || eval_now_ns.is_some()
         || require_slh_dsa
         || slh_ctx.is_some()
         || replay_db_path.is_some();
-    if manifest_path.is_none() && has_manifest_opts {
-        return Err("manifest flags require --manifest-json".to_owned());
+    if manifest_path.is_none() && has_verify_only_opts {
+        return Err("manifest verification flags require --manifest-json".to_owned());
     }
-    if manifest_path.is_some() && cache_db.is_some() {
+    let has_emit_only_opts = artifacts_dir.is_some()
+        || sha256sums_path.is_some()
+        || out_manifest.is_some()
+        || out_signer_key.is_some()
+        || out_trust_root.is_some()
+        || ed25519_seed_env.is_some()
+        || mldsa65_seed_env.is_some()
+        || ephemeral_test_key
+        || key_id_arg.is_some()
+        || context_arg.is_some()
+        || nonce_arg.is_some()
+        || eval_utc_arg.is_some()
+        || trust_root_version.is_some();
+    if !emit_manifest && has_emit_only_opts {
+        return Err("manifest emission flags require --emit-manifest".to_owned());
+    }
+    let has_shared_manifest_opts = release_version.is_some() || eval_now_ns.is_some();
+    if manifest_path.is_none() && !emit_manifest && has_shared_manifest_opts {
+        return Err(
+            "--release-version and --eval-now-ns require --manifest-json or --emit-manifest"
+                .to_owned(),
+        );
+    }
+    if (manifest_path.is_some() || emit_manifest) && cache_db.is_some() {
         return Err("--cache-db is only valid with --ct-json or --rp2350-json".to_owned());
+    }
+
+    if emit_manifest {
+        let expected_ver = release_version
+            .ok_or_else(|| "--emit-manifest requires --release-version".to_owned())?;
+        if expected_ver.is_empty()
+            || expected_ver.len() > 128
+            || expected_ver
+                .chars()
+                .any(|c| c.is_whitespace() || is_unsafe_pqc_cli_char(c))
+        {
+            return Err("invalid --release-version value".to_owned());
+        }
+        let art_dir =
+            artifacts_dir.ok_or_else(|| "--emit-manifest requires --artifacts-dir".to_owned())?;
+        let sums_file =
+            sha256sums_path.ok_or_else(|| "--emit-manifest requires --sha256sums".to_owned())?;
+        let manifest_out =
+            out_manifest.ok_or_else(|| "--emit-manifest requires --out-manifest".to_owned())?;
+        let signer_out =
+            out_signer_key.ok_or_else(|| "--emit-manifest requires --out-signer-key".to_owned())?;
+        let trust_out =
+            out_trust_root.ok_or_else(|| "--emit-manifest requires --out-trust-root".to_owned())?;
+        if manifest_out == signer_out || manifest_out == trust_out || signer_out == trust_out {
+            return Err(
+                "--out-manifest, --out-signer-key, and --out-trust-root must be distinct paths"
+                    .to_owned(),
+            );
+        }
+
+        let using_env = match (
+            ed25519_seed_env.as_deref(),
+            mldsa65_seed_env.as_deref(),
+            ephemeral_test_key,
+        ) {
+            (Some(ed_var), Some(ml_var), false) => {
+                if !is_valid_env_var_name(ed_var) {
+                    return Err(format!(
+                        "invalid --ed25519-seed-env variable name '{ed_var}'"
+                    ));
+                }
+                if !is_valid_env_var_name(ml_var) {
+                    return Err(format!(
+                        "invalid --mldsa65-seed-env variable name '{ml_var}'"
+                    ));
+                }
+                true
+            }
+            (None, None, true) => false,
+            _ => {
+                return Err(
+                    "--emit-manifest requires either both --ed25519-seed-env and --mldsa65-seed-env, or --ephemeral-test-key"
+                        .to_owned(),
+                );
+            }
+        };
+
+        let (default_utc, default_ns) = now_utc_and_ns();
+        let eval_utc = eval_utc_arg.unwrap_or(default_utc);
+        if !is_valid_rfc3339_utc(&eval_utc) {
+            return Err("--eval-utc must be a valid RFC 3339 UTC timestamp ending in Z".to_owned());
+        }
+        let now_ns = eval_now_ns.unwrap_or(default_ns);
+        let key_id = key_id_arg.unwrap_or_else(|| {
+            if using_env {
+                "sharbh-release-pqc-k1".to_owned()
+            } else {
+                "sharbh-ephemeral-pqc-k1".to_owned()
+            }
+        });
+        if key_id.is_empty() || key_id.len() > 256 || key_id.chars().any(is_unsafe_pqc_cli_char) {
+            return Err("invalid --key-id value".to_owned());
+        }
+        let context = context_arg.unwrap_or_else(|| "srx-release".to_owned());
+        if context.len() > 255 || context.chars().any(is_unsafe_pqc_cli_char) {
+            return Err("invalid --context value".to_owned());
+        }
+        let nonce = nonce_arg.unwrap_or_else(|| format!("pqc-rel-{now_ns}"));
+        if nonce.is_empty()
+            || nonce.len() > 256
+            || nonce
+                .chars()
+                .any(|c| c.is_whitespace() || is_unsafe_pqc_cli_char(c))
+        {
+            return Err("invalid --nonce value".to_owned());
+        }
+        let root_version = trust_root_version.unwrap_or(1);
+
+        #[cfg(not(feature = "pqc-archive"))]
+        {
+            let _ = (
+                &expected_ver,
+                &art_dir,
+                &sums_file,
+                &manifest_out,
+                &signer_out,
+                &trust_out,
+                using_env,
+                &eval_utc,
+                now_ns,
+                &key_id,
+                &context,
+                &nonce,
+                root_version,
+                json_out,
+            );
+            return Err(
+                "--emit-manifest requires srx-verify built with --features pqc-archive and linked libsrx_pqc_sys.a"
+                    .to_owned(),
+            );
+        }
+
+        #[cfg(feature = "pqc-archive")]
+        {
+            if !srx_sandbox_sys::pqc::is_pqc_archive_linked() {
+                return Err(
+                    "--emit-manifest requires srx-verify built with --features pqc-archive and linked libsrx_pqc_sys.a"
+                        .to_owned(),
+                );
+            }
+            let (ed_seed, mldsa_seed, principal) = if using_env {
+                let ed_var = ed25519_seed_env
+                    .as_deref()
+                    .ok_or_else(|| "missing --ed25519-seed-env".to_owned())?;
+                let ml_var = mldsa65_seed_env
+                    .as_deref()
+                    .ok_or_else(|| "missing --mldsa65-seed-env".to_owned())?;
+                let ed_raw = env::var(ed_var)
+                    .map_err(|_| format!("signing seed env var '{ed_var}' is not set"))?;
+                let ml_raw = env::var(ml_var)
+                    .map_err(|_| format!("signing seed env var '{ml_var}' is not set"))?;
+                let ed_bytes = decode_hex_32(&ed_raw, ed_var)?;
+                let ml_bytes = decode_hex_32(&ml_raw, ml_var)?;
+                if is_all_zero_32(&ed_bytes) {
+                    return Err(format!(
+                        "signing seed env var '{ed_var}' must not be all zeros"
+                    ));
+                }
+                if is_all_zero_32(&ml_bytes) {
+                    return Err(format!(
+                        "signing seed env var '{ml_var}' must not be all zeros"
+                    ));
+                }
+                (ed_bytes, ml_bytes, "release@sharbh.dev".to_owned())
+            } else {
+                (
+                    [0x41u8; 32],
+                    [0x42u8; 32],
+                    "ephemeral-test@sharbh.dev".to_owned(),
+                )
+            };
+
+            let sums_text =
+                read_regular_text_bounded(&sums_file, "SHA256SUMS", MAX_CLI_FILE_BYTES)?;
+            let sum_entries = parse_sha256sums_file(&sums_text)?;
+            if sum_entries.len() > srx_verify::MAX_MANIFEST_ARTIFACTS {
+                return Err(format!(
+                    "SHA256SUMS contains {} entries, exceeding limit {}",
+                    sum_entries.len(),
+                    srx_verify::MAX_MANIFEST_ARTIFACTS
+                ));
+            }
+            let confined = ConfinedDir::open(&art_dir)
+                .map_err(|e| format!("cannot open artifacts dir '{}': {e}", art_dir.display()))?;
+            let mut artifacts = Vec::with_capacity(sum_entries.len());
+            for entry in &sum_entries {
+                artifacts.push(hash_confined_artifact(
+                    &confined,
+                    &entry.name,
+                    &entry.sha256_hex,
+                )?);
+            }
+
+            let ed_sk = SigningKey::from_bytes(&ed_seed);
+            let ed_vk = ed_sk.verifying_key().to_bytes();
+            let (mldsa_vk, mldsa_sk) = srx_sandbox_sys::pqc::mldsa65_keypair(&mldsa_seed)
+                .map_err(|e| format!("ML-DSA-65 keypair failed: {e}"))?;
+
+            let mut manifest = HybridReleaseManifest {
+                schema_version: PQC_RELEASE_MANIFEST_SCHEMA_V1.to_owned(),
+                release_version: expected_ver.clone(),
+                composite_oid: OID_MLDSA65_ED25519_SHA512.to_owned(),
+                composite_label: COMPSIG_MLDSA65_ED25519_LABEL.to_owned(),
+                min_envelope_version: srx_verify::PQC_MIN_ENVELOPE_VERSION,
+                eval_utc,
+                nonce,
+                context: context.clone(),
+                key_id: key_id.clone(),
+                artifacts,
+                ed25519_sig_b64: String::new(),
+                mldsa65_sig_b64: String::new(),
+                slh_dsa: None,
+            };
+            let canonical = canonical_manifest_signing_bytes(&manifest)
+                .map_err(|e| format!("canonical manifest serialization failed: {e}"))?;
+            let m_prime = composite_mldsa65_ed25519_prehash(context.as_bytes(), &canonical)
+                .map_err(|e| format!("composite prehash failed: {e}"))?;
+
+            let mldsa_rand32: [u8; 32] = {
+                use sha2::{Digest, Sha256};
+                let mut h = Sha256::new();
+                h.update(b"srx-pqc-manifest-hedge-v1");
+                h.update(mldsa_seed);
+                h.update(&m_prime);
+                let d = h.finalize();
+                let mut r = [0u8; 32];
+                r.copy_from_slice(&d);
+                r
+            };
+            let ed_sig = ed_sk.sign(&m_prime).to_bytes();
+            let mldsa_sig = srx_sandbox_sys::pqc::mldsa65_sign(
+                &mldsa_sk,
+                &m_prime,
+                context.as_bytes(),
+                &mldsa_rand32,
+            )
+            .map_err(|e| format!("ML-DSA-65 signing failed: {e}"))?;
+            manifest.ed25519_sig_b64 = encode_base64(&ed_sig);
+            manifest.mldsa65_sig_b64 = encode_base64(&mldsa_sig);
+
+            let signer_key = HybridSignerKey {
+                key_id: key_id.clone(),
+                ed25519_vk: ed_vk,
+                mldsa65_vk: mldsa_vk,
+                slh_dsa_vk: None,
+            };
+            let trust_root = TrustRoot {
+                version: root_version,
+                not_before_ns: 0,
+                expires_ns: now_ns.saturating_add(365_i64 * 86_400 * 1_000_000_000),
+                quorum_m: 1,
+                signers: vec![TrustRootSigner {
+                    key_id: key_id.clone(),
+                    principal_nfc: principal,
+                    public_key_bytes: ed_vk.to_vec(),
+                }],
+                revoked_key_ids: BTreeSet::new(),
+            };
+
+            let mut self_replay = NonceReplayStore::new(4);
+            verify_hybrid_release_manifest(
+                &manifest,
+                &signer_key,
+                &expected_ver,
+                now_ns,
+                &trust_root,
+                root_version,
+                false,
+                &srx_verify::ArchiveMlDsa65Verifier,
+                None,
+                &mut self_replay,
+            )
+            .map_err(|e| format!("emitted manifest failed self-verification: {e}"))?;
+
+            let manifest_bytes = serde_json::to_vec_pretty(&manifest)
+                .map_err(|e| format!("encode manifest JSON: {e}"))?;
+            let signer_bytes = serde_json::to_vec_pretty(&signer_key)
+                .map_err(|e| format!("encode signer key JSON: {e}"))?;
+            let trust_bytes = serde_json::to_vec_pretty(&trust_root)
+                .map_err(|e| format!("encode trust root JSON: {e}"))?;
+            write_confined_atomic_file(&manifest_out, &manifest_bytes, "manifest")?;
+            write_confined_atomic_file(&signer_out, &signer_bytes, "signer-key")?;
+            write_confined_atomic_file(&trust_out, &trust_bytes, "trust-root")?;
+
+            if json_out {
+                let out = serde_json::json!({
+                    "ok": true,
+                    "schema_version": manifest.schema_version,
+                    "release_version": manifest.release_version,
+                    "key_id": manifest.key_id,
+                    "artifacts": manifest.artifacts.len(),
+                    "min_envelope_version": manifest.min_envelope_version,
+                    "manifest": manifest_out.to_string_lossy(),
+                    "signer_key": signer_out.to_string_lossy(),
+                    "trust_root": trust_out.to_string_lossy(),
+                });
+                let text = serde_json::to_string_pretty(&out)
+                    .map_err(|e| format!("json encode failed: {e}"))?;
+                println!("{text}");
+            } else {
+                println!(
+                    "pqc emit-manifest: ok release={} key_id={} artifacts={} out={}",
+                    manifest.release_version,
+                    manifest.key_id,
+                    manifest.artifacts.len(),
+                    manifest_out.display()
+                );
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
     }
 
     if let Some(path) = manifest_path {
