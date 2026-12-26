@@ -89,13 +89,17 @@ fn derive_sse_session_id(data: &str, fallback_zero: bool) -> [u8; 16] {
 
 fn is_control_event(ev: &MobileEvent) -> bool {
     match ev {
+        MobileEvent::LifecycleChanged { .. }
+        | MobileEvent::ApprovalReady { .. }
+        | MobileEvent::NetworkResetRequired
+        | MobileEvent::SuspendedCleanly => true,
+        MobileEvent::QuotaRevisionChanged { alert_active, .. } => *alert_active,
         MobileEvent::EditorViewportUpdated { .. }
         | MobileEvent::SessionDeltaBatch { .. }
         | MobileEvent::TerminalGridPatch { .. }
+        | MobileEvent::OutlinerUpdated { .. }
         | MobileEvent::BgTasksUpdated { .. }
         | MobileEvent::WorkerHealthChanged { .. } => false,
-        MobileEvent::QuotaRevisionChanged { alert_active, .. } => *alert_active,
-        _ => true,
     }
 }
 
@@ -2855,5 +2859,61 @@ mod tests {
 
         assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
         Ok(())
+    }
+
+    #[test]
+    fn is_control_event_routes_every_variant_explicitly() {
+        assert!(is_control_event(&MobileEvent::LifecycleChanged {
+            phase: LifecyclePhase::Foreground,
+        }));
+        assert!(is_control_event(&MobileEvent::ApprovalReady {
+            request_id: [1u8; 16],
+        }));
+        assert!(is_control_event(&MobileEvent::NetworkResetRequired));
+        assert!(is_control_event(&MobileEvent::SuspendedCleanly));
+        assert!(is_control_event(&MobileEvent::QuotaRevisionChanged {
+            revision: 1,
+            alert_active: true,
+        }));
+        assert!(!is_control_event(&MobileEvent::QuotaRevisionChanged {
+            revision: 1,
+            alert_active: false,
+        }));
+        assert!(!is_control_event(&MobileEvent::OutlinerUpdated {
+            response: srx_kit::OutlinerFrameResponse {
+                graph_rev: 1,
+                active_slug: None,
+                rel_path: None,
+                blocks_rendered: 0,
+                backlink_count: 0,
+                neighbor_count: 0,
+                diagnostic: None,
+            },
+        }));
+        assert!(!is_control_event(&MobileEvent::SessionDeltaBatch {
+            session_id: [2u8; 16],
+            seq: 1,
+            ops_json: Vec::new(),
+        }));
+        assert!(!is_control_event(&MobileEvent::TerminalGridPatch {
+            session_id: [3u8; 16],
+            rows: Vec::new(),
+        }));
+        assert!(!is_control_event(&MobileEvent::BgTasksUpdated {
+            active_count: 0,
+            failed_count: 0,
+        }));
+        assert!(!is_control_event(&MobileEvent::WorkerHealthChanged {
+            state: "Ready".to_owned(),
+            crash_trips: 0,
+        }));
+        assert!(!is_control_event(&MobileEvent::EditorViewportUpdated {
+            diff: crate::frames::EditorViewportDiff {
+                doc_id: "doc-1".to_owned(),
+                rev: 1,
+                first_line: 0,
+                lines: Vec::new(),
+            },
+        }));
     }
 }
