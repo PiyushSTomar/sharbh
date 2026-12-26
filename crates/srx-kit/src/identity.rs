@@ -6,10 +6,16 @@
 
 use crate::secret_compat::{LinearSecretMatcher, SecretMatcher, strip_unsafe_before_redact};
 use serde::{Deserialize, Serialize};
-use srx_proto::{EgressTier, IdStatusResp};
+use srx_proto::{
+    EgressTier, FederatedAttestationRecord, FederationKind, IDENTITY_ENVELOPE_VER_V2_XWING,
+    IdFederationListResp, IdProfileListResp, IdStatusResp, IdentityProfileSummary,
+};
 
 const RECOVERY_KIT_MARKER: &str = "SRX-RK1-";
 const MAX_SRX_ID_SHORT_CHARS: usize = 15;
+const MAX_PROFILE_SLUG_CHARS: usize = 32;
+const MAX_ATTESTATION_ID_SHORT_CHARS: usize = 12;
+const MAX_FED_FIELD_CHARS: usize = 96;
 
 fn sanitize_short_srx_id(raw: &str) -> Option<String> {
     let cleaned = strip_unsafe_before_redact(raw);
@@ -30,6 +36,100 @@ fn sanitize_short_srx_id(raw: &str) -> Option<String> {
     }
 }
 
+fn sanitize_profile_slug(raw: &str) -> Option<String> {
+    let cleaned = strip_unsafe_before_redact(raw);
+    if cleaned.contains(RECOVERY_KIT_MARKER) {
+        return None;
+    }
+    let matcher = LinearSecretMatcher::new();
+    let (redacted, _) = matcher.redact(&cleaned);
+    let filtered: String = redacted
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_' || *c == '-')
+        .take(MAX_PROFILE_SLUG_CHARS)
+        .collect();
+    if filtered.is_empty() || filtered.contains(RECOVERY_KIT_MARKER) {
+        None
+    } else {
+        Some(filtered)
+    }
+}
+
+fn sanitize_fed_text(raw: &str, max_chars: usize) -> String {
+    let cleaned = strip_unsafe_before_redact(raw);
+    if cleaned.contains(RECOVERY_KIT_MARKER) {
+        return "[REDACTED]".to_owned();
+    }
+    let matcher = LinearSecretMatcher::new();
+    let (redacted, _) = matcher.redact(&cleaned);
+    let filtered: String = redacted
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(max_chars)
+        .collect();
+    if filtered.contains(RECOVERY_KIT_MARKER) {
+        "[REDACTED]".to_owned()
+    } else {
+        filtered
+    }
+}
+
+fn federation_kind_label(kind: FederationKind) -> &'static str {
+    match kind {
+        FederationKind::OidcJwks => "OIDC/JWKS",
+        FederationKind::DidWeb => "did:web",
+        FederationKind::SigstoreFulcio => "Sigstore",
+    }
+}
+
+/// Sanitized headless row view for one `v0.4.0` federated attestation binding.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdentityFederationItemView {
+    pub attestation_id_short: String,
+    pub kind_label: String,
+    pub issuer: String,
+    pub subject: String,
+    pub revoked: bool,
+}
+
+impl IdentityFederationItemView {
+    /// Converts a [`FederatedAttestationRecord`] into a secret-scrubbed UI item view.
+    pub fn from_record(record: &FederatedAttestationRecord) -> Self {
+        Self {
+            attestation_id_short: sanitize_fed_text(
+                &record.attestation_id_hex,
+                MAX_ATTESTATION_ID_SHORT_CHARS,
+            ),
+            kind_label: federation_kind_label(record.kind).to_owned(),
+            issuer: sanitize_fed_text(&record.issuer, MAX_FED_FIELD_CHARS),
+            subject: sanitize_fed_text(&record.subject, MAX_FED_FIELD_CHARS),
+            revoked: record.revoked,
+        }
+    }
+}
+
+/// Sanitized headless row view for one isolated `v0.4.0` local `SrxId` profile.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdentityProfileItemView {
+    pub slug: String,
+    pub active: bool,
+    pub is_default: bool,
+}
+
+impl IdentityProfileItemView {
+    /// Converts an [`IdentityProfileSummary`] into a sanitized UI item view.
+    pub fn from_summary(summary: &IdentityProfileSummary) -> Option<Self> {
+        let slug = sanitize_profile_slug(&summary.slug)?;
+        Some(Self {
+            slug,
+            active: summary.active,
+            is_default: summary.is_default,
+        })
+    }
+}
+
 /// Read-only Sharbh Identity status view rendered across desktop, TUI, web, and `Prangri`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,6 +140,16 @@ pub struct IdentityStatusView {
     pub revoked_count: u32,
     pub vault_count: u32,
     pub sync_paused_airgap: bool,
+    #[serde(default)]
+    pub pqc_xwing_active: bool,
+    #[serde(default)]
+    pub max_envelope_ver: u16,
+    #[serde(default)]
+    pub federation_count: u32,
+    #[serde(default)]
+    pub profile_count: u32,
+    #[serde(default)]
+    pub active_profile: Option<String>,
 }
 
 impl IdentityStatusView {
@@ -55,6 +165,13 @@ impl IdentityStatusView {
         } else {
             None
         };
+        let max_envelope_ver = resp
+            .vault_epochs
+            .iter()
+            .map(|v| v.envelope_ver)
+            .max()
+            .unwrap_or(0);
+        let pqc_xwing_active = resp.active && max_envelope_ver >= IDENTITY_ENVELOPE_VER_V2_XWING;
         Self {
             active: resp.active,
             srx_id_short,
@@ -62,22 +179,53 @@ impl IdentityStatusView {
             revoked_count: resp.revoked_count,
             vault_count: u32::try_from(resp.vault_epochs.len()).unwrap_or(u32::MAX),
             sync_paused_airgap: egress_tier == Some(EgressTier::AirgapLocal),
+            pqc_xwing_active,
+            max_envelope_ver,
+            federation_count: 0,
+            profile_count: 0,
+            active_profile: None,
+        }
+    }
+
+    /// Enriches an existing view with optional `v0.4.0` federation and profile summaries.
+    pub fn with_v040_details(
+        &self,
+        federation: Option<&IdFederationListResp>,
+        profiles: Option<&IdProfileListResp>,
+    ) -> Self {
+        let federation_count = federation.map_or(self.federation_count, |list| {
+            let active = list.bindings.iter().filter(|b| !b.revoked).count();
+            u32::try_from(active).unwrap_or(u32::MAX)
+        });
+        let (profile_count, active_profile) = profiles.map_or_else(
+            || (self.profile_count, self.active_profile.clone()),
+            |list| {
+                let count = u32::try_from(list.profiles.len()).unwrap_or(u32::MAX);
+                let active = list
+                    .profiles
+                    .iter()
+                    .find(|p| p.active)
+                    .and_then(|p| sanitize_profile_slug(&p.slug));
+                (count, active)
+            },
+        );
+        Self {
+            federation_count,
+            profile_count,
+            active_profile,
+            ..self.clone()
         }
     }
 
     /// Applies `AirgapLocal` override while keeping local `SrxId` active.
     pub fn with_airgap_override(&self) -> Self {
         Self {
-            active: self.active,
-            srx_id_short: self.srx_id_short.clone(),
-            device_count: self.device_count,
-            revoked_count: self.revoked_count,
-            vault_count: self.vault_count,
             sync_paused_airgap: true,
+            ..self.clone()
         }
     }
 
-    /// Returns a compact status badge label (`ID:LOCAL-ONLY` or `ID:<N>D`).
+    /// Returns a compact status badge label (`ID:LOCAL-ONLY`, `ID:<N>D+PQ`, or `ID:<N>D`).
     pub fn badge_label(&self) -> Option<String> {
         if !self.active {
             return None;
@@ -85,7 +233,27 @@ impl IdentityStatusView {
         if self.sync_paused_airgap {
             return Some("ID:LOCAL-ONLY".to_owned());
         }
+        if self.pqc_xwing_active {
+            return Some(format!("ID:{}D+PQ", self.device_count));
+        }
         Some(format!("ID:{}D", self.device_count))
+    }
+
+    /// Returns a concise single-line sanitized summary suitable for tooltips and status lines.
+    pub fn detail_summary(&self) -> Option<String> {
+        let badge = self.badge_label()?;
+        let mut parts = vec![badge];
+        if self.federation_count > 0 {
+            parts.push(format!("{} fed", self.federation_count));
+        }
+        if self.profile_count > 0 {
+            if let Some(slug) = &self.active_profile {
+                parts.push(format!("{} prof ({slug})", self.profile_count));
+            } else {
+                parts.push(format!("{} prof", self.profile_count));
+            }
+        }
+        Some(parts.join(" | "))
     }
 
     /// Returns `true` when `AirgapLocal` pauses remote vault sync.
@@ -103,6 +271,7 @@ mod tests {
     fn identity_status_view_badges_scrubbing_and_airgap_override() {
         let off = IdentityStatusView::inactive();
         assert_eq!(off.badge_label(), None);
+        assert_eq!(off.detail_summary(), None);
         assert!(!off.is_airgap_paused());
 
         let resp = IdStatusResp {
@@ -123,7 +292,10 @@ mod tests {
         assert_eq!(view.device_count, 3);
         assert_eq!(view.revoked_count, 1);
         assert_eq!(view.vault_count, 1);
+        assert!(!view.pqc_xwing_active);
+        assert_eq!(view.max_envelope_ver, 1);
         assert_eq!(view.badge_label().as_deref(), Some("ID:3D"));
+        assert_eq!(view.detail_summary().as_deref(), Some("ID:3D"));
         assert!(!view.is_airgap_paused());
 
         let airgap = view.with_airgap_override();
@@ -137,5 +309,111 @@ mod tests {
         };
         let scrubbed = IdentityStatusView::from_status_resp(&leaked, None);
         assert_eq!(scrubbed.srx_id_short, None);
+    }
+
+    #[test]
+    fn identity_v040_pqc_federation_profile_views_and_scrubbing() {
+        let resp = IdStatusResp {
+            active: true,
+            srx_id: Some("srx:id:0123456789abcdef".to_owned()),
+            egress_tier: EgressTier::LanVpnMesh,
+            device_count: 2,
+            revoked_count: 0,
+            vault_epochs: vec![VaultEpochSummary {
+                vault_id: VaultId::Secrets,
+                current_epoch: 5,
+                envelope_ver: 2,
+            }],
+        };
+        let fed = IdFederationListResp {
+            bindings: vec![
+                FederatedAttestationRecord {
+                    attestation_id_hex: "0123456789abcdef0123".to_owned(),
+                    kind: FederationKind::OidcJwks,
+                    issuer: "https://idp.example.com".to_owned(),
+                    subject: "alice@example.com".to_owned(),
+                    audience: "sharbh".to_owned(),
+                    jwks_kid: "kid-1".to_owned(),
+                    did_web: None,
+                    issued_ns: 1,
+                    expires_ns: 2,
+                    revoked: false,
+                },
+                FederatedAttestationRecord {
+                    attestation_id_hex: "abcdefabcdefabcdef00".to_owned(),
+                    kind: FederationKind::DidWeb,
+                    issuer: "did:web:example.com".to_owned(),
+                    subject: "SRX-RK1-SHOULD-REDACT".to_owned(),
+                    audience: "sharbh".to_owned(),
+                    jwks_kid: "kid-2".to_owned(),
+                    did_web: Some("did:web:example.com".to_owned()),
+                    issued_ns: 1,
+                    expires_ns: 2,
+                    revoked: true,
+                },
+            ],
+        };
+        let profiles = IdProfileListResp {
+            profiles: vec![
+                IdentityProfileSummary {
+                    slug: "default".to_owned(),
+                    active: false,
+                    is_default: true,
+                },
+                IdentityProfileSummary {
+                    slug: "work-eu".to_owned(),
+                    active: true,
+                    is_default: false,
+                },
+            ],
+        };
+
+        let enriched = IdentityStatusView::from_status_resp(&resp, Some(EgressTier::LanVpnMesh))
+            .with_v040_details(Some(&fed), Some(&profiles));
+        assert!(enriched.pqc_xwing_active);
+        assert_eq!(enriched.max_envelope_ver, 2);
+        assert_eq!(enriched.federation_count, 1);
+        assert_eq!(enriched.profile_count, 2);
+        assert_eq!(enriched.active_profile.as_deref(), Some("work-eu"));
+        assert_eq!(enriched.badge_label().as_deref(), Some("ID:2D+PQ"));
+        assert_eq!(
+            enriched.detail_summary().as_deref(),
+            Some("ID:2D+PQ | 1 fed | 2 prof (work-eu)")
+        );
+
+        let airgap = enriched.with_airgap_override();
+        assert_eq!(airgap.badge_label().as_deref(), Some("ID:LOCAL-ONLY"));
+        assert_eq!(airgap.federation_count, 1);
+        assert_eq!(airgap.profile_count, 2);
+        assert!(airgap.pqc_xwing_active);
+        assert_eq!(
+            airgap.detail_summary().as_deref(),
+            Some("ID:LOCAL-ONLY | 1 fed | 2 prof (work-eu)")
+        );
+
+        let item0 = IdentityFederationItemView::from_record(&fed.bindings[0]);
+        assert_eq!(item0.attestation_id_short, "0123456789ab");
+        assert_eq!(item0.kind_label, "OIDC/JWKS");
+        assert_eq!(item0.subject, "alice@example.com");
+
+        let item1 = IdentityFederationItemView::from_record(&fed.bindings[1]);
+        assert_eq!(item1.subject, "[REDACTED]");
+        assert!(item1.revoked);
+
+        let bad_profile = IdentityProfileSummary {
+            slug: "SRX-RK1-SECRET".to_owned(),
+            active: true,
+            is_default: false,
+        };
+        assert_eq!(IdentityProfileItemView::from_summary(&bad_profile), None);
+        let good_profile = IdentityProfileItemView::from_summary(&profiles.profiles[1]);
+        assert_eq!(
+            good_profile,
+            Some(IdentityProfileItemView {
+                slug: "work-eu".to_owned(),
+                active: true,
+                is_default: false,
+            })
+        );
     }
 }
