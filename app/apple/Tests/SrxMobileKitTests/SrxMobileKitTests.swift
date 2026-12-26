@@ -1243,6 +1243,27 @@ final class SrxMobileKitTests: XCTestCase {
         )
     }
 
+    func testTerminalExtraKeysAndHostConnectionLabel() {
+        XCTAssertEqual(TerminalExtraKeys.all.count, 8)
+        XCTAssertEqual(TerminalExtraKeys.all.first?.label, "Esc")
+        XCTAssertEqual(TerminalExtraKeys.all.first?.sequence, "\u{1B}")
+        XCTAssertEqual(TerminalExtraKeys.all.last?.label, "→")
+        XCTAssertEqual(TerminalExtraKeys.all.last?.sequence, "\u{1B}[C")
+
+        let connected = TerminalExtraKeys.hostConnectionLabel(
+            baseUrl: "https://relay.example.com:8443",
+            connected: true,
+            rttMs: 18
+        )
+        XCTAssertEqual(connected, "Connected · 18ms · Proxied via relay.example.com")
+
+        let offline = TerminalExtraKeys.hostConnectionLabel(
+            baseUrl: "https://relay.example.com:8443",
+            connected: false
+        )
+        XCTAssertEqual(offline, "Host offline — Retry · relay.example.com")
+    }
+
     func testQuotaPoolWireDecodingAndTvKioskGuard() async throws {
         let json = """
         {"quota_revision":4,"active_provider":"openai","active_account_fp":"a1b2c3d4e5f6","quarantined_accounts":0,"draining_accounts":1,"windows":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","window_kind":"rolling_5h","billing_class":"quota_pack","trust_ring":"org_zdr","source":"official_header","draining":true,"limit_requests":100,"remaining_requests":25,"limit_tokens":1000,"remaining_tokens":250,"reset_at_ns":null,"staleness_ms":10,"updated_ns":100}]}

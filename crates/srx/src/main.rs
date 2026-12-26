@@ -6160,23 +6160,28 @@ fn cmd_llm_pool(action: LlmPoolAction) -> ExitCode {
                     }
                 }
             } else {
+                let sys_now_ns = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+                    .and_then(|d| i64::try_from(d.as_nanos()).ok())
+                    .unwrap_or(0);
+                let latest_updated_ns = resp
+                    .accounts
+                    .iter()
+                    .map(|a| a.updated_ns)
+                    .max()
+                    .unwrap_or(0);
+                let now_ns = sys_now_ns.max(latest_updated_ns);
                 println!(
                     "quota_revision={} accounts={}",
                     resp.quota_revision,
                     resp.accounts.len()
                 );
-                for a in resp.accounts {
-                    println!(
-                        "  {} / {} ({}) ring={} status={} draining={} epoch={} faults={}",
-                        a.provider,
-                        a.handle_label,
-                        a.account_fp,
-                        a.trust_ring,
-                        a.status,
-                        a.draining,
-                        a.token_epoch,
-                        a.consecutive_faults
-                    );
+                if let Some(msg) = format_pool_exhaustion_summary(&resp, None, now_ns) {
+                    println!("EXHAUSTED: {msg}");
+                }
+                for a in &resp.accounts {
+                    println!("{}", format_pool_account_line(a, now_ns));
                 }
             }
             ExitCode::SUCCESS
@@ -6212,6 +6217,19 @@ fn cmd_llm_pool(action: LlmPoolAction) -> ExitCode {
                     }
                 }
             } else {
+                let sys_now_ns = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+                    .and_then(|d| i64::try_from(d.as_nanos()).ok())
+                    .unwrap_or(0);
+                let latest_updated_ns = pstat
+                    .accounts
+                    .iter()
+                    .map(|a| a.updated_ns)
+                    .chain(qsum.windows.iter().map(|w| w.updated_ns))
+                    .max()
+                    .unwrap_or(0);
+                let now_ns = sys_now_ns.max(latest_updated_ns);
                 println!(
                     "quota_revision={} active={}/{} quarantined={} draining={}",
                     qsum.quota_revision,
@@ -6220,36 +6238,14 @@ fn cmd_llm_pool(action: LlmPoolAction) -> ExitCode {
                     qsum.quarantined_accounts,
                     qsum.draining_accounts
                 );
-                for a in pstat.accounts {
-                    println!(
-                        "  account={} / {} ({}) ring={} status={} draining={} epoch={}",
-                        a.provider,
-                        a.handle_label,
-                        a.account_fp,
-                        a.trust_ring,
-                        a.status,
-                        a.draining,
-                        a.token_epoch
-                    );
+                if let Some(msg) = format_pool_exhaustion_summary(&pstat, Some(&qsum), now_ns) {
+                    println!("EXHAUSTED: {msg}");
                 }
-                for w in qsum.windows {
-                    let prov = match w.source.as_str() {
-                        "official_header" => "Measured",
-                        "local_ledger" => "Estimated",
-                        "reconciled" => "Reconciled",
-                        _ => "Estimated",
-                    };
-                    println!(
-                        "  window={} / {} ({}) {} rem_tok={:?} rem_req={:?} source={} staleness_ms={}",
-                        w.provider,
-                        w.handle_label,
-                        w.account_fp,
-                        w.window_kind,
-                        w.remaining_tokens,
-                        w.remaining_requests,
-                        prov,
-                        w.staleness_ms
-                    );
+                for a in &pstat.accounts {
+                    println!("{}", format_pool_account_line(a, now_ns));
+                }
+                for w in &qsum.windows {
+                    println!("{}", format_quota_window_line(w, now_ns));
                 }
             }
             ExitCode::SUCCESS
@@ -6564,6 +6560,163 @@ pub(crate) fn print_or_json(
         println!("{human}");
     }
     Ok(())
+}
+
+fn format_pool_eta(target_ns: i64, now_ns: i64) -> Option<String> {
+    let delta_ns = target_ns.checked_sub(now_ns)?;
+    if delta_ns <= 0 {
+        return None;
+    }
+    let total_secs = (delta_ns / 1_000_000_000).max(1);
+    let days = total_secs / 86_400;
+    let hours = (total_secs % 86_400) / 3_600;
+    let mins = (total_secs % 3_600) / 60;
+    let secs = total_secs % 60;
+    if days > 0 {
+        Some(format!("{days}d {hours}h"))
+    } else if hours > 0 {
+        Some(format!("{hours}h {mins}m"))
+    } else if mins > 0 {
+        Some(format!("{mins}m {secs}s"))
+    } else {
+        Some(format!("{secs}s"))
+    }
+}
+
+fn format_pool_exhaustion_summary(
+    pool: &srx_proto::PoolStatusResp,
+    summary: Option<&srx_proto::QuotaSummaryResp>,
+    now_ns: i64,
+) -> Option<String> {
+    if pool.accounts.is_empty() {
+        return None;
+    }
+    let mut quarantined = 0usize;
+    let mut cooldown = 0usize;
+    let mut reauth = 0usize;
+    let mut draining = 0usize;
+    let mut exhausted = 0usize;
+    let mut earliest_ns: Option<i64> = None;
+
+    for acct in &pool.accounts {
+        let acct_windows: Vec<_> = summary
+            .map(|s| {
+                s.windows
+                    .iter()
+                    .filter(|w| w.account_fp == acct.account_fp)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let all_windows_empty = !acct_windows.is_empty()
+            && acct_windows.iter().all(|w| {
+                let req_empty = matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0);
+                let tok_empty = matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0);
+                req_empty || tok_empty
+            });
+
+        if acct.status == "active" && !acct.draining && !all_windows_empty {
+            return None;
+        }
+        match acct.status.as_str() {
+            "quarantined" => quarantined += 1,
+            "cooldown" => cooldown += 1,
+            "reauth_required" => reauth += 1,
+            _ if acct.draining => draining += 1,
+            _ => exhausted += 1,
+        }
+        if let Some(cd) = acct.cooldown_until_ns
+            && cd > now_ns
+        {
+            earliest_ns = Some(earliest_ns.map_or(cd, |cur| cur.min(cd)));
+        }
+        for w in acct_windows {
+            if let Some(reset) = w.reset_at_ns
+                && reset > now_ns
+            {
+                earliest_ns = Some(earliest_ns.map_or(reset, |cur| cur.min(reset)));
+            }
+        }
+    }
+
+    let mut parts = Vec::new();
+    if cooldown > 0 {
+        parts.push(format!("{cooldown} cooldown"));
+    }
+    if quarantined > 0 {
+        parts.push(format!("{quarantined} quarantined"));
+    }
+    if reauth > 0 {
+        parts.push(format!("{reauth} re-auth"));
+    }
+    if draining > 0 {
+        parts.push(format!("{draining} draining"));
+    }
+    if exhausted > 0 {
+        parts.push(format!("{exhausted} exhausted"));
+    }
+    let breakdown = if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", parts.join(", "))
+    };
+    let eta_suffix = earliest_ns
+        .and_then(|t| format_pool_eta(t, now_ns))
+        .map(|eta| format!(" · earliest reset in {eta}"))
+        .unwrap_or_default();
+    Some(format!(
+        "All {} accounts unavailable{breakdown}{eta_suffix}",
+        pool.accounts.len()
+    ))
+}
+
+fn format_pool_account_line(a: &srx_proto::PoolAccountStatusDto, now_ns: i64) -> String {
+    let reason_suffix = a
+        .reason_code
+        .as_deref()
+        .filter(|r| !r.is_empty())
+        .map(|r| format!(" reason={r}"))
+        .unwrap_or_default();
+    let cd_suffix = a
+        .cooldown_until_ns
+        .and_then(|cd| format_pool_eta(cd, now_ns))
+        .map(|eta| format!(" cooldown={eta}"))
+        .unwrap_or_default();
+    format!(
+        "  {} / {} ({}) ring={} status={} draining={} epoch={} faults={}/3{reason_suffix}{cd_suffix}",
+        a.provider,
+        a.handle_label,
+        a.account_fp,
+        a.trust_ring,
+        a.status,
+        a.draining,
+        a.token_epoch,
+        a.consecutive_faults
+    )
+}
+
+fn format_quota_window_line(w: &srx_proto::QuotaWindowStatusDto, now_ns: i64) -> String {
+    let prov = match w.source.as_str() {
+        "official_header" => "Measured",
+        "local_ledger" => "Estimated",
+        "reconciled" => "Reconciled",
+        _ => "Estimated",
+    };
+    let reset_suffix = w
+        .reset_at_ns
+        .and_then(|t| format_pool_eta(t, now_ns))
+        .map(|eta| format!(" resets_in={eta}"))
+        .unwrap_or_default();
+    format!(
+        "  window={} / {} ({}) {} rem_tok={:?} rem_req={:?} source={} staleness_ms={}{reset_suffix}",
+        w.provider,
+        w.handle_label,
+        w.account_fp,
+        w.window_kind,
+        w.remaining_tokens,
+        w.remaining_requests,
+        prov,
+        w.staleness_ms
+    )
 }
 
 #[cfg(test)]
@@ -7460,5 +7613,74 @@ mod llm_pool_cli_tests {
             assert_eq!(mode, 0o600);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn llm_pool_cli_formatting_covers_eta_faults_and_exhaustion() {
+        let now_ns = 1_000_000_000i64;
+        assert_eq!(format_pool_eta(now_ns, now_ns), None);
+        assert_eq!(format_pool_eta(now_ns + 45_000_000_000, now_ns).as_deref(), Some("45s"));
+        assert_eq!(format_pool_eta(now_ns + 252_000_000_000, now_ns).as_deref(), Some("4m 12s"));
+        assert_eq!(format_pool_eta(now_ns + 8_100_000_000_000, now_ns).as_deref(), Some("2h 15m"));
+        assert_eq!(format_pool_eta(now_ns + 273_600_000_000_000, now_ns).as_deref(), Some("3d 4h"));
+
+        let acct = srx_proto::PoolAccountStatusDto {
+            account_fp: "a1b2c3d4e5f6".to_owned(),
+            provider: "openai".to_owned(),
+            handle_label: "work".to_owned(),
+            auth_kind: "oauth".to_owned(),
+            trust_ring: "org_zdr".to_owned(),
+            status: "cooldown".to_owned(),
+            draining: true,
+            reason_code: Some("429_rate_limit".to_owned()),
+            consecutive_faults: 2,
+            weight: 100,
+            token_epoch: 4,
+            cooldown_until_ns: Some(now_ns + 840_000_000_000),
+            updated_ns: now_ns,
+        };
+        let line = format_pool_account_line(&acct, now_ns);
+        assert!(line.contains("faults=2/3"));
+        assert!(line.contains("reason=429_rate_limit"));
+        assert!(line.contains("cooldown=14m 0s"));
+
+        let window = srx_proto::QuotaWindowStatusDto {
+            account_fp: "a1b2c3d4e5f6".to_owned(),
+            provider: "openai".to_owned(),
+            handle_label: "work".to_owned(),
+            window_kind: "rolling_5h".to_owned(),
+            billing_class: "quota_pack".to_owned(),
+            trust_ring: "org_zdr".to_owned(),
+            source: "official_header".to_owned(),
+            draining: true,
+            limit_requests: Some(100),
+            remaining_requests: Some(0),
+            limit_tokens: Some(1_000),
+            remaining_tokens: Some(0),
+            reset_at_ns: Some(now_ns + 900_000_000_000),
+            staleness_ms: 12,
+            updated_ns: now_ns,
+        };
+        let wline = format_quota_window_line(&window, now_ns);
+        assert!(wline.contains("source=Measured"));
+        assert!(wline.contains("resets_in=15m 0s"));
+
+        let pool = srx_proto::PoolStatusResp {
+            quota_revision: 3,
+            accounts: vec![acct],
+        };
+        let qsum = srx_proto::QuotaSummaryResp {
+            quota_revision: 3,
+            active_provider: Some("openai".to_owned()),
+            active_account_fp: Some("a1b2c3d4e5f6".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 1,
+            windows: vec![window],
+        };
+        let exhausted = format_pool_exhaustion_summary(&pool, Some(&qsum), now_ns)
+            .unwrap_or_else(|| panic!("expected exhaustion summary"));
+        assert!(exhausted.contains("All 1 accounts unavailable"));
+        assert!(exhausted.contains("1 cooldown"));
+        assert!(exhausted.contains("14m 0s"));
     }
 }

@@ -1092,6 +1092,26 @@ private fun TerminalScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Text(
+                dev.sharbh.app.net.TerminalExtraKeys.hostConnectionLabel(
+                    baseUrl = client.baseUrl,
+                    connected = wsStatus == "Connected",
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (wsStatus == "Connected") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+            )
+            if (wsStatus != "Connected") {
+                TextButton(
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                    onClick = onRefresh,
+                ) { Text("Retry") }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text("Terminal Sessions (${sessions.size})", style = MaterialTheme.typography.titleLarge)
             Text(wsStatus, style = MaterialTheme.typography.bodySmall)
         }
@@ -1180,6 +1200,31 @@ private fun TerminalScreen(
             }
         }
         if (!client.tvKiosk) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(dev.sharbh.app.net.TerminalExtraKeys.all) { key ->
+                    OutlinedButton(
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        enabled = selectedId != null,
+                        onClick = {
+                            val id = selectedId ?: return@OutlinedButton
+                            val socket = activeSocket
+                            if (socket != null) {
+                                socket.send(key.sequence)
+                            } else {
+                                coroutineScope.launch(Dispatchers.IO) {
+                                    runCatching { client.writeSession(id, key.sequence) }
+                                        .onFailure { err ->
+                                            mainHandler.post { terminalError = err.message ?: "Write failed" }
+                                        }
+                                }
+                            }
+                        },
+                    ) { Text(key.label, fontFamily = FontFamily.Monospace) }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

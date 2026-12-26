@@ -384,8 +384,30 @@ struct TerminalScreen: View {
     @State private var activeSocket: TerminalSocket?
 
     var body: some View {
+        let minTarget = CGFloat(max(44, Int(store.appearance.touchTargetIosPt)))
         NavigationStack {
             VStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    Text(
+                        TerminalExtraKeys.hostConnectionLabel(
+                            baseUrl: store.client.baseUrl,
+                            connected: activeSocket != nil,
+                            rttMs: nil
+                        )
+                    )
+                    .font(.caption.monospaced())
+                    .foregroundStyle(activeSocket != nil ? .secondary : Color(srxHex: palette.errorHex))
+                    Spacer()
+                    if activeSocket == nil {
+                        Button("Retry") {
+                            Task { await store.refresh() }
+                        }
+                        .buttonStyle(.bordered)
+                        .frame(minHeight: minTarget)
+                    }
+                }
+                .padding(.horizontal)
+
                 HStack {
                     Picker("Session", selection: $selectedId) {
                         Text("Select session").tag(String?.none)
@@ -442,6 +464,30 @@ struct TerminalScreen: View {
                 .padding(.horizontal)
 
                 if !store.client.tvKiosk {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(TerminalExtraKeys.all) { item in
+                                Button(item.label) {
+                                    Task {
+                                        do {
+                                            if let socket = activeSocket {
+                                                try await socket.sendInput(item.sequence)
+                                            } else if let id = selectedId {
+                                                try await store.client.writeSession(sessionId: id, dataUtf8: item.sequence)
+                                            }
+                                        } catch {
+                                            store.statusBanner = "Terminal key failed: \(error.localizedDescription)"
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .font(.caption.monospaced())
+                                .frame(minWidth: minTarget, minHeight: minTarget)
+                            }
+                        }
+                        .padding(.horizontal)
+                    }
+
                     HStack {
                         TextField("Send command", text: $commandInput)
                             .textFieldStyle(.roundedBorder)

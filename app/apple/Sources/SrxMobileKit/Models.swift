@@ -2653,6 +2653,43 @@ public struct PoolActionResp: Codable, Equatable, Sendable {
     }
 }
 
+/// Touch terminal extra-key bar definitions and plain-language host connection labels.
+public enum TerminalExtraKeys {
+    public struct KeyItem: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let label: String
+        public let sequence: String
+
+        public init(id: String, label: String, sequence: String) {
+            self.id = id
+            self.label = label
+            self.sequence = sequence
+        }
+    }
+
+    public static let all: [KeyItem] = [
+        KeyItem(id: "esc", label: "Esc", sequence: "\u{1B}"),
+        KeyItem(id: "tab", label: "Tab", sequence: "\t"),
+        KeyItem(id: "ctrl_c", label: "Ctrl+C", sequence: "\u{03}"),
+        KeyItem(id: "ctrl_d", label: "Ctrl+D", sequence: "\u{04}"),
+        KeyItem(id: "up", label: "↑", sequence: "\u{1B}[A"),
+        KeyItem(id: "down", label: "↓", sequence: "\u{1B}[B"),
+        KeyItem(id: "left", label: "←", sequence: "\u{1B}[D"),
+        KeyItem(id: "right", label: "→", sequence: "\u{1B}[C"),
+    ]
+
+    public static func hostConnectionLabel(baseUrl: String, connected: Bool, rttMs: Int? = nil) -> String {
+        let host = URL(string: baseUrl)?.host.flatMap { $0.isEmpty ? nil : $0 } ?? "local host"
+        if connected {
+            if let rttMs {
+                return "Connected · \(rttMs)ms · Proxied via \(host)"
+            }
+            return "Connected · Proxied via \(host)"
+        }
+        return "Host offline — Retry · \(host)"
+    }
+}
+
 /// Shared non-PII formatting helpers for quota ETAs, fault classes, and exhaustion banners.
 public enum QuotaFormatting {
     public static func currentNowNs(pool: PoolStatusDto?, summary: QuotaSummaryDto?) -> Int64 {

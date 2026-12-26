@@ -1010,6 +1010,29 @@ class GatewayAndThemeTest {
     }
 
     @Test
+    fun terminalExtraKeysAndHostConnectionLabel() {
+        val keys = dev.sharbh.app.net.TerminalExtraKeys.all
+        assertEquals(8, keys.size)
+        assertEquals("Esc", keys.first().label)
+        assertEquals("\u001B", keys.first().sequence)
+        assertEquals("→", keys.last().label)
+        assertEquals("\u001B[C", keys.last().sequence)
+
+        val connected = dev.sharbh.app.net.TerminalExtraKeys.hostConnectionLabel(
+            baseUrl = "https://relay.example.com:8443",
+            connected = true,
+            rttMs = 18,
+        )
+        assertEquals("Connected · 18ms · Proxied via relay.example.com", connected)
+
+        val offline = dev.sharbh.app.net.TerminalExtraKeys.hostConnectionLabel(
+            baseUrl = "https://relay.example.com:8443",
+            connected = false,
+        )
+        assertEquals("Host offline — Retry · relay.example.com", offline)
+    }
+
+    @Test
     fun quotaPoolWireDecodingAndTvKioskGuard() {
         val q = dev.sharbh.app.net.QuotaSummaryDto.fromJson(
             JSONObject(

@@ -2437,6 +2437,37 @@ data class PoolActionResp(
     }
 }
 
+object TerminalExtraKeys {
+    data class KeyItem(val id: String, val label: String, val sequence: String)
+
+    val all: List<KeyItem> = listOf(
+        KeyItem("esc", "Esc", "\u001B"),
+        KeyItem("tab", "Tab", "\t"),
+        KeyItem("ctrl_c", "Ctrl+C", "\u0003"),
+        KeyItem("ctrl_d", "Ctrl+D", "\u0004"),
+        KeyItem("up", "↑", "\u001B[A"),
+        KeyItem("down", "↓", "\u001B[B"),
+        KeyItem("left", "←", "\u001B[D"),
+        KeyItem("right", "→", "\u001B[C"),
+    )
+
+    fun hostConnectionLabel(baseUrl: String, connected: Boolean, rttMs: Int? = null): String {
+        val host = runCatching { java.net.URI(baseUrl).host }
+            .getOrNull()
+            .takeUnless { it.isNullOrBlank() }
+            ?: "local host"
+        return if (connected) {
+            if (rttMs != null) {
+                "Connected · ${rttMs}ms · Proxied via $host"
+            } else {
+                "Connected · Proxied via $host"
+            }
+        } else {
+            "Host offline — Retry · $host"
+        }
+    }
+}
+
 object QuotaFormatting {
     fun currentNowNs(pool: PoolStatusDto?, summary: QuotaSummaryDto?): Long {
         val sysNowNs = System.currentTimeMillis().coerceAtLeast(0L) * 1_000_000L
