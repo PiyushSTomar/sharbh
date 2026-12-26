@@ -502,7 +502,7 @@ fn render_diff_body(
                         is_human_edit,
                     } => {
                         let short_id = format_short_change_id(&change_id);
-                        let prov_label = match this.ag.provenance_for(&change_id) {
+                        let prov_label = match this.oc.provenance_for(&change_id) {
                             Some(prov) => {
                                 let short_prompt: String =
                                     prov.prompt_title.chars().take(18).collect();
@@ -1170,7 +1170,7 @@ fn render_agents_body(
                     .child(
                         div()
                             .text_color(rgba8(chrome.fg_secondary))
-                            .child(format!("Agent Profile: {}", view.zed_agent.profile.label())),
+                            .child(format!("Agent Profile: {}", view.oc.agent_profile.label())),
                     )
                     .when(!kiosk, |el| {
                         el.child(

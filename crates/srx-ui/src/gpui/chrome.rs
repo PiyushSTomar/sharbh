@@ -752,7 +752,7 @@ pub fn render_status_bar(
         .unwrap_or_else(|| "Ln 1, Col 1".to_owned());
     let locale_tag = view.shell.ide().i18n.active_locale().as_str().to_owned();
     let zen_active = view.shell.ide().zen_mode.active;
-    let usage_chip = view.ag.usage.as_ref().map(|u| {
+    let usage_chip = view.tasks_tool.usage.as_ref().map(|u| {
         srx_kit::format_ambient_usage_badge(
             u.prompt_tokens,
             u.completion_tokens,
@@ -1156,7 +1156,7 @@ pub fn render_status_bar(
                                 cx.notify();
                             }))
                         })
-                        .child(format!("Agent: {}", view.zed_agent.profile.label())),
+                        .child(format!("Agent: {}", view.oc.agent_profile.label())),
                 )
                 .child(
                     div()

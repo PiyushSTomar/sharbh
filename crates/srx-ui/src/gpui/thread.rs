@@ -102,14 +102,12 @@ pub fn render_thread_stage(
                         .child(branch.to_owned()),
                 )
                 .when_some(
-                    live.quota_summary
-                        .as_ref()
-                        .and_then(|q| {
-                            q.active_account_fp.as_deref().map(|fp| {
-                                let prov = q.active_provider.as_deref().unwrap_or("llm");
-                                format!("{prov} · {fp}")
-                            })
-                        }),
+                    live.quota_summary.as_ref().and_then(|q| {
+                        q.active_account_fp.as_deref().map(|fp| {
+                            let prov = q.active_provider.as_deref().unwrap_or("llm");
+                            format!("{prov} · {fp}")
+                        })
+                    }),
                     |el, anchor_label| {
                         el.child(
                             div()
@@ -234,7 +232,7 @@ pub fn render_thread_stage(
         );
 
     let mut feed = div().flex().flex_col().gap(px(gap));
-    for card in &view.ag.thread_cards {
+    for card in &view.oc.thread_cards {
         feed = feed.child(render_thread_card(view, card, pad, cx));
     }
 
@@ -320,7 +318,7 @@ pub fn render_thread_stage(
                 }),
         );
 
-    let mode_label = match view.ag.chat_composer.active_mode {
+    let mode_label = match view.oc.chat_composer.active_mode {
         ChatMode::Agent => "Agent",
         ChatMode::Plan => "Plan",
         ChatMode::Fast => "Fast",
@@ -328,9 +326,9 @@ pub fn render_thread_stage(
     let composer_focused = view.active_input == InputTarget::ChatComposer;
     let composer_display = if composer_focused {
         view.ime_state
-            .display_with_preedit(&view.ag.chat_composer.input)
+            .display_with_preedit(&view.oc.chat_composer.input)
     } else {
-        view.ag.chat_composer.input.clone()
+        view.oc.chat_composer.input.clone()
     };
     let composer_text = if composer_display.is_empty() {
         "Write a prompt, /plan, /fast, or /btw ...".to_owned()
@@ -777,7 +775,7 @@ pub fn render_thread_stage(
                             .text_color(rgba8(chrome.accent_primary))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.ag.cycle_chat_mode();
+                                this.oc.cycle_chat_mode();
                                 cx.notify();
                             }))
                             .child(mode_label),
@@ -792,7 +790,7 @@ pub fn render_thread_stage(
                             .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_canvas))
                             .text_xs()
-                            .text_color(rgba8(if view.ag.chat_composer.input.is_empty() {
+                            .text_color(rgba8(if view.oc.chat_composer.input.is_empty() {
                                 chrome.fg_muted
                             } else {
                                 chrome.fg_primary
@@ -816,7 +814,7 @@ pub fn render_thread_stage(
                             .text_color(rgba8(chrome.accent_on_primary))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.status_message = this.ag.submit_chat_composer();
+                                this.status_message = this.oc.submit_chat_composer();
                                 cx.notify();
                             }))
                             .child("Send"),
@@ -838,7 +836,7 @@ fn render_thread_card(
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
-    let selected = view.ag.selected_turn_id == Some(card.turn_id);
+    let selected = view.oc.selected_turn_id == Some(card.turn_id);
     let (kind_label, kind_glyph) = card_kind_meta(card.kind);
     let kiosk = view.shell.is_kiosk_tv();
     let turn_id = card.turn_id;

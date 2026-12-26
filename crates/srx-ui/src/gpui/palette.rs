@@ -226,9 +226,9 @@ pub fn render_settings(
         );
     }
 
-    let search_active = !view.ag.settings_search.trim().is_empty();
+    let search_active = !view.settings_desk.search.trim().is_empty();
     let body = if search_active {
-        let hits = view.ag.filtered_settings();
+        let hits = view.settings_desk.filtered_settings();
         let mut results = div().flex().flex_col().gap_2();
         if hits.is_empty() {
             results = results.child(
@@ -681,14 +681,14 @@ pub fn render_settings(
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if !this.shell.is_kiosk_tv() {
-                                    let next = this.ag.cycle_permission_preset();
+                                    let next = this.settings_desk.cycle_permission_preset();
                                     this.status_message = format!("Permission preset: {next:?}");
                                     cx.notify();
                                 }
                             }))
                             .child(format!(
                                 "Permission Preset: {:?}",
-                                view.ag.settings_model.preset
+                                view.settings_desk.model.preset
                             )),
                     )
                     .child(
@@ -697,13 +697,13 @@ pub fn render_settings(
                             .text_color(rgba8(chrome.fg_secondary))
                             .child(format!(
                                 "Sandbox: {}  ·  Internet: {:?}  ·  PR Base: {}",
-                                if view.ag.settings_model.sandbox_enabled {
+                                if view.settings_desk.model.sandbox_enabled {
                                     "On"
                                 } else {
                                     "Off"
                                 },
-                                view.ag.settings_model.internet_access,
-                                view.ag.settings_model.default_pr_base_branch
+                                view.settings_desk.model.internet_access,
+                                view.settings_desk.model.default_pr_base_branch
                             )),
                     )
                     .child(
@@ -740,11 +740,11 @@ pub fn render_settings(
                                     let idx = PROVIDERS
                                         .iter()
                                         .position(|&p| {
-                                            p == this.ag.settings_model.default_thread_provider
+                                            p == this.settings_desk.model.default_thread_provider
                                         })
                                         .unwrap_or(0);
                                     let next = PROVIDERS[(idx + 1) % PROVIDERS.len()];
-                                    this.ag.settings_model.default_thread_provider =
+                                    this.settings_desk.model.default_thread_provider =
                                         next.to_owned();
                                     this.status_message =
                                         format!("Default thread provider: {next}");
@@ -754,7 +754,7 @@ pub fn render_settings(
                             }))
                             .child(format!(
                                 "Default Thread Provider: {}",
-                                view.ag.settings_model.default_thread_provider
+                                view.settings_desk.model.default_thread_provider
                             )),
                     )
                     .child(
@@ -777,14 +777,14 @@ pub fn render_settings(
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.shell.is_kiosk_tv() {
                                             let next =
-                                                if this.ag.settings_model.default_thread_env_mode
+                                                if this.settings_desk.model.default_thread_env_mode
                                                     == "worktree"
                                                 {
                                                     "local"
                                                 } else {
                                                     "worktree"
                                                 };
-                                            this.ag.settings_model.default_thread_env_mode =
+                                            this.settings_desk.model.default_thread_env_mode =
                                                 next.to_owned();
                                             this.status_message =
                                                 format!("Default thread env: {next}");
@@ -794,7 +794,7 @@ pub fn render_settings(
                                     }))
                                     .child(format!(
                                         "Env: {}",
-                                        view.ag.settings_model.default_thread_env_mode
+                                        view.settings_desk.model.default_thread_env_mode
                                     )),
                             )
                             .child(
@@ -812,14 +812,14 @@ pub fn render_settings(
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.shell.is_kiosk_tv() {
                                             let next =
-                                                if this.ag.settings_model.default_prompt_delivery
+                                                if this.settings_desk.model.default_prompt_delivery
                                                     == "steer"
                                                 {
                                                     "queue"
                                                 } else {
                                                     "steer"
                                                 };
-                                            this.ag.settings_model.default_prompt_delivery =
+                                            this.settings_desk.model.default_prompt_delivery =
                                                 next.to_owned();
                                             this.status_message =
                                                 format!("Prompt delivery: {next}");
@@ -829,7 +829,7 @@ pub fn render_settings(
                                     }))
                                     .child(format!(
                                         "Prompt Delivery: {}",
-                                        view.ag.settings_model.default_prompt_delivery
+                                        view.settings_desk.model.default_prompt_delivery
                                     )),
                             )
                             .child(
@@ -846,15 +846,15 @@ pub fn render_settings(
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.shell.is_kiosk_tv() {
-                                            this.ag.settings_model.auto_checkpoint_per_turn =
-                                                !this.ag.settings_model.auto_checkpoint_per_turn;
+                                            this.settings_desk.model.auto_checkpoint_per_turn =
+                                                !this.settings_desk.model.auto_checkpoint_per_turn;
                                             this.persist_settings_to_daemon();
                                             cx.notify();
                                         }
                                     }))
                                     .child(format!(
                                         "Auto Checkpoint: {}",
-                                        if view.ag.settings_model.auto_checkpoint_per_turn {
+                                        if view.settings_desk.model.auto_checkpoint_per_turn {
                                             "On"
                                         } else {
                                             "Off"
@@ -875,15 +875,18 @@ pub fn render_settings(
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.shell.is_kiosk_tv() {
-                                            this.ag.settings_model.t3_untrusted_hooks_blocked =
-                                                !this.ag.settings_model.t3_untrusted_hooks_blocked;
+                                            this.settings_desk.model.t3_untrusted_hooks_blocked =
+                                                !this
+                                                    .settings_desk
+                                                    .model
+                                                    .t3_untrusted_hooks_blocked;
                                             this.persist_settings_to_daemon();
                                             cx.notify();
                                         }
                                     }))
                                     .child(format!(
                                         "Untrusted t3.json Hooks: {}",
-                                        if view.ag.settings_model.t3_untrusted_hooks_blocked {
+                                        if view.settings_desk.model.t3_untrusted_hooks_blocked {
                                             "Blocked (Fail-Closed)"
                                         } else {
                                             "Warn Only"
@@ -904,15 +907,15 @@ pub fn render_settings(
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.shell.is_kiosk_tv() {
-                                            this.ag.settings_model.show_byo_quota_telemetry =
-                                                !this.ag.settings_model.show_byo_quota_telemetry;
+                                            this.settings_desk.model.show_byo_quota_telemetry =
+                                                !this.settings_desk.model.show_byo_quota_telemetry;
                                             this.persist_settings_to_daemon();
                                             cx.notify();
                                         }
                                     }))
                                     .child(format!(
                                         "BYO Quota Telemetry: {}",
-                                        if view.ag.settings_model.show_byo_quota_telemetry {
+                                        if view.settings_desk.model.show_byo_quota_telemetry {
                                             "On"
                                         } else {
                                             "Off"
@@ -934,8 +937,8 @@ pub fn render_settings(
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.shell.is_kiosk_tv() {
                                             let next = match this
-                                                .ag
-                                                .settings_model
+                                                .settings_desk
+                                                .model
                                                 .default_pr_base_branch
                                                 .as_str()
                                             {
@@ -943,7 +946,7 @@ pub fn render_settings(
                                                 "develop" => "release",
                                                 _ => "main",
                                             };
-                                            this.ag.settings_model.default_pr_base_branch =
+                                            this.settings_desk.model.default_pr_base_branch =
                                                 next.to_owned();
                                             this.status_message =
                                                 format!("Default PR base branch: {next}");
@@ -953,7 +956,7 @@ pub fn render_settings(
                                     }))
                                     .child(format!(
                                         "PR Base: {}",
-                                        view.ag.settings_model.default_pr_base_branch
+                                        view.settings_desk.model.default_pr_base_branch
                                     )),
                             )
                             .child(
@@ -971,14 +974,14 @@ pub fn render_settings(
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.shell.is_kiosk_tv() {
                                             let next =
-                                                match this.ag.settings_model.control_plane_port {
+                                                match this.settings_desk.model.control_plane_port {
                                                     3773 => 3873,
                                                     3873 => 4773,
                                                     _ => 3773,
                                                 };
-                                            this.ag.settings_model.control_plane_port = next;
+                                            this.settings_desk.model.control_plane_port = next;
                                             let eff = next.saturating_add(
-                                                this.ag.settings_model.control_plane_port_offset,
+                                                this.settings_desk.model.control_plane_port_offset,
                                             );
                                             this.status_message =
                                                 format!("Control-plane port: 127.0.0.1:{eff}");
@@ -988,7 +991,7 @@ pub fn render_settings(
                                     }))
                                     .child(format!(
                                         "Base Port: {}",
-                                        view.ag.settings_model.control_plane_port
+                                        view.settings_desk.model.control_plane_port
                                     )),
                             )
                             .child(
@@ -1006,18 +1009,19 @@ pub fn render_settings(
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.shell.is_kiosk_tv() {
                                             let next = match this
-                                                .ag
-                                                .settings_model
+                                                .settings_desk
+                                                .model
                                                 .control_plane_port_offset
                                             {
                                                 0 => 10,
                                                 10 => 100,
                                                 _ => 0,
                                             };
-                                            this.ag.settings_model.control_plane_port_offset = next;
+                                            this.settings_desk.model.control_plane_port_offset =
+                                                next;
                                             let eff = this
-                                                .ag
-                                                .settings_model
+                                                .settings_desk
+                                                .model
                                                 .control_plane_port
                                                 .saturating_add(next);
                                             this.status_message =
@@ -1028,9 +1032,9 @@ pub fn render_settings(
                                     }))
                                     .child(format!(
                                         "Port Offset: +{} (:{})",
-                                        view.ag.settings_model.control_plane_port_offset,
-                                        view.ag.settings_model.control_plane_port.saturating_add(
-                                            view.ag.settings_model.control_plane_port_offset
+                                        view.settings_desk.model.control_plane_port_offset,
+                                        view.settings_desk.model.control_plane_port.saturating_add(
+                                            view.settings_desk.model.control_plane_port_offset
                                         )
                                     )),
                             )
@@ -1048,11 +1052,11 @@ pub fn render_settings(
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.shell.is_kiosk_tv() {
-                                            this.ag
-                                                .settings_model
+                                            this.settings_desk
+                                                .model
                                                 .require_approval_for_new_devices = !this
-                                                .ag
-                                                .settings_model
+                                                .settings_desk
+                                                .model
                                                 .require_approval_for_new_devices;
                                             this.persist_settings_to_daemon();
                                             cx.notify();
@@ -1060,7 +1064,8 @@ pub fn render_settings(
                                     }))
                                     .child(format!(
                                         "Device Approval: {}",
-                                        if view.ag.settings_model.require_approval_for_new_devices {
+                                        if view.settings_desk.model.require_approval_for_new_devices
+                                        {
                                             "Required (Fail-Closed)"
                                         } else {
                                             "Optional"
@@ -1089,7 +1094,7 @@ pub fn render_settings(
                             })
                             .child(format!(
                                 "Zed Agent Profile: {}",
-                                view.zed_agent.profile.label()
+                                view.oc.agent_profile.label()
                             )),
                     )
                     .child(
@@ -1532,10 +1537,10 @@ pub fn render_settings(
                             .text_color(rgba8(chrome.fg_primary))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.ag.settings_compact_width = !this.ag.settings_compact_width;
+                                this.settings_desk.compact_width = !this.settings_desk.compact_width;
                                 cx.notify();
                             }))
-                            .child(if view.ag.settings_compact_width {
+                            .child(if view.settings_desk.compact_width {
                                 "Content Width: Narrow"
                             } else {
                                 "Content Width: Wide"
@@ -1655,8 +1660,8 @@ pub fn render_settings(
                             .text_color(rgba8(chrome.fg_secondary))
                             .child(format!(
                                 "Control-Plane Bind: 127.0.0.1:{} (offset +{})",
-                                view.ag.settings_model.control_plane_port,
-                                view.ag.settings_model.control_plane_port_offset
+                                view.settings_desk.model.control_plane_port,
+                                view.settings_desk.model.control_plane_port_offset
                             )),
                     )
                     .child(
@@ -1673,15 +1678,15 @@ pub fn render_settings(
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if !this.shell.is_kiosk_tv() {
-                                    this.ag.settings_model.require_approval_for_new_devices =
-                                        !this.ag.settings_model.require_approval_for_new_devices;
+                                    this.settings_desk.model.require_approval_for_new_devices =
+                                        !this.settings_desk.model.require_approval_for_new_devices;
                                     this.persist_settings_to_daemon();
                                     cx.notify();
                                 }
                             }))
                             .child(format!(
                                 "Require Approval For New Devices: {}",
-                                if view.ag.settings_model.require_approval_for_new_devices {
+                                if view.settings_desk.model.require_approval_for_new_devices {
                                     "On (Fail-Closed)"
                                 } else {
                                     "Off"
@@ -2204,7 +2209,7 @@ pub fn render_settings(
 
     let search_display = view
         .ime_state
-        .display_with_preedit(&view.ag.settings_search);
+        .display_with_preedit(&view.settings_desk.search);
 
     div()
         .id("settings-scrim")

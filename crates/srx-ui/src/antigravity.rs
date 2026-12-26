@@ -1049,7 +1049,7 @@ mod gpui_views {
     use crate::gpui_app::{DesktopTab, InputTarget, SharbhDesktopView, rgba8_to_gpui};
     use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px};
     use srx_editor::InlineCommandStatus;
-    use srx_kit::{AuxPaneTab, SettingsSection};
+    use srx_kit::SettingsSection;
 
     impl SharbhDesktopView {
         pub(crate) fn render_chat_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -1063,7 +1063,7 @@ mod gpui_views {
                 .flex_col()
                 .gap(px((dm.item_gap_px / 2).max(2) as f32))
                 .flex_1();
-            for msg in self.ag.chat_messages.iter().rev().take(24).rev() {
+            for msg in self.oc.chat_messages.iter().rev().take(24).rev() {
                 list = list.child(
                     div()
                         .p_2()
@@ -1076,7 +1076,7 @@ mod gpui_views {
                         .child(msg.clone()),
                 );
             }
-            let mode_label = format!("Mode: {:?}", self.ag.chat_composer.active_mode);
+            let mode_label = format!("Mode: {:?}", self.oc.chat_composer.active_mode);
             let header = div()
                 .flex()
                 .flex_row()
@@ -1106,7 +1106,7 @@ mod gpui_views {
                                 .text_color(rgba8_to_gpui(chrome.accent_primary))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    let next = this.ag.cycle_chat_mode();
+                                    let next = this.oc.cycle_chat_mode();
                                     this.status_message = format!("Chat mode: {next:?}.");
                                     cx.notify();
                                 }))
@@ -1125,7 +1125,7 @@ mod gpui_views {
                                 .text_color(rgba8_to_gpui(chrome.fg_primary))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.ag.new_chat();
+                                    this.oc.new_chat();
                                     this.status_message = "New chat started.".to_owned();
                                     cx.notify();
                                 }))
@@ -1155,7 +1155,7 @@ mod gpui_views {
                                 .px_2()
                                 .py_1()
                                 .rounded_sm()
-                                .bg(rgba8_to_gpui(if self.ag.btw_drawer_open {
+                                .bg(rgba8_to_gpui(if self.oc.btw_drawer_open {
                                     chrome.bg_selection
                                 } else {
                                     chrome.bg_elevated
@@ -1166,10 +1166,10 @@ mod gpui_views {
                                 .text_color(rgba8_to_gpui(chrome.fg_primary))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.ag.btw_drawer_open = !this.ag.btw_drawer_open;
+                                    this.oc.btw_drawer_open = !this.oc.btw_drawer_open;
                                     cx.notify();
                                 }))
-                                .child(format!("/btw ({})", self.ag.btw_drawer.len())),
+                                .child(format!("/btw ({})", self.oc.btw_drawer.len())),
                         )
                         .child(
                             div()
@@ -1184,11 +1184,12 @@ mod gpui_views {
                                 .text_color(rgba8_to_gpui(chrome.fg_primary))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    let m = this.ag.cycle_model();
+                                    let m = this.oc.cycle_model();
+                                    this.settings_desk.model.active_model = m.clone();
                                     this.status_message = format!("Model: {m}.");
                                     cx.notify();
                                 }))
-                                .child(self.ag.chat_composer.selected_model.clone()),
+                                .child(self.oc.chat_composer.selected_model.clone()),
                         )
                         .child(
                             div()
@@ -1203,14 +1204,15 @@ mod gpui_views {
                                 .text_color(rgba8_to_gpui(chrome.fg_secondary))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    let t = this.ag.cycle_thinking_level();
+                                    let t = this.oc.cycle_thinking_level();
+                                    this.settings_desk.model.thinking_level = t.clone();
                                     this.status_message = format!("Thinking: {t}.");
                                     cx.notify();
                                 }))
                                 .child(format!(
                                     "{} | Att: {}",
-                                    self.ag.chat_composer.thinking_level,
-                                    self.ag.chat_composer.attachments.len()
+                                    self.oc.chat_composer.thinking_level,
+                                    self.oc.chat_composer.attachments.len()
                                 )),
                         ),
                 );
@@ -1238,7 +1240,7 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_secondary))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.ag.chat_composer.input.push_str(&text);
+                            this.oc.chat_composer.input.push_str(&text);
                             let _ = this.focus_input(InputTarget::ChatComposer);
                             cx.notify();
                         }))
@@ -1292,7 +1294,7 @@ mod gpui_views {
                 col = col.child(starter_row);
             }
 
-            if let Some(ref draft) = self.ag.pending_learn {
+            if let Some(ref draft) = self.oc.pending_learn {
                 let d_kind = draft.kind.clone();
                 let d_slug = draft.slug.clone();
                 let d_md = draft.markdown.clone();
@@ -1346,8 +1348,8 @@ mod gpui_views {
                                                 ),
                                             ) {
                                                 Ok(DesktopLiveResult::LearnApplied(r)) => {
-                                                    this.ag.pending_learn = None;
-                                                    this.ag.push_chat(format!(
+                                                    this.oc.pending_learn = None;
+                                                    this.oc.push_chat(format!(
                                                         "[learn] saved {} ({} B)",
                                                         r.target_rel_path, r.bytes_written
                                                     ));
@@ -1377,7 +1379,7 @@ mod gpui_views {
                                         .text_color(rgba8_to_gpui(chrome.fg_muted))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            this.ag.pending_learn = None;
+                                            this.oc.pending_learn = None;
                                             cx.notify();
                                         }))
                                         .child("Dismiss"),
@@ -1386,9 +1388,9 @@ mod gpui_views {
                 );
             }
 
-            if !self.ag.chat_composer.attachments.is_empty() {
+            if !self.oc.chat_composer.attachments.is_empty() {
                 let mut att_row = div().flex().flex_row().flex_wrap().gap_1();
-                for att in &self.ag.chat_composer.attachments {
+                for att in &self.oc.chat_composer.attachments {
                     att_row = att_row.child(
                         div()
                             .px_2()
@@ -1415,7 +1417,7 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_muted))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.ag.chat_composer.attachments.clear();
+                            this.oc.chat_composer.attachments.clear();
                             this.status_message = "Cleared attachments.".to_owned();
                             cx.notify();
                         }))
@@ -1424,7 +1426,7 @@ mod gpui_views {
                 col = col.child(att_row);
             }
 
-            if let Some(ref qcard) = self.ag.pending_question {
+            if let Some(ref qcard) = self.oc.pending_question {
                 let mut opt_row = div().flex().flex_row().flex_wrap().gap_1();
                 for (idx, opt) in qcard.options.iter().enumerate() {
                     let is_sel = qcard.selected.contains(&idx);
@@ -1449,7 +1451,7 @@ mod gpui_views {
                             .text_color(rgba8_to_gpui(chrome.fg_primary))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.ag.toggle_question_option(idx);
+                                this.oc.toggle_question_option(idx);
                                 cx.notify();
                             }))
                             .child(opt.clone()),
@@ -1488,7 +1490,7 @@ mod gpui_views {
                                         .text_color(rgba8_to_gpui(chrome.fg_inverse))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            if let Some(msg) = this.ag.submit_pending_question() {
+                                            if let Some(msg) = this.oc.submit_pending_question() {
                                                 this.status_message = msg;
                                             }
                                             cx.notify();
@@ -1506,7 +1508,7 @@ mod gpui_views {
                                         .text_color(rgba8_to_gpui(chrome.fg_muted))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            this.ag.dismiss_pending_question();
+                                            this.oc.dismiss_pending_question();
                                             cx.notify();
                                         }))
                                         .child("Dismiss"),
@@ -1515,7 +1517,7 @@ mod gpui_views {
                 );
             }
 
-            if self.ag.btw_drawer_open {
+            if self.oc.btw_drawer_open {
                 let mut btw_list = div()
                     .flex()
                     .flex_col()
@@ -1531,7 +1533,7 @@ mod gpui_views {
                             .text_color(rgba8_to_gpui(chrome.accent_primary))
                             .child("/btw Read-Only Side Drawer (isolated from main transcript)"),
                     );
-                if self.ag.btw_drawer.is_empty() {
+                if self.oc.btw_drawer.is_empty() {
                     btw_list = btw_list.child(
                         div()
                             .text_xs()
@@ -1539,7 +1541,7 @@ mod gpui_views {
                             .child("Use `/btw <question>` to ask a side question."),
                     );
                 } else {
-                    for line in self.ag.btw_drawer.iter().rev().take(8).rev() {
+                    for line in self.oc.btw_drawer.iter().rev().take(8).rev() {
                         btw_list = btw_list.child(
                             div()
                                 .text_xs()
@@ -1558,7 +1560,9 @@ mod gpui_views {
                 .take(128)
                 .map(|f| f.rel_path.clone())
                 .collect();
-            let typeahead = self.ag.chat_typeahead(&ws_files);
+            let typeahead = self
+                .oc
+                .chat_typeahead(&ws_files, &self.tasks_tool.customizations);
             if !typeahead.is_empty() {
                 let mut ta_row = div().flex().flex_row().flex_wrap().gap_1();
                 for cand in typeahead {
@@ -1575,11 +1579,11 @@ mod gpui_views {
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if chosen.starts_with('/') {
-                                    this.ag.chat_composer.input = format!("{chosen} ");
-                                } else if let Some(at_pos) = this.ag.chat_composer.input.rfind('@')
+                                    this.oc.chat_composer.input = format!("{chosen} ");
+                                } else if let Some(at_pos) = this.oc.chat_composer.input.rfind('@')
                                 {
-                                    let prefix = this.ag.chat_composer.input[..at_pos].to_owned();
-                                    this.ag.chat_composer.input = format!("{prefix}{chosen} ");
+                                    let prefix = this.oc.chat_composer.input[..at_pos].to_owned();
+                                    this.oc.chat_composer.input = format!("{prefix}{chosen} ");
                                 }
                                 let _ = this.focus_input(InputTarget::ChatComposer);
                                 cx.notify();
@@ -1609,7 +1613,7 @@ mod gpui_views {
                             chrome.border_subtle
                         }))
                         .text_xs()
-                        .text_color(rgba8_to_gpui(if self.ag.chat_composer.input.is_empty() {
+                        .text_color(rgba8_to_gpui(if self.oc.chat_composer.input.is_empty() {
                             chrome.fg_muted
                         } else {
                             chrome.fg_primary
@@ -1619,12 +1623,12 @@ mod gpui_views {
                             let _ = this.focus_input(InputTarget::ChatComposer);
                             cx.notify();
                         }))
-                        .child(if self.ag.chat_composer.input.is_empty() {
+                        .child(if self.oc.chat_composer.input.is_empty() {
                             "Click to type prompt, /slash command, or @mention...".to_owned()
                         } else if composer_active {
-                            format!("{}|", self.ag.chat_composer.input)
+                            format!("{}|", self.oc.chat_composer.input)
                         } else {
-                            self.ag.chat_composer.input.clone()
+                            self.oc.chat_composer.input.clone()
                         }),
                 )
                 .child(
@@ -2439,7 +2443,7 @@ mod gpui_views {
             let chrome = chrome.chrome();
             let prompt_active = self.active_input == InputTarget::SchedulePrompt;
             let mut list = div().flex().flex_col().gap_1();
-            if self.ag.schedules.is_empty() {
+            if self.tasks_tool.schedules.is_empty() {
                 list = list.child(
                     div()
                         .text_xs()
@@ -2447,7 +2451,7 @@ mod gpui_views {
                         .child("No scheduled tasks. Enter a prompt above and click Create."),
                 );
             } else {
-                for s in &self.ag.schedules {
+                for s in &self.tasks_tool.schedules {
                     let id_toggle = s.automation_id.clone();
                     let next_enabled = !s.enabled;
                     let id_run = s.automation_id.clone();
@@ -2597,7 +2601,7 @@ mod gpui_views {
                         .px_2()
                         .py_1()
                         .rounded_sm()
-                        .bg(rgba8_to_gpui(if self.ag.schedule_cron == preset {
+                        .bg(rgba8_to_gpui(if self.tasks_tool.schedule_cron == preset {
                             chrome.bg_selection
                         } else {
                             chrome.bg_elevated
@@ -2608,7 +2612,7 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_secondary))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.ag.schedule_cron = p_val.clone();
+                            this.tasks_tool.schedule_cron = p_val.clone();
                             cx.notify();
                         }))
                         .child(preset),
@@ -2678,9 +2682,9 @@ mod gpui_views {
                                     cx.notify();
                                 }))
                                 .child(if cron_active {
-                                    format!("{}|", self.ag.schedule_cron)
+                                    format!("{}|", self.tasks_tool.schedule_cron)
                                 } else {
-                                    self.ag.schedule_cron.clone()
+                                    self.tasks_tool.schedule_cron.clone()
                                 }),
                         )
                         .child(
@@ -2697,22 +2701,24 @@ mod gpui_views {
                                     chrome.border_subtle
                                 }))
                                 .text_xs()
-                                .text_color(rgba8_to_gpui(if self.ag.schedule_prompt.is_empty() {
-                                    chrome.fg_muted
-                                } else {
-                                    chrome.fg_primary
-                                }))
+                                .text_color(rgba8_to_gpui(
+                                    if self.tasks_tool.schedule_prompt.is_empty() {
+                                        chrome.fg_muted
+                                    } else {
+                                        chrome.fg_primary
+                                    },
+                                ))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     let _ = this.focus_input(InputTarget::SchedulePrompt);
                                     cx.notify();
                                 }))
-                                .child(if self.ag.schedule_prompt.is_empty() {
+                                .child(if self.tasks_tool.schedule_prompt.is_empty() {
                                     "Click to enter schedule prompt...".to_owned()
                                 } else if prompt_active {
-                                    format!("{}|", self.ag.schedule_prompt)
+                                    format!("{}|", self.tasks_tool.schedule_prompt)
                                 } else {
-                                    self.ag.schedule_prompt.clone()
+                                    self.tasks_tool.schedule_prompt.clone()
                                 }),
                         )
                         .child(
@@ -2738,9 +2744,9 @@ mod gpui_views {
         pub(crate) fn render_plugins_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
             let chrome = self.shell.active_palette();
             let chrome = chrome.chrome();
-            let c = &self.ag.customizations;
+            let c = &self.tasks_tool.customizations;
             let mut list = div().flex().flex_col().gap_1();
-            if self.ag.plugins_marketplace_view {
+            if self.tasks_tool.plugins_marketplace_view {
                 let mkt = &self.shell.subsystems().marketplace;
                 let active_tap = mkt.active_tap().to_owned();
                 let visible_rows = mkt.visible_rows();
@@ -2940,9 +2946,9 @@ mod gpui_views {
                                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            this.ag.plugins_marketplace_view =
-                                                !this.ag.plugins_marketplace_view;
-                                            if this.ag.plugins_marketplace_view
+                                            this.tasks_tool.plugins_marketplace_view =
+                                                !this.tasks_tool.plugins_marketplace_view;
+                                            if this.tasks_tool.plugins_marketplace_view
                                                 && this
                                                     .shell
                                                     .subsystems()
@@ -2955,7 +2961,7 @@ mod gpui_views {
                                             }
                                             cx.notify();
                                         }))
-                                        .child(if self.ag.plugins_marketplace_view {
+                                        .child(if self.tasks_tool.plugins_marketplace_view {
                                             "Show Installed"
                                         } else {
                                             "Marketplace"
@@ -2974,7 +2980,7 @@ mod gpui_views {
                                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            if this.ag.plugins_marketplace_view {
+                                            if this.tasks_tool.plugins_marketplace_view {
                                                 this.refresh_marketplace();
                                             } else {
                                                 this.refresh_customizations();
@@ -2993,7 +2999,7 @@ mod gpui_views {
             let chrome = chrome.chrome();
             let url_active = self.active_input == InputTarget::BrowserUrl;
             let mut refs = div().flex().flex_col().gap_1();
-            if self.ag.browser_refs.is_empty() {
+            if self.browser_tool.refs.is_empty() {
                 refs = refs.child(
                     div()
                         .text_xs()
@@ -3001,7 +3007,7 @@ mod gpui_views {
                         .child("No @eN refs snapshotted yet. Click Snapshot @eN."),
                 );
             } else {
-                for (idx, r) in self.ag.browser_refs.iter().enumerate() {
+                for (idx, r) in self.browser_tool.refs.iter().enumerate() {
                     let target_click = r.clone();
                     let target_add = r.clone();
                     refs = refs.child(
@@ -3100,18 +3106,24 @@ mod gpui_views {
                                                             sel.text_snippet,
                                                             sel.origin
                                                         );
-                                                        this.ag.push_chat(snippet);
+                                                        this.oc.push_chat(snippet);
                                                         this.status_message = format!(
                                                             "Added {} to Chat.",
                                                             sel.element_handle
                                                         );
                                                     }
                                                     _ => {
-                                                        if this
-                                                            .ag
-                                                            .add_browser_ref_to_chat(idx)
-                                                            .is_some()
+                                                        if let Some(r) =
+                                                            this.browser_tool.refs.get(idx)
                                                         {
+                                                            let snippet = format!(
+                                                                "[browser {}] {} ({}) on {}",
+                                                                r.handle,
+                                                                r.role,
+                                                                r.accessible_name,
+                                                                this.browser_tool.url
+                                                            );
+                                                            this.oc.push_chat(snippet);
                                                             this.status_message =
                                                                 "Added browser element to Chat."
                                                                     .to_owned();
@@ -3127,7 +3139,7 @@ mod gpui_views {
                 }
             }
             let mut logs = div().flex().flex_col().gap_1();
-            for line in self.ag.browser_logs.iter().rev().take(8).rev() {
+            for line in self.browser_tool.logs.iter().rev().take(8).rev() {
                 logs = logs.child(
                     div()
                         .text_xs()
@@ -3175,9 +3187,9 @@ mod gpui_views {
                                     cx.notify();
                                 }))
                                 .child(if url_active {
-                                    format!("{}|", self.ag.browser_url)
+                                    format!("{}|", self.browser_tool.url)
                                 } else {
-                                    self.ag.browser_url.clone()
+                                    self.browser_tool.url.clone()
                                 }),
                         )
                         .child(
@@ -3256,7 +3268,7 @@ mod gpui_views {
                     div()
                         .text_xs()
                         .text_color(rgba8_to_gpui(chrome.fg_secondary))
-                        .child(self.ag.browser_status.clone()),
+                        .child(self.browser_tool.status.clone()),
                 )
                 .child(refs)
                 .child(logs)
@@ -3272,7 +3284,7 @@ mod gpui_views {
                 SettingsSection::Agent,
                 SettingsSection::System,
             ] {
-                let active = self.ag.settings_section == sec;
+                let active = self.settings_desk.section == sec;
                 let label = format!("{sec:?}");
                 section_row = section_row.child(
                     div()
@@ -3291,7 +3303,7 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.ag.settings_section = sec;
+                            this.settings_desk.section = sec;
                             cx.notify();
                         }))
                         .child(label),
@@ -3313,11 +3325,11 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.accent_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            let next = this.ag.cycle_permission_preset();
+                            let next = this.settings_desk.cycle_permission_preset();
                             this.status_message = format!("Preset: {next:?}.");
                             cx.notify();
                         }))
-                        .child(format!("Preset: {:?}", self.ag.settings_model.preset)),
+                        .child(format!("Preset: {:?}", self.settings_desk.model.preset)),
                 )
                 .child(
                     div()
@@ -3332,13 +3344,13 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.ag.settings_model.sandbox_enabled =
-                                !this.ag.settings_model.sandbox_enabled;
+                            this.settings_desk.model.sandbox_enabled =
+                                !this.settings_desk.model.sandbox_enabled;
                             cx.notify();
                         }))
                         .child(format!(
                             "Sandbox: {}",
-                            self.ag.settings_model.sandbox_enabled
+                            self.settings_desk.model.sandbox_enabled
                         )),
                 )
                 .child(
@@ -3354,15 +3366,15 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.ag.settings_model.non_workspace_file_access =
-                                crate::antigravity::AntigravityDeskState::next_access_mode(
-                                    this.ag.settings_model.non_workspace_file_access,
+                            this.settings_desk.model.non_workspace_file_access =
+                                crate::gpui_app::DesktopSettingsDeskState::next_access_mode(
+                                    this.settings_desk.model.non_workspace_file_access,
                                 );
                             cx.notify();
                         }))
                         .child(format!(
                             "Files: {:?}",
-                            self.ag.settings_model.non_workspace_file_access
+                            self.settings_desk.model.non_workspace_file_access
                         )),
                 )
                 .child(
@@ -3378,15 +3390,15 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.ag.settings_model.internet_access =
-                                crate::antigravity::AntigravityDeskState::next_access_mode(
-                                    this.ag.settings_model.internet_access,
+                            this.settings_desk.model.internet_access =
+                                crate::gpui_app::DesktopSettingsDeskState::next_access_mode(
+                                    this.settings_desk.model.internet_access,
                                 );
                             cx.notify();
                         }))
                         .child(format!(
                             "Internet: {:?}",
-                            self.ag.settings_model.internet_access
+                            self.settings_desk.model.internet_access
                         )),
                 )
                 .child(
@@ -3402,13 +3414,13 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.ag.settings_model.notifications_enabled =
-                                !this.ag.settings_model.notifications_enabled;
+                            this.settings_desk.model.notifications_enabled =
+                                !this.settings_desk.model.notifications_enabled;
                             cx.notify();
                         }))
                         .child(format!(
                             "Notify: {}",
-                            self.ag.settings_model.notifications_enabled
+                            self.settings_desk.model.notifications_enabled
                         )),
                 )
                 .child(
@@ -3424,10 +3436,14 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.ag.settings_model.keep_awake = !this.ag.settings_model.keep_awake;
+                            this.settings_desk.model.keep_awake =
+                                !this.settings_desk.model.keep_awake;
                             cx.notify();
                         }))
-                        .child(format!("Keep Awake: {}", self.ag.settings_model.keep_awake)),
+                        .child(format!(
+                            "Keep Awake: {}",
+                            self.settings_desk.model.keep_awake
+                        )),
                 )
                 .child(
                     div()
@@ -3435,7 +3451,7 @@ mod gpui_views {
                         .px_2()
                         .py_1()
                         .rounded_sm()
-                        .bg(rgba8_to_gpui(if self.ag.settings_project_scoped {
+                        .bg(rgba8_to_gpui(if self.settings_desk.project_scoped {
                             chrome.bg_selection
                         } else {
                             chrome.bg_elevated
@@ -3446,10 +3462,10 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.ag.settings_project_scoped = !this.ag.settings_project_scoped;
+                            this.settings_desk.project_scoped = !this.settings_desk.project_scoped;
                             cx.notify();
                         }))
-                        .child(if self.ag.settings_project_scoped {
+                        .child(if self.settings_desk.project_scoped {
                             if self.shell.workspace_trusted() {
                                 "Scope: Project"
                             } else {
@@ -3472,10 +3488,10 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.ag.settings_compact_width = !this.ag.settings_compact_width;
+                            this.settings_desk.compact_width = !this.settings_desk.compact_width;
                             cx.notify();
                         }))
-                        .child(if self.ag.settings_compact_width {
+                        .child(if self.settings_desk.compact_width {
                             "Content Width: Narrow"
                         } else {
                             "Content Width: Wide"
@@ -3494,13 +3510,13 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.ag.settings_run_in_background =
-                                !this.ag.settings_run_in_background;
+                            this.settings_desk.run_in_background =
+                                !this.settings_desk.run_in_background;
                             cx.notify();
                         }))
                         .child(format!(
                             "Background: {}",
-                            self.ag.settings_run_in_background
+                            self.settings_desk.run_in_background
                         )),
                 )
                 .child(
@@ -3516,13 +3532,13 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.ag.settings_auto_check_updates =
-                                !this.ag.settings_auto_check_updates;
+                            this.settings_desk.auto_check_updates =
+                                !this.settings_desk.auto_check_updates;
                             cx.notify();
                         }))
                         .child(format!(
                             "Auto-Check Updates: {}",
-                            self.ag.settings_auto_check_updates
+                            self.settings_desk.auto_check_updates
                         )),
                 )
                 .child(
@@ -3538,17 +3554,17 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.ag.settings_model.command_allowlist.clear();
-                            this.ag.settings_model.browser_allowlist.clear();
+                            this.settings_desk.model.command_allowlist.clear();
+                            this.settings_desk.model.browser_allowlist.clear();
                             this.status_message =
                                 "Cleared command and browser allowlists.".to_owned();
                             cx.notify();
                         }))
                         .child(format!(
                             "Allowlists (cmd:{} deny:{} web:{}) [Clear]",
-                            self.ag.settings_model.command_allowlist.len(),
-                            self.ag.settings_model.command_denylist.len(),
-                            self.ag.settings_model.browser_allowlist.len()
+                            self.settings_desk.model.command_allowlist.len(),
+                            self.settings_desk.model.command_denylist.len(),
+                            self.settings_desk.model.browser_allowlist.len()
                         )),
                 )
                 .child(
@@ -3579,14 +3595,17 @@ mod gpui_views {
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
                             let req = this
-                                .ag
+                                .settings_desk
                                 .to_settings_update_req(this.shell.workspace_trusted());
                             match this
                                 .shell
                                 .dispatch_live_action(DesktopLiveAction::SettingsUpdate(req))
                             {
                                 Ok(DesktopLiveResult::Settings(dto)) => {
-                                    this.ag.apply_settings_dto(&dto);
+                                    this.settings_desk.apply_settings_dto(&dto);
+                                    this.oc.chat_composer.selected_model = dto.active_model.clone();
+                                    this.oc.chat_composer.thinking_level =
+                                        dto.thinking_level.clone();
                                     this.status_message =
                                         format!("Saved settings (preset={}).", dto.preset);
                                 }
@@ -3617,7 +3636,10 @@ mod gpui_views {
                                 .dispatch_live_action(DesktopLiveAction::SettingsGet)
                             {
                                 Ok(DesktopLiveResult::Settings(dto)) => {
-                                    this.ag.apply_settings_dto(&dto);
+                                    this.settings_desk.apply_settings_dto(&dto);
+                                    this.oc.chat_composer.selected_model = dto.active_model.clone();
+                                    this.oc.chat_composer.thinking_level =
+                                        dto.thinking_level.clone();
                                     this.status_message =
                                         format!("Loaded settings (preset={}).", dto.preset);
                                 }
@@ -3631,7 +3653,7 @@ mod gpui_views {
                         .child("Reload Settings"),
                 );
 
-            let usage_line = match &self.ag.usage {
+            let usage_line = match &self.tasks_tool.usage {
                 Some(u) => format!(
                     "Usage: model={} | tokens={}/{} | sessions={} | schedules={} | breaker={}",
                     u.active_model,
@@ -3645,8 +3667,8 @@ mod gpui_views {
             };
 
             let mut rows = div().flex().flex_col().gap_1();
-            for (sec, key, val) in self.ag.filtered_settings() {
-                if !self.ag.settings_search.is_empty() || sec == self.ag.settings_section {
+            for (sec, key, val) in self.settings_desk.filtered_settings() {
+                if !self.settings_desk.search.is_empty() || sec == self.settings_desk.section {
                     rows = rows.child(
                         div()
                             .p_2()
@@ -3996,7 +4018,7 @@ mod gpui_views {
                             chrome.border_subtle
                         }))
                         .text_xs()
-                        .text_color(rgba8_to_gpui(if self.ag.settings_search.is_empty() {
+                        .text_color(rgba8_to_gpui(if self.settings_desk.search.is_empty() {
                             chrome.fg_muted
                         } else {
                             chrome.fg_primary
@@ -4006,12 +4028,12 @@ mod gpui_views {
                             let _ = this.focus_input(InputTarget::SettingsSearch);
                             cx.notify();
                         }))
-                        .child(if self.ag.settings_search.is_empty() {
+                        .child(if self.settings_desk.search.is_empty() {
                             "Click to search settings...".to_owned()
                         } else if search_active {
-                            format!("{}|", self.ag.settings_search)
+                            format!("{}|", self.settings_desk.search)
                         } else {
-                            self.ag.settings_search.clone()
+                            self.settings_desk.search.clone()
                         }),
                 )
                 .child(section_row)
@@ -4024,520 +4046,6 @@ mod gpui_views {
                 )
                 .child(oc_settings_panel)
                 .child(rows)
-        }
-
-        pub(crate) fn render_aux_pane(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-            let chrome = self.shell.active_palette();
-            let chrome = chrome.chrome();
-            let mut tabs = div().flex().flex_row().flex_wrap().gap_1();
-            for tab in AuxPaneTab::ALL {
-                let active = self.ag.aux_tab == tab;
-                tabs = tabs.child(
-                    div()
-                        .id(SharedString::from(format!("aux-{}", tab.label())))
-                        .px_1()
-                        .py_1()
-                        .rounded_sm()
-                        .bg(rgba8_to_gpui(if active {
-                            chrome.bg_selection
-                        } else {
-                            chrome.bg_elevated
-                        }))
-                        .text_xs()
-                        .text_color(rgba8_to_gpui(if active {
-                            chrome.accent_primary
-                        } else {
-                            chrome.fg_muted
-                        }))
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.ag.aux_tab = tab;
-                            cx.notify();
-                        }))
-                        .child(tab.label()),
-                );
-            }
-            let (content, detail_rows): (String, Vec<String>) = match self.ag.aux_tab {
-                AuxPaneTab::Subagents => (
-                    format!("Subagents active: {}/16", self.ag.subagents.len()),
-                    self.ag
-                        .subagents
-                        .iter()
-                        .take(6)
-                        .map(|s| format!("{} [{}] {}", s.conversation_id, s.type_name, s.role))
-                        .collect(),
-                ),
-                AuxPaneTab::BackgroundTasks => (
-                    format!("Schedules: {}", self.ag.schedules.len()),
-                    self.ag
-                        .schedules
-                        .iter()
-                        .take(6)
-                        .map(|s| format!("{} [{}]", s.cron_expr, s.prompt_text))
-                        .collect(),
-                ),
-                AuxPaneTab::Artifacts => (
-                    format!("Active tab: {}", self.active_tab.label()),
-                    Vec::new(),
-                ),
-                AuxPaneTab::FilesChanged => (
-                    format!(
-                        "Inline diff hunks: {}",
-                        self.ag.inline_diff.as_ref().map_or(0, |d| d.hunks.len())
-                    ),
-                    self.ag
-                        .inline_diff
-                        .as_ref()
-                        .map(|d| {
-                            d.hunks
-                                .iter()
-                                .take(6)
-                                .enumerate()
-                                .map(|(i, h)| format!("H{i}: {:?}", h.state))
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                ),
-                AuxPaneTab::Terminals => (
-                    format!("PTY sessions: {}", self.shell.live_state().sessions.len()),
-                    self.shell
-                        .live_state()
-                        .sessions
-                        .iter()
-                        .take(6)
-                        .map(|s| format!("{} ({})", s.session_id, s.program))
-                        .collect(),
-                ),
-                AuxPaneTab::McpApps => (
-                    format!("MCP servers: {}", self.ag.customizations.mcp_servers.len()),
-                    self.ag
-                        .customizations
-                        .mcp_servers
-                        .iter()
-                        .take(6)
-                        .map(|m| format!("{} ({})", m.name, m.scope))
-                        .collect(),
-                ),
-                AuxPaneTab::Browser => (
-                    format!(
-                        "{} ({} refs)",
-                        self.ag.browser_url,
-                        self.ag.browser_refs.len()
-                    ),
-                    self.ag
-                        .browser_refs
-                        .iter()
-                        .take(6)
-                        .map(|r| format!("{} [{}] {}", r.handle, r.role, r.accessible_name))
-                        .collect(),
-                ),
-            };
-            let mut body_box = div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_2()
-                .rounded_sm()
-                .bg(rgba8_to_gpui(chrome.bg_elevated))
-                .text_xs()
-                .text_color(rgba8_to_gpui(chrome.fg_primary))
-                .child(content);
-            for line in detail_rows {
-                body_box = body_box.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgba8_to_gpui(chrome.fg_secondary))
-                        .child(line),
-                );
-            }
-            if self.ag.aux_tab == AuxPaneTab::Subagents {
-                let mut sa_controls = div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_1()
-                    .child(
-                        div()
-                            .id("btn-sa-refresh")
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .bg(rgba8_to_gpui(chrome.bg_selection))
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Ok(DesktopLiveResult::Subagents(rows)) = this
-                                    .shell
-                                    .dispatch_live_action(DesktopLiveAction::SubagentList)
-                                {
-                                    this.ag.subagents = rows;
-                                    this.status_message = "Subagents refreshed.".to_owned();
-                                }
-                                cx.notify();
-                            }))
-                            .child("Refresh"),
-                    )
-                    .child(
-                        div()
-                            .id("btn-sa-spawn")
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .bg(rgba8_to_gpui(chrome.accent_primary))
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.accent_on_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                match this.shell.dispatch_live_action(
-                                    DesktopLiveAction::SubagentSpawn(srx_proto::SubagentSpawnReq {
-                                        type_name: "research".to_owned(),
-                                        role: "Codebase Researcher".to_owned(),
-                                        prompt: "Inspect workspace context.".to_owned(),
-                                        workspace_mode: Some("inherit".to_owned()),
-                                    }),
-                                ) {
-                                    Ok(DesktopLiveResult::Subagent(sa)) => {
-                                        this.status_message =
-                                            format!("Spawned {}.", sa.conversation_id);
-                                        this.ag.subagents.push(sa);
-                                    }
-                                    Ok(_) => {}
-                                    Err(e) => {
-                                        this.status_message = format!("Spawn failed: {e}");
-                                    }
-                                }
-                                cx.notify();
-                            }))
-                            .child("+ Research"),
-                    );
-                for sa in self.ag.subagents.iter().take(4) {
-                    let cid = sa.conversation_id.clone();
-                    let cid_msg = cid.clone();
-                    let cid_msg_label = cid_msg[..cid_msg.len().min(6)].to_owned();
-                    sa_controls = sa_controls
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("btn-sa-msg-{cid_msg}")))
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_elevated))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.accent_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    match this.shell.dispatch_live_action(
-                                        DesktopLiveAction::SubagentMessage(
-                                            srx_proto::SubagentMessageReq {
-                                                conversation_id: cid_msg.clone(),
-                                                message: "Report status.".to_owned(),
-                                            },
-                                        ),
-                                    ) {
-                                        Ok(DesktopLiveResult::SubagentMessaged(r)) => {
-                                            this.status_message = format!(
-                                                "Messaged {} (inbox={}).",
-                                                r.conversation_id, r.inbox_len
-                                            );
-                                        }
-                                        Ok(_) => {}
-                                        Err(e) => {
-                                            this.status_message = format!("Message failed: {e}");
-                                        }
-                                    }
-                                    cx.notify();
-                                }))
-                                .child(format!("Msg {cid_msg_label}")),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("btn-sa-kill-{cid}")))
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_elevated))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.status_fail))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if this
-                                        .shell
-                                        .dispatch_live_action(DesktopLiveAction::SubagentKill(
-                                            srx_proto::SubagentKillReq {
-                                                conversation_id: Some(cid.clone()),
-                                                kill_all: false,
-                                            },
-                                        ))
-                                        .is_ok()
-                                    {
-                                        this.ag.subagents.retain(|s| s.conversation_id != cid);
-                                    }
-                                    cx.notify();
-                                }))
-                                .child(format!(
-                                    "Kill {}",
-                                    &sa.conversation_id[..sa.conversation_id.len().min(6)]
-                                )),
-                        );
-                }
-                body_box = body_box.child(sa_controls);
-            } else if self.ag.aux_tab == AuxPaneTab::BackgroundTasks {
-                let mut sc_controls = div().flex().flex_row().flex_wrap().gap_1().child(
-                    div()
-                        .id("btn-sc-refresh")
-                        .px_2()
-                        .py_1()
-                        .rounded_sm()
-                        .bg(rgba8_to_gpui(chrome.bg_selection))
-                        .text_xs()
-                        .text_color(rgba8_to_gpui(chrome.fg_primary))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Ok(DesktopLiveResult::Schedules(rows)) = this
-                                .shell
-                                .dispatch_live_action(DesktopLiveAction::ScheduleList)
-                            {
-                                this.ag.schedules = rows;
-                                this.status_message = "Schedules refreshed.".to_owned();
-                            }
-                            cx.notify();
-                        }))
-                        .child("Refresh"),
-                );
-                for sc in self.ag.schedules.iter().take(4) {
-                    let aid = sc.automation_id.clone();
-                    let aid_toggle = aid.clone();
-                    let aid_del = aid.clone();
-                    let next_enabled = !sc.enabled;
-                    sc_controls = sc_controls
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("btn-sc-run-{aid}")))
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.accent_primary))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.accent_on_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if this
-                                        .shell
-                                        .dispatch_live_action(DesktopLiveAction::ScheduleRunNow(
-                                            srx_proto::ScheduleIdReq {
-                                                automation_id: aid.clone(),
-                                            },
-                                        ))
-                                        .is_ok()
-                                    {
-                                        this.status_message = format!("Triggered {aid}.");
-                                    }
-                                    cx.notify();
-                                }))
-                                .child("Run Now"),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("btn-sc-tog-{aid_toggle}")))
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_elevated))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Ok(DesktopLiveResult::Schedule(updated)) = this
-                                        .shell
-                                        .dispatch_live_action(DesktopLiveAction::ScheduleToggle(
-                                            srx_proto::ScheduleToggleReq {
-                                                automation_id: aid_toggle.clone(),
-                                                enabled: next_enabled,
-                                            },
-                                        ))
-                                        && let Some(slot) = this
-                                            .ag
-                                            .schedules
-                                            .iter_mut()
-                                            .find(|s| s.automation_id == aid_toggle)
-                                    {
-                                        *slot = updated;
-                                    }
-                                    cx.notify();
-                                }))
-                                .child(if sc.enabled { "Pause" } else { "Resume" }),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("btn-sc-del-{aid_del}")))
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_elevated))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.status_fail))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if this
-                                        .shell
-                                        .dispatch_live_action(DesktopLiveAction::ScheduleDelete(
-                                            srx_proto::ScheduleIdReq {
-                                                automation_id: aid_del.clone(),
-                                            },
-                                        ))
-                                        .is_ok()
-                                    {
-                                        this.ag.schedules.retain(|s| s.automation_id != aid_del);
-                                    }
-                                    cx.notify();
-                                }))
-                                .child("Delete"),
-                        );
-                }
-                body_box = body_box.child(sc_controls);
-            } else if self.ag.aux_tab == AuxPaneTab::Artifacts {
-                let mut art = div().flex().flex_col().gap_1();
-                for card in self.ag.thread_cards.iter().rev().take(4) {
-                    art = art.child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.fg_secondary))
-                            .child(format!("[{:?}] {}", card.kind, card.title)),
-                    );
-                }
-                if let Some(ref draft) = self.ag.pending_learn {
-                    art = art.child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.accent_primary))
-                            .child(format!("/learn draft: {}", draft.target_rel_path)),
-                    );
-                }
-                art = art.child(
-                    div()
-                        .id("btn-art-chat")
-                        .px_2()
-                        .py_1()
-                        .rounded_sm()
-                        .bg(rgba8_to_gpui(chrome.bg_selection))
-                        .text_xs()
-                        .text_color(rgba8_to_gpui(chrome.fg_primary))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.select_tab(DesktopTab::Chat);
-                            cx.notify();
-                        }))
-                        .child("Inspect in Chat"),
-                );
-                body_box = body_box.child(art);
-            } else if self.ag.aux_tab == AuxPaneTab::FilesChanged {
-                body_box = body_box.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap_1()
-                        .child(
-                            div()
-                                .id("btn-fc-accept")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.accent_primary))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.accent_on_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.ide_apply_inline_diff();
-                                    cx.notify();
-                                }))
-                                .child("Accept Diff"),
-                        )
-                        .child(
-                            div()
-                                .id("btn-fc-undo")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_elevated))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.ide_undo_inline_command();
-                                    cx.notify();
-                                }))
-                                .child("Undo Checkpoint"),
-                        )
-                        .child(
-                            div()
-                                .id("btn-fc-diff")
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_selection))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.select_tab(DesktopTab::Diff);
-                                    cx.notify();
-                                }))
-                                .child("Open Diff Tab"),
-                        ),
-                );
-            } else if self.ag.aux_tab == AuxPaneTab::Terminals {
-                body_box = body_box.child(
-                    div()
-                        .id("btn-term-sessions")
-                        .px_2()
-                        .py_1()
-                        .rounded_sm()
-                        .bg(rgba8_to_gpui(chrome.bg_selection))
-                        .text_xs()
-                        .text_color(rgba8_to_gpui(chrome.fg_primary))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.select_tab(DesktopTab::Sessions);
-                            cx.notify();
-                        }))
-                        .child("Open Sessions"),
-                );
-            }
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .w(px(260.0))
-                .p_2()
-                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                .border_l_1()
-                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                .child(tabs)
-                .child(body_box)
-                .child(
-                    div()
-                        .id("aux-open-chat")
-                        .text_xs()
-                        .text_color(rgba8_to_gpui(chrome.accent_primary))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.select_tab(DesktopTab::Chat);
-                            cx.notify();
-                        }))
-                        .child("Open Chat Canvas"),
-                )
         }
 
         pub(crate) fn render_ide_overlay_bar(
@@ -4559,8 +4067,8 @@ mod gpui_views {
                 .border_1()
                 .border_color(rgba8_to_gpui(chrome.border_subtle));
 
-            if self.ag.ide_completion.is_active() {
-                let kind_label = format!("Tab: {:?}", self.ag.ide_completion.kind);
+            if self.ide_assist.ide_completion.is_active() {
+                let kind_label = format!("Tab: {:?}", self.ide_assist.ide_completion.kind);
                 row = row
                     .child(
                         div()
@@ -4611,7 +4119,7 @@ mod gpui_views {
                             .text_color(rgba8_to_gpui(chrome.fg_muted))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.ag.ide_completion.dismiss();
+                                this.ide_assist.ide_completion.dismiss();
                                 cx.notify();
                             }))
                             .child("Dismiss"),
@@ -4625,7 +4133,7 @@ mod gpui_views {
                 );
             }
 
-            if let Some(ref ic) = self.ag.inline_command {
+            if let Some(ref ic) = self.ide_assist.inline_command {
                 let status = ic.status;
                 row = row.child(
                     div()
@@ -4644,7 +4152,7 @@ mod gpui_views {
                             .border_color(rgba8_to_gpui(chrome.accent_primary))
                             .text_xs()
                             .text_color(rgba8_to_gpui(chrome.fg_primary))
-                            .child(format!("{}|", self.ag.inline_cmd_prompt)),
+                            .child(format!("{}|", self.ide_assist.inline_cmd_prompt)),
                     );
                 }
                 if status == InlineCommandStatus::Previewing {
@@ -4701,7 +4209,7 @@ mod gpui_views {
                 );
             }
 
-            if self.ag.last_inline_checkpoint.is_some() {
+            if self.ide_assist.last_inline_checkpoint.is_some() {
                 row = row.child(
                     div()
                         .id("btn-ide-cmd-undo")
@@ -4722,7 +4230,7 @@ mod gpui_views {
                 );
             }
 
-            for (idx, lens) in self.ag.code_lenses.iter().take(4).enumerate() {
+            for (idx, lens) in self.ide_assist.code_lenses.iter().take(4).enumerate() {
                 let prompt = format!(
                     "{} `{}` at line {}",
                     lens.label,
@@ -4742,7 +4250,7 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_secondary))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.ag.chat_composer.input = prompt.clone();
+                            this.oc.chat_composer.input = prompt.clone();
                             this.select_tab(DesktopTab::Chat);
                             let _ = this.focus_input(InputTarget::ChatComposer);
                             cx.notify();
@@ -4751,7 +4259,7 @@ mod gpui_views {
                 );
             }
 
-            if let Some(ref ov) = self.ag.inline_diff {
+            if let Some(ref ov) = self.ide_assist.inline_diff {
                 for (hidx, entry) in ov.hunks.iter().take(3).enumerate() {
                     row = row
                         .child(
@@ -4765,7 +4273,7 @@ mod gpui_views {
                                 .text_color(rgba8_to_gpui(chrome.status_pass))
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(ref mut d) = this.ag.inline_diff {
+                                    if let Some(ref mut d) = this.ide_assist.inline_diff {
                                         let _ = d.accept_hunk(hidx);
                                     }
                                     cx.notify();
@@ -4783,7 +4291,7 @@ mod gpui_views {
                                 .text_color(rgba8_to_gpui(chrome.status_fail))
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(ref mut d) = this.ag.inline_diff {
+                                    if let Some(ref mut d) = this.ide_assist.inline_diff {
                                         let _ = d.reject_hunk(hidx);
                                     }
                                     cx.notify();
@@ -4809,7 +4317,7 @@ mod gpui_views {
                 );
             }
 
-            if !self.ag.diagnostics.is_empty() {
+            if !self.ide_assist.diagnostics.is_empty() {
                 row = row.child(
                     div()
                         .id("btn-ide-diag-fix")
@@ -4821,13 +4329,17 @@ mod gpui_views {
                         .text_color(rgba8_to_gpui(chrome.fg_inverse))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            if this.ag.queue_diagnostic_autofix(0, &[]).is_some() {
+                            if let Some((plan, note)) =
+                                this.ide_assist.build_diagnostic_autofix_plan(0, &[])
+                            {
+                                this.oc.chat_composer.input = plan.prompt;
+                                this.oc.push_chat(note);
                                 this.select_tab(DesktopTab::Chat);
                                 let _ = this.focus_input(InputTarget::ChatComposer);
                             }
                             cx.notify();
                         }))
-                        .child(format!("Fix ({})", self.ag.diagnostics.len())),
+                        .child(format!("Fix ({})", self.ide_assist.diagnostics.len())),
                 );
             }
 
@@ -4848,7 +4360,7 @@ mod gpui_views {
                     worktree_slug: None,
                 })) {
                 Ok(DesktopLiveResult::SessionForked(r)) => {
-                    self.ag.push_chat(format!(
+                    self.oc.push_chat(format!(
                         "[fork] {} -> {} ({})",
                         r.parent_session_id, r.new_session_id, r.workspace_path
                     ));
@@ -4866,7 +4378,7 @@ mod gpui_views {
             {
                 Ok(DesktopLiveResult::Schedules(rows)) => {
                     self.status_message = format!("Loaded {} schedule(s).", rows.len());
-                    self.ag.schedules = rows;
+                    self.tasks_tool.schedules = rows;
                 }
                 Ok(_) => {}
                 Err(e) => self.status_message = format!("Schedule refresh failed: {e}"),
@@ -4874,7 +4386,7 @@ mod gpui_views {
         }
 
         pub(crate) fn create_schedule_from_input(&mut self) {
-            let prompt = self.ag.schedule_prompt.trim().to_owned();
+            let prompt = self.tasks_tool.schedule_prompt.trim().to_owned();
             if prompt.is_empty() {
                 self.status_message = "Enter a schedule prompt first.".to_owned();
                 return;
@@ -4885,7 +4397,7 @@ mod gpui_views {
                 .as_ref()
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let (cron_expr, one_shot_delay_secs) = self.ag.parse_schedule_expr();
+            let (cron_expr, one_shot_delay_secs) = self.tasks_tool.parse_schedule_expr();
             match self
                 .shell
                 .dispatch_live_action(DesktopLiveAction::ScheduleCreate(
@@ -4900,7 +4412,7 @@ mod gpui_views {
                     },
                 )) {
                 Ok(DesktopLiveResult::Schedule(rec)) => {
-                    self.ag.schedule_prompt.clear();
+                    self.tasks_tool.schedule_prompt.clear();
                     self.status_message = format!("Created schedule {}.", rec.automation_id);
                     self.refresh_schedules();
                 }
@@ -4920,7 +4432,7 @@ mod gpui_views {
                         c.skills.len(),
                         c.plugins.len()
                     );
-                    self.ag.customizations = c;
+                    self.tasks_tool.customizations = c;
                 }
                 Ok(_) => {}
                 Err(e) => self.status_message = format!("Customizations failed: {e}"),
@@ -4934,7 +4446,7 @@ mod gpui_views {
             {
                 Ok(DesktopLiveResult::UsageSummary(u)) => {
                     self.status_message = format!("Usage refreshed ({}).", u.active_model);
-                    self.ag.usage = Some(u);
+                    self.tasks_tool.usage = Some(u);
                 }
                 Ok(_) => {}
                 Err(e) => self.status_message = format!("Usage failed: {e}"),
@@ -4951,18 +4463,18 @@ mod gpui_views {
                     allow_downloads: false,
                 })) {
                 Ok(_) => {
-                    self.ag.browser_status = "Opened isolated profile 'default'.".to_owned();
+                    self.browser_tool.status = "Opened isolated profile 'default'.".to_owned();
                     self.status_message = "Browser profile opened.".to_owned();
                 }
                 Err(e) => {
-                    self.ag.browser_status = format!("Open failed or offline: {e}");
+                    self.browser_tool.status = format!("Open failed or offline: {e}");
                     self.status_message = format!("Browser open failed: {e}");
                 }
             }
         }
 
         pub(crate) fn browser_navigate_active(&mut self) {
-            let url = self.ag.browser_url.trim().to_owned();
+            let url = self.browser_tool.url.trim().to_owned();
             if url.is_empty() {
                 return;
             }
@@ -4976,11 +4488,11 @@ mod gpui_views {
                     },
                 )) {
                 Ok(_) => {
-                    self.ag.browser_status = format!("Loaded {url}");
+                    self.browser_tool.status = format!("Loaded {url}");
                     self.status_message = format!("Browser navigated to {url}.");
                 }
                 Err(e) => {
-                    self.ag.browser_status = format!("Blocked or offline: {e}");
+                    self.browser_tool.status = format!("Blocked or offline: {e}");
                     self.status_message = format!("Browser navigate failed: {e}");
                 }
             }
@@ -4996,13 +4508,13 @@ mod gpui_views {
                     },
                 )) {
                 Ok(DesktopLiveResult::BrowserSnapshot(snap)) => {
-                    self.ag.browser_status = format!(
+                    self.browser_tool.status = format!(
                         "Snapshot {} (epoch {}, {} refs)",
                         snap.profile,
                         snap.frame_epoch,
                         snap.elements.len()
                     );
-                    self.ag.browser_refs = snap.elements;
+                    self.browser_tool.refs = snap.elements;
                     self.status_message = "Browser snapshot updated.".to_owned();
                 }
                 Ok(_) => {}
@@ -5018,14 +4530,12 @@ mod gpui_views {
                 })) {
                 Ok(DesktopLiveResult::BrowserLogs(payload)) => {
                     for c in payload.console {
-                        self.ag
-                            .push_browser_log(format!("[{}] {}", c.level, c.message));
+                        self.browser_tool
+                            .push_log(format!("[{}] {}", c.level, c.message));
                     }
                     for n in payload.network {
-                        self.ag.push_browser_log(format!(
-                            "[net {}] {} {}",
-                            n.status, n.method, n.url_origin
-                        ));
+                        self.browser_tool
+                            .push_log(format!("[net {}] {} {}", n.status, n.method, n.url_origin));
                     }
                     self.status_message = "Browser logs updated.".to_owned();
                 }

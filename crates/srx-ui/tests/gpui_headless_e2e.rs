@@ -219,12 +219,12 @@ fn ime_input_reaches_window_and_all_input_targets() {
                 InputTarget::EditorFind => v.editor_find_buf.clear(),
                 InputTarget::EditorLine => v.editor_line_buf.clear(),
                 InputTarget::SessionCommand => v.session_input_buf.clear(),
-                InputTarget::ChatComposer => v.ag.chat_composer.input.clear(),
-                InputTarget::InlineCommand => v.ag.inline_cmd_prompt.clear(),
-                InputTarget::BrowserUrl => v.ag.browser_url.clear(),
-                InputTarget::SettingsSearch => v.ag.settings_search.clear(),
-                InputTarget::SchedulePrompt => v.ag.schedule_prompt.clear(),
-                InputTarget::ScheduleCron => v.ag.schedule_cron.clear(),
+                InputTarget::ChatComposer => v.oc.chat_composer.input.clear(),
+                InputTarget::InlineCommand => v.ide_assist.inline_cmd_prompt.clear(),
+                InputTarget::BrowserUrl => v.browser_tool.url.clear(),
+                InputTarget::SettingsSearch => v.settings_desk.search.clear(),
+                InputTarget::SchedulePrompt => v.tasks_tool.schedule_prompt.clear(),
+                InputTarget::ScheduleCron => v.tasks_tool.schedule_cron.clear(),
                 _ => {}
             }
             cx.notify();
@@ -244,12 +244,12 @@ fn ime_input_reaches_window_and_all_input_targets() {
             InputTarget::EditorFind => v.editor_find_buf.clone(),
             InputTarget::EditorLine => v.editor_line_buf.clone(),
             InputTarget::SessionCommand => v.session_input_buf.clone(),
-            InputTarget::ChatComposer => v.ag.chat_composer.input.clone(),
-            InputTarget::InlineCommand => v.ag.inline_cmd_prompt.clone(),
-            InputTarget::BrowserUrl => v.ag.browser_url.clone(),
-            InputTarget::SettingsSearch => v.ag.settings_search.clone(),
-            InputTarget::SchedulePrompt => v.ag.schedule_prompt.clone(),
-            InputTarget::ScheduleCron => v.ag.schedule_cron.clone(),
+            InputTarget::ChatComposer => v.oc.chat_composer.input.clone(),
+            InputTarget::InlineCommand => v.ide_assist.inline_cmd_prompt.clone(),
+            InputTarget::BrowserUrl => v.browser_tool.url.clone(),
+            InputTarget::SettingsSearch => v.settings_desk.search.clone(),
+            InputTarget::SchedulePrompt => v.tasks_tool.schedule_prompt.clone(),
+            InputTarget::ScheduleCron => v.tasks_tool.schedule_cron.clone(),
             _ => String::new(),
         });
         assert_eq!(
@@ -264,13 +264,13 @@ fn ime_input_reaches_window_and_all_input_targets() {
             v.focus_input(InputTarget::ChatComposer).is_ok(),
             "focus ChatComposer"
         );
-        v.ag.chat_composer.input.clear();
+        v.oc.chat_composer.input.clear();
         cx.notify();
     });
     vcx.run_until_parked();
     let _ = vcx.refresh();
     vcx.simulate_input("x");
-    let once = view.read_with(vcx, |v, _| v.ag.chat_composer.input.clone());
+    let once = view.read_with(vcx, |v, _| v.oc.chat_composer.input.clone());
     assert_eq!(once, "x", "simulate_input must insert exactly once");
 
     // Palette modal override.
@@ -362,7 +362,7 @@ fn ime_input_reaches_window_and_all_input_targets() {
             v.focus_input(InputTarget::ChatComposer).is_ok(),
             "focus ChatComposer"
         );
-        v.ag.chat_composer.input = "abcdef".to_owned();
+        v.oc.chat_composer.input = "abcdef".to_owned();
         cx.notify();
     });
     vcx.run_until_parked();
@@ -406,7 +406,7 @@ fn ime_input_reaches_window_and_all_input_targets() {
     // Approval capsule blocks IME input.
     view.update(vcx, |v, cx| {
         v.approval_capsule_open = true;
-        v.ag.chat_composer.input = "keep".to_owned();
+        v.oc.chat_composer.input = "keep".to_owned();
         cx.notify();
     });
     vcx.run_until_parked();
@@ -415,7 +415,7 @@ fn ime_input_reaches_window_and_all_input_targets() {
         vcx.update(|window, cx| view.update(cx, |v, cx| v.accepts_text_input(window, cx)));
     assert!(!accepts, "approval_capsule_open must disable IME input");
     vcx.simulate_input("blocked");
-    let kept = view.read_with(vcx, |v, _| v.ag.chat_composer.input.clone());
+    let kept = view.read_with(vcx, |v, _| v.oc.chat_composer.input.clone());
     let _ = std::fs::remove_dir_all(&ws);
     assert_eq!(kept, "keep", "approval_capsule_open must block IME commits");
 }

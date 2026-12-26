@@ -656,14 +656,14 @@ fn desktop_view_antigravity_chat_inline_cmd_and_tab_shortcuts() {
         assert!(view.handle_key_input_with_modifiers(&s, Some(&s), false, false, false));
     }
     assert!(view.handle_key_input_with_modifiers("enter", None, false, false, false));
-    assert_eq!(view.ag.chat_composer.active_mode, srx_kit::ChatMode::Plan);
+    assert_eq!(view.oc.chat_composer.active_mode, srx_kit::ChatMode::Plan);
 
-    let before_chat = view.ag.chat_messages.len();
-    view.ag.chat_composer.input = "/btw check ttl".to_owned();
+    let before_chat = view.oc.chat_messages.len();
+    view.oc.chat_composer.input = "/btw check ttl".to_owned();
     assert!(view.handle_key_input_with_modifiers("enter", None, false, false, false));
-    assert_eq!(view.ag.chat_messages.len(), before_chat);
-    assert!(view.ag.btw_drawer_open);
-    assert_eq!(view.ag.btw_drawer.len(), 1);
+    assert_eq!(view.oc.chat_messages.len(), before_chat);
+    assert!(view.oc.btw_drawer_open);
+    assert_eq!(view.oc.btw_drawer.len(), 1);
 
     let tmp = std::env::temp_dir().join(format!("srx-ui-ag-ide-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
@@ -671,13 +671,18 @@ fn desktop_view_antigravity_chat_inline_cmd_and_tab_shortcuts() {
     assert!(std::fs::write(tmp.join("src/lib.rs"), "pub fn greet() {}\n").is_ok());
     view.workspace = WorkspaceWorkbenchState::new(Some(tmp.clone()));
     assert!(view.open_workspace_file("src/lib.rs").is_ok());
-    assert!(view.ag.code_lenses.iter().any(|l| l.symbol_name == "greet"));
+    assert!(
+        view.ide_assist
+            .code_lenses
+            .iter()
+            .any(|l| l.symbol_name == "greet")
+    );
 
     let rev = match view.workspace.active_doc.as_ref() {
         Some(doc) => doc.buffer.rev(),
         None => panic!("active doc missing"),
     };
-    view.ag
+    view.ide_assist
         .ide_completion
         .propose_inline(srx_proto::ByteOffset(16), 0, "/*a*/ /*b*/", rev);
     assert!(view.handle_key_input_with_modifiers("right", None, true, false, false));
@@ -688,7 +693,7 @@ fn desktop_view_antigravity_chat_inline_cmd_and_tab_shortcuts() {
             .is_some_and(|doc| doc.dirty)
     );
     assert!(view.handle_key_input_with_modifiers("escape", None, false, false, false));
-    assert!(!view.ag.ide_completion.is_active());
+    assert!(!view.ide_assist.ide_completion.is_active());
 
     assert!(view.handle_key_input_with_modifiers("i", Some("i"), false, true, false));
     assert_eq!(view.active_input, InputTarget::InlineCommand);
@@ -698,7 +703,7 @@ fn desktop_view_antigravity_chat_inline_cmd_and_tab_shortcuts() {
     }
     assert!(view.handle_key_input_with_modifiers("enter", None, false, false, false));
     assert_eq!(
-        view.ag.inline_command.as_ref().map(|ic| ic.status),
+        view.ide_assist.inline_command.as_ref().map(|ic| ic.status),
         Some(srx_editor::InlineCommandStatus::Failed)
     );
     assert!(view.status_message.contains("offline"));
@@ -719,29 +724,29 @@ fn desktop_view_antigravity_chat_inline_cmd_and_tab_shortcuts() {
             .is_ok()
     );
     assert_eq!(
-        view.ag.inline_command.as_ref().map(|ic| ic.status),
+        view.ide_assist.inline_command.as_ref().map(|ic| ic.status),
         Some(srx_editor::InlineCommandStatus::Previewing)
     );
     view.ide_accept_inline_command();
-    assert!(view.ag.inline_command.is_none());
-    assert!(view.ag.last_inline_checkpoint.is_some());
+    assert!(view.ide_assist.inline_command.is_none());
+    assert!(view.ide_assist.last_inline_checkpoint.is_some());
     view.ide_undo_inline_command();
-    assert!(view.ag.last_inline_checkpoint.is_none());
+    assert!(view.ide_assist.last_inline_checkpoint.is_none());
 
-    view.ag.inline_diff = Some(srx_editor::InlineDiffOverlay::from_texts(
+    view.ide_assist.inline_diff = Some(srx_editor::InlineDiffOverlay::from_texts(
         "pub fn greet() {}\n",
         "pub fn greet_all() {}\n",
     ));
-    if let Some(ref mut ov) = view.ag.inline_diff {
+    if let Some(ref mut ov) = view.ide_assist.inline_diff {
         let _ = ov.accept_hunk(0);
     }
     view.ide_apply_inline_diff();
-    assert!(view.ag.inline_diff.is_none());
+    assert!(view.ide_assist.inline_diff.is_none());
 
     assert!(view.focus_input(InputTarget::ChatComposer).is_ok());
-    view.ag.chat_composer.input = "/pl".to_owned();
+    view.oc.chat_composer.input = "/pl".to_owned();
     assert!(view.handle_key_input_with_modifiers("tab", None, false, false, false));
-    assert_eq!(view.ag.chat_composer.input, "/plan ");
+    assert_eq!(view.oc.chat_composer.input, "/plan ");
 
     let _ = std::fs::remove_dir_all(&tmp);
 
@@ -769,7 +774,6 @@ fn workbench_layout_persists_resizes_and_hides_legacy_aux_by_default() {
     assert!(std::fs::create_dir_all(&dir).is_ok());
 
     let mut view = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
-    assert!(!view.ag.aux_pane_open);
     assert_eq!(view.rail_width_px, DEFAULT_RAIL_WIDTH_PX);
     assert_eq!(view.inspector_width_px, DEFAULT_INSPECTOR_WIDTH_PX);
     assert_eq!(view.split_ratio, DEFAULT_SPLIT_RATIO);
@@ -940,9 +944,9 @@ diff --git a/src/lib.rs b/src/lib.rs
 #[test]
 fn thread_cards_provenance_and_fork_preserve_history_and_block_kiosk() {
     let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
-    view.ag.chat_composer.input = "Add retry backoff".to_owned();
-    let _ = view.ag.submit_chat_composer();
-    let Some((prompt_turn, prompt_title)) = view.ag.latest_prompt_turn() else {
+    view.oc.chat_composer.input = "Add retry backoff".to_owned();
+    let _ = view.oc.submit_chat_composer();
+    let Some((prompt_turn, prompt_title)) = view.oc.latest_prompt_turn() else {
         panic!("prompt card must exist");
     };
     assert!(prompt_title.contains("Add retry backoff"));
@@ -958,19 +962,19 @@ diff --git a/src/net.rs b/src/net.rs
     assert_eq!(view.load_unified_diff(diff), 1);
     let cid = view.shell.diff_review.hunks[0].change_id;
     assert_eq!(
-        view.ag.provenance_for(&cid).map(|p| p.turn_id),
+        view.oc.provenance_for(&cid).map(|p| p.turn_id),
         Some(prompt_turn)
     );
     view.set_workspace_mode(WorkspaceMode::IdeFull);
     assert_eq!(view.jump_to_change_provenance(cid), Some(prompt_turn));
     assert_eq!(view.shell.layout.mode, WorkspaceMode::ThreadFirst);
-    assert_eq!(view.ag.selected_turn_id, Some(prompt_turn));
+    assert_eq!(view.oc.selected_turn_id, Some(prompt_turn));
 
     let Ok(fork) = view.fork_thread_at_card(prompt_turn, false) else {
         panic!("fork should succeed");
     };
     assert_eq!(fork.source_turn_id, prompt_turn);
-    assert!(view.ag.thread_cards.last().is_some_and(|c| {
+    assert!(view.oc.thread_cards.last().is_some_and(|c| {
         c.kind == srx_kit::ThreadCardKind::Handoff && c.forked_from_turn == Some(prompt_turn)
     }));
 
@@ -988,7 +992,7 @@ fn workspace_morph_50_cycles_preserves_workbench_state() {
     view.selected_worktree = Some("wt-1".to_owned());
     view.selected_session = Some("sess-1".to_owned());
     view.toggle_dir_collapsed("crates");
-    let card_count = view.ag.thread_cards.len();
+    let card_count = view.oc.thread_cards.len();
 
     for _ in 0..50 {
         let _ = view.toggle_workspace_mode();
@@ -998,7 +1002,7 @@ fn workspace_morph_50_cycles_preserves_workbench_state() {
     assert_eq!(view.selected_worktree.as_deref(), Some("wt-1"));
     assert_eq!(view.selected_session.as_deref(), Some("sess-1"));
     assert!(view.collapsed_dirs.contains("crates"));
-    assert_eq!(view.ag.thread_cards.len(), card_count);
+    assert_eq!(view.oc.thread_cards.len(), card_count);
 }
 
 #[test]
@@ -1040,11 +1044,11 @@ fn settings_modal_search_filters_entries_and_restores_focus_on_escape() {
         let s = ch.to_string();
         assert!(view.handle_key_input_full(&s, Some(&s), false, false, false, false));
     }
-    assert_eq!(view.ag.settings_search, "sandbox");
-    assert_eq!(view.ag.filtered_settings().len(), 1);
+    assert_eq!(view.settings_desk.search, "sandbox");
+    assert_eq!(view.settings_desk.filtered_settings().len(), 1);
 
     assert!(view.handle_key_input_full("backspace", None, false, false, false, false));
-    assert_eq!(view.ag.settings_search, "sandbo");
+    assert_eq!(view.settings_desk.search, "sandbo");
 
     assert!(view.handle_key_input_full("escape", None, false, false, false, false));
     assert!(!view.settings_open);
@@ -1185,13 +1189,13 @@ fn zed_live_palette_actions_mutate_agent_dap_repl_remote_and_collab_controllers(
     }
 
     // Agent profile cycles Write -> Ask -> Minimal -> Write.
-    assert_eq!(view.zed_agent.profile, AgentProfileKind::Write);
+    assert_eq!(view.oc.agent_profile, AgentProfileKind::Write);
     assert!(view.execute_palette_action("agent: cycle profile").is_ok());
-    assert_eq!(view.zed_agent.profile, AgentProfileKind::Ask);
+    assert_eq!(view.oc.agent_profile, AgentProfileKind::Ask);
     assert!(view.execute_palette_action("agent: cycle profile").is_ok());
-    assert_eq!(view.zed_agent.profile, AgentProfileKind::Minimal);
+    assert_eq!(view.oc.agent_profile, AgentProfileKind::Minimal);
     assert!(view.execute_palette_action("agent: cycle profile").is_ok());
-    assert_eq!(view.zed_agent.profile, AgentProfileKind::Write);
+    assert_eq!(view.oc.agent_profile, AgentProfileKind::Write);
 
     // Breakpoint toggles create(enabled) -> disabled -> enabled.
     assert!(
@@ -1664,31 +1668,37 @@ fn t3code_palette_entries_and_offline_actions_work() {
 
     view.create_t3_thread("Demo".to_owned(), "claude".to_owned(), "default".to_owned())
         .unwrap_or_else(|e| panic!("create thread: {e}"));
-    assert_eq!(view.ag.threads.len(), 1);
+    assert_eq!(view.oc.threads.len(), 1);
     view.cycle_active_thread_provider()
         .unwrap_or_else(|e| panic!("swap provider: {e}"));
-    assert_eq!(view.ag.threads[0].provider, "codex");
+    assert_eq!(view.oc.threads[0].provider, "codex");
     view.checkpoint_active_thread("t1".to_owned())
         .unwrap_or_else(|e| panic!("checkpoint: {e}"));
-    assert_eq!(view.ag.thread_checkpoints.len(), 1);
-    assert_eq!(view.ag.thread_provider_filter, "all");
+    assert_eq!(view.oc.thread_checkpoints.len(), 1);
+    assert_eq!(view.oc.thread_provider_filter, "all");
     view.revert_latest_thread_checkpoint()
         .unwrap_or_else(|e| panic!("revert: {e}"));
     assert!(view.status_message.contains("Reverted thread"));
     view.archive_active_thread()
         .unwrap_or_else(|e| panic!("archive: {e}"));
-    assert_eq!(view.ag.threads[0].status, srx_proto::ThreadStatus::Archived);
-    assert!(!view.ag.settings_model.search_settings("3773").is_empty());
-    assert!(!view.ag.settings_model.search_settings("t3.json").is_empty());
-    assert!(!view.ag.settings_model.search_settings("steer").is_empty());
+    assert_eq!(view.oc.threads[0].status, srx_proto::ThreadStatus::Archived);
+    assert!(!view.settings_desk.model.search_settings("3773").is_empty());
+    assert!(
+        !view
+            .settings_desk
+            .model
+            .search_settings("t3.json")
+            .is_empty()
+    );
+    assert!(!view.settings_desk.model.search_settings("steer").is_empty());
 
     let default_live = crate::daemon::DesktopLiveState::default();
     assert!(default_live.thread_checkpoints.is_empty());
     assert!(default_live.thread_queue.is_empty());
     let populated_live = crate::daemon::DesktopLiveState {
         connected: true,
-        thread_checkpoints: view.ag.thread_checkpoints.clone(),
-        thread_queue: view.ag.thread_queue.clone(),
+        thread_checkpoints: view.oc.thread_checkpoints.clone(),
+        thread_queue: view.oc.thread_queue.clone(),
         ..Default::default()
     };
     let roundtrip_json =
@@ -2776,8 +2786,8 @@ diff --git a/src/lib.rs b/src/lib.rs
     assert_eq!(view.load_unified_diff(sample), 1);
     assert_eq!(view.diff_line_counts(), (2, 1));
 
-    view.ag.chat_composer.input = "hello sharbh".to_owned();
-    let _ = view.ag.submit_chat_composer();
+    view.oc.chat_composer.input = "hello sharbh".to_owned();
+    let _ = view.oc.submit_chat_composer();
     assert!(!view.turn_zero_starter_chips_visible());
 }
 
@@ -3728,7 +3738,7 @@ fn inline_quickfix_reanchors_across_edits_and_blocks_kiosk() {
             .is_ok()
     );
     assert_eq!(
-        view.ag.inline_command.as_ref().map(|s| s.source),
+        view.ide_assist.inline_command.as_ref().map(|s| s.source),
         Some(srx_editor::InlineEditSource::DeterministicLsp)
     );
     view.ide_accept_inline_command();

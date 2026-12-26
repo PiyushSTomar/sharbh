@@ -389,7 +389,7 @@ pub fn render_code_pane(
                                         cx.notify();
                                     }))
                                 })
-                                .child(format!("Agent: {}", view.zed_agent.profile.label())),
+                                .child(format!("Agent: {}", view.oc.agent_profile.label())),
                         )
                         .child(
                             div()
@@ -1029,10 +1029,10 @@ pub fn render_code_pane(
                 div().into_any_element()
             };
 
-            let show_ide_overlay = view.ag.ide_completion.is_active()
-                || view.ag.inline_command.is_some()
-                || view.ag.inline_diff.is_some()
-                || !view.ag.code_lenses.is_empty();
+            let show_ide_overlay = view.ide_assist.ide_completion.is_active()
+                || view.ide_assist.inline_command.is_some()
+                || view.ide_assist.inline_diff.is_some()
+                || !view.ide_assist.code_lenses.is_empty();
             let sticky_items: Vec<String> = if view.sticky_scroll_visible {
                 view.shell
                     .ide()

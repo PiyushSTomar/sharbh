@@ -178,7 +178,7 @@ impl SharbhDesktopView {
             return Some(self.palette_query.clone());
         }
         if self.settings_open || self.active_input == InputTarget::SettingsSearch {
-            return Some(self.ag.settings_search.clone());
+            return Some(self.settings_desk.search.clone());
         }
         match self.active_input {
             InputTarget::None => None,
@@ -187,12 +187,12 @@ impl SharbhDesktopView {
             InputTarget::EditorFind => Some(self.editor_find_buf.clone()),
             InputTarget::EditorLine => Some(self.editor_line_buf.clone()),
             InputTarget::SessionCommand => Some(self.session_input_buf.clone()),
-            InputTarget::ChatComposer => Some(self.ag.chat_composer.input.clone()),
-            InputTarget::InlineCommand => Some(self.ag.inline_cmd_prompt.clone()),
-            InputTarget::BrowserUrl => Some(self.ag.browser_url.clone()),
-            InputTarget::SettingsSearch => Some(self.ag.settings_search.clone()),
-            InputTarget::SchedulePrompt => Some(self.ag.schedule_prompt.clone()),
-            InputTarget::ScheduleCron => Some(self.ag.schedule_cron.clone()),
+            InputTarget::ChatComposer => Some(self.oc.chat_composer.input.clone()),
+            InputTarget::InlineCommand => Some(self.ide_assist.inline_cmd_prompt.clone()),
+            InputTarget::BrowserUrl => Some(self.browser_tool.url.clone()),
+            InputTarget::SettingsSearch => Some(self.settings_desk.search.clone()),
+            InputTarget::SchedulePrompt => Some(self.tasks_tool.schedule_prompt.clone()),
+            InputTarget::ScheduleCron => Some(self.tasks_tool.schedule_cron.clone()),
             InputTarget::OcSessionSearch => Some(self.oc.session_query.clone()),
             InputTarget::OcTimelineFind => Some(self.oc.timeline_find.clone()),
             InputTarget::EditorCanvas => {
@@ -212,7 +212,9 @@ impl SharbhDesktopView {
             return Some(ActiveInputAdapter::StringBuf(&mut self.palette_query));
         }
         if self.settings_open || self.active_input == InputTarget::SettingsSearch {
-            return Some(ActiveInputAdapter::StringBuf(&mut self.ag.settings_search));
+            return Some(ActiveInputAdapter::StringBuf(
+                &mut self.settings_desk.search,
+            ));
         }
         match self.active_input {
             InputTarget::None => None,
@@ -232,23 +234,23 @@ impl SharbhDesktopView {
                 Some(ActiveInputAdapter::StringBuf(&mut self.session_input_buf))
             }
             InputTarget::ChatComposer => Some(ActiveInputAdapter::StringBuf(
-                &mut self.ag.chat_composer.input,
+                &mut self.oc.chat_composer.input,
             )),
             InputTarget::InlineCommand => Some(ActiveInputAdapter::StringBuf(
-                &mut self.ag.inline_cmd_prompt,
+                &mut self.ide_assist.inline_cmd_prompt,
             )),
             InputTarget::BrowserUrl => {
-                Some(ActiveInputAdapter::StringBuf(&mut self.ag.browser_url))
+                Some(ActiveInputAdapter::StringBuf(&mut self.browser_tool.url))
             }
-            InputTarget::SettingsSearch => {
-                Some(ActiveInputAdapter::StringBuf(&mut self.ag.settings_search))
-            }
-            InputTarget::SchedulePrompt => {
-                Some(ActiveInputAdapter::StringBuf(&mut self.ag.schedule_prompt))
-            }
-            InputTarget::ScheduleCron => {
-                Some(ActiveInputAdapter::StringBuf(&mut self.ag.schedule_cron))
-            }
+            InputTarget::SettingsSearch => Some(ActiveInputAdapter::StringBuf(
+                &mut self.settings_desk.search,
+            )),
+            InputTarget::SchedulePrompt => Some(ActiveInputAdapter::StringBuf(
+                &mut self.tasks_tool.schedule_prompt,
+            )),
+            InputTarget::ScheduleCron => Some(ActiveInputAdapter::StringBuf(
+                &mut self.tasks_tool.schedule_cron,
+            )),
             InputTarget::OcSessionSearch => {
                 Some(ActiveInputAdapter::StringBuf(&mut self.oc.session_query))
             }

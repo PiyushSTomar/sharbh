@@ -28,7 +28,7 @@ use crate::terminal::{
     MIN_TERM_ROWS, TerminalScreen, encode_keystroke_with_alt, format_pty_paste,
 };
 use crate::workspace::{DEFAULT_EDITOR_PAGE_LINES, FilePreviewKind, WorkspaceWorkbenchState};
-use crate::zed_ai::{AgentPanelController, EditPredictionController, InlineAssistantController};
+use crate::zed_ai::{EditPredictionController, InlineAssistantController};
 use crate::zed_collab::CollabWorkbenchModel;
 use crate::zed_delta::{UiDeltaAuthor, ZedDeltaWorkbench};
 use crate::zed_runtime::{
@@ -573,6 +573,260 @@ pub struct RotationNotice {
     pub dismissed: bool,
 }
 
+/// Inline IDE assistance state extracted from the legacy Antigravity container.
+#[derive(Debug, Clone)]
+pub struct DesktopIdeAssistState {
+    pub ide_completion: srx_editor::IdeCompletionState,
+    pub inline_command: Option<srx_editor::InlineCommandSession>,
+    pub inline_cmd_prompt: String,
+    pub last_inline_checkpoint: Option<srx_editor::FileTurnCheckpoint>,
+    pub inline_diff: Option<srx_editor::InlineDiffOverlay>,
+    pub diagnostics: Vec<srx_editor::EditorDiagnostic>,
+    pub code_lenses: Vec<srx_editor::CodeLensItem>,
+}
+
+impl Default for DesktopIdeAssistState {
+    fn default() -> Self {
+        Self {
+            ide_completion: srx_editor::IdeCompletionState::new(),
+            inline_command: None,
+            inline_cmd_prompt: String::new(),
+            last_inline_checkpoint: None,
+            inline_diff: None,
+            diagnostics: Vec::new(),
+            code_lenses: Vec::new(),
+        }
+    }
+}
+
+impl DesktopIdeAssistState {
+    /// Refreshes inline code lenses from the active buffer text and extension.
+    pub fn refresh_code_lenses(&mut self, text: &str, ext: &str) {
+        self.code_lenses = srx_editor::extract_code_lenses(text, ext);
+    }
+
+    /// Builds a diagnostic auto-fix plan for the indexed diagnostic, if present.
+    pub fn build_diagnostic_autofix_plan(
+        &self,
+        index: usize,
+        surrounding_lines: &[&str],
+    ) -> Option<(srx_editor::DiagnosticAutoFixPlan, String)> {
+        let diag = self.diagnostics.get(index)?;
+        let plan = srx_editor::build_diagnostic_autofix(diag, surrounding_lines);
+        let note = format!("[auto-fix] {}:{} {}", plan.file_path, plan.line, diag.code);
+        Some((plan, note))
+    }
+}
+
+/// Bounded Browser QA tool state for `ToolId::Browser`.
+#[derive(Debug, Clone)]
+pub struct DesktopBrowserToolState {
+    pub url: String,
+    pub refs: Vec<srx_proto::BrowserElementRefDto>,
+    pub logs: Vec<String>,
+    pub status: String,
+}
+
+impl Default for DesktopBrowserToolState {
+    fn default() -> Self {
+        Self {
+            url: String::new(),
+            refs: Vec::new(),
+            logs: Vec::new(),
+            status: "No active URL; loopback <branch>-<hash>.localhost or OS browser handoff"
+                .to_owned(),
+        }
+    }
+}
+
+impl DesktopBrowserToolState {
+    /// Appends a bounded browser console or network log line (max 64 entries).
+    pub fn push_log(&mut self, line: impl Into<String>) {
+        self.logs.push(line.into());
+        if self.logs.len() > 64 {
+            let excess = self.logs.len() - 64;
+            self.logs.drain(0..excess);
+        }
+    }
+}
+
+/// Background schedules, usage, and plugin customization state for `ToolId::BackgroundTasks` and `ToolId::Plugins`.
+#[derive(Debug, Clone)]
+pub struct DesktopTasksToolState {
+    pub schedules: Vec<srx_proto::ScheduleRecord>,
+    pub schedule_cron: String,
+    pub schedule_prompt: String,
+    pub usage: Option<srx_proto::UsageSummaryResp>,
+    pub customizations: srx_proto::CustomizationListResp,
+    pub plugins_marketplace_view: bool,
+}
+
+impl Default for DesktopTasksToolState {
+    fn default() -> Self {
+        Self {
+            schedules: Vec::new(),
+            schedule_cron: "0 * * * *".to_owned(),
+            schedule_prompt: String::new(),
+            usage: None,
+            customizations: srx_proto::CustomizationListResp::default(),
+            plugins_marketplace_view: false,
+        }
+    }
+}
+
+impl DesktopTasksToolState {
+    /// Parses `self.schedule_cron` into `(cron_expr, one_shot_delay_secs)`.
+    pub fn parse_schedule_expr(&self) -> (Option<String>, Option<u64>) {
+        let trimmed = self.schedule_cron.trim();
+        if let Some(raw_secs) = trimmed.strip_prefix("@once:")
+            && let Ok(secs) = raw_secs.parse::<u64>()
+            && secs > 0
+        {
+            return (None, Some(secs));
+        }
+        (Some(trimmed.to_owned()), None)
+    }
+}
+
+/// Workspace settings modal state synced with `srxd`.
+#[derive(Debug, Clone)]
+pub struct DesktopSettingsDeskState {
+    pub model: srx_kit::WorkspaceSettingsModel,
+    pub section: srx_kit::SettingsSection,
+    pub search: String,
+    pub project_scoped: bool,
+    pub compact_width: bool,
+    pub run_in_background: bool,
+    pub auto_check_updates: bool,
+}
+
+impl Default for DesktopSettingsDeskState {
+    fn default() -> Self {
+        Self {
+            model: srx_kit::WorkspaceSettingsModel::default(),
+            section: srx_kit::SettingsSection::Preferences,
+            search: String::new(),
+            project_scoped: false,
+            compact_width: false,
+            run_in_background: false,
+            auto_check_updates: false,
+        }
+    }
+}
+
+impl DesktopSettingsDeskState {
+    /// Returns filtered settings entries matching `self.search`.
+    pub fn filtered_settings(&self) -> Vec<(srx_kit::SettingsSection, &'static str, String)> {
+        self.model.search_settings(&self.search)
+    }
+
+    /// Cycles the permission preset (`Strict -> RequestReview -> ProceedInSandbox -> Auto`).
+    pub fn cycle_permission_preset(&mut self) -> srx_kit::PermissionPreset {
+        let next = match self.model.preset {
+            srx_kit::PermissionPreset::Strict => srx_kit::PermissionPreset::RequestReview,
+            srx_kit::PermissionPreset::RequestReview => srx_kit::PermissionPreset::ProceedInSandbox,
+            srx_kit::PermissionPreset::ProceedInSandbox => srx_kit::PermissionPreset::Auto,
+            srx_kit::PermissionPreset::Auto => srx_kit::PermissionPreset::Strict,
+        };
+        self.model.preset = next;
+        next
+    }
+
+    /// Cycles an [`srx_kit::AccessPolicyMode`] (`Deny -> Ask -> Allow -> Deny`).
+    pub const fn next_access_mode(mode: srx_kit::AccessPolicyMode) -> srx_kit::AccessPolicyMode {
+        match mode {
+            srx_kit::AccessPolicyMode::Deny => srx_kit::AccessPolicyMode::Ask,
+            srx_kit::AccessPolicyMode::Ask => srx_kit::AccessPolicyMode::Allow,
+            srx_kit::AccessPolicyMode::Allow => srx_kit::AccessPolicyMode::Deny,
+        }
+    }
+
+    /// Applies persisted `AntigravitySettingsDto` fields from `srxd`.
+    pub fn apply_settings_dto(&mut self, dto: &srx_proto::AntigravitySettingsDto) {
+        self.model.active_model = dto.active_model.clone();
+        self.model.thinking_level = dto.thinking_level.clone();
+        self.model.sandbox_enabled = dto.sandbox_enabled;
+        self.model.notifications_enabled = dto.notifications_enabled;
+        self.model.keep_awake = dto.keep_awake;
+        self.model.preset = match dto.preset.as_str() {
+            "strict" => srx_kit::PermissionPreset::Strict,
+            "proceed_in_sandbox" => srx_kit::PermissionPreset::ProceedInSandbox,
+            "auto" => srx_kit::PermissionPreset::Auto,
+            _ => srx_kit::PermissionPreset::RequestReview,
+        };
+        self.model.non_workspace_file_access = match dto.non_workspace_file_access.as_str() {
+            "deny" => srx_kit::AccessPolicyMode::Deny,
+            "allow" => srx_kit::AccessPolicyMode::Allow,
+            _ => srx_kit::AccessPolicyMode::Ask,
+        };
+        self.model.internet_access = match dto.internet_access.as_str() {
+            "deny" => srx_kit::AccessPolicyMode::Deny,
+            "allow" => srx_kit::AccessPolicyMode::Allow,
+            _ => srx_kit::AccessPolicyMode::Ask,
+        };
+        self.model.command_allowlist = dto.command_allowlist.clone();
+        self.model.command_denylist = dto.command_denylist.clone();
+        self.model.browser_allowlist = dto.browser_allowlist.clone();
+        self.model.default_thread_provider = dto.default_thread_provider.clone();
+        self.model.default_thread_env_mode = dto.default_thread_env_mode.clone();
+        self.model.default_prompt_delivery = dto.default_prompt_delivery.clone();
+        self.model.auto_checkpoint_per_turn = dto.auto_checkpoint_per_turn;
+        self.model.default_pr_base_branch = dto.default_pr_base_branch.clone();
+        self.model.control_plane_port = dto.control_plane_port;
+        self.model.control_plane_port_offset = dto.control_plane_port_offset;
+        self.model.t3_untrusted_hooks_blocked = dto.t3_untrusted_hooks_blocked;
+        self.model.require_approval_for_new_devices = dto.require_approval_for_new_devices;
+        self.model.show_byo_quota_telemetry = dto.show_byo_quota_telemetry;
+    }
+
+    /// Serializes current UI settings into an `AntigravitySettingsUpdateReq` for `srxd`.
+    #[must_use]
+    pub fn to_settings_update_req(
+        &self,
+        workspace_trusted: bool,
+    ) -> srx_proto::AntigravitySettingsUpdateReq {
+        let preset = match self.model.preset {
+            srx_kit::PermissionPreset::Strict => "strict",
+            srx_kit::PermissionPreset::RequestReview => "request_review",
+            srx_kit::PermissionPreset::ProceedInSandbox => "proceed_in_sandbox",
+            srx_kit::PermissionPreset::Auto => "auto",
+        };
+        let access_str = |m: srx_kit::AccessPolicyMode| match m {
+            srx_kit::AccessPolicyMode::Deny => "deny",
+            srx_kit::AccessPolicyMode::Ask => "ask",
+            srx_kit::AccessPolicyMode::Allow => "allow",
+        };
+        srx_proto::AntigravitySettingsUpdateReq {
+            active_model: Some(self.model.active_model.clone()),
+            thinking_level: Some(self.model.thinking_level.clone()),
+            preset: Some(preset.to_owned()),
+            sandbox_enabled: Some(self.model.sandbox_enabled),
+            non_workspace_file_access: Some(
+                access_str(self.model.non_workspace_file_access).to_owned(),
+            ),
+            internet_access: Some(access_str(self.model.internet_access).to_owned()),
+            notifications_enabled: Some(self.model.notifications_enabled),
+            keep_awake: Some(self.model.keep_awake),
+            command_allowlist: Some(self.model.command_allowlist.clone()),
+            command_denylist: Some(self.model.command_denylist.clone()),
+            browser_allowlist: Some(self.model.browser_allowlist.clone()),
+            default_thread_provider: Some(self.model.default_thread_provider.clone()),
+            default_thread_env_mode: Some(self.model.default_thread_env_mode.clone()),
+            default_prompt_delivery: Some(self.model.default_prompt_delivery.clone()),
+            auto_checkpoint_per_turn: Some(self.model.auto_checkpoint_per_turn),
+            default_pr_base_branch: Some(self.model.default_pr_base_branch.clone()),
+            control_plane_port: Some(self.model.control_plane_port),
+            control_plane_port_offset: Some(self.model.control_plane_port_offset),
+            t3_untrusted_hooks_blocked: Some(self.model.t3_untrusted_hooks_blocked),
+            require_approval_for_new_devices: Some(self.model.require_approval_for_new_devices),
+            show_byo_quota_telemetry: Some(self.model.show_byo_quota_telemetry),
+            project_scoped: self.project_scoped,
+            trusted_workspace: workspace_trusted,
+            ..srx_proto::AntigravitySettingsUpdateReq::default()
+        }
+    }
+}
+
 pub struct SharbhDesktopView {
     pub shell: DesktopShell,
     pub active_tab: DesktopTab,
@@ -694,10 +948,12 @@ pub struct SharbhDesktopView {
     pub active_report_draft: Option<ReportDraft>,
     pub active_report_validation: Option<ReportValidationResult>,
     pub workspace: WorkspaceWorkbenchState,
-    pub ag: crate::antigravity::AntigravityDeskState,
     pub oc: crate::opencode_desk::OpenCodeDeskState,
+    pub ide_assist: DesktopIdeAssistState,
+    pub browser_tool: DesktopBrowserToolState,
+    pub tasks_tool: DesktopTasksToolState,
+    pub settings_desk: DesktopSettingsDeskState,
     pub eval_gate: srx_kit::EvalGateView,
-    pub zed_agent: AgentPanelController,
     pub zed_prediction: EditPredictionController,
     pub zed_inline: InlineAssistantController,
     pub zed_dap: DapWorkbenchModel,
@@ -877,7 +1133,6 @@ impl SharbhDesktopView {
             _ => InspectorTab::Diff,
         };
         let bottom_drawer_tab = BottomDrawerTab::Terminal;
-        let ag = crate::antigravity::AntigravityDeskState::default().with_aux_pane(false);
         shell.ide_mut().settings_search = srx_kit::SettingsSearchModel::new(vec![
             srx_kit::SettingSchemaItem {
                 key: "editor.minimap.enabled".to_owned(),
@@ -1096,10 +1351,12 @@ impl SharbhDesktopView {
             active_report_draft: None,
             active_report_validation: None,
             workspace,
-            ag,
             oc: crate::opencode_desk::OpenCodeDeskState::default(),
+            ide_assist: DesktopIdeAssistState::default(),
+            browser_tool: DesktopBrowserToolState::default(),
+            tasks_tool: DesktopTasksToolState::default(),
+            settings_desk: DesktopSettingsDeskState::default(),
             eval_gate: srx_kit::EvalGateView::default(),
-            zed_agent: AgentPanelController::default(),
             zed_prediction: EditPredictionController::default(),
             zed_inline: InlineAssistantController::default(),
             zed_dap: DapWorkbenchModel::default(),
@@ -1351,7 +1608,7 @@ impl SharbhDesktopView {
     /// Returns `true` when the turn-0 self-disappearing starter chips should display.
     #[must_use]
     pub fn turn_zero_starter_chips_visible(&self) -> bool {
-        self.ag.thread_cards.len() <= 1 && self.ag.chat_messages.len() <= 1
+        self.oc.thread_cards.len() <= 1 && self.oc.chat_messages.len() <= 1
     }
 
     /// Handles clicks on the turn-0 starter chips near the centered composer.
@@ -1800,7 +2057,7 @@ impl SharbhDesktopView {
             (id, label)
         };
         let record = self
-            .ag
+            .oc
             .fork_thread_at(turn_id, target_wt_id, target_label.clone())
             .ok_or_else(|| SurfaceError::Platform(format!("turn {turn_id} not found")))?;
         self.status_message = format!("Forked thread at Turn {turn_id} -> {target_label}.");
@@ -1810,10 +2067,10 @@ impl SharbhDesktopView {
     /// Navigates from a diff hunk's [`ChangeId`] back to its originating `ThreadCard` turn.
     pub fn jump_to_change_provenance(&mut self, change_id: ChangeId) -> Option<u64> {
         let (turn_id, prompt_title) = {
-            let prov = self.ag.provenance_for(&change_id)?;
+            let prov = self.oc.provenance_for(&change_id)?;
             (prov.turn_id, prov.prompt_title.clone())
         };
-        self.ag.selected_turn_id = Some(turn_id);
+        self.oc.selected_turn_id = Some(turn_id);
         self.active_tab = DesktopTab::Editor;
         if !self.shell.is_kiosk_tv() {
             self.set_workspace_mode(WorkspaceMode::ThreadFirst);
@@ -1864,16 +2121,16 @@ impl SharbhDesktopView {
                 if self.selected_session.is_none() {
                     self.selected_session = state.sessions.first().map(|s| s.session_id.clone());
                 }
-                self.ag.threads = state.threads.clone();
-                self.ag.thread_checkpoints = state.thread_checkpoints.clone();
-                self.ag.thread_queue = state.thread_queue.clone();
-                if let Some(id) = &self.ag.active_thread_id
-                    && !self.ag.threads.iter().any(|t| &t.id == id)
+                self.oc.threads = state.threads.clone();
+                self.oc.thread_checkpoints = state.thread_checkpoints.clone();
+                self.oc.thread_queue = state.thread_queue.clone();
+                if let Some(id) = &self.oc.active_thread_id
+                    && !self.oc.threads.iter().any(|t| &t.id == id)
                 {
-                    self.ag.active_thread_id = None;
+                    self.oc.active_thread_id = None;
                 }
-                if self.ag.active_thread_id.is_none() {
-                    self.ag.active_thread_id = self.ag.threads.first().map(|t| t.id.clone());
+                if self.oc.active_thread_id.is_none() {
+                    self.oc.active_thread_id = self.oc.threads.first().map(|t| t.id.clone());
                 }
                 self.status_message = format!(
                     "Synced: {} worktrees, {} threads, {} sessions, {} approvals, {} open gates.",
@@ -2387,8 +2644,8 @@ impl SharbhDesktopView {
     }
 
     pub(crate) fn submit_chat_composer_live(&mut self) {
-        let raw = self.ag.chat_composer.input.trim().to_owned();
-        let local_status = self.ag.submit_chat_composer();
+        let raw = self.oc.chat_composer.input.trim().to_owned();
+        let local_status = self.oc.submit_chat_composer();
         if self.shell.daemon_state_dir().is_some() && !raw.is_empty() {
             if let Some(t) = raw.strip_prefix("/rename ").map(str::trim)
                 && !t.is_empty()
@@ -3449,16 +3706,16 @@ impl SharbhDesktopView {
         let first_run = state.runs.first().map(|r| r.id.clone());
         let first_sess = state.sessions.first().map(|s| s.session_id.clone());
 
-        self.ag.threads = state.threads.clone();
-        self.ag.thread_checkpoints = state.thread_checkpoints.clone();
-        self.ag.thread_queue = state.thread_queue.clone();
-        if let Some(id) = &self.ag.active_thread_id
-            && !self.ag.threads.iter().any(|t| &t.id == id)
+        self.oc.threads = state.threads.clone();
+        self.oc.thread_checkpoints = state.thread_checkpoints.clone();
+        self.oc.thread_queue = state.thread_queue.clone();
+        if let Some(id) = &self.oc.active_thread_id
+            && !self.oc.threads.iter().any(|t| &t.id == id)
         {
-            self.ag.active_thread_id = None;
+            self.oc.active_thread_id = None;
         }
-        if self.ag.active_thread_id.is_none() {
-            self.ag.active_thread_id = self.ag.threads.first().map(|t| t.id.clone());
+        if self.oc.active_thread_id.is_none() {
+            self.oc.active_thread_id = self.oc.threads.first().map(|t| t.id.clone());
         }
 
         let _ = self.shell.apply_live_state_snapshot(state);
@@ -6079,10 +6336,10 @@ impl SharbhDesktopView {
                 self.select_tab(DesktopTab::Settings);
             }
             "Thread Hub: New Thread" => {
-                let provider = self.ag.settings_model.default_thread_provider.clone();
+                let provider = self.settings_desk.model.default_thread_provider.clone();
                 let res = self
                     .create_t3_thread(
-                        format!("Thread {}", self.ag.threads.len() + 1),
+                        format!("Thread {}", self.oc.threads.len() + 1),
                         provider,
                         "default".to_owned(),
                     )
@@ -6432,7 +6689,7 @@ impl SharbhDesktopView {
                 self.status_message = "Toggled outline dock.".to_owned();
             }
             "agent: cycle profile" => {
-                let next = self.zed_agent.cycle_profile(kiosk)?;
+                let next = self.oc.cycle_agent_profile(kiosk)?;
                 self.status_message = format!("Agent Panel profile: {}.", next.label());
             }
             "prediction: accept full" => {
@@ -6457,7 +6714,7 @@ impl SharbhDesktopView {
                     if let Some((path, line_no, n)) = applied_meta {
                         let author = UiDeltaAuthor::Agent {
                             model: "edit-prediction".to_owned(),
-                            profile: self.zed_agent.profile.label().to_ascii_lowercase(),
+                            profile: self.oc.agent_profile.label().to_ascii_lowercase(),
                             acp_source: None,
                         };
                         let _ = self.zed_delta.record_edit_op(
@@ -6487,7 +6744,7 @@ impl SharbhDesktopView {
             }
             "prediction: dismiss" => {
                 self.zed_prediction.dismiss();
-                self.ag.ide_completion.dismiss();
+                self.ide_assist.ide_completion.dismiss();
                 self.status_message = "Edit prediction dismissed.".to_owned();
             }
             "debug: step over" => {
@@ -6983,7 +7240,7 @@ impl SharbhDesktopView {
                 let ln = doc.cursor_line + 1;
                 let author = UiDeltaAuthor::Agent {
                     model: "inline-assistant".to_owned(),
-                    profile: self.zed_agent.profile.label().to_ascii_lowercase(),
+                    profile: self.oc.agent_profile.label().to_ascii_lowercase(),
                     acp_source: None,
                 };
                 let _ = self.zed_delta.record_edit_op(
@@ -7031,7 +7288,7 @@ impl SharbhDesktopView {
                     let _ = self.zed_collab.on_local_edit();
                     let author = UiDeltaAuthor::Agent {
                         model: "edit-prediction".to_owned(),
-                        profile: self.zed_agent.profile.label().to_ascii_lowercase(),
+                        profile: self.oc.agent_profile.label().to_ascii_lowercase(),
                         acp_source: None,
                     };
                     let _ = self.zed_delta.record_edit_op(
@@ -8222,11 +8479,11 @@ impl SharbhDesktopView {
             Self::sort_diff_by_risk_manifest(diff_text, MAX_WORKTREE_DIFF_BYTES);
         let (hunks, headers, parser_truncated) = parse_unified_diff_with_headers(&bounded);
         let count = hunks.len();
-        if let Some((turn_id, title)) = self.ag.latest_prompt_turn() {
+        if let Some((turn_id, title)) = self.oc.latest_prompt_turn() {
             let wt_id = self.selected_worktree.clone();
             for hunk in &hunks {
-                if self.ag.provenance_for(&hunk.change_id).is_none() {
-                    self.ag.record_provenance(
+                if self.oc.provenance_for(&hunk.change_id).is_none() {
+                    self.oc.record_provenance(
                         hunk.change_id,
                         turn_id,
                         title.clone(),
@@ -8623,12 +8880,12 @@ impl SharbhDesktopView {
 
     fn next_t3_provider(&self) -> &'static str {
         let cur = self
-            .ag
+            .oc
             .active_thread_id
             .as_deref()
-            .and_then(|id| self.ag.threads.iter().find(|t| t.id == id))
+            .and_then(|id| self.oc.threads.iter().find(|t| t.id == id))
             .map(|t| t.provider.as_str())
-            .unwrap_or(self.ag.settings_model.default_thread_provider.as_str());
+            .unwrap_or(self.settings_desk.model.default_thread_provider.as_str());
         let idx = Self::T3_PROVIDERS
             .iter()
             .position(|&p| p == cur)
@@ -8665,7 +8922,7 @@ impl SharbhDesktopView {
         if self.shell.is_kiosk_tv() {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        let env_mode = if self.ag.settings_model.default_thread_env_mode == "local" {
+        let env_mode = if self.settings_desk.model.default_thread_env_mode == "local" {
             srx_proto::ThreadEnvMode::Local
         } else {
             srx_proto::ThreadEnvMode::Worktree
@@ -8692,7 +8949,7 @@ impl SharbhDesktopView {
             }
         } else {
             srx_proto::ThreadRecord {
-                id: format!("thr-local-{}", self.ag.threads.len() + 1),
+                id: format!("thr-local-{}", self.oc.threads.len() + 1),
                 title,
                 provider,
                 model,
@@ -8711,12 +8968,12 @@ impl SharbhDesktopView {
             "Created thread {} [{}/{}].",
             thread.id, thread.provider, thread.model
         );
-        if let Some(pos) = self.ag.threads.iter().position(|t| t.id == thread.id) {
-            self.ag.threads[pos] = thread;
+        if let Some(pos) = self.oc.threads.iter().position(|t| t.id == thread.id) {
+            self.oc.threads[pos] = thread;
         } else {
-            self.ag.threads.push(thread);
+            self.oc.threads.push(thread);
         }
-        self.ag.active_thread_id = Some(id);
+        self.oc.active_thread_id = Some(id);
         Ok(self.status_message.clone())
     }
 
@@ -8726,8 +8983,8 @@ impl SharbhDesktopView {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         let next_provider = self.next_t3_provider().to_owned();
-        let Some(tid) = self.ag.active_thread_id.clone() else {
-            self.ag.settings_model.default_thread_provider = next_provider.clone();
+        let Some(tid) = self.oc.active_thread_id.clone() else {
+            self.settings_desk.model.default_thread_provider = next_provider.clone();
             self.status_message = format!("Default thread provider: {next_provider}.");
             return Ok(self.status_message.clone());
         };
@@ -8742,11 +8999,11 @@ impl SharbhDesktopView {
                             reason: Some("gpui cycle".to_owned()),
                         },
                     ))?
-                && let Some(pos) = self.ag.threads.iter().position(|t| t.id == updated.id)
+                && let Some(pos) = self.oc.threads.iter().position(|t| t.id == updated.id)
             {
-                self.ag.threads[pos] = updated;
+                self.oc.threads[pos] = updated;
             }
-        } else if let Some(t) = self.ag.threads.iter_mut().find(|t| t.id == tid) {
+        } else if let Some(t) = self.oc.threads.iter_mut().find(|t| t.id == tid) {
             t.provider = next_provider.clone();
             t.model = "default".to_owned();
         }
@@ -8763,7 +9020,7 @@ impl SharbhDesktopView {
         if self.shell.is_kiosk_tv() {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        let Some(tid) = self.ag.active_thread_id.clone() else {
+        let Some(tid) = self.oc.active_thread_id.clone() else {
             return Err(SurfaceError::Platform(
                 "no active thread selected".to_owned(),
             ));
@@ -8787,7 +9044,7 @@ impl SharbhDesktopView {
             }
         } else {
             srx_proto::ThreadQueueItem {
-                id: format!("q-local-{}", self.ag.thread_queue.len() + 1),
+                id: format!("q-local-{}", self.oc.thread_queue.len() + 1),
                 thread_id: tid.clone(),
                 mode,
                 prompt,
@@ -8795,8 +9052,8 @@ impl SharbhDesktopView {
                 created_ns: 0,
             }
         };
-        self.ag.thread_queue.push(item);
-        if let Some(t) = self.ag.threads.iter_mut().find(|t| t.id == tid) {
+        self.oc.thread_queue.push(item);
+        if let Some(t) = self.oc.threads.iter_mut().find(|t| t.id == tid) {
             t.queued_count = t.queued_count.saturating_add(1);
         }
         self.status_message = format!("Queued ({mode:?}) prompt on thread {tid}.");
@@ -8811,7 +9068,7 @@ impl SharbhDesktopView {
         if self.shell.is_kiosk_tv() {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        let Some(tid) = self.ag.active_thread_id.clone() else {
+        let Some(tid) = self.oc.active_thread_id.clone() else {
             return Err(SurfaceError::Platform(
                 "no active thread selected".to_owned(),
             ));
@@ -8829,7 +9086,7 @@ impl SharbhDesktopView {
                     },
                 ))?;
             self.refresh_daemon();
-        } else if let Some(t) = self.ag.threads.iter_mut().find(|t| t.id == tid) {
+        } else if let Some(t) = self.oc.threads.iter_mut().find(|t| t.id == tid) {
             t.provider = target_provider.clone();
             t.model = "default".to_owned();
         }
@@ -8842,7 +9099,7 @@ impl SharbhDesktopView {
         if self.shell.is_kiosk_tv() {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        let Some(tid) = self.ag.active_thread_id.clone() else {
+        let Some(tid) = self.oc.active_thread_id.clone() else {
             return Err(SurfaceError::Platform(
                 "no active thread selected".to_owned(),
             ));
@@ -8856,7 +9113,7 @@ impl SharbhDesktopView {
                     },
                 ))?;
             self.refresh_daemon();
-        } else if let Some(t) = self.ag.threads.iter_mut().find(|t| t.id == tid) {
+        } else if let Some(t) = self.oc.threads.iter_mut().find(|t| t.id == tid) {
             t.status = srx_proto::ThreadStatus::Archived;
         }
         self.status_message = format!("Archived thread {tid}.");
@@ -8868,13 +9125,13 @@ impl SharbhDesktopView {
         if self.shell.is_kiosk_tv() {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        let Some(tid) = self.ag.active_thread_id.clone() else {
+        let Some(tid) = self.oc.active_thread_id.clone() else {
             return Err(SurfaceError::Platform(
                 "no active thread selected".to_owned(),
             ));
         };
         let next_turn = self
-            .ag
+            .oc
             .threads
             .iter()
             .find(|t| t.id == tid)
@@ -8898,7 +9155,7 @@ impl SharbhDesktopView {
             }
         } else {
             srx_proto::ThreadCheckpointRecord {
-                id: format!("cp-local-{}", self.ag.thread_checkpoints.len() + 1),
+                id: format!("cp-local-{}", self.oc.thread_checkpoints.len() + 1),
                 thread_id: tid.clone(),
                 turn_index: next_turn,
                 label,
@@ -8909,10 +9166,10 @@ impl SharbhDesktopView {
             }
         };
         let cp_id = cp.id.clone();
-        if let Some(t) = self.ag.threads.iter_mut().find(|t| t.id == tid) {
+        if let Some(t) = self.oc.threads.iter_mut().find(|t| t.id == tid) {
             t.turn_count = cp.turn_index;
         }
-        self.ag.thread_checkpoints.push(cp);
+        self.oc.thread_checkpoints.push(cp);
         self.status_message = format!("Saved checkpoint {cp_id} for thread {tid}.");
         Ok(self.status_message.clone())
     }
@@ -8927,7 +9184,7 @@ impl SharbhDesktopView {
         if self.shell.is_kiosk_tv() {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        let Some(tid) = self.ag.active_thread_id.clone() else {
+        let Some(tid) = self.oc.active_thread_id.clone() else {
             return Err(SurfaceError::Platform(
                 "no active thread selected".to_owned(),
             ));
@@ -8953,13 +9210,13 @@ impl SharbhDesktopView {
         if self.shell.is_kiosk_tv() {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        let Some(tid) = self.ag.active_thread_id.clone() else {
+        let Some(tid) = self.oc.active_thread_id.clone() else {
             return Err(SurfaceError::Platform(
                 "no active thread selected".to_owned(),
             ));
         };
         let Some(cp) = self
-            .ag
+            .oc
             .thread_checkpoints
             .iter()
             .rev()
@@ -9048,7 +9305,7 @@ impl SharbhDesktopView {
         let Some(wt_id) = self.selected_worktree.clone() else {
             return Err(SurfaceError::Platform("no worktree selected".to_owned()));
         };
-        let base_branch = self.ag.settings_model.default_pr_base_branch.clone();
+        let base_branch = self.settings_desk.model.default_pr_base_branch.clone();
         if self.shell.live_state().connected
             && let DesktopLiveResult::WorktreePrDraft(draft) =
                 self.shell
@@ -9061,7 +9318,7 @@ impl SharbhDesktopView {
                     ))?
         {
             self.status_message = format!("Drafted PR: {} ({}).", draft.title, draft.head_branch);
-            self.ag.last_pr_draft = Some(draft);
+            self.oc.last_pr_draft = Some(draft);
             return Ok(self.status_message.clone());
         }
         let draft = srx_proto::WorktreePrDraftResp {
@@ -9075,7 +9332,7 @@ impl SharbhDesktopView {
             deletions: 0,
         };
         self.status_message = format!("Drafted PR: {}.", draft.title);
-        self.ag.last_pr_draft = Some(draft);
+        self.oc.last_pr_draft = Some(draft);
         Ok(self.status_message.clone())
     }
 
@@ -9085,14 +9342,16 @@ impl SharbhDesktopView {
             return;
         }
         let req = self
-            .ag
+            .settings_desk
             .to_settings_update_req(self.shell.workspace_trusted());
         match self
             .shell
             .dispatch_live_action(DesktopLiveAction::SettingsUpdate(req))
         {
             Ok(DesktopLiveResult::Settings(dto)) => {
-                self.ag.apply_settings_dto(&dto);
+                self.settings_desk.apply_settings_dto(&dto);
+                self.oc.chat_composer.selected_model = dto.active_model.clone();
+                self.oc.chat_composer.thinking_level = dto.thinking_level.clone();
             }
             Ok(_) => {}
             Err(e) => {
@@ -10050,12 +10309,12 @@ impl SharbhDesktopView {
             InputTarget::EditorFind => Some(&mut self.editor_find_buf),
             InputTarget::EditorLine => Some(&mut self.editor_line_buf),
             InputTarget::SessionCommand => Some(&mut self.session_input_buf),
-            InputTarget::ChatComposer => Some(&mut self.ag.chat_composer.input),
-            InputTarget::InlineCommand => Some(&mut self.ag.inline_cmd_prompt),
-            InputTarget::BrowserUrl => Some(&mut self.ag.browser_url),
-            InputTarget::SettingsSearch => Some(&mut self.ag.settings_search),
-            InputTarget::SchedulePrompt => Some(&mut self.ag.schedule_prompt),
-            InputTarget::ScheduleCron => Some(&mut self.ag.schedule_cron),
+            InputTarget::ChatComposer => Some(&mut self.oc.chat_composer.input),
+            InputTarget::InlineCommand => Some(&mut self.ide_assist.inline_cmd_prompt),
+            InputTarget::BrowserUrl => Some(&mut self.browser_tool.url),
+            InputTarget::SettingsSearch => Some(&mut self.settings_desk.search),
+            InputTarget::SchedulePrompt => Some(&mut self.tasks_tool.schedule_prompt),
+            InputTarget::ScheduleCron => Some(&mut self.tasks_tool.schedule_cron),
             InputTarget::OcSessionSearch => Some(&mut self.oc.session_query),
             InputTarget::OcTimelineFind => Some(&mut self.oc.timeline_find),
         }
@@ -10063,7 +10322,7 @@ impl SharbhDesktopView {
 
     pub(crate) fn refresh_active_code_lenses(&mut self) {
         let Some(doc) = &self.workspace.active_doc else {
-            self.ag.code_lenses.clear();
+            self.ide_assist.code_lenses.clear();
             return;
         };
         let ext = doc
@@ -10076,7 +10335,7 @@ impl SharbhDesktopView {
             .buffer
             .slice_utf8(srx_proto::ByteOffset(0)..doc.buffer.len_bytes())
             .unwrap_or_default();
-        self.ag.refresh_code_lenses(&text, &ext);
+        self.ide_assist.refresh_code_lenses(&text, &ext);
     }
 
     pub(crate) fn open_inline_command_prompt(&mut self) {
@@ -10095,31 +10354,31 @@ impl SharbhDesktopView {
         let rev = doc.buffer.rev();
         let mut session = srx_editor::InlineCommandSession::open_at_cursor(offset, rev, "");
         session.capture_span_anchor(&doc.buffer, &doc.rel_path);
-        self.ag.inline_command = Some(session);
-        self.ag.inline_cmd_prompt.clear();
+        self.ide_assist.inline_command = Some(session);
+        self.ide_assist.inline_cmd_prompt.clear();
         self.active_input = InputTarget::InlineCommand;
         self.status_message = "Cmd+I active. Type edit prompt and press Enter.".to_owned();
     }
 
     pub(crate) fn submit_inline_command(&mut self) {
-        let prompt = self.ag.inline_cmd_prompt.trim().to_owned();
+        let prompt = self.ide_assist.inline_cmd_prompt.trim().to_owned();
         self.active_input = InputTarget::None;
         if self.shell.is_kiosk_tv() {
-            self.ag.inline_command = None;
+            self.ide_assist.inline_command = None;
             self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
             return;
         }
         if prompt.is_empty() {
-            self.ag.inline_command = None;
+            self.ide_assist.inline_command = None;
             self.status_message = "Cmd+I canceled (empty prompt).".to_owned();
             return;
         }
         let Some(doc) = &self.workspace.active_doc else {
-            self.ag.inline_command = None;
+            self.ide_assist.inline_command = None;
             self.status_message = "No active document for Cmd+I.".to_owned();
             return;
         };
-        let Some(session) = self.ag.inline_command.as_mut() else {
+        let Some(session) = self.ide_assist.inline_command.as_mut() else {
             self.status_message = "No active Cmd+I session.".to_owned();
             return;
         };
@@ -10222,7 +10481,7 @@ impl SharbhDesktopView {
             return Err("No active document.".to_owned());
         };
         let prompt_str = prompt.into();
-        let session = self.ag.inline_command.get_or_insert_with(|| {
+        let session = self.ide_assist.inline_command.get_or_insert_with(|| {
             let offset = doc
                 .buffer
                 .line_byte_range(doc.cursor_line as u64)
@@ -10251,10 +10510,10 @@ impl SharbhDesktopView {
             return;
         }
         let Some(doc) = self.workspace.active_doc.as_mut() else {
-            self.ag.ide_completion.dismiss();
+            self.ide_assist.ide_completion.dismiss();
             return;
         };
-        match self.ag.ide_completion.accept_full(&mut doc.buffer) {
+        match self.ide_assist.ide_completion.accept_full(&mut doc.buffer) {
             Ok(srx_editor::TabAcceptOutcome::Edited { applied, .. }) => {
                 doc.dirty = true;
                 let applied_len = applied.len();
@@ -10280,10 +10539,10 @@ impl SharbhDesktopView {
             return;
         }
         let Some(doc) = self.workspace.active_doc.as_mut() else {
-            self.ag.ide_completion.dismiss();
+            self.ide_assist.ide_completion.dismiss();
             return;
         };
-        match self.ag.ide_completion.accept_word(&mut doc.buffer) {
+        match self.ide_assist.ide_completion.accept_word(&mut doc.buffer) {
             Ok(word) => {
                 doc.dirty = true;
                 self.refresh_active_code_lenses();
@@ -10301,21 +10560,21 @@ impl SharbhDesktopView {
             return;
         }
         let Some(doc) = self.workspace.active_doc.as_mut() else {
-            self.ag.inline_command = None;
+            self.ide_assist.inline_command = None;
             return;
         };
-        let Some(mut session) = self.ag.inline_command.take() else {
+        let Some(mut session) = self.ide_assist.inline_command.take() else {
             return;
         };
         match session.accept(&mut doc.buffer) {
             Ok(rev) => {
-                self.ag.last_inline_checkpoint = session.undo_checkpoint.take();
+                self.ide_assist.last_inline_checkpoint = session.undo_checkpoint.take();
                 doc.dirty = true;
                 self.refresh_active_code_lenses();
                 self.status_message = format!("Cmd+I applied (rev {}).", rev.0);
             }
             Err(err) => {
-                self.ag.inline_command = Some(session);
+                self.ide_assist.inline_command = Some(session);
                 self.status_message = format!("Cmd+I accept failed: {err}");
             }
         }
@@ -10326,11 +10585,11 @@ impl SharbhDesktopView {
             self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
             return;
         }
-        let Some(cp) = self.ag.last_inline_checkpoint.take() else {
+        let Some(cp) = self.ide_assist.last_inline_checkpoint.take() else {
             return;
         };
         let Some(doc) = self.workspace.active_doc.as_mut() else {
-            self.ag.last_inline_checkpoint = Some(cp);
+            self.ide_assist.last_inline_checkpoint = Some(cp);
             return;
         };
         match doc.buffer.restore_checkpoint(&cp) {
@@ -10340,7 +10599,7 @@ impl SharbhDesktopView {
                 self.status_message = format!("Cmd+I undone (rev {}).", rev.0);
             }
             Err(err) => {
-                self.ag.last_inline_checkpoint = Some(cp);
+                self.ide_assist.last_inline_checkpoint = Some(cp);
                 self.status_message = format!("Cmd+I undo failed: {err}");
             }
         }
@@ -10351,11 +10610,11 @@ impl SharbhDesktopView {
             self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
             return;
         }
-        let Some(overlay) = self.ag.inline_diff.take() else {
+        let Some(overlay) = self.ide_assist.inline_diff.take() else {
             return;
         };
         let Some(doc) = self.workspace.active_doc.as_mut() else {
-            self.ag.inline_diff = Some(overlay);
+            self.ide_assist.inline_diff = Some(overlay);
             return;
         };
         let replacement = overlay.materialize_text();
@@ -10371,14 +10630,14 @@ impl SharbhDesktopView {
                 self.status_message = format!("Applied inline diff hunks (rev {}).", new_rev.0);
             }
             Err(err) => {
-                self.ag.inline_diff = Some(overlay);
+                self.ide_assist.inline_diff = Some(overlay);
                 self.status_message = format!("Apply inline diff failed: {err}");
             }
         }
     }
 
     pub(crate) fn ide_reject_inline_command(&mut self) {
-        if let Some(mut session) = self.ag.inline_command.take() {
+        if let Some(mut session) = self.ide_assist.inline_command.take() {
             if let Some(change_id) = session.change_id.clone()
                 && let Some(sd) = self.shell.daemon_state_dir()
             {
@@ -10394,7 +10653,7 @@ impl SharbhDesktopView {
             }
             session.reject();
         }
-        self.ag.inline_cmd_prompt.clear();
+        self.ide_assist.inline_cmd_prompt.clear();
         self.active_input = InputTarget::None;
         self.status_message = "Cmd+I edit rejected.".to_owned();
     }
@@ -10645,7 +10904,7 @@ impl SharbhDesktopView {
                     return true;
                 }
                 "backspace" => {
-                    self.ag.settings_search.pop();
+                    self.settings_desk.search.pop();
                     return true;
                 }
                 _ if !ctrl && !platform => {
@@ -10658,10 +10917,10 @@ impl SharbhDesktopView {
                         _ => None,
                     };
                     if let Some(chunk) = ch
-                        && self.ag.settings_search.len().saturating_add(chunk.len())
+                        && self.settings_desk.search.len().saturating_add(chunk.len())
                             <= MAX_INPUT_BUF_BYTES
                     {
-                        self.ag.settings_search.push_str(chunk);
+                        self.settings_desk.search.push_str(chunk);
                         return true;
                     }
                     return false;
@@ -10844,7 +11103,7 @@ impl SharbhDesktopView {
         }
         if self.active_tab == DesktopTab::Editor
             && self.active_input != InputTarget::TerminalLive
-            && self.ag.ide_completion.is_active()
+            && self.ide_assist.ide_completion.is_active()
         {
             if !mod_primary && !shift && lower_key == "tab" {
                 self.ide_accept_tab_full();
@@ -10855,7 +11114,7 @@ impl SharbhDesktopView {
                 return true;
             }
             if !mod_primary && lower_key == "escape" {
-                self.ag.ide_completion.dismiss();
+                self.ide_assist.ide_completion.dismiss();
                 self.status_message = "Tab suggestion dismissed.".to_owned();
                 return true;
             }
@@ -11086,7 +11345,10 @@ impl SharbhDesktopView {
                         .take(128)
                         .map(|f| f.rel_path.clone())
                         .collect();
-                    if self.ag.apply_chat_typeahead_top(&files) {
+                    if self
+                        .oc
+                        .apply_chat_typeahead_top(&files, &self.tasks_tool.customizations)
+                    {
                         return true;
                     }
                 }
@@ -14739,10 +15001,6 @@ impl Render for SharbhDesktopView {
                     cx,
                 ))
                 .child(crate::gpui::inspector::render_inspector(self, cx));
-        } else if !matches!(self.active_tab, DesktopTab::Editor | DesktopTab::Sessions)
-            && self.ag.aux_pane_open
-        {
-            middle = middle.child(self.render_aux_pane(cx));
         }
 
         let narrow_desktop = f32::from(window.bounds().size.width) < 768.0;

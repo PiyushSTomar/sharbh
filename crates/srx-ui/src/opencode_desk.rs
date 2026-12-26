@@ -2,17 +2,37 @@
 //!
 //! Zero `libwebkit*`, `libgtk*`, `WebView2`, or `libssl*` linkage.
 
+use crate::antigravity::{ChangeProvenance, PendingQuestionCard, ThreadCard, ThreadForkRecord};
+use crate::zed_ai::AgentProfileKind;
 use sha2::{Digest, Sha256};
 use srx_editor::KeymapMode;
-use srx_kit::{BreakpointClass, ContextAuditSnapshot, WorkspaceMode};
+use srx_kit::{
+    BreakpointClass, ChatComposerState, ChatMode, ContextAuditSnapshot, MediaAttachment,
+    SurfaceError, ThreadCardKind, WorkspaceMode,
+};
+use srx_policy::hub::sha256_hex_lower;
 use srx_proto::{
-    ChatInboxItemDto, ChatNodeRecord, ChatSessionRecord, DiffCommentRecord, InboxDeliveryMode,
-    MachineRecord,
+    ChangeId, ChatInboxItemDto, ChatNodeRecord, ChatSessionRecord, CustomizationListResp,
+    DiffCommentRecord, InboxDeliveryMode, LearnDraftResp, MachineRecord, SubagentDto,
+    ThreadCheckpointRecord, ThreadQueueItem, ThreadRecord, WorktreePrDraftResp,
 };
 use std::collections::{BTreeSet, VecDeque};
+use std::path::{Component, Path};
 
 /// Maximum warm session snapshots retained in the desktop LRU cache (`design/opencode.md`).
 pub const SESSION_DETAIL_LRU_CAPACITY: usize = 4;
+const MAX_CHAT_HISTORY: usize = 128;
+const MAX_BTW_HISTORY: usize = 64;
+const MAX_PROVENANCE_ENTRIES: usize = 512;
+const MAX_THREAD_FORKS: usize = 64;
+const MAX_ATTACHMENT_BYTES: u64 = 10 * 1024 * 1024;
+const MODEL_CYCLE: &[&str] = &[
+    "local-default",
+    "gemini-4-neon",
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
+];
+const THINKING_CYCLE: &[&str] = &["low", "medium", "high", "xhigh"];
 
 /// Compact diff review summary cached alongside a session snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -363,6 +383,26 @@ pub struct OpenCodeDeskState {
     pub lru_sessions: VecDeque<CachedSessionSnapshot>,
     pub active_change_id: Option<String>,
     pub mutations_locked_until_refresh: bool,
+    pub agent_profile: AgentProfileKind,
+    pub chat_composer: ChatComposerState,
+    pub chat_messages: Vec<String>,
+    pub thread_cards: Vec<ThreadCard>,
+    pub selected_turn_id: Option<u64>,
+    pub provenance: Vec<ChangeProvenance>,
+    pub thread_forks: Vec<ThreadForkRecord>,
+    next_turn_id: u64,
+    next_fork_id: u64,
+    pub btw_drawer: Vec<String>,
+    pub btw_drawer_open: bool,
+    pub pending_learn: Option<LearnDraftResp>,
+    pub pending_question: Option<PendingQuestionCard>,
+    pub subagents: Vec<SubagentDto>,
+    pub threads: Vec<ThreadRecord>,
+    pub active_thread_id: Option<String>,
+    pub thread_provider_filter: String,
+    pub thread_queue: Vec<ThreadQueueItem>,
+    pub thread_checkpoints: Vec<ThreadCheckpointRecord>,
+    pub last_pr_draft: Option<WorktreePrDraftResp>,
 }
 
 impl Default for OpenCodeDeskState {
@@ -405,6 +445,36 @@ impl Default for OpenCodeDeskState {
             lru_sessions: VecDeque::new(),
             active_change_id: None,
             mutations_locked_until_refresh: false,
+            agent_profile: AgentProfileKind::Write,
+            chat_composer: ChatComposerState::default(),
+            chat_messages: vec![
+                "Sharbh ADE ready. Use / for commands or @ for context.".to_owned(),
+            ],
+            thread_cards: vec![ThreadCard {
+                turn_id: 1,
+                kind: ThreadCardKind::Handoff,
+                title: "Sharbh ADE Ready".to_owned(),
+                body: "Use / for commands or @ for context.".to_owned(),
+                worktree_id: None,
+                change_ids: Vec::new(),
+                forked_from_turn: None,
+            }],
+            selected_turn_id: None,
+            provenance: Vec::new(),
+            thread_forks: Vec::new(),
+            next_turn_id: 2,
+            next_fork_id: 1,
+            btw_drawer: Vec::new(),
+            btw_drawer_open: false,
+            pending_learn: None,
+            pending_question: None,
+            subagents: Vec::new(),
+            threads: Vec::new(),
+            active_thread_id: None,
+            thread_provider_filter: "all".to_owned(),
+            thread_queue: Vec::new(),
+            thread_checkpoints: Vec::new(),
+            last_pr_draft: None,
         }
     }
 }
@@ -812,6 +882,689 @@ impl OpenCodeDeskState {
             rows.push(line);
         }
         rows
+    }
+
+    /// Cycles the unified agent profile (`Write -> Ask -> Minimal -> Write`).
+    pub fn cycle_agent_profile(
+        &mut self,
+        kiosk_tv: bool,
+    ) -> Result<AgentProfileKind, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.agent_profile = self.agent_profile.cycle();
+        Ok(self.agent_profile)
+    }
+
+    /// Appends a bounded message to the unified chat transcript.
+    pub fn push_chat(&mut self, line: impl Into<String>) {
+        self.chat_messages.push(line.into());
+        if self.chat_messages.len() > MAX_CHAT_HISTORY {
+            let excess = self.chat_messages.len() - MAX_CHAT_HISTORY;
+            self.chat_messages.drain(0..excess);
+        }
+    }
+
+    /// Appends a bounded read-only side question to the `/btw` drawer.
+    pub fn push_btw(&mut self, line: impl Into<String>) {
+        self.btw_drawer.push(line.into());
+        if self.btw_drawer.len() > MAX_BTW_HISTORY {
+            let excess = self.btw_drawer.len() - MAX_BTW_HISTORY;
+            self.btw_drawer.drain(0..excess);
+        }
+    }
+
+    /// Cycles the composer mode (`Agent -> Plan -> Fast -> Agent`).
+    pub fn cycle_chat_mode(&mut self) -> ChatMode {
+        let next = match self.chat_composer.active_mode {
+            ChatMode::Agent => ChatMode::Plan,
+            ChatMode::Plan => ChatMode::Fast,
+            ChatMode::Fast => ChatMode::Agent,
+        };
+        self.chat_composer.active_mode = next;
+        next
+    }
+
+    /// Appends a bounded typed card to `thread_cards` and returns its assigned `turn_id`.
+    pub fn push_thread_card(
+        &mut self,
+        kind: ThreadCardKind,
+        title: impl Into<String>,
+        body: impl Into<String>,
+        worktree_id: Option<String>,
+        change_ids: Vec<ChangeId>,
+    ) -> u64 {
+        let turn_id = self.next_turn_id;
+        self.next_turn_id = self.next_turn_id.saturating_add(1);
+        self.thread_cards.push(ThreadCard {
+            turn_id,
+            kind,
+            title: title.into(),
+            body: body.into(),
+            worktree_id,
+            change_ids,
+            forked_from_turn: None,
+        });
+        if self.thread_cards.len() > MAX_CHAT_HISTORY {
+            let excess = self.thread_cards.len() - MAX_CHAT_HISTORY;
+            self.thread_cards.drain(0..excess);
+        }
+        turn_id
+    }
+
+    /// Returns `(turn_id, title)` for the most recent `Prompt` card in `thread_cards`.
+    #[must_use]
+    pub fn latest_prompt_turn(&self) -> Option<(u64, String)> {
+        self.thread_cards
+            .iter()
+            .rev()
+            .find(|c| c.kind == ThreadCardKind::Prompt)
+            .map(|c| (c.turn_id, c.title.clone()))
+    }
+
+    /// Links a rebase-stable [`ChangeId`] to an originating prompt turn (`Agent Blame`).
+    pub fn record_provenance(
+        &mut self,
+        change_id: ChangeId,
+        turn_id: u64,
+        prompt_title: impl Into<String>,
+        worktree_id: Option<String>,
+    ) {
+        let prompt_title = prompt_title.into();
+        if let Some(existing) = self
+            .provenance
+            .iter_mut()
+            .find(|p| p.change_id == change_id)
+        {
+            existing.turn_id = turn_id;
+            existing.prompt_title = prompt_title;
+            existing.worktree_id = worktree_id;
+        } else {
+            self.provenance.push(ChangeProvenance {
+                change_id,
+                turn_id,
+                prompt_title,
+                worktree_id,
+            });
+            if self.provenance.len() > MAX_PROVENANCE_ENTRIES {
+                let excess = self.provenance.len() - MAX_PROVENANCE_ENTRIES;
+                self.provenance.drain(0..excess);
+            }
+        }
+        if let Some(card) = self.thread_cards.iter_mut().find(|c| c.turn_id == turn_id)
+            && !card.change_ids.contains(&change_id)
+        {
+            card.change_ids.push(change_id);
+        }
+    }
+
+    /// Looks up the prompt provenance record for a given [`ChangeId`].
+    #[must_use]
+    pub fn provenance_for(&self, change_id: &ChangeId) -> Option<&ChangeProvenance> {
+        self.provenance.iter().find(|p| &p.change_id == change_id)
+    }
+
+    /// Forks the thread at `source_turn_id`, preserving all cards up to and including that turn.
+    pub fn fork_thread_at(
+        &mut self,
+        source_turn_id: u64,
+        target_worktree_id: Option<String>,
+        target_label: impl Into<String>,
+    ) -> Option<ThreadForkRecord> {
+        if !self
+            .thread_cards
+            .iter()
+            .any(|c| c.turn_id == source_turn_id)
+        {
+            return None;
+        }
+        let target_label = target_label.into();
+        self.thread_cards.retain(|c| c.turn_id <= source_turn_id);
+        let preserved_cards = self.thread_cards.len();
+        let fork_id = self.next_fork_id;
+        self.next_fork_id = self.next_fork_id.saturating_add(1);
+        let turn_id = self.next_turn_id;
+        self.next_turn_id = self.next_turn_id.saturating_add(1);
+        let title = format!("Fork #{fork_id} from Turn {source_turn_id}");
+        let body = format!("Target: {target_label} ({preserved_cards} turn(s) preserved).");
+        self.thread_cards.push(ThreadCard {
+            turn_id,
+            kind: ThreadCardKind::Handoff,
+            title,
+            body: body.clone(),
+            worktree_id: target_worktree_id.clone(),
+            change_ids: Vec::new(),
+            forked_from_turn: Some(source_turn_id),
+        });
+        self.selected_turn_id = Some(turn_id);
+        self.chat_messages = self
+            .thread_cards
+            .iter()
+            .map(|c| format!("[{:?}] {}", c.kind, c.body))
+            .collect();
+        let record = ThreadForkRecord {
+            fork_id,
+            source_turn_id,
+            target_worktree_id,
+            target_label,
+            preserved_cards,
+        };
+        self.thread_forks.push(record.clone());
+        if self.thread_forks.len() > MAX_THREAD_FORKS {
+            let excess = self.thread_forks.len() - MAX_THREAD_FORKS;
+            self.thread_forks.drain(0..excess);
+        }
+        Some(record)
+    }
+
+    /// Starts a fresh chat transcript and clears composer draft input.
+    pub fn new_chat(&mut self) {
+        self.chat_messages.clear();
+        self.chat_messages
+            .push("New conversation started. Use / for commands or @ for context.".to_owned());
+        self.thread_cards.clear();
+        let _ = self.push_thread_card(
+            ThreadCardKind::Handoff,
+            "New Conversation",
+            "Use / for commands or @ for context.",
+            None,
+            Vec::new(),
+        );
+        self.selected_turn_id = None;
+        self.chat_composer.input.clear();
+        self.chat_composer.attachments.clear();
+        self.chat_composer.slash_menu_open = false;
+        self.chat_composer.mention_menu_open = false;
+    }
+
+    /// Submits the unified chat composer buffer, handling slash commands.
+    pub fn submit_chat_composer(&mut self) -> String {
+        let raw = std::mem::take(&mut self.chat_composer.input);
+        let trimmed = raw.trim();
+        self.chat_composer.slash_menu_open = false;
+        self.chat_composer.mention_menu_open = false;
+        if trimmed.is_empty() {
+            return "Empty chat input ignored.".to_owned();
+        }
+        if trimmed == "/plan" || trimmed.starts_with("/plan ") {
+            self.chat_composer.active_mode = ChatMode::Plan;
+            let rest = trimmed.strip_prefix("/plan").unwrap_or("").trim();
+            if !rest.is_empty() {
+                self.push_chat(format!("[Plan] {rest}"));
+                let _ = self.push_thread_card(
+                    ThreadCardKind::Prompt,
+                    rest.chars().take(48).collect::<String>(),
+                    rest,
+                    None,
+                    Vec::new(),
+                );
+            } else {
+                self.push_chat("[mode] Switched to Plan mode.");
+                let _ = self.push_thread_card(
+                    ThreadCardKind::CommandBlock,
+                    "Mode: Plan",
+                    "Switched to Plan mode.",
+                    None,
+                    Vec::new(),
+                );
+            }
+            return "Chat mode: Plan.".to_owned();
+        }
+        if trimmed == "/fast" || trimmed.starts_with("/fast ") {
+            self.chat_composer.active_mode = ChatMode::Fast;
+            let rest = trimmed.strip_prefix("/fast").unwrap_or("").trim();
+            if !rest.is_empty() {
+                self.push_chat(format!("[Fast] {rest}"));
+                let _ = self.push_thread_card(
+                    ThreadCardKind::Prompt,
+                    rest.chars().take(48).collect::<String>(),
+                    rest,
+                    None,
+                    Vec::new(),
+                );
+            } else {
+                self.push_chat("[mode] Switched to Fast mode.");
+                let _ = self.push_thread_card(
+                    ThreadCardKind::CommandBlock,
+                    "Mode: Fast",
+                    "Switched to Fast mode.",
+                    None,
+                    Vec::new(),
+                );
+            }
+            return "Chat mode: Fast.".to_owned();
+        }
+        if trimmed == "/agent" {
+            self.chat_composer.active_mode = ChatMode::Agent;
+            self.push_chat("[mode] Switched to Agent mode.");
+            let _ = self.push_thread_card(
+                ThreadCardKind::CommandBlock,
+                "Mode: Agent",
+                "Switched to Agent mode.",
+                None,
+                Vec::new(),
+            );
+            return "Chat mode: Agent.".to_owned();
+        }
+        if let Some(q) = trimmed.strip_prefix("/btw").map(str::trim) {
+            if !q.is_empty() {
+                self.push_btw(format!("[btw] {q}"));
+            }
+            self.btw_drawer_open = true;
+            return "Side question added to /btw drawer.".to_owned();
+        }
+        if trimmed == "/clear" || trimmed == "/new" {
+            self.new_chat();
+            return "Chat transcript cleared.".to_owned();
+        }
+        if trimmed == "/compact" {
+            let keep = self.chat_messages.len().min(6);
+            if self.chat_messages.len() > keep {
+                let drop_count = self.chat_messages.len() - keep;
+                self.chat_messages.drain(0..drop_count);
+            }
+            let keep_cards = self.thread_cards.len().min(6);
+            if self.thread_cards.len() > keep_cards {
+                let drop_count = self.thread_cards.len() - keep_cards;
+                self.thread_cards.drain(0..drop_count);
+            }
+            self.push_chat("[compact] Older transcript entries summarized.");
+            let _ = self.push_thread_card(
+                ThreadCardKind::Handoff,
+                "Context Compacted",
+                "Older transcript entries summarized.",
+                None,
+                Vec::new(),
+            );
+            return "Chat context compacted.".to_owned();
+        }
+        if trimmed == "/help" {
+            self.push_chat(
+                "[help] /plan /fast /agent /btw <q> /ask <q>|<o1>|<o2> /attach <path> /compact /clear /new /schedule /usage /browser",
+            );
+            let _ = self.push_thread_card(
+                ThreadCardKind::CommandBlock,
+                "Slash Commands",
+                "/plan /fast /agent /btw <q> /ask <q>|<o1>|<o2> /attach <path> /compact /clear /new /schedule /usage /browser",
+                None,
+                Vec::new(),
+            );
+            return "Displayed slash command help.".to_owned();
+        }
+        if let Some(rest) = trimmed.strip_prefix("/attach").map(str::trim) {
+            if rest == "clear" {
+                self.chat_composer.attachments.clear();
+                return "Cleared media attachments.".to_owned();
+            }
+            if rest.is_empty() {
+                return format!(
+                    "{} attachment(s) queued.",
+                    self.chat_composer.attachments.len()
+                );
+            }
+            return match self.attach_workspace_file(Path::new("."), rest) {
+                Ok(att) => format!("Attached {} ({} B).", att.file_name, att.byte_len),
+                Err(e) => format!("Attach failed: {e}"),
+            };
+        }
+        if let Some(rest) = trimmed.strip_prefix("/ask ").map(str::trim) {
+            let segments: Vec<String> = rest
+                .split('|')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect();
+            if segments.len() >= 3 {
+                self.open_question(segments[0].clone(), segments[1..].to_vec(), false);
+                return "Opened interactive question card.".to_owned();
+            }
+            return "Usage: /ask <question> | <option 1> | <option 2>".to_owned();
+        }
+        for (cmd, label, card_kind) in [
+            ("/goal", "Goal Loop", ThreadCardKind::CommandBlock),
+            (
+                "/grill-me",
+                "Requirements Interview",
+                ThreadCardKind::Handoff,
+            ),
+            ("/teamwork", "Parallel Subagents", ThreadCardKind::Handoff),
+            ("/boost", "Deep Reasoning", ThreadCardKind::CommandBlock),
+            ("/learn", "Learn Draft", ThreadCardKind::ToolCall),
+            ("/schedule", "Schedule Task", ThreadCardKind::CommandBlock),
+            ("/browser", "Browser Action", ThreadCardKind::CommandBlock),
+            ("/usage", "Models & Usage", ThreadCardKind::ToolCall),
+            (
+                "/plugin",
+                "Plugins & Customizations",
+                ThreadCardKind::ToolCall,
+            ),
+            ("/settings", "Settings", ThreadCardKind::CommandBlock),
+            ("/agents", "Subagents", ThreadCardKind::Handoff),
+            ("/fork", "Session Fork", ThreadCardKind::Handoff),
+        ] {
+            if trimmed == cmd
+                || trimmed
+                    .strip_prefix(cmd)
+                    .is_some_and(|r| r.starts_with(char::is_whitespace))
+            {
+                let rest = trimmed.strip_prefix(cmd).unwrap_or("").trim();
+                let body = if rest.is_empty() {
+                    format!("Dispatched {cmd} workflow.")
+                } else {
+                    rest.to_owned()
+                };
+                self.push_chat(format!("[{cmd}] {body}"));
+                let _ = self.push_thread_card(card_kind, label, body, None, Vec::new());
+                return format!("Workflow {cmd} queued.");
+            }
+        }
+        let mode = self.chat_composer.active_mode;
+        self.push_chat(format!("[{mode:?}] {trimmed}"));
+        let _ = self.push_thread_card(
+            ThreadCardKind::Prompt,
+            trimmed.chars().take(48).collect::<String>(),
+            trimmed,
+            None,
+            Vec::new(),
+        );
+        format!("Submitted {mode:?} prompt.")
+    }
+
+    /// Opens an inline interactive AskQuestion card.
+    pub fn open_question(
+        &mut self,
+        question: impl Into<String>,
+        options: Vec<String>,
+        is_multi_select: bool,
+    ) {
+        if options.is_empty() {
+            return;
+        }
+        self.pending_question = Some(PendingQuestionCard {
+            question: question.into(),
+            options,
+            is_multi_select,
+            selected: Vec::new(),
+        });
+    }
+
+    /// Toggles option `index` inside the active [`PendingQuestionCard`].
+    pub fn toggle_question_option(&mut self, index: usize) {
+        let Some(ref mut card) = self.pending_question else {
+            return;
+        };
+        if index >= card.options.len() {
+            return;
+        }
+        if card.is_multi_select {
+            if let Some(pos) = card.selected.iter().position(|&i| i == index) {
+                card.selected.remove(pos);
+            } else {
+                card.selected.push(index);
+                card.selected.sort_unstable();
+            }
+        } else {
+            card.selected = vec![index];
+        }
+    }
+
+    /// Submits selected option(s), appends the answer to chat, and clears the card.
+    pub fn submit_pending_question(&mut self) -> Option<String> {
+        let card = self.pending_question.take()?;
+        let chosen: Vec<&str> = card
+            .selected
+            .iter()
+            .filter_map(|&idx| card.options.get(idx).map(String::as_str))
+            .collect();
+        if chosen.is_empty() {
+            self.pending_question = Some(card);
+            return None;
+        }
+        let summary = format!("[answer] {} -> {}", card.question, chosen.join(", "));
+        self.push_chat(summary.clone());
+        Some(summary)
+    }
+
+    /// Dismisses the active [`PendingQuestionCard`] without answering.
+    pub fn dismiss_pending_question(&mut self) {
+        self.pending_question = None;
+    }
+
+    /// Cycles the active model identifier in the unified composer.
+    pub fn cycle_model(&mut self) -> String {
+        let pos = MODEL_CYCLE
+            .iter()
+            .position(|&m| m == self.chat_composer.selected_model)
+            .unwrap_or(0);
+        let next = MODEL_CYCLE[(pos + 1) % MODEL_CYCLE.len()].to_owned();
+        self.chat_composer.selected_model = next.clone();
+        next
+    }
+
+    /// Cycles the thinking effort level (`low -> medium -> high -> xhigh`).
+    pub fn cycle_thinking_level(&mut self) -> String {
+        let pos = THINKING_CYCLE
+            .iter()
+            .position(|&t| t == self.chat_composer.thinking_level)
+            .unwrap_or(0);
+        let next = THINKING_CYCLE[(pos + 1) % THINKING_CYCLE.len()].to_owned();
+        self.chat_composer.thinking_level = next.clone();
+        next
+    }
+
+    /// Attaches a workspace-confined file, rejecting `..`, absolute paths, symlinks, and > 10 MiB.
+    pub fn attach_workspace_file(
+        &mut self,
+        workspace_root: &Path,
+        rel_path: &str,
+    ) -> Result<MediaAttachment, String> {
+        let clean = rel_path.trim();
+        if clean.is_empty() || clean.len() > 256 || clean.chars().any(char::is_control) {
+            return Err("Attachment path must be 1..=256 printable bytes.".to_owned());
+        }
+        let rel = Path::new(clean);
+        if rel.is_absolute()
+            || rel.components().any(|c| {
+                matches!(
+                    c,
+                    Component::ParentDir | Component::RootDir | Component::Prefix(_)
+                )
+            })
+        {
+            return Err("Attachment path must stay inside the workspace.".to_owned());
+        }
+        let mut cursor = workspace_root.to_path_buf();
+        for comp in rel.components() {
+            let Component::Normal(seg) = comp else {
+                return Err("Invalid attachment path component.".to_owned());
+            };
+            cursor.push(seg);
+            let meta = std::fs::symlink_metadata(&cursor)
+                .map_err(|e| format!("Attachment not accessible: {e}"))?;
+            if meta.file_type().is_symlink() {
+                return Err("Symlink attachments are blocked.".to_owned());
+            }
+        }
+        let meta = std::fs::symlink_metadata(&cursor)
+            .map_err(|e| format!("Attachment metadata failed: {e}"))?;
+        if !meta.is_file() {
+            return Err("Attachment must be a regular file.".to_owned());
+        }
+        if meta.len() > MAX_ATTACHMENT_BYTES {
+            return Err(format!("Attachment exceeds {MAX_ATTACHMENT_BYTES} bytes."));
+        }
+        let bytes = std::fs::read(&cursor).map_err(|e| format!("Attachment read failed: {e}"))?;
+        let digest = sha256_hex_lower(&bytes);
+        let mime_type = match cursor.extension().and_then(|s| s.to_str()).unwrap_or("") {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "webp" => "image/webp",
+            "svg" => "image/svg+xml",
+            "md" => "text/markdown",
+            "rs" | "txt" | "toml" | "yaml" | "yml" | "json" => "text/plain",
+            _ => "application/octet-stream",
+        }
+        .to_owned();
+        let file_name = cursor
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("file")
+            .to_owned();
+        let att = MediaAttachment {
+            file_name,
+            mime_type,
+            byte_len: meta.len(),
+            blake3_hex: digest,
+        };
+        if !self
+            .chat_composer
+            .attachments
+            .iter()
+            .any(|a| a.blake3_hex == att.blake3_hex && a.file_name == att.file_name)
+        {
+            self.chat_composer.attachments.push(att.clone());
+        }
+        Ok(att)
+    }
+
+    /// Computes live `/` slash and 5-category `@` mention completions for the chat composer.
+    pub fn chat_typeahead(
+        &self,
+        workspace_files: &[String],
+        customizations: &CustomizationListResp,
+    ) -> Vec<String> {
+        const SLASH: &[&str] = &[
+            "/plan",
+            "/fast",
+            "/agent",
+            "/btw",
+            "/goal",
+            "/compact",
+            "/grill-me",
+            "/teamwork",
+            "/boost",
+            "/browser",
+            "/learn",
+            "/settings",
+            "/agents",
+            "/attach",
+            "/ask",
+            "/schedule",
+            "/fork",
+            "/usage",
+            "/plugin",
+            "/clear",
+            "/new",
+            "/help",
+        ];
+        let input = &self.chat_composer.input;
+        if input.starts_with('/') && !input.contains(' ') {
+            let needle = input.to_ascii_lowercase();
+            return SLASH
+                .iter()
+                .filter(|cmd| cmd.starts_with(&needle))
+                .take(8)
+                .map(|cmd| (*cmd).to_owned())
+                .collect();
+        }
+        if let Some(at_pos) = input.rfind('@')
+            && !input[at_pos..].contains(' ')
+        {
+            let raw_q = input[at_pos + 1..].to_ascii_lowercase();
+            let mut out = Vec::new();
+            let push_capped = |dst: &mut Vec<String>, val: String| {
+                if dst.len() < 12 && !dst.contains(&val) {
+                    dst.push(val);
+                }
+            };
+            if let Some(q) = raw_q.strip_prefix("conv:") {
+                for t in &self.threads {
+                    if q.is_empty() || t.title.to_ascii_lowercase().contains(q) {
+                        push_capped(&mut out, format!("@conv:{}", t.title));
+                    }
+                }
+                for f in &self.thread_forks {
+                    let fid = format!("fork-{}", f.fork_id);
+                    if q.is_empty() || fid.contains(q) {
+                        push_capped(&mut out, format!("@conv:{fid}"));
+                    }
+                }
+                return out;
+            }
+            if let Some(q) = raw_q.strip_prefix("term:") {
+                for sa in &self.subagents {
+                    if q.is_empty() || sa.conversation_id.to_ascii_lowercase().contains(q) {
+                        push_capped(&mut out, format!("@term:{}", sa.conversation_id));
+                    }
+                }
+                return out;
+            }
+            if let Some(q) = raw_q.strip_prefix("rule:") {
+                for entry in customizations
+                    .rules
+                    .iter()
+                    .chain(customizations.skills.iter())
+                    .chain(customizations.hooks.iter())
+                {
+                    if q.is_empty() || entry.name.to_ascii_lowercase().contains(q) {
+                        push_capped(&mut out, format!("@rule:{}", entry.name));
+                    }
+                }
+                return out;
+            }
+            if let Some(q) = raw_q.strip_prefix("mcp:") {
+                for srv in &customizations.mcp_servers {
+                    if q.is_empty() || srv.name.to_ascii_lowercase().contains(q) {
+                        push_capped(&mut out, format!("@mcp:{}", srv.name));
+                    }
+                }
+                return out;
+            }
+            for f in workspace_files {
+                if raw_q.is_empty() || f.to_ascii_lowercase().contains(&raw_q) {
+                    push_capped(&mut out, format!("@{f}"));
+                }
+            }
+            for t in &self.threads {
+                if raw_q.is_empty() || t.title.to_ascii_lowercase().contains(&raw_q) {
+                    push_capped(&mut out, format!("@conv:{}", t.title));
+                }
+            }
+            for r in &customizations.rules {
+                if raw_q.is_empty() || r.name.to_ascii_lowercase().contains(&raw_q) {
+                    push_capped(&mut out, format!("@rule:{}", r.name));
+                }
+            }
+            for m in &customizations.mcp_servers {
+                if raw_q.is_empty() || m.name.to_ascii_lowercase().contains(&raw_q) {
+                    push_capped(&mut out, format!("@mcp:{}", m.name));
+                }
+            }
+            return out;
+        }
+        Vec::new()
+    }
+
+    /// Applies the top live `/` or `@` typeahead candidate into `chat_composer.input`.
+    pub fn apply_chat_typeahead_top(
+        &mut self,
+        workspace_files: &[String],
+        customizations: &CustomizationListResp,
+    ) -> bool {
+        let candidates = self.chat_typeahead(workspace_files, customizations);
+        let Some(top) = candidates.into_iter().next() else {
+            return false;
+        };
+        if top.starts_with('/') {
+            self.chat_composer.input = format!("{top} ");
+            return true;
+        }
+        if let Some(at_pos) = self.chat_composer.input.rfind('@') {
+            let prefix = &self.chat_composer.input[..at_pos];
+            self.chat_composer.input = format!("{prefix}{top} ");
+            return true;
+        }
+        false
     }
 }
 
