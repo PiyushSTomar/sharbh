@@ -5544,6 +5544,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: logseq
+    name: Logseq (logseq/logseq)
+    track: Track 3 — Code Editors & Full IDEs
+    verdict: Disqualified
+    license: "Open-source copyleft, AGPL-3.0-or-later *(clean-room UX analysis only; zero code, template, prompt, or schema reuse)"
+    dossier_path: dossiers/logseq/README.md
+    local_checkout: null
+    upstream_repo: logseq/logseq
+    poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: logstash
     name: Logstash
     track: "Section 9. Telemetry, Logging & Observability Backends"
@@ -155033,6 +155045,206 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a2f2dac8a2e9aa48
+  - id: FEAT-LOGSEQ-001
+    kind: feature
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: Block-based outliner
+    summary: "Every bullet item forms a node that supports indent, outdent, folding, and zoom-in breadcrumbs."
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L38
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4ab6e31601282a78
+  - id: FEAT-LOGSEQ-002
+    kind: feature
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: Bidirectional links and references
+    summary: "[[page]] links create automatic linked backlinks and lazy unlinked-mention scans."
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L39
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8da3eed2ed3bf105
+  - id: FEAT-LOGSEQ-003
+    kind: feature
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: Block references and embeds
+    summary: "((block-uuid)) references inline another block; Logseq writes inline id:: <uuid> properties into Markdown files."
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L40
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9664a0e2b93aad00
+  - id: FEAT-LOGSEQ-004
+    kind: feature
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: Daily journals
+    summary: "Time-ordered journal pages act as the default entry stream for notes, tasks, and links."
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L41
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fea38ee60054a551
+  - id: FEAT-LOGSEQ-005
+    kind: feature
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: Structured queries
+    summary: "Flat and Datalog-style {{query ...}} clauses filter pages, tasks, and key:: value properties."
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L42
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c210e7078ee366a1
+  - id: FEAT-LOGSEQ-006
+    kind: feature
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: Right sidebar stack
+    summary: Users pin multiple pages and block references side by side for reference while writing.
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L43
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5a7cd0e22309aad4
+  - id: FEAT-LOGSEQ-007
+    kind: feature
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: Task state workflow
+    summary: "Supports :now / :later and :todo / :doing / :done markers with optional SCHEDULED: and DEADLINE: timestamps."
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L44
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5d37ad84b332b9fb
+  - id: FEAT-LOGSEQ-008
+    kind: feature
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: Page and block properties
+    summary: "Stores key:: value metadata at the top of pages or bullets (alias::, tags::, public::)."
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L45
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d2ed7861709c5a0e
+  - id: FEAT-LOGSEQ-009
+    kind: feature
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: Assets directory
+    summary: Stores pasted images and PDFs inside assets/ referenced via relative Markdown links.
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L46
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 801289c8a72b83a0
+  - id: FEAT-LOGSEQ-010
+    kind: feature
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: Export and publish formats
+    summary: Exports static HTML/Markdown bundles and supports read-only publishing with template overrides.
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L47
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c53db7ba366d164a
   - id: FEAT-LOGSTASH-001
     kind: feature
     source_slug: logstash
@@ -357893,6 +358105,146 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: b14adcb98482e4b8
+  - id: PAIN-LOGSEQ-001
+    kind: pain-point
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: Plain text versus rich querying
+    summary: "Pure Markdown keeps files portable across editors and Git, but DataScript/Datalog indexing duplicates state in RAM and slows startup on large folders."
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L109
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c279ad168fa2e2f6
+  - id: PAIN-LOGSEQ-002
+    kind: pain-point
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Terminal and Multiplexer
+    title: Outliner versus code editor
+    summary: "Bullet-tree editing optimizes prose capture, yet breaks down on multi-cursor code edits, LSP diagnostics, diff review, and raw PTY workflows."
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L110
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4f348ed3f98e01ab
+  - id: PAIN-LOGSEQ-003
+    kind: pain-point
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: License constraint
+    summary: AGPL-3.0-or-later prevents embedding or linking Logseq code into Apache-2.0 Sharbh crates (ADR-0019).
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L111
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dc84a39b8bfa063b
+  - id: PAIN-LOGSEQ-004
+    kind: pain-point
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: No AGPL-3.0 contamination
+    summary: "Core Sharbh stays Apache-2.0 (ADR-0019) with #![forbid(unsafe_code)]."
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L201
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e542d110d7d853e5
+  - id: PAIN-LOGSEQ-005
+    kind: pain-point
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: No Electron runtime bloat
+    summary: "Desktop stays within <= 180 MiB PSS, srx-index runs lazily (< 30 MiB RSS), and srx-tui runs over SSH (< 30 MiB RSS)."
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L202
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 01ab6ff4dd18cc66
+  - id: PAIN-LOGSEQ-006
+    kind: pain-point
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: No custom.js or untrusted script execution
+    summary: "Passive config.edn import strips :custom.js, :custom.css, :macros, :default-queries, and :view."
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L203
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 26401abee2df771c
+  - id: PAIN-LOGSEQ-007
+    kind: pain-point
+    source_slug: logseq
+    source_name: Logseq (logseq/logseq)
+    verdict: Disqualified
+    domain: Editor and UI
+    title: No silent UUID diff noise
+    summary: "Normal repository Markdown files stay lossless without injected id:: <uuid> properties."
+    origin: dossier
+    origin_ref: dossiers/logseq/README.md#L204
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 752576ed0d230763
   - id: PAIN-LOGSTASH-001
     kind: pain-point
     source_slug: logstash

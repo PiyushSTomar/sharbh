@@ -30,33 +30,33 @@ The tables below summarize tracked sources, verdict tiers, and item lifecycle st
 
 | Metric | Count |
 | :--- | ---: |
-| Total `dossiers/` entries | 856 |
-| Sources with GitHub `owner/repo` | 777 |
+| Total `dossiers/` entries | 857 |
+| Sources with GitHub `owner/repo` | 778 |
 | Verdict `Supersede` | 266 |
 | Verdict `Foundation` | 64 |
 | Verdict `Interop` | 407 |
-| Verdict `Disqualified` | 119 |
+| Verdict `Disqualified` | 120 |
 | Poll tier `tier1-submodule` | 0 |
 | Poll tier `tier2-supersede` | 234 |
 | Poll tier `tier3-foundation` | 58 |
 | Poll tier `tier4-interop` | 367 |
-| Poll tier `none` | 197 |
+| Poll tier `none` | 198 |
 
 ### 1.2 Tracked Items by Kind and Status
 
 | Kind | Pending | Approved | In Progress | Implemented | Deferred | Rejected | Total |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `feature` | 7786 | 3597 | 0 | 0 | 1875 | 158 | 13416 |
-| `pain-point` | 2610 | 4821 | 0 | 0 | 1 | 39 | 7471 |
+| `feature` | 7796 | 3597 | 0 | 0 | 1875 | 158 | 13426 |
+| `pain-point` | 2617 | 4821 | 0 | 0 | 1 | 39 | 7478 |
 | `feature-request` | 0 | 160 | 0 | 0 | 85 | 18 | 263 |
 | `anti-feature` | 0 | 0 | 0 | 0 | 0 | 18 | 18 |
-| **Total** | **10396** | **8578** | **0** | **0** | **1961** | **233** | **21168** |
+| **Total** | **10413** | **8578** | **0** | **0** | **1961** | **233** | **21185** |
 
 ---
 
 ## 2. Pending Approval Queue
 
-10396 items wait for maintainer approval before implementation.
+10413 items wait for maintainer approval before implementation.
 Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track reject <ID> --note <reason>` to reject it.
 
 | ID | Kind | Source | Title | Origin | Approve Command |
@@ -9227,6 +9227,16 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `FEAT-LOBEHUB-009` | `feature` | [lobehub](../dossiers/lobehub/README.md) | Multi-agent editor directories | `dossier` | `cargo xtask track approve FEAT-LOBEHUB-009` |
 | `FEAT-LOBEHUB-010` | `feature` | [lobehub](../dossiers/lobehub/README.md) | Peer comparison context | `dossier` | `cargo xtask track approve FEAT-LOBEHUB-010` |
 | `FEAT-LOBEHUB-011` | `feature` | [lobehub](../dossiers/lobehub/README.md) | Sharbh replacement architecture | `dossier` | `cargo xtask track approve FEAT-LOBEHUB-011` |
+| `FEAT-LOGSEQ-001` | `feature` | [logseq](../dossiers/logseq/README.md) | Block-based outliner | `dossier` | `cargo xtask track approve FEAT-LOGSEQ-001` |
+| `FEAT-LOGSEQ-002` | `feature` | [logseq](../dossiers/logseq/README.md) | Bidirectional links and references | `dossier` | `cargo xtask track approve FEAT-LOGSEQ-002` |
+| `FEAT-LOGSEQ-003` | `feature` | [logseq](../dossiers/logseq/README.md) | Block references and embeds | `dossier` | `cargo xtask track approve FEAT-LOGSEQ-003` |
+| `FEAT-LOGSEQ-004` | `feature` | [logseq](../dossiers/logseq/README.md) | Daily journals | `dossier` | `cargo xtask track approve FEAT-LOGSEQ-004` |
+| `FEAT-LOGSEQ-005` | `feature` | [logseq](../dossiers/logseq/README.md) | Structured queries | `dossier` | `cargo xtask track approve FEAT-LOGSEQ-005` |
+| `FEAT-LOGSEQ-006` | `feature` | [logseq](../dossiers/logseq/README.md) | Right sidebar stack | `dossier` | `cargo xtask track approve FEAT-LOGSEQ-006` |
+| `FEAT-LOGSEQ-007` | `feature` | [logseq](../dossiers/logseq/README.md) | Task state workflow | `dossier` | `cargo xtask track approve FEAT-LOGSEQ-007` |
+| `FEAT-LOGSEQ-008` | `feature` | [logseq](../dossiers/logseq/README.md) | Page and block properties | `dossier` | `cargo xtask track approve FEAT-LOGSEQ-008` |
+| `FEAT-LOGSEQ-009` | `feature` | [logseq](../dossiers/logseq/README.md) | Assets directory | `dossier` | `cargo xtask track approve FEAT-LOGSEQ-009` |
+| `FEAT-LOGSEQ-010` | `feature` | [logseq](../dossiers/logseq/README.md) | Export and publish formats | `dossier` | `cargo xtask track approve FEAT-LOGSEQ-010` |
 | `FEAT-LOGSTASH-001` | `feature` | [logstash](../dossiers/logstash/README.md) | JVM + JRuby pipeline engine (logstash-core/) | `dossier` | `cargo xtask track approve FEAT-LOGSTASH-001` |
 | `FEAT-LOGSTASH-002` | `feature` | [logstash](../dossiers/logstash/README.md) | Plugin API boundary (logstash-core-plugin-api/) | `dossier` | `cargo xtask track approve FEAT-LOGSTASH-002` |
 | `FEAT-LOGSTASH-003` | `feature` | [logstash](../dossiers/logstash/README.md) | Proprietary x-pack/ overlay (x-pack/) | `dossier` | `cargo xtask track approve FEAT-LOGSTASH-003` |
@@ -10219,6 +10229,13 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `PAIN-LOBEHUB-004` | `pain-point` | [lobehub](../dossiers/lobehub/README.md) | Custom all-rights-reserved *LobeHub Community License* applied since v1.0. | `dossier` | `cargo xtask track approve PAIN-LOBEHUB-004` |
 | `PAIN-LOBEHUB-005` | `pain-point` | [lobehub](../dossiers/lobehub/README.md) | Heavy TS/Bun/Docker Compose stack with 1,426 open issues. | `dossier` | `cargo xtask track approve PAIN-LOBEHUB-005` |
 | `PAIN-LOBEHUB-006` | `pain-point` | [lobehub](../dossiers/lobehub/README.md) | Built-in hosted model-router upsell coupling UI ergonomics to vendor routing. | `dossier` | `cargo xtask track approve PAIN-LOBEHUB-006` |
+| `PAIN-LOGSEQ-001` | `pain-point` | [logseq](../dossiers/logseq/README.md) | Plain text versus rich querying | `dossier` | `cargo xtask track approve PAIN-LOGSEQ-001` |
+| `PAIN-LOGSEQ-002` | `pain-point` | [logseq](../dossiers/logseq/README.md) | Outliner versus code editor | `dossier` | `cargo xtask track approve PAIN-LOGSEQ-002` |
+| `PAIN-LOGSEQ-003` | `pain-point` | [logseq](../dossiers/logseq/README.md) | License constraint | `dossier` | `cargo xtask track approve PAIN-LOGSEQ-003` |
+| `PAIN-LOGSEQ-004` | `pain-point` | [logseq](../dossiers/logseq/README.md) | No AGPL-3.0 contamination | `dossier` | `cargo xtask track approve PAIN-LOGSEQ-004` |
+| `PAIN-LOGSEQ-005` | `pain-point` | [logseq](../dossiers/logseq/README.md) | No Electron runtime bloat | `dossier` | `cargo xtask track approve PAIN-LOGSEQ-005` |
+| `PAIN-LOGSEQ-006` | `pain-point` | [logseq](../dossiers/logseq/README.md) | No custom.js or untrusted script execution | `dossier` | `cargo xtask track approve PAIN-LOGSEQ-006` |
+| `PAIN-LOGSEQ-007` | `pain-point` | [logseq](../dossiers/logseq/README.md) | No silent UUID diff noise | `dossier` | `cargo xtask track approve PAIN-LOGSEQ-007` |
 | `PAIN-LOGSTASH-001` | `pain-point` | [logstash](../dossiers/logstash/README.md) | Expressive Ruby plugin DSL vs. license and footprint cost | `dossier` | `cargo xtask track approve PAIN-LOGSTASH-001` |
 | `PAIN-LOGSTASH-002` | `pain-point` | [logstash](../dossiers/logstash/README.md) | Strict disqualification | `dossier` | `cargo xtask track approve PAIN-LOGSTASH-002` |
 | `PAIN-LOGSTASH-003` | `pain-point` | [logstash](../dossiers/logstash/README.md) | Splitting core and default binary distributions across Apache-2.0 and source-available ... | `dossier` | `cargo xtask track approve PAIN-LOGSTASH-003` |
@@ -11976,7 +11993,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-ZOXIDE-006` | [zoxide](../dossiers/zoxide/README.md) | Why Sharbh supersedes zoxide | `Supersede` | `pending-approval` | `srxd` |
 | `FEAT-ZOXIDE-007` | [zoxide](../dossiers/zoxide/README.md) | Delivers MIT simplicity (41,216 stars, v0.11.0), pure-Rust Edition 2024, GitHub artifac... | `Supersede` | `pending-approval` | `srxd` |
 
-### 3.2 Editor and UI (561 features)
+### 3.2 Editor and UI (571 features)
 
 | ID | Source | Feature | Verdict | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -12250,6 +12267,16 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-LLAMAFILE-004` | [llamafile](../dossiers/llamafile/README.md) | [0.10.7] docs: document API server and built-in tools by @angpt in https://github.com/m... | `Interop` | `deferred` | `unassigned` |
 | `FEAT-LLMLINGUA-010` | [llmlingua](../dossiers/llmlingua/README.md) | [v0.2.2] Prereleased(LLMLinguia): fix the chuck issue and prepare for v0.2.2 by @pzs19,... | `Supersede` | `rejected` | `unassigned` |
 | `FEAT-LOCAL-HYBRID-BM25-VECTOR-RRF-013` | [local-hybrid-bm25-vector-rrf](../dossiers/local-hybrid-bm25-vector-rrf/README.md) | Composite crate stack | `Foundation` | `pending-approval` | `srx-index` |
+| `FEAT-LOGSEQ-001` | [logseq](../dossiers/logseq/README.md) | Block-based outliner | `Disqualified` | `pending-approval` | `srx-index` |
+| `FEAT-LOGSEQ-002` | [logseq](../dossiers/logseq/README.md) | Bidirectional links and references | `Disqualified` | `pending-approval` | `srx-index` |
+| `FEAT-LOGSEQ-003` | [logseq](../dossiers/logseq/README.md) | Block references and embeds | `Disqualified` | `pending-approval` | `srx-index` |
+| `FEAT-LOGSEQ-004` | [logseq](../dossiers/logseq/README.md) | Daily journals | `Disqualified` | `pending-approval` | `srx-index` |
+| `FEAT-LOGSEQ-005` | [logseq](../dossiers/logseq/README.md) | Structured queries | `Disqualified` | `pending-approval` | `srx-index` |
+| `FEAT-LOGSEQ-006` | [logseq](../dossiers/logseq/README.md) | Right sidebar stack | `Disqualified` | `pending-approval` | `srx-index` |
+| `FEAT-LOGSEQ-007` | [logseq](../dossiers/logseq/README.md) | Task state workflow | `Disqualified` | `pending-approval` | `srx-index` |
+| `FEAT-LOGSEQ-008` | [logseq](../dossiers/logseq/README.md) | Page and block properties | `Disqualified` | `pending-approval` | `srx-index` |
+| `FEAT-LOGSEQ-009` | [logseq](../dossiers/logseq/README.md) | Assets directory | `Disqualified` | `pending-approval` | `srx-index` |
+| `FEAT-LOGSEQ-010` | [logseq](../dossiers/logseq/README.md) | Export and publish formats | `Disqualified` | `pending-approval` | `srx-index` |
 | `FEAT-META-INFER-009` | [meta-infer](../dossiers/meta-infer/README.md) | [v1.3.0] New models for C/C++/ObjC family: folly (Function, Expected, Try), C file oper... | `Interop` | `deferred` | `unassigned` |
 | `FEAT-METAGPT-CHATDEV-013` | [metagpt-chatdev](../dossiers/metagpt-chatdev/README.md) | Zero native ADE/VCS primitives | `Disqualified` | `approved` | `srx-index` |
 | `FEAT-MISTRAL-VIBE-003` | [mistral-vibe](../dossiers/mistral-vibe/README.md) | CLI and TUI | `Interop` | `approved` | `srx-tui` |
@@ -23959,7 +23986,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 
 ## 4. Unified ADE Pain-Points Register
 
-This register lists 7471 pain points across analyzed ADEs, community reports, and upstream bug issues.
+This register lists 7478 pain points across analyzed ADEs, community reports, and upstream bug issues.
 
 | ID | Source | Pain Point | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- |
@@ -27928,6 +27955,13 @@ This register lists 7471 pain points across analyzed ADEs, community reports, an
 | `PAIN-LOCAL-HYBRID-BM25-VECTOR-RRF-013` | [local-hybrid-bm25-vector-rrf](../dossiers/local-hybrid-bm25-vector-rrf/README.md) | Never ship a mandatory cloud embedding API or heavyweight external vector DB daemon for... | `approved` | `srx-index` |
 | `PAIN-LOCAL-HYBRID-BM25-VECTOR-RRF-014` | [local-hybrid-bm25-vector-rrf](../dossiers/local-hybrid-bm25-vector-rrf/README.md) | Never chunk source files on blind fixed-line windows when tree-sitter AST spans preserv... | `approved` | `srx-index` |
 | `PAIN-LOCAL-HYBRID-BM25-VECTOR-RRF-015` | [local-hybrid-bm25-vector-rrf](../dossiers/local-hybrid-bm25-vector-rrf/README.md) | Never return stale unverified index chunks without checking worktree hash alignment. | `approved` | `srx-index` |
+| `PAIN-LOGSEQ-001` | [logseq](../dossiers/logseq/README.md) | Plain text versus rich querying | `pending-approval` | `srx-index` |
+| `PAIN-LOGSEQ-002` | [logseq](../dossiers/logseq/README.md) | Outliner versus code editor | `pending-approval` | `srx-index` |
+| `PAIN-LOGSEQ-003` | [logseq](../dossiers/logseq/README.md) | License constraint | `pending-approval` | `srx-index` |
+| `PAIN-LOGSEQ-004` | [logseq](../dossiers/logseq/README.md) | No AGPL-3.0 contamination | `pending-approval` | `srx-index` |
+| `PAIN-LOGSEQ-005` | [logseq](../dossiers/logseq/README.md) | No Electron runtime bloat | `pending-approval` | `srx-index` |
+| `PAIN-LOGSEQ-006` | [logseq](../dossiers/logseq/README.md) | No custom.js or untrusted script execution | `pending-approval` | `srx-index` |
+| `PAIN-LOGSEQ-007` | [logseq](../dossiers/logseq/README.md) | No silent UUID diff noise | `pending-approval` | `srx-index` |
 | `PAIN-LOGSTASH-001` | [logstash](../dossiers/logstash/README.md) | Expressive Ruby plugin DSL vs. license and footprint cost | `pending-approval` | `srx-telemetry` |
 | `PAIN-LOGSTASH-002` | [logstash](../dossiers/logstash/README.md) | Strict disqualification | `pending-approval` | `srx-telemetry` |
 | `PAIN-LOGSTASH-003` | [logstash](../dossiers/logstash/README.md) | Splitting core and default binary distributions across Apache-2.0 and source-available ... | `pending-approval` | `srx-telemetry` |
@@ -31736,7 +31770,7 @@ Sharbh rejects these 18 patterns based on developer feedback and security rules.
 
 ---
 
-## 7. Complete 856-Tool Design Coverage Matrix
+## 7. Complete 857-Tool Design Coverage Matrix
 
 Every analyzed dossier in `dossiers/` has one row below with live counts from `features/ledger.yaml`.
 
@@ -32204,6 +32238,7 @@ Every analyzed dossier in `dossiers/` has one row below with live counts from `f
 | [lmql](../dossiers/lmql/README.md) | `Supersede` | [eth-sri/lmql](https://github.com/eth-sri/lmql) | `tier2-supersede` | 18 | 9 | 2 | 10 | 17 |
 | [lobehub](../dossiers/lobehub/README.md) | `Disqualified` | [lobehub/lobehub](https://github.com/lobehub/lobehub) | `none` | 11 | 6 | 0 | 17 | 0 |
 | [local-hybrid-bm25-vector-rrf](../dossiers/local-hybrid-bm25-vector-rrf/README.md) | `Foundation` | [quickwit-oss/tantivy](https://github.com/quickwit-oss/tantivy) | `tier3-foundation` | 25 | 15 | 0 | 13 | 27 |
+| [logseq](../dossiers/logseq/README.md) | `Disqualified` | [logseq/logseq](https://github.com/logseq/logseq) | `none` | 10 | 7 | 0 | 17 | 0 |
 | [logstash](../dossiers/logstash/README.md) | `Disqualified` | [elastic/logstash](https://github.com/elastic/logstash) | `none` | 12 | 5 | 0 | 17 | 0 |
 | [loki](../dossiers/loki/README.md) | `Disqualified` | [grafana/loki](https://github.com/grafana/loki) | `none` | 7 | 3 | 0 | 10 | 0 |
 | [longhorizon-harness](../dossiers/longhorizon-harness/README.md) | `Supersede` | [AMAP-ML/LongHorizon-Harness](https://github.com/AMAP-ML/LongHorizon-Harness) | `tier2-supersede` | 17 | 7 | 0 | 10 | 13 |
