@@ -8,8 +8,8 @@ use crate::gpui::tokens::{
 };
 use crate::gpui_app::{DesktopTab, SettingsSection, SharbhDesktopView};
 use gpui::{
-    Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
+    Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use srx_kit::BackdropMode;
 use srx_proto::FidelityProfile;
@@ -2484,4 +2484,323 @@ pub fn render_morph_popover(
                 .text_color(rgba8(chrome.fg_muted))
                 .child("Backdrop applies on next window open."),
         )
+}
+
+/// Renders the anchored bottom-right Subscription Quota and Account Pool popover.
+pub fn render_quota_popover(
+    view: &SharbhDesktopView,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> impl IntoElement {
+    let spec = view.shell.active_palette();
+    let spec = &spec;
+    let chrome = spec.chrome();
+    let theme_id = view.shell.theme_ref();
+    let intent = view.shell.active_effect_intent();
+    let chip_r = morph_chip_radius_px(intent);
+    let shadows_allowed = allows_elevation_shadow_for_intent_ref(theme_id, intent);
+    let border = zone1_accent_border_ref(theme_id, chrome, intent);
+    let live = view.shell.live_state();
+    let rev = live
+        .quota_summary
+        .as_ref()
+        .map(|q| q.quota_revision)
+        .or_else(|| live.pool_status.as_ref().map(|p| p.quota_revision))
+        .unwrap_or(0);
+
+    let mut win_row = div().flex().flex_row().gap_1();
+    for (id, label, key) in [
+        ("quota-win-burst", "Burst", "burst"),
+        ("quota-win-5h", "5h", "rolling_5h"),
+        ("quota-win-7d", "7d", "rolling_7d"),
+        ("quota-win-30d", "30d", "rolling_30d"),
+    ] {
+        let active = view.quota_panel.selected_window == key;
+        let win_owned = key.to_owned();
+        win_row = win_row.child(
+            div()
+                .id(id)
+                .flex_1()
+                .py_1()
+                .rounded(px(chip_r))
+                .bg(rgba8(if active {
+                    chrome.accent_primary
+                } else {
+                    chrome.bg_elevated
+                }))
+                .border_1()
+                .border_color(rgba8(border))
+                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgba8(if active {
+                    chrome.accent_on_primary
+                } else {
+                    chrome.fg_primary
+                }))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.select_quota_window(&win_owned);
+                    cx.notify();
+                }))
+                .child(label),
+        );
+    }
+
+    let mut windows_col = div().flex().flex_col().gap_1();
+    if let Some(q) = live.quota_summary.as_ref()
+        && !q.windows.is_empty()
+    {
+        let filtered: Vec<_> = q
+            .windows
+            .iter()
+            .filter(|w| w.window_kind == view.quota_panel.selected_window)
+            .collect();
+        let display_list: Vec<_> = if filtered.is_empty() {
+            q.windows.iter().collect()
+        } else {
+            filtered
+        };
+        for w in display_list.into_iter().take(6) {
+            let pct_txt = match (w.remaining_requests, w.limit_requests) {
+                (Some(rem), Some(lim)) if lim > 0 => {
+                    let pct = (rem.saturating_mul(100)) / lim;
+                    format!("{pct}% ({rem}/{lim})")
+                }
+                _ => match (w.remaining_tokens, w.limit_tokens) {
+                    (Some(rem), Some(lim)) if lim > 0 => {
+                        let pct = (rem.saturating_mul(100)) / lim;
+                        format!("{pct}% tok")
+                    }
+                    _ => "tracking".to_owned(),
+                },
+            };
+            let src = match w.source.as_str() {
+                "official_header" => "Measured",
+                "reconciled" => "Reconciled",
+                _ => "Estimated",
+            };
+            let age_suffix = if view.quota_panel.show_provenance_age {
+                format!(" · {}ms", w.staleness_ms)
+            } else {
+                String::new()
+            };
+            let fg = if w.draining {
+                chrome.status_warn
+            } else {
+                chrome.fg_primary
+            };
+            windows_col = windows_col.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .p_2()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8(if w.draining {
+                        chrome.status_warn
+                    } else {
+                        border
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .justify_between()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba8(fg))
+                            .child(format!("{} · {} ({})", w.provider, w.handle_label, w.account_fp))
+                            .child(pct_txt),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .child(format!("{} · {src}{age_suffix}", w.window_kind)),
+                    ),
+            );
+        }
+    } else {
+        windows_col = windows_col.child(
+            div()
+                .text_xs()
+                .text_color(rgba8(chrome.fg_muted))
+                .child("No rolling quota windows reported yet."),
+        );
+    }
+
+    let mut accounts_col = div().flex().flex_col().gap_1();
+    if let Some(pool) = live.pool_status.as_ref()
+        && !pool.accounts.is_empty()
+    {
+        for (idx, acct) in pool.accounts.iter().take(6).enumerate() {
+            let status_fg = match acct.status.as_str() {
+                "quarantined" => chrome.status_fail,
+                "cooldown" | "reauth_required" => chrome.status_warn,
+                _ if acct.draining => chrome.status_warn,
+                _ => chrome.status_pass,
+            };
+            let mut row = div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_2()
+                .rounded(px(chip_r))
+                .bg(rgba8(chrome.bg_elevated))
+                .border_1()
+                .border_color(rgba8(border))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .justify_between()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(format!(
+                            "{} · {} ({})",
+                            acct.provider, acct.handle_label, acct.account_fp
+                        ))
+                        .child(
+                            div()
+                                .text_color(rgba8(status_fg))
+                                .child(acct.status.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_muted))
+                        .child(format!(
+                            "ring {} · faults {}/3",
+                            acct.trust_ring, acct.consecutive_faults
+                        )),
+                );
+            if view.shell.is_kiosk_tv() {
+                row = row.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_muted))
+                        .child("Read-only TV kiosk — pool actions disabled."),
+                );
+            } else {
+                let mut btns = div().flex().flex_row().gap_1();
+                for (act_id, label, action) in [
+                    ("drain", "Drain", "drain"),
+                    ("reset", "Reset", "reset"),
+                    ("switch", "Switch", "switch"),
+                ] {
+                    let prov = acct.provider.clone();
+                    let fp = acct.account_fp.clone();
+                    let act = action.to_owned();
+                    let active_btn = action == "switch";
+                    btns = btns.child(
+                        div()
+                            .id(SharedString::from(format!("btn-pool-{act_id}-{idx}")))
+                            .px_2()
+                            .py_1()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(if active_btn {
+                                chrome.accent_primary
+                            } else {
+                                chrome.bg_canvas
+                            }))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .text_xs()
+                            .text_color(rgba8(if active_btn {
+                                chrome.accent_on_primary
+                            } else {
+                                chrome.fg_primary
+                            }))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.run_quota_pool_action(&act, &prov, &fp);
+                                cx.notify();
+                            }))
+                            .child(label),
+                    );
+                }
+                row = row.child(btns);
+            }
+            accounts_col = accounts_col.child(row);
+        }
+    } else {
+        accounts_col = accounts_col.child(
+            div()
+                .text_xs()
+                .text_color(rgba8(chrome.fg_muted))
+                .child("No credential pool accounts registered."),
+        );
+    }
+
+    div()
+        .id("quota-popover-overlay")
+        .debug_selector(|| "quota-popover-overlay".to_owned())
+        .absolute()
+        .bottom(px(34.0))
+        .right(px(12.0))
+        .w(px(380.0))
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p_3()
+        .rounded(px(morph_card_radius_px(intent)))
+        .bg(zone1_overlay_bg_palette(spec, intent))
+        .border_1()
+        .border_color(rgba8(border))
+        .when(shadows_allowed, |el| el.shadow_lg())
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba8(chrome.fg_primary))
+                                .child("Subscription Quota & Pool"),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_muted))
+                                .child(format!("rev {rev}")),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("btn-quota-popover-close")
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.close_overlays();
+                            cx.notify();
+                        }))
+                        .child(icon("x", 13.0, chrome.fg_muted)),
+                ),
+        )
+        .child(win_row)
+        .child(windows_col)
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba8(chrome.fg_secondary))
+                .child("Account Pool"),
+        )
+        .child(accounts_col)
 }

@@ -3616,3 +3616,34 @@ fn gpui_wave3_unified_tool_router_orthogonality_and_badges() {
         assert!(kiosk.open_tool(allowed).is_ok(), "kiosk allows {allowed:?}");
     }
 }
+
+#[test]
+fn quota_popover_toggles_switches_window_blocks_tv_kiosk_and_preempts_for_approval() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    assert!(view.focus_input(InputTarget::ChatComposer).is_ok());
+    view.open_quota_popover();
+    assert!(view.quota_panel.popover_open);
+    assert_eq!(view.active_input, InputTarget::None);
+
+    view.select_quota_window("rolling_7d");
+    assert_eq!(view.quota_panel.selected_window, "rolling_7d");
+    view.select_quota_window("invalid_window");
+    assert_eq!(view.quota_panel.selected_window, "rolling_5h");
+
+    // Escape closes quota popover and restores prior focus.
+    assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+    assert!(!view.quota_panel.popover_open);
+    assert_eq!(view.active_input, InputTarget::ChatComposer);
+
+    // Approval capsule preempts an open quota popover.
+    view.open_quota_popover();
+    assert!(view.quota_panel.popover_open);
+    view.open_approval_capsule();
+    assert!(view.approval_capsule_open);
+    assert!(!view.quota_panel.popover_open);
+
+    // Read-only TV kiosk blocks account pool mutations.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    kiosk.run_quota_pool_action("drain", "openai", "a1b2c3d4e5f6");
+    assert!(kiosk.status_message.contains("Read-only TV kiosk"));
+}

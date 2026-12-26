@@ -3707,7 +3707,11 @@ impl SharbhDesktopView {
         if self.approval_capsule_open {
             return;
         }
-        if !self.palette_open && !self.settings_open && !self.morph_popover_open {
+        if !self.palette_open
+            && !self.settings_open
+            && !self.morph_popover_open
+            && !self.quota_panel.popover_open
+        {
             self.prior_input = self.active_input;
             let region = if self.active_input == InputTarget::TerminalLive {
                 PartRegion::TerminalDock
@@ -3724,6 +3728,10 @@ impl SharbhDesktopView {
         }
         self.settings_open = false;
         self.morph_popover_open = false;
+        if self.quota_panel.popover_open {
+            self.quota_panel.popover_open = false;
+            self.persist_quota_panel();
+        }
         self.palette_open = true;
         self.palette_query.clear();
         self.palette_selected = 0;
@@ -3736,7 +3744,11 @@ impl SharbhDesktopView {
         if self.approval_capsule_open {
             return;
         }
-        if !self.palette_open && !self.settings_open && !self.morph_popover_open {
+        if !self.palette_open
+            && !self.settings_open
+            && !self.morph_popover_open
+            && !self.quota_panel.popover_open
+        {
             self.prior_input = self.active_input;
             let region = if self.active_input == InputTarget::TerminalLive {
                 PartRegion::TerminalDock
@@ -3753,6 +3765,10 @@ impl SharbhDesktopView {
         }
         self.palette_open = false;
         self.morph_popover_open = false;
+        if self.quota_panel.popover_open {
+            self.quota_panel.popover_open = false;
+            self.persist_quota_panel();
+        }
         self.settings_open = true;
         self.ime_state.clear();
         self.active_input = InputTarget::SettingsSearch;
@@ -3767,7 +3783,11 @@ impl SharbhDesktopView {
             self.status_message = "Read-only TV kiosk blocks morph changes.".to_owned();
             return;
         }
-        if !self.palette_open && !self.settings_open && !self.morph_popover_open {
+        if !self.palette_open
+            && !self.settings_open
+            && !self.morph_popover_open
+            && !self.quota_panel.popover_open
+        {
             self.prior_input = self.active_input;
         }
         self.shell.overlays.dismiss(OverlayKind::Palette);
@@ -3777,6 +3797,10 @@ impl SharbhDesktopView {
         }
         self.palette_open = false;
         self.settings_open = false;
+        if self.quota_panel.popover_open {
+            self.quota_panel.popover_open = false;
+            self.persist_quota_panel();
+        }
         self.morph_popover_open = true;
         self.ime_state.clear();
         self.active_input = InputTarget::None;
@@ -3791,6 +3815,81 @@ impl SharbhDesktopView {
         }
     }
 
+    /// Opens the interactive Subscription Quota and Account Pool popover overlay.
+    pub fn open_quota_popover(&mut self) {
+        if self.approval_capsule_open {
+            return;
+        }
+        if !self.palette_open
+            && !self.settings_open
+            && !self.morph_popover_open
+            && !self.quota_panel.popover_open
+        {
+            self.prior_input = self.active_input;
+        }
+        self.shell.overlays.dismiss(OverlayKind::Palette);
+        self.shell.overlays.dismiss(OverlayKind::Modal);
+        self.shell.overlays.dismiss(OverlayKind::MorphPopover);
+        self.palette_open = false;
+        self.settings_open = false;
+        self.morph_popover_open = false;
+        self.quota_panel.popover_open = true;
+        self.ime_state.clear();
+        self.active_input = InputTarget::None;
+        self.persist_quota_panel();
+    }
+
+    /// Toggles the interactive Subscription Quota and Account Pool popover overlay.
+    pub fn toggle_quota_popover(&mut self) {
+        if self.quota_panel.popover_open {
+            self.close_overlays();
+        } else {
+            self.open_quota_popover();
+        }
+    }
+
+    /// Selects the active rolling quota window and persists sidecar `quota-panel.v1.json`.
+    pub fn select_quota_window(&mut self, window: &str) {
+        let mut next = self.quota_panel.clone();
+        next.selected_window = window.to_owned();
+        self.quota_panel = next.sanitized();
+        self.persist_quota_panel();
+    }
+
+    /// Dispatches a credential pool action via `srxd` (`CMD_POOL_ACTION`, blocked in TV kiosk).
+    pub fn run_quota_pool_action(&mut self, action: &str, provider: &str, account_fp: &str) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "Read-only TV kiosk blocks account pool mutations.".to_owned();
+            return;
+        }
+        let req = srx_proto::PoolActionReq {
+            action: action.to_owned(),
+            provider: provider.to_owned(),
+            account_fp: account_fp.to_owned(),
+            trust_ring: None,
+            expected_token_epoch: None,
+            surface_kind: Some("desktop_gui".to_owned()),
+        };
+        match self
+            .shell
+            .dispatch_live_action(DesktopLiveAction::PoolAction(req))
+        {
+            Ok(crate::daemon::DesktopLiveResult::PoolAction(resp)) => {
+                self.status_message = format!(
+                    "Pool action '{}' applied to {} (rev {}).",
+                    resp.action, resp.account_fp, resp.quota_revision
+                );
+                self.refresh_daemon();
+            }
+            Ok(_) => {
+                self.status_message = format!("Pool action '{action}' completed.");
+            }
+            Err(err) => {
+                self.status_message = format!("Pool action failed: {err}");
+            }
+        }
+    }
+
     /// Opens the `Settings` modal overlay focused on a specific section.
     pub fn open_settings_section(&mut self, section: SettingsSection) {
         if self.approval_capsule_open {
@@ -3800,17 +3899,25 @@ impl SharbhDesktopView {
         self.open_settings();
     }
 
-    /// Closes palette, settings, and morph popover overlays and restores prior keyboard focus.
+    /// Closes palette, settings, morph, and quota popover overlays and restores prior keyboard focus.
     ///
     /// Never dismisses a sealed `OverlayKind::ApprovalCard` (`VER-SURF-27`).
     pub fn close_overlays(&mut self) {
-        if self.palette_open || self.settings_open || self.morph_popover_open {
+        if self.palette_open
+            || self.settings_open
+            || self.morph_popover_open
+            || self.quota_panel.popover_open
+        {
             self.shell.overlays.dismiss(OverlayKind::Palette);
             self.shell.overlays.dismiss(OverlayKind::Modal);
             self.shell.overlays.dismiss(OverlayKind::MorphPopover);
             self.palette_open = false;
             self.settings_open = false;
             self.morph_popover_open = false;
+            if self.quota_panel.popover_open {
+                self.quota_panel.popover_open = false;
+                self.persist_quota_panel();
+            }
             self.ime_state.clear();
             let _ = self.restore_focus_frame();
             self.active_input = self.prior_input;
@@ -3822,6 +3929,7 @@ impl SharbhDesktopView {
         if !self.palette_open
             && !self.settings_open
             && !self.morph_popover_open
+            && !self.quota_panel.popover_open
             && !self.approval_capsule_open
         {
             self.prior_input = self.active_input;
@@ -3832,6 +3940,10 @@ impl SharbhDesktopView {
         self.palette_open = false;
         self.settings_open = false;
         self.morph_popover_open = false;
+        if self.quota_panel.popover_open {
+            self.quota_panel.popover_open = false;
+            self.persist_quota_panel();
+        }
         if !self.shell.overlays.contains(OverlayKind::ApprovalCard) {
             self.shell.overlays.push(OverlayKind::ApprovalCard);
         }
@@ -4464,6 +4576,7 @@ impl SharbhDesktopView {
             ("Cycle Color Theme", "Appearance", "refresh"),
             ("Toggle CVD-Safe Palette", "Accessibility", "shield"),
             ("Set Morph Level", "Fidelity", "layers"),
+            ("Quota: Open Popover", "Quota", "gauge"),
             ("Morph Level: Auto", "Fidelity", "layers"),
             ("Morph Level: Flat (F2)", "Fidelity", "layers"),
             ("Morph Level: Balanced (F3)", "Fidelity", "layers"),
@@ -4886,6 +4999,9 @@ impl SharbhDesktopView {
             }
             "Set Morph Level" => {
                 self.open_morph_popover();
+            }
+            "Quota: Open Popover" => {
+                self.open_quota_popover();
             }
             "Morph Level: Auto" => {
                 self.apply_morph_slider_change(true, 100, None);
@@ -9498,6 +9614,13 @@ impl SharbhDesktopView {
             }
             return true;
         }
+        if self.quota_panel.popover_open {
+            if lower_key == "escape" {
+                self.close_overlays();
+                return true;
+            }
+            return false;
+        }
         if self.settings_open {
             match lower_key.as_str() {
                 "escape" => {
@@ -13650,6 +13773,9 @@ impl Render for SharbhDesktopView {
             }
             Some(OverlayKind::MorphPopover) => {
                 root = root.child(crate::gpui::palette::render_morph_popover(self, cx));
+            }
+            None if self.quota_panel.popover_open && !self.approval_capsule_open => {
+                root = root.child(crate::gpui::palette::render_quota_popover(self, cx));
             }
             _ => {}
         }

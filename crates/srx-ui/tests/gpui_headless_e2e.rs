@@ -574,3 +574,110 @@ fn live_critical_pressure_push_triggers_gpui_yield_reclaim_and_flat_render() {
     assert_eq!(dup_applied, 0);
     assert!(dup_ack.is_none());
 }
+
+#[test]
+fn quota_popover_renders_switches_window_persists_sidecar_and_closes_on_escape() {
+    let dir = std::env::temp_dir().join(format!("srx-quota-e2e-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+
+    let mut cx = TestAppContext::single();
+    let state_dir = dir.clone();
+    let ws_dir = dir.clone();
+    let (view, vcx) = cx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut view = SharbhDesktopView::with_workspace_deferred(
+            Some(state_dir),
+            Some(ws_dir),
+            false,
+            ThemeId::SharbhDark,
+            false,
+        );
+        view.set_focus_handle(handle.clone());
+        window.focus(&handle, cx);
+        view
+    });
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+
+    view.update(vcx, |v, cx| {
+        let mut live = v.shell.live_state().clone();
+        live.quota_summary = Some(srx_proto::QuotaSummaryResp {
+            quota_revision: 5,
+            active_provider: Some("openai".to_owned()),
+            active_account_fp: Some("a1b2c3d4e5f6".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 1,
+            windows: vec![srx_proto::QuotaWindowStatusDto {
+                account_fp: "a1b2c3d4e5f6".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "work-seat".to_owned(),
+                window_kind: "rolling_7d".to_owned(),
+                billing_class: "quota_pack".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                source: "official_header".to_owned(),
+                draining: true,
+                limit_requests: Some(200),
+                remaining_requests: Some(50),
+                limit_tokens: Some(1_000_000),
+                remaining_tokens: Some(250_000),
+                reset_at_ns: None,
+                staleness_ms: 19,
+                updated_ns: 1_000,
+            }],
+        });
+        live.pool_status = Some(srx_proto::PoolStatusResp {
+            quota_revision: 5,
+            accounts: vec![srx_proto::PoolAccountStatusDto {
+                account_fp: "a1b2c3d4e5f6".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "work-seat".to_owned(),
+                auth_kind: "oauth".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                status: "active".to_owned(),
+                draining: true,
+                reason_code: None,
+                consecutive_faults: 1,
+                weight: 100,
+                token_epoch: 2,
+                cooldown_until_ns: None,
+                updated_ns: 1_000,
+            }],
+        });
+        let _ = v.shell.apply_live_state_snapshot(live);
+        assert!(v.focus_input(InputTarget::ChatComposer).is_ok());
+        v.open_quota_popover();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok(), "quota popover open render must succeed");
+
+    view.update(vcx, |v, cx| {
+        v.select_quota_window("rolling_7d");
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok(), "quota popover 7d render must succeed");
+
+    let sidecar = dir.join(srx_ui::QUOTA_PANEL_FILENAME);
+    let saved = srx_ui::load_or_default_quota_panel_file(&sidecar)
+        .unwrap_or_else(|e| panic!("load quota-panel sidecar: {e}"));
+    assert_eq!(saved.selected_window, "rolling_7d");
+    assert!(saved.popover_open);
+
+    let handled = view.update(vcx, |v, cx| {
+        let handled = v.handle_key_input_full("escape", None, false, false, false, false);
+        cx.notify();
+        handled
+    });
+    assert!(handled, "escape must close quota popover");
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok(), "post-close render must succeed");
+    let (is_open, active_input) =
+        view.read_with(vcx, |v, _| (v.quota_panel.popover_open, v.active_input));
+    assert!(!is_open, "quota popover must be closed after escape");
+    assert_eq!(active_input, InputTarget::ChatComposer);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

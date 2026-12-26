@@ -930,9 +930,7 @@ pub fn render_status_bar(
                             .when(alert, |b| b.font_weight(FontWeight::SEMIBOLD))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.quota_panel.popover_open = !this.quota_panel.popover_open;
-                                this.persist_quota_panel();
-                                this.open_settings_section(SettingsSection::Diagnostics);
+                                this.toggle_quota_popover();
                                 cx.notify();
                             }))
                             .child(label),
