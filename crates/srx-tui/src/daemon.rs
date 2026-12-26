@@ -1067,7 +1067,10 @@ impl DaemonBridge {
             if self.last_pending_approvals != Some(pending) {
                 self.last_pending_approvals = Some(pending);
                 if pending > 0 {
-                    app.push_chat_line(&format!("[srxd] {pending} pending approval(s)"));
+                    let top_pending = approvals.iter().find(|a| a.status == "pending");
+                    let msg =
+                        app.scrub_text(&format_pending_approval_summary(pending, top_pending));
+                    app.push_chat_line(&msg);
                 }
             }
         }
@@ -3222,5 +3225,68 @@ fn scrub_mcp_status(mcp: &mut McpStatusResp, app: &TuiApp) {
     for tool in &mut mcp.tools {
         tool.name = app.scrub_text(&tool.name);
         tool.description = app.scrub_text(&tool.description);
+    }
+}
+
+/// Formats a pending approval summary including `(id, thread, digest, risk)` when available.
+pub fn format_pending_approval_summary(
+    pending_count: usize,
+    top: Option<&PendingApprovalRecord>,
+) -> String {
+    match top {
+        Some(ap) => {
+            let thread = ap
+                .thread_id
+                .as_deref()
+                .or(ap.session_id.as_deref())
+                .unwrap_or("unbound");
+            let digest = ap.action_digest.as_deref().unwrap_or("none");
+            let risk = ap.action_risk.as_deref().unwrap_or("unspecified");
+            format!(
+                "[srxd] {pending_count} pending approval(s) [id={} thread={thread} digest={digest} risk={risk}]",
+                ap.id
+            )
+        }
+        None => format!("[srxd] {pending_count} pending approval(s)"),
+    }
+}
+
+#[cfg(test)]
+mod approval_binding_tests {
+    use super::*;
+
+    #[test]
+    fn format_pending_approval_summary_includes_binding_fields() {
+        assert_eq!(
+            format_pending_approval_summary(2, None),
+            "[srxd] 2 pending approval(s)"
+        );
+        let bound = PendingApprovalRecord {
+            id: "ap-9".to_owned(),
+            session_id: Some("sess-1".to_owned()),
+            title: "Force push".to_owned(),
+            scope: "git:force_push".to_owned(),
+            status: "pending".to_owned(),
+            created_ns: 1,
+            decided_ns: None,
+            thread_id: Some("thr-4".to_owned()),
+            action_digest: Some("0123456789abcdef".to_owned()),
+            action_risk: Some("Non-Reversible".to_owned()),
+            payload_blake3: None,
+        };
+        assert_eq!(
+            format_pending_approval_summary(1, Some(&bound)),
+            "[srxd] 1 pending approval(s) [id=ap-9 thread=thr-4 digest=0123456789abcdef risk=Non-Reversible]"
+        );
+        let fallback = PendingApprovalRecord {
+            thread_id: None,
+            action_digest: None,
+            action_risk: None,
+            ..bound
+        };
+        assert_eq!(
+            format_pending_approval_summary(1, Some(&fallback)),
+            "[srxd] 1 pending approval(s) [id=ap-9 thread=sess-1 digest=none risk=unspecified]"
+        );
     }
 }

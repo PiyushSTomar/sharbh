@@ -1167,7 +1167,7 @@ pub fn cmd_approval(action: ApprovalAction) -> Result<(), String> {
                 rpc_call_empty(&dir, SocketPlane::Client, CMD_APPROVAL_LIST)?;
             let human = items
                 .iter()
-                .map(|a| format!("{}  [{}]  {}", a.id, a.status, a.title))
+                .map(format_approval_list_line)
                 .collect::<Vec<_>>()
                 .join("\n");
             emit(
@@ -1355,5 +1355,56 @@ fn parse_task_status(raw: &str) -> Result<OrchTaskStatus, String> {
         "failed" => Ok(OrchTaskStatus::Failed),
         "blocked" => Ok(OrchTaskStatus::Blocked),
         other => Err(format!("invalid task status '{other}'")),
+    }
+}
+
+fn format_approval_list_line(a: &PendingApprovalRecord) -> String {
+    let thread = a
+        .thread_id
+        .as_deref()
+        .or(a.session_id.as_deref())
+        .unwrap_or("unbound");
+    let digest = a.action_digest.as_deref().unwrap_or("none");
+    let risk = a.action_risk.as_deref().unwrap_or("unspecified");
+    format!(
+        "{}  [{}]  {}  (thread={thread} digest={digest} risk={risk})",
+        a.id, a.status, a.title
+    )
+}
+
+#[cfg(test)]
+mod approval_binding_tests {
+    use super::*;
+
+    #[test]
+    fn approval_list_line_formats_thread_digest_and_risk() {
+        let bound = PendingApprovalRecord {
+            id: "ap-1".to_owned(),
+            session_id: Some("sess-1".to_owned()),
+            title: "Force push".to_owned(),
+            scope: "git:force_push".to_owned(),
+            status: "pending".to_owned(),
+            created_ns: 1,
+            decided_ns: None,
+            thread_id: Some("thr-2".to_owned()),
+            action_digest: Some("abcdef0123456789".to_owned()),
+            action_risk: Some("Non-Reversible".to_owned()),
+            payload_blake3: None,
+        };
+        assert_eq!(
+            format_approval_list_line(&bound),
+            "ap-1  [pending]  Force push  (thread=thr-2 digest=abcdef0123456789 risk=Non-Reversible)"
+        );
+        let fallback = PendingApprovalRecord {
+            session_id: None,
+            thread_id: None,
+            action_digest: None,
+            action_risk: None,
+            ..bound
+        };
+        assert_eq!(
+            format_approval_list_line(&fallback),
+            "ap-1  [pending]  Force push  (thread=unbound digest=none risk=unspecified)"
+        );
     }
 }

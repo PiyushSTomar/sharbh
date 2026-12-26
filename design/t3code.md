@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra
 * **Version:** `0.0.1`
-* **Status:** Implemented (0J Parity) / Draft (Minimal Workbench Delta)
+* **Status:** Implemented (0J Parity and Minimal Workbench Delta)
 * **Date:** 2026-12-26
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Workbench RFC](./workbench.md) | [OpenCode Surfaces](./opencode.md) | [Sublime Parity](./sublime.md) | [Feature Freeze](../features/freeze.md) | [Roadmap](./roadmap.md) | [Surfaces Spec](../specs/surfaces.md) | [Settings Matrix](./settings.md) | [T3 Code Dossier](../dossiers/t3code/README.md)

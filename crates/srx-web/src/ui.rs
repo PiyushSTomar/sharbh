@@ -2461,10 +2461,33 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
         } else {
             format!("<span class=\"badge\">{}</span>", html_escape(&ap.status))
         };
+        let thread_ref = ap
+            .thread_id
+            .as_deref()
+            .or(ap.session_id.as_deref())
+            .unwrap_or("unbound");
+        let digest_ref = ap.action_digest.as_deref().unwrap_or("none");
+        let risk_badge = match ap.action_risk.as_deref() {
+            Some(risk) => {
+                let lower = risk.trim().to_ascii_lowercase();
+                let cls = if matches!(
+                    lower.as_str(),
+                    "non-reversible" | "non_reversible" | "nonreversible" | "destructive"
+                ) {
+                    "badge badge-warn"
+                } else {
+                    "badge"
+                };
+                format!(" <span class=\"{cls}\">{}</span>", html_escape(risk))
+            }
+            None => String::new(),
+        };
         approval_rows.push_str(&format!(
-            "<div class=\"plan-row\"><span class=\"plan-meta\"><span class=\"plan-key\">{} · {}</span><span class=\"plan-title\">{}</span></span>{controls}</div>",
+            "<div class=\"plan-row\"><span class=\"plan-meta\"><span class=\"plan-key\">{} · {} · thread={} · digest={}</span><span class=\"plan-title\">{}{risk_badge}</span></span>{controls}</div>",
             html_escape(&ap.id),
             html_escape(&ap.scope),
+            html_escape(thread_ref),
+            html_escape(digest_ref),
             html_escape(&ap.title),
         ));
     }
@@ -6195,9 +6218,9 @@ mod wave2_ui_tests {
             status: "pending".to_owned(),
             created_ns: 1,
             decided_ns: None,
-            thread_id: None,
-            action_digest: None,
-            action_risk: None,
+            thread_id: Some("thr-7".to_owned()),
+            action_digest: Some("0123456789abcdef".to_owned()),
+            action_risk: Some("Non-Reversible".to_owned()),
             payload_blake3: None,
         });
         let pending_html = render_workspace_page(&WorkspaceView {
@@ -6227,6 +6250,10 @@ mod wave2_ui_tests {
         assert!(pending_html.contains("href=\"#srx-approvals\""));
         assert!(pending_html.contains("Approval Pending (1)"));
         assert!(pending_html.contains("approval-capsule-active"));
+        assert!(pending_html.contains("thread=thr-7"));
+        assert!(pending_html.contains("digest=0123456789abcdef"));
+        assert!(pending_html.contains("Non-Reversible"));
+        assert!(pending_html.contains("badge-warn"));
         assert!(!pending_html.contains("<script"));
         assert!(!pending_html.contains("style=\""));
     }
