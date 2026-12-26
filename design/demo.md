@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-25
 * **Version:** `0.0.1`
-* **Status:** Implemented (Phases 3-18 merged; Wave F Phase 19 planned)
+* **Status:** Implemented (Phases 3-19 merged; Wave F complete)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -314,4 +314,4 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 
 ### Phase 19 — Thin Act-2 Proof Cards and Wave F Live Audit (Wave F)
 
-39. [ ] Add `0 B` JS static proof cards and non-flagship TD triad footer cross-links on `shulni.dev` and `prangri.dev` (`0 B` WASM/`boot.js` changes), then run the live Wave F browser audit.
+39. [x] Add `0 B` JS static proof cards and non-flagship TD triad footer cross-links on `shulni.dev` (`99c8a28`) and `prangri.dev` (`bbb996f`) (`0 B` WASM/`boot.js` changes), then run the live Wave F browser audit.
