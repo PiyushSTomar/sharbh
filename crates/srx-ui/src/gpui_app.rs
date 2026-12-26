@@ -17,10 +17,12 @@ use crate::security::PreviewRenderOutput;
 use crate::shell::DesktopShell;
 use crate::state::{
     DEFAULT_INSPECTOR_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_SPLIT_RATIO, MAX_INSPECTOR_WIDTH_PX,
-    MAX_RAIL_WIDTH_PX, MAX_SPLIT_RATIO, MIN_INSPECTOR_WIDTH_PX, MIN_RAIL_WIDTH_PX, MIN_SPLIT_RATIO,
-    QUOTA_PANEL_FILENAME, QuotaPanelStateV1, SrxCapWriteReport, WORKBENCH_LAYOUT_FILENAME,
-    WORKBENCH_LAYOUT_V2_FILENAME, WorkbenchLayoutV1, WorkbenchLayoutV2,
-    load_or_default_quota_panel_file, load_or_migrate_workbench_layout_v2, save_quota_panel_file,
+    MAX_RAIL_WIDTH_PX, MAX_SESSION_HEADERS_COUNT, MAX_SPLIT_RATIO, MIN_INSPECTOR_WIDTH_PX,
+    MIN_RAIL_WIDTH_PX, MIN_SPLIT_RATIO, QUOTA_PANEL_FILENAME, QuotaPanelStateV1,
+    SESSION_HEADERS_FILENAME, SESSION_HEADERS_SCHEMA_VER, SessionHeaderEntryV1, SessionHeadersV1,
+    SrxCapWriteReport, WORKBENCH_LAYOUT_FILENAME, WORKBENCH_LAYOUT_V2_FILENAME, WorkbenchLayoutV1,
+    WorkbenchLayoutV2, load_or_default_quota_panel_file, load_or_default_session_headers_file,
+    load_or_migrate_workbench_layout_v2, save_quota_panel_file, save_session_headers_file,
     save_workbench_layout_v2,
 };
 use crate::terminal::{
@@ -1190,7 +1192,7 @@ impl SharbhDesktopView {
         let boot_ms = u64::try_from(boot_start.elapsed().as_millis()).unwrap_or(0);
         shell.record_shell_boot_telemetry(boot_ms, boot_ms, layout_migration_outcome);
 
-        Self {
+        let mut view = Self {
             shell,
             active_stage_overlay: None,
             selected_worktree,
@@ -1355,7 +1357,13 @@ impl SharbhDesktopView {
             last_media_stat: None,
             last_webview_health: None,
             platform_subscriptions: Vec::new(),
+        };
+        if let Some(dir) = view.shell.daemon_state_dir()
+            && view.oc.sessions.is_empty()
+        {
+            let _ = view.hydrate_session_headers_from_path(&dir.join(SESSION_HEADERS_FILENAME));
         }
+        view
     }
 
     /// Attaches a GPUI [`FocusHandle`] created inside a live window context.
@@ -2153,6 +2161,7 @@ impl SharbhDesktopView {
                         Box::new(move |view| {
                             if let Some(s) = sessions {
                                 view.oc.sessions = s;
+                                view.persist_session_headers_best_effort();
                             }
                             if let Some(p) = pins {
                                 view.oc.pinned_ids = p;
@@ -2618,6 +2627,7 @@ impl SharbhDesktopView {
                             }
                             if let Some(s) = sessions {
                                 view.oc.sessions = s;
+                                view.persist_session_headers_best_effort();
                             }
                             view.status_message = if btw {
                                 "Updated read-only /btw sidecar.".to_owned()
@@ -2679,6 +2689,7 @@ impl SharbhDesktopView {
                             }
                             if let Some(s) = sessions {
                                 view.oc.sessions = s;
+                                view.persist_session_headers_best_effort();
                             }
                         }
                         view.status_message = if btw {
@@ -11237,6 +11248,109 @@ impl SharbhDesktopView {
         .map_err(|e| SurfaceError::Platform(e.to_string()))
     }
 
+    /// Builds a confined system-browser launch vector enforcing `AirgapLocal` zero-DNS loopback rules.
+    pub fn build_system_browser_command(
+        &self,
+        url: &str,
+    ) -> Result<(String, Vec<String>), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let airgap = matches!(
+            self.shell.live_state().egress_tier,
+            None | Some(srx_proto::EgressTier::AirgapLocal)
+        );
+        srx_sys::desktop::ExternalLauncher::system_browser_command(url, airgap)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))
+    }
+
+    /// Builds a confined OS reveal command (`open -R`, `xdg-open`, `explorer /select,`).
+    pub fn build_reveal_external_command(
+        &self,
+        rel_path: &str,
+    ) -> Result<(String, Vec<String>), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let root = self
+            .workspace
+            .root
+            .as_deref()
+            .ok_or_else(|| SurfaceError::Platform("no workspace root bound".to_owned()))?;
+        srx_sys::desktop::ExternalLauncher::reveal_command(root, rel_path)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))
+    }
+
+    /// Hydrates Frame-0 session headers from `session-headers.v1.json` when `oc.sessions` is empty.
+    pub fn hydrate_session_headers_from_path(&mut self, path: &Path) -> usize {
+        if !self.oc.sessions.is_empty() {
+            return 0;
+        }
+        let Ok(doc) = load_or_default_session_headers_file(path) else {
+            return 0;
+        };
+        if doc.headers.is_empty() {
+            return 0;
+        }
+        let records: Vec<srx_proto::ChatSessionRecord> = doc
+            .headers
+            .into_iter()
+            .map(|entry| srx_proto::ChatSessionRecord {
+                session_id: entry.session_id,
+                parent_session_id: None,
+                repo_id: entry.repo_id.unwrap_or_default(),
+                title: entry.title,
+                agent_mode: entry.agent_mode,
+                autonomy_mode: "Supervised".to_owned(),
+                sandbox_tier: "OsSandbox".to_owned(),
+                egress_tier: "AirgapLocal".to_owned(),
+                tainted: false,
+                archived: entry.archived,
+                created_ns: entry.updated_ns,
+                updated_ns: entry.updated_ns,
+                worktree_id: entry.worktree_id,
+                terminal_session_id: None,
+                browser_profile_id: None,
+            })
+            .collect();
+        let count = records.len();
+        self.oc.sessions = records;
+        count
+    }
+
+    /// Persists scrubbed Frame-0 session headers to `path` (`0o600`, `<= 64 KiB`).
+    pub fn persist_session_headers_to_path(&self, path: &Path) -> Result<(), SurfaceError> {
+        let headers = self
+            .oc
+            .sessions
+            .iter()
+            .take(MAX_SESSION_HEADERS_COUNT)
+            .map(|s| SessionHeaderEntryV1 {
+                session_id: s.session_id.clone(),
+                title: s.title.clone(),
+                repo_id: (!s.repo_id.is_empty()).then(|| s.repo_id.clone()),
+                agent_mode: s.agent_mode.clone(),
+                archived: s.archived,
+                updated_ns: s.updated_ns,
+                worktree_id: s.worktree_id.clone(),
+            })
+            .collect();
+        let doc = SessionHeadersV1 {
+            schema_ver: SESSION_HEADERS_SCHEMA_VER,
+            headers,
+        };
+        save_session_headers_file(path, &doc)
+    }
+
+    fn persist_session_headers_best_effort(&self) {
+        if self.oc.sessions.is_empty() {
+            return;
+        }
+        if let Some(dir) = self.shell.daemon_state_dir() {
+            let _ = self.persist_session_headers_to_path(&dir.join(SESSION_HEADERS_FILENAME));
+        }
+    }
+
     /// Opens a confined workspace file and switches to `Editor` or `Preview`.
     pub fn open_workspace_file(&mut self, rel_path: &str) -> Result<(), SurfaceError> {
         let kind = self.workspace.open_file(rel_path)?;
@@ -11413,6 +11527,7 @@ impl SharbhDesktopView {
             FilePreviewKind::Code | FilePreviewKind::Markdown
         );
         let open_rel = payload.rel_path.clone();
+        let reveal_rel = payload.rel_path.clone();
         let header = div()
             .flex()
             .flex_row()
@@ -11455,6 +11570,57 @@ impl SharbhDesktopView {
                                     cx.notify();
                                 }))
                                 .child("Open in Editor"),
+                        )
+                    })
+                    .when(!self.shell.is_kiosk_tv(), |el| {
+                        el.child(
+                            div()
+                                .id("btn-preview-reveal-os")
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    match this.build_reveal_external_command(&reveal_rel) {
+                                        Ok((bin, args)) => {
+                                            #[cfg(all(feature = "gpui-native", not(test)))]
+                                            {
+                                                let spawned = std::process::Command::new(&bin)
+                                                    .args(&args)
+                                                    .stdin(std::process::Stdio::null())
+                                                    .stdout(std::process::Stdio::null())
+                                                    .stderr(std::process::Stdio::null())
+                                                    .spawn();
+                                                this.status_message = match spawned {
+                                                    Ok(_) => {
+                                                        format!("Revealed {reveal_rel} via {bin}.")
+                                                    }
+                                                    Err(err) => {
+                                                        format!("OS reveal failed: {err}")
+                                                    }
+                                                };
+                                            }
+                                            #[cfg(not(all(feature = "gpui-native", not(test))))]
+                                            {
+                                                let _ = args;
+                                                this.status_message = format!(
+                                                    "Prepared OS reveal: {bin} {reveal_rel}"
+                                                );
+                                            }
+                                        }
+                                        Err(err) => {
+                                            this.status_message =
+                                                format!("OS reveal blocked: {err}");
+                                        }
+                                    }
+                                    cx.notify();
+                                }))
+                                .child("Reveal in OS"),
                         )
                     })
                     .child(
@@ -14136,6 +14302,7 @@ pub fn run_native_window_with_morph_level(
     requested_profile: Option<srx_proto::FidelityProfile>,
     requested_level_pct: Option<u8>,
 ) -> Result<(), String> {
+    use gpui::px;
     gpui_platform::application()
         .with_quit_mode(gpui::QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {

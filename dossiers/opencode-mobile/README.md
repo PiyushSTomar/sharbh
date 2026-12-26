@@ -202,6 +202,7 @@ flowchart LR
 * **First-party companion on `iroh` + Rust relay:** Uses direct `iroh` QUIC hole-punching and encrypted mailboxes first, falling back to a pure-Rust blind-TLS port-443 SNI relay with zero Cloudflare/Bun dependency (`ADR-0001`, `ADR-0002`, `FF-MOB-002`).
 * **OS-keyring keys & attenuated `Cedar` delegation:** Stores Ed25519 NodeIDs in OS keyrings (zero plaintext PEMs, zero CT leaks) and issues `Srx::Peer { device_id, revoked }` tokens with P-256 `BiometricAssertion` step-up (`ADR-0004`, `ADR-0006`, `ADR-0007`).
 * **Frozen 8-symbol C-ABI core:** Exports `srx_mobile.h` (`postcard` wire format, `libsrx_mobile.{a,so}`, zero banned `MPL-2.0` `UniFFI`) to both SwiftUI and Jetpack Compose (`ADR-0003`, `ADR-0005`, `ADR-0008`).
+* **Shipped `v0.1.0` mobile parity (`FF-235`–`FF-236`, `VER-SURF-93`):** Uses `Authorization: Bearer` SSE v2, dual-lane `libsrx_mobile` (`64`-cap coalesced deltas plus non-droppable `ApprovalReady`), `OSC 52` strip, and `0600` temp media wipe on `SuspendNow` or `DeviceRevoked`.
 
 ### Structural Weaknesses Sharbh Refuses to Inherit
 

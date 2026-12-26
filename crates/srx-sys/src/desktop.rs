@@ -380,6 +380,108 @@ impl ExternalLauncher {
             Ok(("xdg-open".to_owned(), vec![dir]))
         }
     }
+
+    /// Builds a confined OS system-browser launch vector for `http://` or `https://` URLs.
+    ///
+    /// When `airgap_local` is `true`, only loopback hosts (`localhost`, `*.localhost`,
+    /// `127.0.0.1`, `::1`) pass without DNS resolution.
+    pub fn system_browser_command(
+        url: &str,
+        airgap_local: bool,
+    ) -> Result<(String, Vec<String>), SysError> {
+        if url.is_empty()
+            || url.len() > 2048
+            || url != url.trim()
+            || url.starts_with('-')
+            || url
+                .chars()
+                .any(|c| c.is_ascii_whitespace() || c.is_control() || is_invisible_format(c))
+        {
+            return Err(SysError::Unsupported(
+                "invalid system browser URL".to_owned(),
+            ));
+        }
+        let rest = url
+            .strip_prefix("https://")
+            .or_else(|| url.strip_prefix("http://"))
+            .ok_or_else(|| {
+                SysError::Unsupported("only http:// and https:// URLs are allowed".to_owned())
+            })?;
+        let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let authority = &rest[..authority_end];
+        if authority.is_empty() || authority.contains('@') {
+            return Err(SysError::Unsupported(
+                "empty authority or userinfo rejected in system browser URL".to_owned(),
+            ));
+        }
+        let host = if let Some(after_open) = authority.strip_prefix('[') {
+            let Some(close_idx) = after_open.find(']') else {
+                return Err(SysError::Unsupported(
+                    "malformed IPv6 host in system browser URL".to_owned(),
+                ));
+            };
+            let tail = &after_open[close_idx + 1..];
+            if !tail.is_empty()
+                && !tail
+                    .strip_prefix(':')
+                    .is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+            {
+                return Err(SysError::Unsupported(
+                    "malformed port in system browser URL".to_owned(),
+                ));
+            }
+            &after_open[..close_idx]
+        } else {
+            match authority.rsplit_once(':') {
+                Some((h, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => {
+                    h
+                }
+                Some(_) => {
+                    return Err(SysError::Unsupported(
+                        "malformed port in system browser URL".to_owned(),
+                    ));
+                }
+                None => authority,
+            }
+        };
+        if host.is_empty() {
+            return Err(SysError::Unsupported(
+                "empty host in system browser URL".to_owned(),
+            ));
+        }
+        let host_lc = host.to_ascii_lowercase();
+        let is_loopback = host_lc == "localhost"
+            || host_lc == "127.0.0.1"
+            || host_lc == "::1"
+            || host_lc.strip_suffix(".localhost").is_some_and(|prefix| {
+                !prefix.is_empty()
+                    && !prefix.starts_with('.')
+                    && !prefix.ends_with('.')
+                    && prefix
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+            });
+        if airgap_local && !is_loopback {
+            return Err(SysError::Unsupported(
+                "AirgapLocal blocks non-loopback system browser URLs".to_owned(),
+            ));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            Ok(("open".to_owned(), vec![url.to_owned()]))
+        }
+        #[cfg(target_os = "windows")]
+        {
+            Ok((
+                "rundll32".to_owned(),
+                vec!["url.dll,FileProtocolHandler".to_owned(), url.to_owned()],
+            ))
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            Ok(("xdg-open".to_owned(), vec![url.to_owned()]))
+        }
+    }
 }
 
 fn confine_target(workspace_root: &Path, rel_path: &str) -> Result<PathBuf, SysError> {
@@ -600,6 +702,46 @@ mod tests {
         assert!(ExternalLauncher::editor_command("zed", root, "C:boot.ini").is_err());
         assert!(ExternalLauncher::editor_command("zed", root, "src/CON.txt").is_err());
         assert!(ExternalLauncher::editor_command("zed", root, "src/a\u{202E}b.rs").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn system_browser_command_enforces_scheme_authority_and_airgap() -> Result<(), SysError> {
+        for ok_url in [
+            "http://localhost:3000/app",
+            "http://feat-1.localhost:8080/",
+            "http://127.0.0.1:4000",
+            "http://[::1]:5000/health",
+        ] {
+            let (bin, args) = ExternalLauncher::system_browser_command(ok_url, true)?;
+            assert!(!bin.is_empty());
+            assert_eq!(args.last().map(String::as_str), Some(ok_url));
+        }
+        assert!(ExternalLauncher::system_browser_command("https://example.com", true).is_err());
+        assert!(ExternalLauncher::system_browser_command("https://example.com", false).is_ok());
+        assert!(
+            ExternalLauncher::system_browser_command("https://evil.localhost.example", true)
+                .is_err()
+        );
+        for bad_url in [
+            "",
+            " javascript:alert(1)",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "data:text/html,hi",
+            "http://user@localhost:3000",
+            "http://localhost:3000\n",
+            "http://localhost:3000/\u{202E}",
+            "-flag",
+            "http://localhost:notaport",
+        ] {
+            assert!(
+                ExternalLauncher::system_browser_command(bad_url, false).is_err(),
+                "expected rejection for {bad_url:?}"
+            );
+        }
+        let too_long = format!("https://example.com/{}", "a".repeat(2050));
+        assert!(ExternalLauncher::system_browser_command(&too_long, false).is_err());
         Ok(())
     }
 }

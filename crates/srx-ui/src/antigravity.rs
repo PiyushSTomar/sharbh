@@ -1321,7 +1321,63 @@ mod gpui_views {
                                     cx.notify();
                                 }))
                                 .child("Logs"),
-                        ),
+                        )
+                        .when(!self.shell.is_kiosk_tv(), |el| {
+                            el.child(
+                                div()
+                                    .id("btn-browser-open-system")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.accent_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let url = this.browser_tool.url.clone();
+                                        match this.build_system_browser_command(&url) {
+                                            Ok((bin, args)) => {
+                                                #[cfg(all(feature = "gpui-native", not(test)))]
+                                                {
+                                                    let spawned = std::process::Command::new(&bin)
+                                                        .args(&args)
+                                                        .stdin(std::process::Stdio::null())
+                                                        .stdout(std::process::Stdio::null())
+                                                        .stderr(std::process::Stdio::null())
+                                                        .spawn();
+                                                    this.status_message = match spawned {
+                                                        Ok(_) => {
+                                                            format!("Opened {url} via {bin}.")
+                                                        }
+                                                        Err(err) => format!(
+                                                            "System browser launch failed: {err}"
+                                                        ),
+                                                    };
+                                                }
+                                                #[cfg(not(all(
+                                                    feature = "gpui-native",
+                                                    not(test)
+                                                )))]
+                                                {
+                                                    let _ = args;
+                                                    this.status_message = format!(
+                                                        "Prepared system browser launch: {bin} {url}"
+                                                    );
+                                                }
+                                            }
+                                            Err(err) => {
+                                                this.status_message = format!(
+                                                    "System browser blocked: {err}"
+                                                );
+                                            }
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child("Open in System Browser"),
+                            )
+                        }),
                 )
                 .child(
                     div()

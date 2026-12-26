@@ -468,8 +468,8 @@ Deterministic `gpui-headless` CI tests live inside `crates/srx-drive/src/gates.r
 2. Add `@eN` text Browser fallback (`FF-097`) and EXIF/Kitty `Media` previews in `srx-tui`.
 3. Update `/migrate/opencode/` routes in `srx-site` (`js=0 wasm=0` on non-arcade routes — static docs/marketing pages outside `srx-arcade`).
 4. Add cold-start, session-switch, keystroke-to-glass, `Dormant0Hz`, and PSS assertions in `crates/srx-drive/src/gates.rs`.
-5. Assign exact IDs in `features/freeze.md` and `features/ledger.yaml`: `FF-223` (Desktop `self.oc` unification and `DaemonWorker`), `FF-224` (confined `0x00C6..=0x00C8` file/diff RPCs), `FF-225` (`srx-relay` `0x00C9` push broker and SSE v2), `FF-226` (`0x00CA` P-256 relay check and dual-lane `libsrx_mobile`).
-6. Assign `VER-SURF-79..=VER-SURF-84` in `specs/surfaces.md`: `79` (cold start `< 100 ms`), `80` (session switch `< 16 ms`), `81` (keystroke `< 8 ms`), `82` (`Dormant0Hz` `0` wakeups/min), `83` (base PSS `<= 180 MiB`), `84` (SSE v2 + non-droppable Approval lane). Renumber duplicate `### 6.5 Sharbh Identity` (`specs/surfaces.md:1388`) to `### 6.13`.
+5. Assign exact IDs in `features/freeze.md` and `features/ledger.yaml`: `FF-233` (Desktop `self.oc` unification and `DaemonWorker`), `FF-234` (confined `0x00C2..=0x00C8` file/diff/browser RPCs), `FF-235` (`srx-relay` `0x00CE` push broker and SSE v2), `FF-236` (`0x00CF` P-256 relay check and dual-lane `libsrx_mobile`).
+6. Assign `VER-SURF-80..=VER-SURF-84` and `VER-SURF-93` in `specs/surfaces.md`: `80` (cold start `< 100 ms`), `81` (session switch `< 16 ms`), `82` (keystroke `< 8 ms`), `83` (`Dormant0Hz` `0` wakeups/min), `84` (base PSS `<= 180 MiB`), `93` (SSE v2 + non-droppable Approval lane). Renumber duplicate `### 6.5 Sharbh Identity` to `### 6.13`.
 7. Align `srx-webview` milestone text to `v0.1.0` `0F` across `specs/surfaces.md` and `features/freeze.md`. Cross-link `shell.md` and `workbench.md`.
 
 **Exit Gate:** `cargo xtask docs check && cargo xtask research check && cargo xtask track check` (`track check` validates `features/ledger.yaml` parity with `features/freeze.md`)

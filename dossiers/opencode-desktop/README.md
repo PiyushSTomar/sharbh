@@ -206,6 +206,7 @@ flowchart LR
 * **Full testability and DST:** Keeps modular boundaries while enforcing unit tests, render-count assertions, `proptest`, `tear`/`turmoil` DST, and headless UI gates—rejecting the no-tests ban.
 * **Complete 16-track ADE:** Adds native editor (`ropey` + `Tree-sitter` + `SCIP` + LSP/DAP), Git 3.0 + `ChangeId` provenance, `srx-sandbox` (`Landlock`/microVM), `Cedar` policies, blind holdouts (`srx-oracle`), and `iroh`/CRDT collaboration rooms.
 * **Selective leaf reuse:** Pure-Rust `MIT` crates (`tar-zst`, `update-delta`, `leveldb-ro`, `browser-extensions`, `opencode-search`) can inform or serve as `Foundation` modules if vetted.
+* **Shipped `v0.1.0` desktop parity (`FF-233`–`FF-234`, `VER-SURF-80`–`84`):** Ships `session-headers.v1.json` Frame-0 cache, `4`-entry session LRU, `Dormant0Hz` window observers, `srx-webview` raster and metadata PDF workers, and `ExternalLauncher` path and `AirgapLocal` guards.
 
 ### Structural Weaknesses Sharbh Refuses to Inherit
 

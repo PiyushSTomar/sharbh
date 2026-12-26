@@ -588,3 +588,124 @@ fn phase3_session_headers_lru_and_external_launcher_contracts() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[cfg(any(feature = "gpui-headless", feature = "gpui-native"))]
+#[test]
+fn wave2_frame0_session_headers_hydration_and_external_browser_guards() {
+    use srx_icons::theme::ThemeId;
+    use srx_ui::gpui_app::SharbhDesktopView;
+    use srx_ui::{
+        SESSION_HEADERS_FILENAME, SessionHeaderEntryV1, SessionHeadersV1,
+        load_or_default_session_headers_file, save_session_headers_file,
+    };
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let state_dir = std::env::temp_dir().join(format!("srx-ui-w2-s-{nanos}"));
+    let work_dir = std::env::temp_dir().join(format!("srx-ui-w2-w-{nanos}"));
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&work_dir);
+    fs::create_dir_all(&state_dir).unwrap_or_else(|e| panic!("mkdir state: {e}"));
+    fs::create_dir_all(work_dir.join("src")).unwrap_or_else(|e| panic!("mkdir work: {e}"));
+    fs::write(work_dir.join("src/main.rs"), "fn main() {}\n")
+        .unwrap_or_else(|e| panic!("write main.rs: {e}"));
+
+    let headers_path = state_dir.join(SESSION_HEADERS_FILENAME);
+    save_session_headers_file(
+        &headers_path,
+        &SessionHeadersV1 {
+            schema_ver: 1,
+            headers: vec![SessionHeaderEntryV1 {
+                session_id: "sess-frame0".to_owned(),
+                title: "Leak ghp_1234567890abcdefghijklmnopqrstuvwxyz".to_owned(),
+                repo_id: Some("sharbh".to_owned()),
+                agent_mode: "Plan".to_owned(),
+                archived: false,
+                updated_ns: 99,
+                worktree_id: Some("wt-main".to_owned()),
+            }],
+        },
+    )
+    .unwrap_or_else(|e| panic!("seed headers: {e}"));
+
+    // 1. Deferred Frame-0 boot hydrates scrubbed session headers before daemon sync.
+    let view = SharbhDesktopView::with_workspace_deferred(
+        Some(state_dir.clone()),
+        Some(work_dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert_eq!(view.oc.sessions.len(), 1);
+    assert_eq!(view.oc.sessions[0].session_id, "sess-frame0");
+    assert_eq!(view.oc.sessions[0].agent_mode, "Plan");
+    assert!(!view.oc.sessions[0].title.contains("ghp_1234567890"));
+
+    // 2. Round-trip persistence writes 0o600 scrubbed JSON.
+    let out_path = state_dir.join("persisted-headers.json");
+    view.persist_session_headers_to_path(&out_path)
+        .unwrap_or_else(|e| panic!("persist headers: {e}"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&out_path)
+            .unwrap_or_else(|e| panic!("stat: {e}"))
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+    let reloaded =
+        load_or_default_session_headers_file(&out_path).unwrap_or_else(|e| panic!("reload: {e}"));
+    assert_eq!(reloaded.headers.len(), 1);
+    assert_eq!(reloaded.headers[0].session_id, "sess-frame0");
+
+    // 3. System browser handoff fails closed under AirgapLocal (None or AirgapLocal).
+    assert!(
+        view.build_system_browser_command("http://localhost:3000/app")
+            .is_ok()
+    );
+    assert!(
+        view.build_system_browser_command("https://example.com")
+            .is_err()
+    );
+    assert!(
+        view.build_system_browser_command("javascript:alert(1)")
+            .is_err()
+    );
+    assert!(
+        view.build_system_browser_command("file:///etc/passwd")
+            .is_err()
+    );
+
+    // 4. External reveal confines paths and blocks sensitive files.
+    assert!(view.build_reveal_external_command("src/main.rs").is_ok());
+    for bad in [".env", ".ssh/id_ed25519", "keys/cert.pem", "../escape"] {
+        assert!(
+            view.build_reveal_external_command(bad).is_err(),
+            "expected reveal denial for {bad}"
+        );
+    }
+
+    // 5. TvKiosk denies both external launchers.
+    let kiosk = SharbhDesktopView::with_workspace_deferred(
+        None,
+        Some(work_dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(
+        kiosk
+            .build_system_browser_command("http://localhost:3000")
+            .is_err()
+    );
+    assert!(kiosk.build_reveal_external_command("src/main.rs").is_err());
+
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&work_dir);
+}
