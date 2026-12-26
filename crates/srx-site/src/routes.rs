@@ -1867,6 +1867,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "fonts" => Some("Guide &middot; Nerd Font Guide"),
         "font-suite" => Some("Guide &middot; Font Suite Spec"),
         "landscape" => Some("Guide &middot; Landscape Matrix"),
+        "view" => Some("Guide &middot; Universal View"),
         "principles" => Some("Guide &middot; Principles Record"),
         "gui" => Some("Guide &middot; GUI Pointer"),
         "shulini" => Some("Guide &middot; Two-Track Pointer"),
@@ -1911,13 +1912,13 @@ fn render_journeys_page(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) 
         let svg_html = if let Some(ref file) = s.svg_filename {
             let url = html_escape(&resolver.asset(&format!("journeys/{file}")));
             format!(
-                "<figure class=\"gallery-card\"><div class=\"carousel-media carousel-media--contain\"><span class=\"carousel-badge\">{}&times;{} &middot; SVG</span><img src=\"{url}\" alt=\"{} wireframe atlas\" width=\"{}\" height=\"{}\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>{}</span><a class=\"carousel-btn\" href=\"{url}\">{file}</a></figcaption></figure>",
-                s.canvas_width,
-                s.canvas_height,
+                "<figure class=\"gallery-card\"><div class=\"carousel-media journey-media\"><img src=\"{url}\" alt=\"{} wireframe atlas\" width=\"{}\" height=\"{}\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>{} <code class=\"muted\">{}&times;{} SVG</code></span><a class=\"carousel-btn\" href=\"{url}\">{file}</a></figcaption></figure>",
                 html_escape(&title),
                 s.canvas_width,
                 s.canvas_height,
                 html_escape(&title),
+                s.canvas_width,
+                s.canvas_height,
                 file = html_escape(file),
             )
         } else {
@@ -1940,7 +1941,7 @@ fn render_journeys_page(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) 
 <h1>Developer Journeys &amp; Six-Surface Wireframes</h1>\n\
 <p class=\"lead\">Generated straight from <code>journeys/flows/*.yaml</code>, <code>journeys/generated/contracts.json</code>, and <code>journeys/generated/svg/*.svg</code> with zero JavaScript.</p>\n\
 <div class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Journeys Synthesis Guide {}</a><a class=\"btn\" href=\"{}\">Surfaces Spec {}</a></div>\n\
-<section class=\"telemetry-rail\"><div class=\"rail-grid\">\
+<section class=\"telemetry-rail\"><div class=\"rail-grid rail-grid--4\">\
 <div class=\"rail-cell\"><span class=\"rail-num\">{flow_count}</span><span class=\"rail-lbl\">Flow Specs</span></div>\
 <div class=\"rail-cell\"><span class=\"rail-num\">{surface_count}</span><span class=\"rail-lbl\">Wireframe Surfaces</span></div>\
 <div class=\"rail-cell\"><span class=\"rail-num\">{total_screens}</span><span class=\"rail-lbl\">Contract Screens</span></div>\

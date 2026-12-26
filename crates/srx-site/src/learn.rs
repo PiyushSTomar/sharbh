@@ -770,7 +770,7 @@ fn render_console_stage(game: &str) -> String {
 <input class=\"stage-cb\" type=\"checkbox\" id=\"stage-4\">\
 <input class=\"stage-cb\" type=\"checkbox\" id=\"stage-5\">\
 <input class=\"stage-cb\" type=\"checkbox\" id=\"stage-6\">\
-<div class=\"rail-grid\">\
+<div class=\"rail-grid rail-grid--3\">\
 <div class=\"rail-cell\"><span class=\"rail-num\"><span class=\"tok-num\"></span></span><span class=\"rail-lbl\">Tokens</span></div>\
 <div class=\"rail-cell\"><span class=\"rail-num\"><span class=\"cents-num\"></span>¢</span><span class=\"rail-lbl\">Est. Cost / 10 Turns</span></div>\
 <div class=\"rail-cell\"><span class=\"rail-num\"><span class=\"ms-num\"></span> ms</span><span class=\"rail-lbl\">TTFT Latency</span></div>\

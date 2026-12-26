@@ -402,15 +402,22 @@ pub fn compile_mermaid_layout(src: &str) -> Option<(Vec<LayoutRect>, String)> {
     }
 
     // 3. Dynamic sizing & guaranteed zero-overlap coordinates.
-    let node_h = 44usize;
-    let max_chars = if is_lr { 30 } else { 44 };
-    let labels: Vec<String> = nodes
+    let max_line_chars = if is_lr { 24 } else { 32 };
+    let wrapped_labels: Vec<Vec<String>> = nodes
         .iter()
-        .map(|(_, l)| truncate_label(l, max_chars))
+        .map(|(_, l)| wrap_node_label(l, max_line_chars, 3))
         .collect();
-    let widths: Vec<usize> = labels
+    let heights: Vec<usize> = wrapped_labels
         .iter()
-        .map(|l| (l.chars().count() * 8 + 36).clamp(124, 380))
+        .map(|lines| (24 + lines.len() * 16).max(44))
+        .collect();
+    let max_w = if is_lr { 280 } else { 340 };
+    let widths: Vec<usize> = wrapped_labels
+        .iter()
+        .map(|lines| {
+            let longest = lines.iter().map(|s| s.chars().count()).max().unwrap_or(0);
+            (longest * 8 + 32).clamp(124, max_w)
+        })
         .collect();
 
     let mut rects = vec![
@@ -418,7 +425,7 @@ pub fn compile_mermaid_layout(src: &str) -> Option<(Vec<LayoutRect>, String)> {
             x: 0,
             y: 0,
             w: 0,
-            h: node_h,
+            h: 44,
         };
         n
     ];
@@ -438,22 +445,33 @@ pub fn compile_mermaid_layout(src: &str) -> Option<(Vec<LayoutRect>, String)> {
                 }
             })
             .collect();
+        let row_heights: Vec<usize> = layers
+            .iter()
+            .map(|group| group.iter().map(|&id| heights[id]).max().unwrap_or(44))
+            .collect();
         let max_row_w = row_widths.iter().copied().max().unwrap_or(160);
         let total_w = max_row_w + pad * 2;
+        let mut y = pad;
         for (l_idx, group) in layers.iter().enumerate() {
+            let row_h = row_heights[l_idx];
             let mut x = (total_w - row_widths[l_idx]) / 2;
-            let y = pad + l_idx * (node_h + gap_y);
             for &nid in group {
+                let ny = y + (row_h - heights[nid]) / 2;
                 rects[nid] = LayoutRect {
                     x,
-                    y,
+                    y: ny,
                     w: widths[nid],
-                    h: node_h,
+                    h: heights[nid],
                 };
                 x += widths[nid] + gap_x;
             }
+            y += row_h + gap_y;
         }
-        let total_h = pad * 2 + num_layers * node_h + max_layer * gap_y;
+        let total_h = if num_layers == 0 {
+            pad * 2
+        } else {
+            y - gap_y + pad
+        };
         (total_w, total_h)
     } else {
         let gap_x = 48usize;
@@ -468,11 +486,12 @@ pub fn compile_mermaid_layout(src: &str) -> Option<(Vec<LayoutRect>, String)> {
                 if group.is_empty() {
                     0
                 } else {
-                    group.len() * node_h + gap_y * group.len().saturating_sub(1)
+                    group.iter().map(|&id| heights[id]).sum::<usize>()
+                        + gap_y * group.len().saturating_sub(1)
                 }
             })
             .collect();
-        let max_col_h = col_heights.iter().copied().max().unwrap_or(node_h);
+        let max_col_h = col_heights.iter().copied().max().unwrap_or(44);
         let total_h = max_col_h + pad * 2;
         let mut x = pad;
         for (l_idx, group) in layers.iter().enumerate() {
@@ -484,9 +503,9 @@ pub fn compile_mermaid_layout(src: &str) -> Option<(Vec<LayoutRect>, String)> {
                     x: nx,
                     y,
                     w: widths[nid],
-                    h: node_h,
+                    h: heights[nid],
                 };
-                y += node_h + gap_y;
+                y += heights[nid] + gap_y;
             }
             x += col_w + gap_x;
         }
@@ -495,8 +514,13 @@ pub fn compile_mermaid_layout(src: &str) -> Option<(Vec<LayoutRect>, String)> {
     };
 
     // 4. Emit pure-geometry SVG (zero <defs>, zero duplicate IDs, zero inline style=").
+    let svg_cls = if svg_w > 780 {
+        "mmd-svg mmd-svg--scroll"
+    } else {
+        "mmd-svg"
+    };
     let mut out = format!(
-        "<svg class=\"mmd-svg\" viewBox=\"0 0 {svg_w} {svg_h}\" width=\"{svg_w}\" height=\"{svg_h}\" role=\"img\" aria-label=\"Flowchart diagram\">\n"
+        "<svg class=\"{svg_cls}\" viewBox=\"0 0 {svg_w} {svg_h}\" width=\"{svg_w}\" height=\"{svg_h}\" role=\"img\" aria-label=\"Flowchart diagram\">\n"
     );
 
     // Optional subgraph frames (only drawn if padded box avoids non-member nodes).
@@ -602,17 +626,33 @@ pub fn compile_mermaid_layout(src: &str) -> Option<(Vec<LayoutRect>, String)> {
         }
     }
 
-    for (idx, display) in labels.iter().enumerate() {
+    for (idx, lines) in wrapped_labels.iter().enumerate() {
         let r = rects[idx];
+        let cx = r.x + r.w / 2;
+        let text_svg = if lines.len() <= 1 {
+            let line = lines.first().map(String::as_str).unwrap_or("");
+            format!(
+                "<text x=\"{cx}\" y=\"{}\" text-anchor=\"middle\">{}</text>",
+                r.y + r.h / 2 + 4,
+                html_escape(line)
+            )
+        } else {
+            let line_h = 15usize;
+            let total_text_h = (lines.len() - 1) * line_h;
+            let first_y = r.y + (r.h.saturating_sub(total_text_h)) / 2 + 4;
+            let mut tspans = String::new();
+            for (li, line) in lines.iter().enumerate() {
+                let dy = if li == 0 { 0 } else { line_h };
+                tspans.push_str(&format!(
+                    "<tspan x=\"{cx}\" dy=\"{dy}\">{}</tspan>",
+                    html_escape(line)
+                ));
+            }
+            format!("<text x=\"{cx}\" y=\"{first_y}\" text-anchor=\"middle\">{tspans}</text>")
+        };
         out.push_str(&format!(
-            "<g class=\"mmd-node\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"9\"/><text x=\"{}\" y=\"{}\" text-anchor=\"middle\">{}</text></g>\n",
-            r.x,
-            r.y,
-            r.w,
-            r.h,
-            r.x + r.w / 2,
-            r.y + r.h / 2 + 4,
-            html_escape(display)
+            "<g class=\"mmd-node\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"9\"/>{text_svg}</g>\n",
+            r.x, r.y, r.w, r.h,
         ));
     }
     out.push_str("</svg>\n");
@@ -812,6 +852,68 @@ fn upsert_node_tracked(
     Some(idx)
 }
 
+fn wrap_node_label(s: &str, max_line_chars: usize, max_lines: usize) -> Vec<String> {
+    if max_line_chars == 0 || max_lines == 0 {
+        return vec![String::new()];
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let words: Vec<&str> = s.split_whitespace().collect();
+    if words.is_empty() {
+        return vec![String::new()];
+    }
+    let mut wi = 0usize;
+    while wi < words.len() {
+        let word = words[wi];
+        if lines.len() + 1 == max_lines {
+            let mut rest = String::new();
+            if !current.is_empty() {
+                rest.push_str(&current);
+                rest.push(' ');
+            }
+            rest.push_str(&words[wi..].join(" "));
+            lines.push(truncate_label(&rest, max_line_chars));
+            return lines;
+        }
+        let word_len = word.chars().count();
+        if current.is_empty() {
+            if word_len <= max_line_chars {
+                current.push_str(word);
+                wi += 1;
+            } else {
+                let mut chars = word.chars();
+                let chunk: String = chars.by_ref().take(max_line_chars).collect();
+                let rem: String = chars.collect();
+                lines.push(chunk);
+                if rem.is_empty() {
+                    wi += 1;
+                } else {
+                    // Push remainder as the start of next line without skipping remaining words.
+                    let mut rest_words = vec![rem.as_str()];
+                    rest_words.extend_from_slice(&words[wi + 1..]);
+                    let mut next = wrap_node_label(
+                        &rest_words.join(" "),
+                        max_line_chars,
+                        max_lines.saturating_sub(lines.len()),
+                    );
+                    lines.append(&mut next);
+                    return lines;
+                }
+            }
+        } else if current.chars().count() + 1 + word_len <= max_line_chars {
+            current.push(' ');
+            current.push_str(word);
+            wi += 1;
+        } else {
+            lines.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
 fn truncate_label(s: &str, max_chars: usize) -> String {
     if s.chars().count() <= max_chars {
         return s.to_owned();
@@ -868,7 +970,58 @@ pub fn render_cas_dag_svg() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::render_ipc_topology_svg;
+    use super::{compile_mermaid_layout, rects_overlap, render_ipc_topology_svg};
+
+    #[test]
+    fn mermaid_multiline_wrapping_avoids_truncation_and_overlap() {
+        let src = r#"flowchart TD
+            A["Two-Gate Triage and Trust Ladder"] --> B["Cedar AgentPolicyGate + Origin Scope"]
+        "#;
+        let Some((rects, svg)) = compile_mermaid_layout(src) else {
+            panic!("should compile flowchart");
+        };
+        assert!(
+            svg.contains("<tspan "),
+            "expected wrapped tspan lines: {svg}"
+        );
+        assert!(
+            !svg.contains('…'),
+            "did not expect ellipsis truncation: {svg}"
+        );
+        assert!(svg.contains("Trust Ladder"));
+        assert!(svg.contains("Origin"));
+        assert!(svg.contains("Scope"));
+        assert!(!rects_overlap(rects[0], rects[1]));
+    }
+
+    #[test]
+    fn mermaid_wide_lr_enables_horizontal_scroll_class() {
+        let src = r#"flowchart LR
+            A["Query Sources"] --> B["Two-Gate Triage and Trust Ladder"]
+            B --> C["Local Full-Text Cache (.srx/research-cache)"]
+            C --> D["Claim Extraction"]
+            D --> E["Cross-Check Citations"]
+            E --> F["PRISMA-S Receipt"]
+            F --> G["Catalog & Brief Sync"]
+        "#;
+        let Some((rects, svg)) = compile_mermaid_layout(src) else {
+            panic!("should compile LR flowchart");
+        };
+        assert!(
+            svg.contains("class=\"mmd-svg mmd-svg--scroll\""),
+            "expected scroll class on wide LR svg"
+        );
+        assert!(!svg.contains("style=\""), "inline styles are forbidden");
+        assert!(!svg.contains("<defs"), "defs are forbidden");
+        for i in 0..rects.len() {
+            for j in (i + 1)..rects.len() {
+                assert!(
+                    !rects_overlap(rects[i], rects[j]),
+                    "rects {i} and {j} overlap"
+                );
+            }
+        }
+    }
 
     #[test]
     fn ipc_topology_text_fits_inside_node_rects() {
