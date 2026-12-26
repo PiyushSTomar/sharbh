@@ -1,0 +1,37 @@
+# Workspace Clippy configuration for the 44 runtime crates (ADR-0028, Phase 1).
+# Root Cargo.toml sets `disallowed_methods = "allow"` during Phase 1 warn-first
+# ratchet mode; `.srx/lint-baseline.yaml` tracks existing per-crate counts.
+# Excluded std-only crates load `.srx/clippy-std/clippy.toml` via CLIPPY_CONF_DIR.
+
+disallowed-methods = [
+    { path = "std::fs::File::open", reason = "use srx_sys::open_regular_read_nofollow or srx_sys::NativeFs::open_read_nofollow_under" },
+    { path = "std::fs::File::create", reason = "use srx_sys::NativeFs::write_atomic_under or srx_sys::open_new_private_file" },
+    { path = "std::fs::File::create_new", reason = "use srx_sys::open_new_private_file" },
+    { path = "std::fs::OpenOptions::open", reason = "use srx_sys::open_regular_read_nofollow or srx_sys::open_new_private_file" },
+    { path = "std::fs::read", reason = "use srx_sys::read_regular_file_capped" },
+    { path = "std::fs::read_to_string", reason = "use srx_sys::read_regular_file_capped with UTF-8 validation" },
+    { path = "std::fs::write", reason = "use srx_sys::NativeFs::write_atomic_under" },
+    { path = "std::fs::create_dir_all", reason = "use srx_sys::ConfinedDir and srx_sys::validate_clean_dir_path" },
+    { path = "std::fs::remove_file", reason = "use confined srx-sys primitives" },
+    { path = "std::fs::remove_dir_all", reason = "use confined srx-sys primitives" },
+    { path = "std::fs::rename", reason = "use srx_sys::NativeFs::write_atomic_under" },
+    { path = "std::fs::copy", reason = "use confined srx-sys streaming primitives" },
+    { path = "std::fs::hard_link", reason = "hard links are forbidden on confined paths" },
+    { path = "std::fs::set_permissions", reason = "use srx_sys::open_new_private_file (mode 0600)" },
+    { path = "std::os::unix::fs::PermissionsExt::from_mode", reason = "use srx_sys::open_new_private_file (mode 0600)" },
+    { path = "std::os::unix::fs::symlink", reason = "symlinks are forbidden on confined paths" },
+    { path = "tokio::fs::File::open", reason = "use srx_sys::open_regular_read_nofollow or srx_sys::NativeFs::open_read_nofollow_under" },
+    { path = "tokio::fs::File::create", reason = "use srx_sys::NativeFs::write_atomic_under or srx_sys::open_new_private_file" },
+    { path = "tokio::fs::OpenOptions::open", reason = "use srx_sys::open_regular_read_nofollow or srx_sys::open_new_private_file" },
+    { path = "tokio::fs::read", reason = "use srx_sys::read_regular_file_capped" },
+    { path = "tokio::fs::read_to_string", reason = "use srx_sys::read_regular_file_capped with UTF-8 validation" },
+    { path = "tokio::fs::write", reason = "use srx_sys::NativeFs::write_atomic_under" },
+    { path = "tokio::fs::create_dir_all", reason = "use srx_sys::ConfinedDir and srx_sys::validate_clean_dir_path" },
+    { path = "tokio::fs::remove_file", reason = "use confined srx-sys primitives" },
+    { path = "tokio::fs::remove_dir_all", reason = "use confined srx-sys primitives" },
+    { path = "tokio::fs::rename", reason = "use srx_sys::NativeFs::write_atomic_under" },
+    { path = "tokio::fs::copy", reason = "use confined srx-sys streaming primitives" },
+    { path = "tokio::fs::hard_link", reason = "hard links are forbidden on confined paths" },
+    { path = "tokio::fs::set_permissions", reason = "use srx_sys::open_new_private_file (mode 0600)" },
+    { path = "tokio::fs::symlink", reason = "symlinks are forbidden on confined paths" },
+]

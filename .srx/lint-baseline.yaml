@@ -1,0 +1,179 @@
+# Per-crate, per-method Clippy disallowed_methods baseline (ADR-0028, Phase 1).
+# Measured with: cargo clippy --workspace --lib --bins --offline --keep-going -- -W clippy::disallowed_methods
+# Baseline commit: 06ccb8b49 (macOS host).
+# Note: `srx-telemetry` failed to compile on 06ccb8b49 due to pre-existing E0004
+# (`SpanBucket::IdentitySync` missing in otlp.rs:20 and ring.rs:208); add its counts once fixed.
+# Note: `srx-xtask` measured separately via `CLIPPY_CONF_DIR=.srx/clippy-std`.
+
+schema_version: 1
+crates:
+  srx:
+    std::fs::File::open: 1
+    std::fs::OpenOptions::open: 41
+    std::fs::copy: 3
+    std::fs::create_dir_all: 36
+    std::fs::read: 1
+    std::fs::remove_dir_all: 22
+    std::fs::remove_file: 41
+    std::fs::rename: 23
+    std::fs::set_permissions: 12
+    std::fs::write: 2
+    std::os::unix::fs::PermissionsExt::from_mode: 21
+  srx-agent:
+    std::fs::File::open: 1
+    std::fs::OpenOptions::open: 3
+    std::fs::create_dir_all: 1
+    std::fs::remove_file: 5
+    std::fs::rename: 1
+    std::os::unix::fs::PermissionsExt::from_mode: 1
+  srx-bots:
+    std::fs::OpenOptions::open: 2
+    std::fs::create_dir_all: 2
+    std::os::unix::fs::PermissionsExt::from_mode: 1
+  srx-collab:
+    std::fs::OpenOptions::open: 4
+    std::fs::create_dir_all: 1
+    std::os::unix::fs::PermissionsExt::from_mode: 2
+  srx-debug:
+    std::fs::OpenOptions::open: 3
+    std::fs::create_dir_all: 1
+    std::fs::remove_file: 3
+    std::fs::rename: 1
+    std::fs::set_permissions: 1
+    std::os::unix::fs::PermissionsExt::from_mode: 1
+  srx-design:
+    std::fs::OpenOptions::open: 1
+  srx-dream:
+    std::fs::OpenOptions::open: 3
+    std::fs::create_dir_all: 1
+    std::fs::read_to_string: 1
+    std::fs::remove_dir_all: 1
+    std::fs::write: 1
+    std::os::unix::fs::PermissionsExt::from_mode: 1
+  srx-drive:
+    std::fs::File::open: 1
+    std::fs::OpenOptions::open: 2
+    std::fs::create_dir_all: 5
+    std::fs::read: 1
+    std::fs::read_to_string: 1
+    std::fs::remove_dir_all: 10
+    std::fs::remove_file: 8
+    std::fs::set_permissions: 1
+    std::fs::write: 3
+    std::os::unix::fs::PermissionsExt::from_mode: 1
+  srx-editor:
+    std::fs::OpenOptions::open: 1
+  srx-index:
+    std::fs::OpenOptions::open: 7
+    std::fs::create_dir_all: 1
+    std::fs::remove_file: 10
+    std::fs::rename: 1
+    std::fs::set_permissions: 1
+    std::os::unix::fs::PermissionsExt::from_mode: 2
+  srx-kernel:
+    std::fs::OpenOptions::open: 1
+  srx-kit:
+    std::fs::OpenOptions::open: 5
+    std::fs::create_dir_all: 3
+    std::fs::remove_dir_all: 1
+    std::fs::remove_file: 3
+    std::fs::rename: 3
+    std::fs::set_permissions: 1
+    std::os::unix::fs::PermissionsExt::from_mode: 2
+  srx-llm:
+    std::fs::File::open: 1
+    std::fs::OpenOptions::open: 1
+    std::fs::create_dir_all: 1
+    std::fs::read_to_string: 1
+    std::fs::remove_file: 28
+    std::fs::rename: 9
+    std::fs::set_permissions: 10
+    std::os::unix::fs::PermissionsExt::from_mode: 10
+  srx-mcp:
+    std::fs::OpenOptions::open: 9
+    std::fs::create_dir_all: 2
+    std::fs::remove_dir_all: 2
+    std::fs::remove_file: 1
+    std::fs::rename: 1
+    std::fs::set_permissions: 2
+    std::os::unix::fs::PermissionsExt::from_mode: 2
+  srx-oracle:
+    std::fs::set_permissions: 2
+    std::os::unix::fs::PermissionsExt::from_mode: 2
+  srx-proto:
+    std::fs::File::open: 1
+  srx-pty:
+    std::fs::remove_file: 3
+    std::fs::set_permissions: 1
+    std::os::unix::fs::PermissionsExt::from_mode: 1
+  srx-pty-sys:
+    std::fs::OpenOptions::open: 2
+    std::fs::create_dir_all: 1
+    std::fs::set_permissions: 1
+    std::os::unix::fs::PermissionsExt::from_mode: 2
+  srx-relay:
+    std::fs::OpenOptions::open: 2
+  srx-remote:
+    std::fs::OpenOptions::open: 1
+  srx-store:
+    std::fs::OpenOptions::open: 5
+    std::fs::remove_dir_all: 1
+    std::fs::remove_file: 5
+    std::fs::rename: 1
+    std::os::unix::fs::PermissionsExt::from_mode: 3
+  srx-sys:
+    std::fs::OpenOptions::open: 2
+    std::fs::create_dir_all: 8
+    std::fs::remove_dir_all: 4
+    std::fs::set_permissions: 2
+    std::os::unix::fs::PermissionsExt::from_mode: 3
+  srx-tui:
+    std::fs::OpenOptions::open: 3
+    std::fs::read: 1
+  srx-ui:
+    std::fs::OpenOptions::open: 16
+    std::fs::create_dir_all: 4
+    std::fs::read: 1
+    std::fs::remove_file: 21
+    std::fs::rename: 11
+    std::os::unix::fs::PermissionsExt::from_mode: 6
+  srx-vcs:
+    std::fs::OpenOptions::open: 2
+    std::fs::create_dir_all: 4
+    std::fs::remove_dir_all: 1
+    std::fs::remove_file: 8
+    std::fs::rename: 1
+    std::fs::set_permissions: 3
+    std::os::unix::fs::PermissionsExt::from_mode: 2
+  srx-verify:
+    std::fs::OpenOptions::open: 1
+    std::fs::set_permissions: 6
+    std::os::unix::fs::PermissionsExt::from_mode: 6
+  srx-wasm:
+    std::fs::OpenOptions::open: 2
+    std::fs::create_dir_all: 1
+    std::fs::set_permissions: 1
+    std::os::unix::fs::PermissionsExt::from_mode: 1
+  srx-web:
+    std::fs::File::open: 1
+    std::fs::OpenOptions::open: 2
+    std::fs::read_to_string: 1
+  srx-webview:
+    std::fs::create_dir_all: 1
+    std::fs::remove_file: 2
+    std::fs::set_permissions: 2
+    std::os::unix::fs::PermissionsExt::from_mode: 2
+  srx-xtask:
+    std::os::unix::fs::PermissionsExt::from_mode: 3
+    std::os::unix::fs::symlink: 2
+  srxd:
+    std::fs::File::open: 1
+    std::fs::OpenOptions::open: 27
+    std::fs::create_dir_all: 18
+    std::fs::read: 3
+    std::fs::read_to_string: 4
+    std::fs::remove_dir_all: 16
+    std::fs::remove_file: 74
+    std::fs::rename: 16
+    std::fs::set_permissions: 12
+    std::os::unix::fs::PermissionsExt::from_mode: 18
