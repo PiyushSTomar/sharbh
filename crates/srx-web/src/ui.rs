@@ -154,6 +154,7 @@ const BASE_APP_CSS: &str = r#"/* Sharbh Web Workspace (app.sharbh.dev) — 0 B J
   --bad: #F87171; --bad-soft: rgba(248,113,113,0.12);
   --info: #38BDF8; --info-soft: rgba(56,189,248,0.12);
   --shadow-card: 0 1px 0 rgba(255,255,255,0.04) inset, 0 12px 32px rgba(0,0,0,0.32);
+  --r-xs: 6px; --r-sm: 8px; --r-ctrl: 10px; --r-md: 12px; --r-lg: 14px; --r-pill: 999px;
   --font-sans: "SF Pro Display", "Segoe UI Variable", system-ui, -apple-system, sans-serif;
   --font-mono: "Sharbh Mono Nerd Font", "Sharbh Symbols Nerd Font", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 }
@@ -208,9 +209,10 @@ body {
 .brand { display: inline-flex; align-items: center; gap: 0.55rem; font-weight: 800; letter-spacing: 0.08em; font-size: 0.86rem; color: var(--ink); text-decoration: none; }
 .brand-mark { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; background: var(--accent); color: var(--cta-ink); font-family: var(--font-mono); font-size: 0.7rem; font-weight: 900; letter-spacing: 0; }
 .badge {
-  display: inline-flex; align-items: center; gap: 0.32rem; padding: 0.16rem 0.56rem;
-  border-radius: 999px; border: 1px solid var(--border); background: var(--elev);
-  font-family: var(--font-mono); font-size: 0.7rem; font-weight: 700; color: var(--prose); white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 0.32rem; padding: 0.16rem 0.52rem;
+  border-radius: var(--r-xs); border: 1px solid var(--border); background: var(--elev);
+  font-family: var(--font-mono); font-size: 0.7rem; font-weight: 700; color: var(--prose);
+  box-shadow: none; white-space: nowrap;
 }
 .badge-ok { border-color: rgba(48,209,88,0.42); background: var(--ok-soft); color: var(--ok); }
 .badge-warn { border-color: rgba(230,199,163,0.42); background: var(--warn-soft); color: var(--warn); }
@@ -218,11 +220,11 @@ body {
 .badge-info { border-color: rgba(56,189,248,0.42); background: var(--info-soft); color: var(--info); }
 .mode-switch {
   display: inline-flex; align-items: center; gap: 2px; height: 30px; padding: 2px;
-  border-radius: 999px; border: 1px solid var(--border); background: var(--elev);
+  border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--elev);
 }
 .mode-opt {
   display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 0.6rem;
-  border-radius: 999px; font-size: 0.74rem; font-weight: 650; color: var(--muted); cursor: pointer;
+  border-radius: var(--r-pill); font-size: 0.74rem; font-weight: 650; color: var(--muted); cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
 }
 :root:has(#mode-day:checked) .mode-opt[for="mode-day"],
@@ -231,7 +233,7 @@ body {
 .fam-bar { display: flex; flex-wrap: wrap; gap: 0.32rem; margin: 0.65rem 0 1rem; align-items: center; }
 .fam-pill {
   display: inline-flex; align-items: center; gap: 0.32rem; padding: 0.22rem 0.6rem;
-  border-radius: 999px; border: 1px solid var(--border); background: var(--panel);
+  border-radius: var(--r-ctrl); border: 1px solid var(--border); background: var(--panel);
   color: var(--muted); font-size: 0.72rem; font-weight: 640; cursor: pointer;
   transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
 }
@@ -265,7 +267,7 @@ body {
 .ws-topbar-actions form { margin: 0; }
 .skip-link {
   position: absolute; left: -9999px; top: 0.5rem; z-index: 90;
-  padding: 0.45rem 0.9rem; border-radius: 999px;
+  padding: 0.45rem 0.9rem; border-radius: var(--r-ctrl);
   background: var(--cta-bg); color: var(--cta-ink); border: 2px solid var(--accent);
   font-size: 0.8rem; font-weight: 700; text-decoration: none;
 }
@@ -287,20 +289,20 @@ h2 { font-size: 1.02rem; margin: 0 0 0.5rem; letter-spacing: -0.015em; display: 
 h3 { font-size: 0.88rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 0.45rem; display: flex; align-items: center; gap: 0.38rem; flex-wrap: wrap; }
 h4 { font-size: 0.84rem; margin: 0 0 0.4rem; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
 p { margin: 0 0 0.65rem; color: var(--prose); font-size: 0.9rem; }
-.grid { display: grid; gap: 0.9rem; grid-template-columns: 1fr; }
+.grid { display: grid; gap: var(--sp-item-gap, 8px); grid-template-columns: 1fr; }
 @media (min-width: 860px) { .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.ws-grid { display: grid; gap: 0.9rem; grid-template-columns: minmax(0, 1fr); margin-bottom: 0.9rem; align-items: start; }
+.ws-grid { display: grid; gap: var(--sp-section-gap, 16px); grid-template-columns: minmax(0, 1fr); margin-bottom: var(--sp-section-gap, 16px); align-items: start; }
 @media (min-width: 960px) { .ws-grid { grid-template-columns: 280px minmax(0, 1fr); } }
-.ws-main-col { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+.ws-main-col { display: flex; flex-direction: column; gap: var(--sp-section-gap, 16px); min-width: 0; }
 .card {
   container-type: inline-size;
-  background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 1rem 1.15rem;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--sp-card-pad, 12px);
   box-shadow: var(--shadow-card);
 }
 .card-hi { border-color: var(--border-hi); }
-.card-spacer { margin-top: 0.9rem; }
+.card-spacer { margin-top: var(--sp-section-gap, 16px); }
 .term-deck {
-  background: var(--term-bg); border: 1px solid var(--border-hi); border-radius: 14px;
+  background: var(--term-bg); border: 1px solid var(--border-hi); border-radius: var(--r-md);
   overflow: hidden; box-shadow: 0 18px 42px rgba(0,0,0,0.44);
 }
 .term-bar {
@@ -353,15 +355,21 @@ textarea { min-height: 112px; resize: vertical; }
 .check-row { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0.7rem 0; font-size: 0.82rem; color: var(--prose); }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.36rem;
-  padding: 0.44rem 0.92rem; border-radius: 999px; border: 1px solid var(--border);
-  background: var(--elev); color: var(--ink); font-weight: 660; font-size: 0.8rem; cursor: pointer;
+  min-height: 34px; padding: var(--sp-row-py, 6px) var(--sp-row-px, 12px); border-radius: var(--r-ctrl); border: 1px solid var(--border);
+  background: var(--elev); color: var(--ink); font-weight: 600; font-size: 0.84rem; line-height: 1.25; cursor: pointer;
   text-decoration: none; font-family: var(--font-sans); white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 1px 2px rgba(0,0,0,0.08);
   transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
 }
 .btn:hover { border-color: var(--border-hi); transform: translateY(-1px); }
-.btn-primary { background: var(--cta-bg); color: var(--cta-ink); border-color: transparent; }
+.btn-primary {
+  background: var(--accent); color: var(--cta-ink);
+  border-color: color-mix(in srgb, var(--accent-hi) 42%, transparent); font-weight: 680;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 4px 12px -4px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.btn-primary:hover { background: var(--accent-hi); }
 .btn-danger { border-color: rgba(255,69,58,0.45); background: var(--bad-soft); color: var(--bad); }
-.btn-row { display: flex; flex-wrap: wrap; gap: 0.55rem; margin-top: 0.75rem; align-items: center; }
+.btn-row { display: flex; flex-wrap: wrap; gap: var(--sp-item-gap, 8px); margin-top: var(--sp-item-gap, 8px); align-items: center; }
 .pair-meta { margin-top: 1rem; }
 .pair-meta summary { cursor: pointer; font-size: 0.8rem; font-weight: 660; color: var(--muted); }
 .pair-meta .kv { margin-top: 0.65rem; }
@@ -399,7 +407,7 @@ textarea { min-height: 112px; resize: vertical; }
 .approval-capsule-active { border: 1px solid var(--bad); border-radius: 10px; padding: 0.65rem 0.75rem; box-shadow: inset 3px 0 0 var(--bad); background: var(--bad-soft); }
 .cvd-pill {
   display: inline-flex; align-items: center; gap: 0.36rem; padding: 0.28rem 0.72rem;
-  border-radius: 999px; border: 1px solid var(--border); background: var(--elev);
+  border-radius: var(--r-ctrl); border: 1px solid var(--border); background: var(--elev);
   color: var(--prose); font-size: 0.76rem; font-weight: 700; cursor: pointer; margin-left: auto;
 }
 :root:has(#cvd-safe:checked) .cvd-pill { border-color: var(--info); background: var(--info-soft); color: var(--info); }
@@ -456,17 +464,22 @@ textarea { min-height: 112px; resize: vertical; }
 .diff-del td:first-child { box-shadow: inset 3px 0 0 var(--diff-del-gutter); }
 .diff-ctx { color: var(--prose); }
 .diff-sig { width: 1.4rem; padding: 0 0.25rem; text-align: center; user-select: none; color: var(--muted); border-right: 1px solid var(--border); }
-.plan-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.55rem 0 0.15rem; }
+.plan-tabs {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 3px; margin: 0.55rem 0 0.15rem;
+  border-radius: var(--r-ctrl); border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--ink) 7%, var(--panel));
+  box-shadow: inset 0 1px 2px rgba(0,0,0,0.08);
+}
 .plan-tab {
-  display: inline-flex; align-items: center; padding: 0.22rem 0.68rem; border-radius: 999px;
-  border: 1px solid var(--border); background: var(--elev); color: var(--prose);
+  display: inline-flex; align-items: center; padding: 0.22rem 0.68rem; border-radius: calc(var(--r-ctrl) - 3px);
+  border: 1px solid transparent; background: transparent; color: var(--prose);
   font-size: 0.74rem; font-weight: 660; cursor: pointer;
 }
 :root:has(#plan-all:checked) .plan-tab[for="plan-all"],
 :root:has(#plan-done:checked) .plan-tab[for="plan-done"],
 :root:has(#plan-todo:checked) .plan-tab[for="plan-todo"],
 :root:has(#plan-backlog:checked) .plan-tab[for="plan-backlog"] {
-  background: var(--cta-bg); color: var(--cta-ink); border-color: transparent;
+  background: var(--accent); color: var(--cta-ink); border-color: transparent;
 }
 :root:has(#plan-done:checked) .plan-item:not(.plan-item--done),
 :root:has(#plan-todo:checked) .plan-item:not(.plan-item--todo),
@@ -545,7 +558,7 @@ textarea { min-height: 112px; resize: vertical; }
 .nav-primary { display: inline-flex; align-items: center; gap: 0.2rem; flex-wrap: wrap; }
 .nav-primary a { padding: 0.28rem 0.62rem; border-radius: 8px; text-decoration: none; color: var(--prose); font-size: 0.8rem; font-weight: 560; white-space: nowrap; transition: background-color 140ms ease, color 140ms ease; }
 .nav-primary a:hover { background: var(--elev); color: var(--ink); }
-.cvd-toggle { display: inline-flex; align-items: center; gap: 0.25rem; height: 30px; padding: 0 0.56rem; border-radius: 999px; border: 1px solid var(--border); background: var(--elev); color: var(--muted); font-size: 0.72rem; font-weight: 650; cursor: pointer; white-space: nowrap; }
+.cvd-toggle { display: inline-flex; align-items: center; gap: 0.25rem; height: 30px; padding: 0 0.56rem; border-radius: var(--r-ctrl); border: 1px solid var(--border); background: var(--elev); color: var(--muted); font-size: 0.72rem; font-weight: 650; cursor: pointer; white-space: nowrap; }
 :root:has(#cvd-safe:checked) .cvd-toggle { border-color: var(--border-hi); color: var(--ink); }
 .site-footer { border-top: 1px solid var(--border); background: var(--panel); margin-top: 2rem; }
 .footer-cols { max-width: 1440px; margin: 0 auto; padding: 1.8rem 20px 1.2rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1.4rem; }
@@ -989,9 +1002,9 @@ pub fn build_app_css() -> String {
 .srx-ft-prop { color: var(--syn-prop); }\n\
 .srx-ft-op { color: var(--syn-op); }\n\
 /* --- Pure-CSS 7-View Workspace Switcher, Minimal Thread Shell, Density & DX Styles --- */\n\
-.ws-nav { display: flex; flex-wrap: wrap; gap: var(--sp-item-gap); align-items: center; margin: var(--sp-section-gap) 0; padding: 0.35rem; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); position: sticky; top: 56px; z-index: 30; }\n\
-.ws-tab { display: inline-flex; align-items: center; gap: 0.36rem; min-height: var(--sp-tab-h); padding: var(--sp-row-py) var(--sp-row-px); border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 0.78rem; font-weight: 650; cursor: pointer; white-space: nowrap; transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease; }\n\
-.ws-tab:hover { background: var(--elev); color: var(--ink); }\n\
+.ws-nav { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin: var(--sp-section-gap) 0; padding: 3px; border-radius: var(--r-ctrl); border: 1px solid var(--border); background: color-mix(in srgb, var(--ink) 7%, var(--panel)); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08); position: sticky; top: 56px; z-index: 30; }\n\
+.ws-tab { display: inline-flex; align-items: center; gap: 0.36rem; min-height: var(--sp-tab-h); padding: var(--sp-row-py) var(--sp-row-px); border-radius: calc(var(--r-ctrl) - 3px); border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 0.78rem; font-weight: 650; cursor: pointer; white-space: nowrap; transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease; }\n\
+.ws-tab:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }\n\
 .ws-view { display: none; }\n\
 :root:has(#view-workbench:checked) .ws-view[data-view=\"workbench\"],\n\
 :root:has(#view-threads:checked) .ws-view[data-view=\"threads\"],\n\
@@ -1008,7 +1021,7 @@ pub fn build_app_css() -> String {
 :root:has(#view-control:checked) .ws-tab[for=\"view-control\"],\n\
 :root:has(#view-plugins:checked) .ws-tab[for=\"view-plugins\"],\n\
 :root:has(#view-settings:checked) .ws-tab[for=\"view-settings\"],\n\
-:root:has(#view-all:checked) .ws-tab[for=\"view-all\"] { background: var(--elev); border-color: var(--border-hi); color: var(--ink); }\n\
+:root:has(#view-all:checked) .ws-tab[for=\"view-all\"] { background: var(--elev); border-color: var(--border-hi); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }\n\
 :root:has(#t3-pf-all:checked) .ws-tab[for=\"t3-pf-all\"],\n\
 :root:has(#t3-pf-claude:checked) .ws-tab[for=\"t3-pf-claude\"],\n\
 :root:has(#t3-pf-codex:checked) .ws-tab[for=\"t3-pf-codex\"],\n\
@@ -1033,18 +1046,18 @@ pub fn build_app_css() -> String {
 .file-list, .audit-list, .hit-list, .plan-list, .pills { gap: var(--sp-item-gap); }\n\
 .file-row, .audit-row, .plan-row { min-height: var(--sp-row-h); padding: var(--sp-row-py) var(--sp-row-px); }\n\
 .approval-capsule-active { padding: var(--sp-capsule-pad); display: flex; flex-direction: column; gap: var(--sp-capsule-gap); }\n\
-.density-switch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 999px; border: 1px solid var(--border); background: var(--elev); }\n\
-.density-pill { display: inline-flex; align-items: center; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.72rem; font-weight: 650; color: var(--muted); cursor: pointer; }\n\
+.density-switch { display: inline-flex; align-items: center; gap: 3px; padding: 3px; border-radius: var(--r-ctrl); border: 1px solid var(--border); background: color-mix(in srgb, var(--ink) 7%, var(--panel)); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08); }\n\
+.density-pill { display: inline-flex; align-items: center; padding: 0.2rem 0.6rem; border-radius: calc(var(--r-ctrl) - 3px); border: 1px solid transparent; background: transparent; font-size: 0.72rem; font-weight: 650; color: var(--muted); cursor: pointer; }\n\
 :root:has(#density-compact:checked) .density-pill[for=\"density-compact\"],\n\
 :root:has(#density-normal:checked) .density-pill[for=\"density-normal\"],\n\
-:root:has(#density-comfortable:checked) .density-pill[for=\"density-comfortable\"] { background: var(--cta-bg); color: var(--cta-ink); }\n\
+:root:has(#density-comfortable:checked) .density-pill[for=\"density-comfortable\"] { background: var(--accent); color: var(--cta-ink); }\n\
 .dx-kbd { display: inline-block; padding: 0.12rem 0.42rem; border-radius: 6px; border: 1px solid var(--border-hi); background: var(--elev); font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700; color: var(--accent-hi); }\n\
 .wt-wf-row { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin-top: 0.35rem; }\n\
 .thread-card { display: flex; flex-direction: column; gap: var(--sp-item-gap); padding: var(--sp-card-pad); border-radius: 10px; border: 1px solid var(--border); background: var(--elev); margin-bottom: var(--sp-item-gap); }\n\
 .ws-jump { text-decoration: none; cursor: pointer; }\n\
 .ws-jump:hover { border-color: var(--border-hi); color: var(--ink); }\n\
 /* --- Zero-JS Adaptive Fidelity FX Popover & F0-F5 Morph Transforms --- */\n\
-.morph-trigger { display: inline-flex; align-items: center; gap: 0.3rem; font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; background: var(--elev); color: var(--accent-hi); border: 1px solid var(--border-hi); border-radius: 999px; padding: 0.2rem 0.56rem; cursor: pointer; }\n\
+.morph-trigger { display: inline-flex; align-items: center; gap: 0.3rem; font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; background: var(--elev); color: var(--accent-hi); border: 1px solid var(--border-hi); border-radius: var(--r-ctrl); padding: 0.2rem 0.56rem; cursor: pointer; }\n\
 .morph-trigger:hover { background: var(--panel); color: var(--ink); }\n\
 .morph-trigger-val::after { content: \"Auto\"; color: var(--muted); font-weight: 600; }\n\
 :root:has(#morph-f0:checked) .morph-trigger-val::after { content: \"F0\"; color: var(--ink); }\n\
@@ -1058,9 +1071,9 @@ pub fn build_app_css() -> String {
 .morph-pop::backdrop { background: transparent; }\n\
 .morph-pop-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.03em; color: var(--muted); }\n\
 .morph-auto-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; }\n\
-.morph-auto-pill { padding: 0.24rem 0.65rem; min-height: 28px; border-radius: 999px; border: 1px solid var(--border); background: var(--elev); }\n\
-.morph-seg { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.22rem; padding: 0.2rem; border-radius: 8px; border: 1px solid var(--border); background: var(--elev); }\n\
-.morph-opt { display: inline-flex; align-items: center; justify-content: center; min-height: 30px; border-radius: 6px; font-family: var(--font-mono); font-size: 0.7rem; font-weight: 700; color: var(--muted); cursor: pointer; }\n\
+.morph-auto-pill { padding: 0.24rem 0.65rem; min-height: 28px; border-radius: var(--r-ctrl); border: 1px solid var(--border); background: var(--elev); }\n\
+.morph-seg { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: var(--r-ctrl); border: 1px solid var(--border); background: color-mix(in srgb, var(--ink) 7%, var(--panel)); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08); }\n\
+.morph-opt { display: inline-flex; align-items: center; justify-content: center; min-height: 30px; border-radius: calc(var(--r-ctrl) - 3px); border: 1px solid transparent; background: transparent; font-family: var(--font-mono); font-size: 0.7rem; font-weight: 700; color: var(--muted); cursor: pointer; }\n\
 .morph-opt:hover { color: var(--ink); background: var(--panel); }\n\
 .morph-cap-box { margin: 0.48rem 0 0; font-size: 0.7rem; color: var(--muted); line-height: 1.35; }\n\
 .morph-cap { display: none; }\n\
@@ -1077,22 +1090,27 @@ pub fn build_app_css() -> String {
 :root:has(#morph-f2:checked) .morph-opt[for=\"morph-f2\"],\n\
 :root:has(#morph-f3:checked) .morph-opt[for=\"morph-f3\"],\n\
 :root:has(#morph-f4:checked) .morph-opt[for=\"morph-f4\"],\n\
-:root:has(#morph-f5:checked) .morph-opt[for=\"morph-f5\"] { background: var(--cta-bg); color: var(--cta-ink); }\n\
+:root:has(#morph-f5:checked) .morph-opt[for=\"morph-f5\"] { background: var(--accent); color: var(--cta-ink); }\n\
 :root:has(#morph-f0:checked) body, :root:has(#morph-f0:checked) .card { font-family: var(--font-mono); }\n\
 :root:has(#morph-f0:checked) .card, :root:has(#morph-f0:checked) .ws-nav, :root:has(#morph-f0:checked) .thread-card, :root:has(#morph-f0:checked) .morph-pop, :root:has(#morph-f0:checked) .ws-tab, :root:has(#morph-f0:checked) .ws-pop, :root:has(#morph-f0:checked) .ws-kbd-pop { border-radius: 0; border-style: dashed; box-shadow: none; backdrop-filter: none; }\n\
 :root:has(#morph-f0:checked) * { transition: none !important; animation: none !important; }\n\
 :root:has(#morph-f1:checked) .card, :root:has(#morph-f1:checked) .ws-nav, :root:has(#morph-f1:checked) .thread-card, :root:has(#morph-f1:checked) .morph-pop, :root:has(#morph-f1:checked) .ws-pop, :root:has(#morph-f1:checked) .ws-kbd-pop { border-radius: 2px; box-shadow: none; backdrop-filter: none; }\n\
 :root:has(#morph-f1:checked) * { transition: none !important; animation: none !important; }\n\
-:root:has(#morph-f2:checked) .card, :root:has(#morph-f2:checked) .ws-nav, :root:has(#morph-f2:checked) .morph-pop, :root:has(#morph-f2:checked) .ws-pop, :root:has(#morph-f2:checked) .ws-kbd-pop { border-radius: 4px; box-shadow: none; backdrop-filter: none; }\n\
-:root:has(#morph-f3:checked) .card, :root:has(#morph-f3:checked) .thread-card, :root:has(#morph-f3:checked) .ws-kbd-pop { border-radius: 6px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24); border-color: var(--border-hi); }\n\
+:root:has(#morph-f2:checked) .card, :root:has(#morph-f2:checked) .ws-nav, :root:has(#morph-f2:checked) .morph-pop, :root:has(#morph-f2:checked) .ws-pop, :root:has(#morph-f2:checked) .ws-kbd-pop { border-radius: var(--r-sm); box-shadow: none; backdrop-filter: none; }\n\
+:root:has(#morph-f3:checked) .card, :root:has(#morph-f3:checked) .thread-card, :root:has(#morph-f3:checked) .ws-kbd-pop { border-radius: var(--r-md); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24); border-color: var(--border-hi); }\n\
 :root:has(#morph-f4:checked) body { background-image: radial-gradient(880px 400px at 14% -6%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 64%); background-attachment: fixed; }\n\
 :root:has(#morph-f4:checked) .site-header, :root:has(#morph-f4:checked) .ws-nav, :root:has(#morph-f4:checked) .morph-pop, :root:has(#morph-f4:checked) .ws-pop, :root:has(#morph-f4:checked) .ws-kbd-pop { background: color-mix(in srgb, var(--panel) 80%, transparent); backdrop-filter: blur(14px) saturate(1.3); border-color: color-mix(in srgb, var(--accent) 32%, var(--border-hi)); }\n\
-:root:has(#morph-f4:checked) .card, :root:has(#morph-f4:checked) .thread-card { border-radius: 8px; background: color-mix(in srgb, var(--panel) 88%, transparent); border-color: color-mix(in srgb, var(--accent) 32%, var(--border-hi)); }\n\
+:root:has(#morph-f4:checked) .card, :root:has(#morph-f4:checked) .thread-card { border-radius: var(--r-md); background: color-mix(in srgb, var(--panel) 88%, transparent); border-color: color-mix(in srgb, var(--accent) 32%, var(--border-hi)); }\n\
 :root:has(#morph-f5:checked) body { background-image: radial-gradient(960px 440px at 12% -6%, color-mix(in srgb, var(--accent) 32%, transparent), transparent 64%), radial-gradient(780px 400px at 88% 6%, color-mix(in srgb, var(--accent-hi) 24%, transparent), transparent 62%); background-attachment: fixed; }\n\
 :root:has(#morph-f5:checked) .site-header, :root:has(#morph-f5:checked) .ws-nav, :root:has(#morph-f5:checked) .morph-pop, :root:has(#morph-f5:checked) .ws-pop, :root:has(#morph-f5:checked) .ws-kbd-pop { background: color-mix(in srgb, var(--panel) 72%, transparent); backdrop-filter: blur(20px) saturate(1.5); border-color: color-mix(in srgb, var(--accent) 44%, var(--border-hi)); }\n\
-:root:has(#morph-f5:checked) .card, :root:has(#morph-f5:checked) .thread-card { border-radius: 12px; background: color-mix(in srgb, var(--panel) 82%, transparent); backdrop-filter: blur(14px) saturate(1.35); border-color: color-mix(in srgb, var(--accent) 48%, var(--border-hi)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 20%, transparent), 0 18px 42px rgba(0, 0, 0, 0.38), 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent); }\n\
+:root:has(#morph-f5:checked) .card, :root:has(#morph-f5:checked) .thread-card { border-radius: var(--r-lg); background: color-mix(in srgb, var(--panel) 82%, transparent); backdrop-filter: blur(14px) saturate(1.35); border-color: color-mix(in srgb, var(--accent) 48%, var(--border-hi)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 20%, transparent), 0 18px 42px rgba(0, 0, 0, 0.38), 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent); }\n\
 .approval-capsule-active, .badge { backdrop-filter: none !important; box-shadow: none !important; border-style: solid !important; }\n\\
 :root:has(#cvd-safe:checked) .card, :root:has(#cvd-safe:checked) .morph-pop, :root:has(#cvd-safe:checked) .ws-pop, :root:has(#cvd-safe:checked) .ws-kbd-pop { border-color: var(--border-hi); }\n\
+@media (forced-colors: active) {\n\
+  .ws-tab, .plan-tab, .density-pill, .morph-opt, .btn { border: 1px solid ButtonText; }\n\
+  :root:has(#view-workbench:checked) .ws-tab[for=\"view-workbench\"], :root:has(#view-threads:checked) .ws-tab[for=\"view-threads\"], :root:has(#view-workflows:checked) .ws-tab[for=\"view-workflows\"], :root:has(#view-diff:checked) .ws-tab[for=\"view-diff\"], :root:has(#view-control:checked) .ws-tab[for=\"view-control\"], :root:has(#view-plugins:checked) .ws-tab[for=\"view-plugins\"], :root:has(#view-settings:checked) .ws-tab[for=\"view-settings\"], :root:has(#view-all:checked) .ws-tab[for=\"view-all\"], :root:has(#plan-all:checked) .plan-tab[for=\"plan-all\"], :root:has(#plan-done:checked) .plan-tab[for=\"plan-done\"], :root:has(#plan-todo:checked) .plan-tab[for=\"plan-todo\"], :root:has(#plan-backlog:checked) .plan-tab[for=\"plan-backlog\"], :root:has(#density-compact:checked) .density-pill[for=\"density-compact\"], :root:has(#density-normal:checked) .density-pill[for=\"density-normal\"], :root:has(#density-comfortable:checked) .density-pill[for=\"density-comfortable\"], :root:has(#morph-auto:checked) .morph-opt[for=\"morph-auto\"], :root:has(#morph-f0:checked) .morph-opt[for=\"morph-f0\"], :root:has(#morph-f1:checked) .morph-opt[for=\"morph-f1\"], :root:has(#morph-f2:checked) .morph-opt[for=\"morph-f2\"], :root:has(#morph-f3:checked) .morph-opt[for=\"morph-f3\"], :root:has(#morph-f4:checked) .morph-opt[for=\"morph-f4\"], :root:has(#morph-f5:checked) .morph-opt[for=\"morph-f5\"] { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }\n\
+}\n\
+@media (pointer: coarse) { .btn, .fam-pill, .plan-tab, .mode-opt, .cvd-pill, .density-pill, .morph-opt, .ws-tab, .file-row, .plan-row, a.badge { min-height: 44px; min-width: 44px; } }\n\
 @media (prefers-reduced-motion: reduce) { .ws-tab, .morph-trigger, .morph-opt, .card { transition: none !important; animation: none !important; } }\n",
     );
     out

@@ -324,6 +324,11 @@ fn sessionless_theme_css_route_allowlist_headers_and_budgets() {
         assert!(app_css.contains(&format!("--sp-row-h: {}px;", m.row_h_px)));
     }
     assert!(app_css.contains(".approval-capsule-active { padding: var(--sp-capsule-pad);"));
+    assert!(app_css.contains("--r-ctrl: 10px;"));
+    assert!(app_css.contains("--r-xs: 6px;"));
+    assert!(app_css.contains("--r-md: 12px;"));
+    assert!(app_css.contains("min-height: 34px;"));
+    assert!(app_css.contains("@media (forced-colors: active)"));
     assert!(app_css.contains("@media (pointer: coarse)"));
 }
 

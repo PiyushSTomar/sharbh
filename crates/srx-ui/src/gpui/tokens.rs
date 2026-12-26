@@ -228,23 +228,37 @@ pub const fn zone1_accent_border_ref(
 pub const fn morph_card_radius_px(intent: srx_kit::EffectIntent) -> f32 {
     match intent.profile {
         srx_proto::FidelityProfile::Plain => 0.0,
-        srx_proto::FidelityProfile::Solid => 2.0,
-        srx_proto::FidelityProfile::Flat => 4.0,
-        srx_proto::FidelityProfile::Balanced => 6.0,
-        srx_proto::FidelityProfile::Layered => 8.0,
+        srx_proto::FidelityProfile::Solid => 3.0,
+        srx_proto::FidelityProfile::Flat => 8.0,
+        srx_proto::FidelityProfile::Balanced => 12.0,
+        srx_proto::FidelityProfile::Layered => 12.0,
+        srx_proto::FidelityProfile::Optical => 14.0,
+    }
+}
+
+/// Returns the interactive control/button/tray corner radius for the active [`srx_kit::EffectIntent`].
+#[must_use]
+pub const fn morph_control_radius_px(intent: srx_kit::EffectIntent) -> f32 {
+    match intent.profile {
+        srx_proto::FidelityProfile::Plain => 0.0,
+        srx_proto::FidelityProfile::Solid => 3.0,
+        srx_proto::FidelityProfile::Flat => 8.0,
+        srx_proto::FidelityProfile::Balanced => 10.0,
+        srx_proto::FidelityProfile::Layered => 10.0,
         srx_proto::FidelityProfile::Optical => 12.0,
     }
 }
 
-/// Returns the status-chip corner radius for the active [`srx_kit::EffectIntent`].
+/// Returns the static status-chip corner radius for the active [`srx_kit::EffectIntent`].
 #[must_use]
 pub const fn morph_chip_radius_px(intent: srx_kit::EffectIntent) -> f32 {
     match intent.profile {
-        srx_proto::FidelityProfile::Plain | srx_proto::FidelityProfile::Solid => 0.0,
-        srx_proto::FidelityProfile::Flat => 4.0,
+        srx_proto::FidelityProfile::Plain => 0.0,
+        srx_proto::FidelityProfile::Solid => 2.0,
+        srx_proto::FidelityProfile::Flat => 6.0,
         srx_proto::FidelityProfile::Balanced => 6.0,
         srx_proto::FidelityProfile::Layered => 8.0,
-        srx_proto::FidelityProfile::Optical => 999.0,
+        srx_proto::FidelityProfile::Optical => 10.0,
     }
 }
 
@@ -318,22 +332,47 @@ mod tests {
         );
         assert_eq!(
             morph_card_radius_px(intent_for(FidelityProfile::Solid, false)),
-            2.0
+            3.0
         );
         assert_eq!(
             morph_card_radius_px(intent_for(FidelityProfile::Flat, false)),
-            4.0
-        );
-        assert_eq!(
-            morph_card_radius_px(intent_for(FidelityProfile::Balanced, false)),
-            6.0
-        );
-        assert_eq!(
-            morph_card_radius_px(intent_for(FidelityProfile::Layered, true)),
             8.0
         );
         assert_eq!(
+            morph_card_radius_px(intent_for(FidelityProfile::Balanced, false)),
+            12.0
+        );
+        assert_eq!(
+            morph_card_radius_px(intent_for(FidelityProfile::Layered, true)),
+            12.0
+        );
+        assert_eq!(
             morph_card_radius_px(intent_for(FidelityProfile::Optical, true)),
+            14.0
+        );
+
+        assert_eq!(
+            morph_control_radius_px(intent_for(FidelityProfile::Plain, false)),
+            0.0
+        );
+        assert_eq!(
+            morph_control_radius_px(intent_for(FidelityProfile::Solid, false)),
+            3.0
+        );
+        assert_eq!(
+            morph_control_radius_px(intent_for(FidelityProfile::Flat, false)),
+            8.0
+        );
+        assert_eq!(
+            morph_control_radius_px(intent_for(FidelityProfile::Balanced, false)),
+            10.0
+        );
+        assert_eq!(
+            morph_control_radius_px(intent_for(FidelityProfile::Layered, true)),
+            10.0
+        );
+        assert_eq!(
+            morph_control_radius_px(intent_for(FidelityProfile::Optical, true)),
             12.0
         );
 
@@ -343,11 +382,11 @@ mod tests {
         );
         assert_eq!(
             morph_chip_radius_px(intent_for(FidelityProfile::Solid, false)),
-            0.0
+            2.0
         );
         assert_eq!(
             morph_chip_radius_px(intent_for(FidelityProfile::Flat, false)),
-            4.0
+            6.0
         );
         assert_eq!(
             morph_chip_radius_px(intent_for(FidelityProfile::Balanced, false)),
@@ -359,7 +398,7 @@ mod tests {
         );
         assert_eq!(
             morph_chip_radius_px(intent_for(FidelityProfile::Optical, true)),
-            999.0
+            10.0
         );
 
         let sharbh = spec_for(ThemeId::SharbhDark, false);
@@ -412,7 +451,7 @@ mod tests {
         let f = density_metrics(UiDensity::Comfortable);
         assert_eq!(pty_padding_insets_px(c), (4.0, 4.0, 12.0, 8.0));
         assert_eq!(pty_padding_insets_px(n), (8.0, 8.0, 20.0, 16.0));
-        assert_eq!(pty_padding_insets_px(f), (12.0, 12.0, 28.0, 24.0));
+        assert_eq!(pty_padding_insets_px(f), (16.0, 16.0, 36.0, 32.0));
         assert!(c.capsule_pad_px >= n.capsule_pad_px);
         assert!(c.capsule_gap_px >= n.capsule_gap_px);
         assert_eq!(TERM_FONT_PX, 13.0);

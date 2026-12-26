@@ -3,8 +3,8 @@
 use crate::gpui::assets::{icon, icon_id_styled, resolve_icon_id};
 use crate::gpui::tokens::{
     MACOS_TRAFFIC_LIGHT_INSET, STATUSBAR_H, TITLEBAR_H, cedar_capsule_palette, chrome_border_ref,
-    morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg_palette, rgba8, tv_capsule_palette,
-    zone1_accent_border_ref,
+    morph_chip_radius_px, morph_chrome_bg_palette, morph_control_radius_px, rgba8,
+    tv_capsule_palette, zone1_accent_border_ref,
 };
 use crate::gpui_app::{
     CenterSplitMode, DesktopTab, InspectorTab, SettingsSection, SharbhDesktopView,
@@ -32,7 +32,7 @@ pub fn render_titlebar(
     let border = chrome_border_ref(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
     let chip_r = morph_chip_radius_px(intent);
-    let pill_r = morph_card_radius_px(intent).min(8.0);
+    let pill_r = morph_control_radius_px(intent);
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
     let dm = view.effective_density_metrics();

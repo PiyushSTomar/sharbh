@@ -2696,7 +2696,7 @@ fn ui_density_persists_restores_locks_kiosk_and_clamps_safety_capsule() {
         .unwrap_or_else(|e| panic!("set_ui_density Compact: {e}"));
     assert_eq!(res.effective, UiDensity::Compact);
     assert_eq!(view.ui_density, UiDensity::Compact);
-    assert_eq!(view.effective_density_metrics().card_pad_px, 8);
+    assert_eq!(view.effective_density_metrics().card_pad_px, 4);
     // Zone-0 SafetyCapsule stays clamped >= Normal even in Compact mode.
     assert_eq!(
         density_metrics(UiDensity::Compact).capsule_pad_px,

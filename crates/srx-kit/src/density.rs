@@ -33,13 +33,13 @@ pub struct DensityMetrics {
 
 const COMPACT_METRICS: DensityMetrics = DensityMetrics {
     unit_px: DENSITY_UNIT_PX,
-    scale_bps: 7_500,
-    card_pad_px: 8,
-    section_gap_px: 8,
+    scale_bps: 6_250,
+    card_pad_px: 4,
+    section_gap_px: 4,
     item_gap_px: 4,
     row_px: 6,
     row_py: 2,
-    tab_h_px: 28,
+    tab_h_px: 26,
     row_h_px: 28,
     // Zone-0 SafetyCapsule stays clamped >= Normal.
     capsule_pad_px: 12,
@@ -50,10 +50,10 @@ const NORMAL_METRICS: DensityMetrics = DensityMetrics {
     unit_px: DENSITY_UNIT_PX,
     scale_bps: 10_000,
     card_pad_px: 12,
-    section_gap_px: 12,
+    section_gap_px: 16,
     item_gap_px: 8,
-    row_px: 8,
-    row_py: 4,
+    row_px: 12,
+    row_py: 6,
     tab_h_px: 32,
     row_h_px: 36,
     capsule_pad_px: 12,
@@ -62,16 +62,16 @@ const NORMAL_METRICS: DensityMetrics = DensityMetrics {
 
 const COMFORTABLE_METRICS: DensityMetrics = DensityMetrics {
     unit_px: DENSITY_UNIT_PX,
-    scale_bps: 12_500,
-    card_pad_px: 16,
-    section_gap_px: 16,
-    item_gap_px: 12,
-    row_px: 12,
-    row_py: 8,
-    tab_h_px: 36,
-    row_h_px: 44,
-    capsule_pad_px: 16,
-    capsule_gap_px: 12,
+    scale_bps: 15_000,
+    card_pad_px: 24,
+    section_gap_px: 28,
+    item_gap_px: 16,
+    row_px: 20,
+    row_py: 12,
+    tab_h_px: 40,
+    row_h_px: 48,
+    capsule_pad_px: 20,
+    capsule_gap_px: 16,
 };
 
 /// Returns the pre-compiled `.rodata` spacing metrics for `density`.
@@ -431,9 +431,9 @@ mod tests {
         assert_eq!(c.unit_px, DENSITY_UNIT_PX);
         assert_eq!(n.unit_px, DENSITY_UNIT_PX);
         assert_eq!(f.unit_px, DENSITY_UNIT_PX);
-        assert_eq!(c.scale_bps, 7_500);
+        assert_eq!(c.scale_bps, 6_250);
         assert_eq!(n.scale_bps, 10_000);
-        assert_eq!(f.scale_bps, 12_500);
+        assert_eq!(f.scale_bps, 15_000);
         assert!(c.card_pad_px < n.card_pad_px && n.card_pad_px < f.card_pad_px);
         assert!(c.section_gap_px < n.section_gap_px && n.section_gap_px < f.section_gap_px);
         assert!(c.item_gap_px < n.item_gap_px && n.item_gap_px < f.item_gap_px);
@@ -457,7 +457,7 @@ mod tests {
         );
         assert_eq!(
             effective_touch_target_pt(UiDensity::Comfortable, BreakpointClass::Compact),
-            44
+            48
         );
         assert_eq!(
             effective_touch_target_android_dp(UiDensity::Comfortable, BreakpointClass::Compact),
@@ -653,8 +653,8 @@ mod tests {
         assert!(yaml.contains("ios_pt: 44\n"));
         assert!(yaml.contains("android_dp: 48\n"));
         assert!(yaml.contains("tv_pt: 64\n"));
-        assert!(yaml.contains("  compact:\n    wire_u8: 0\n    scale_bps: 7500\n"));
+        assert!(yaml.contains("  compact:\n    wire_u8: 0\n    scale_bps: 6250\n"));
         assert!(yaml.contains("  normal:\n    wire_u8: 1\n    scale_bps: 10000\n"));
-        assert!(yaml.contains("  comfortable:\n    wire_u8: 2\n    scale_bps: 12500\n"));
+        assert!(yaml.contains("  comfortable:\n    wire_u8: 2\n    scale_bps: 15000\n"));
     }
 }
