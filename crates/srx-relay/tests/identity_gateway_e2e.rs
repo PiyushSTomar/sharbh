@@ -315,6 +315,39 @@ mod unix_identity_gateway_tests {
         assert_eq!(policy["applied"], json!(false));
         assert_eq!(policy["failure_code"], json!(6));
 
+        // 9e. ADR-0028 v0.4.0 profiles & federation routes.
+        let (unauth_prof, _) = http_get(port, "/api/v1/identity/profiles", None).await?;
+        assert!(unauth_prof.contains("401 Unauthorized"));
+        let (head, body) = http_get(port, "/api/v1/identity/profiles", Some(token)).await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let profs: Value = serde_json::from_str(&body)?;
+        assert_eq!(profs["profiles"][0]["slug"], json!("default"));
+        assert_eq!(profs["profiles"][0]["active"], json!(true));
+
+        let (head, body) = http_get(port, "/api/v1/identity/federation/list", Some(token)).await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let fed_list: Value = serde_json::from_str(&body)?;
+        assert_eq!(fed_list["bindings"].as_array().map(Vec::len), Some(0));
+
+        let (head, body) = http_post(
+            port,
+            "/api/v1/identity/federation/bind",
+            token,
+            &json!({
+                "jwt": "a.b.c",
+                "jwks_json": "{\"keys\":[]}",
+                "expected_issuer": "https://idp.example.com",
+                "expected_audience": "sharbh-cli",
+                "source_trust_rank": 4,
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let fed_bind: Value = serde_json::from_str(&body)?;
+        assert_eq!(fed_bind["bound"], json!(false));
+        assert_eq!(fed_bind["failure_code"], json!(5));
+
         // 10. Unlink & confirm inactive.
         let (head, body) = http_post(port, "/api/v1/identity/unlink", token, "{}").await?;
         assert!(head.contains("200 OK"), "{head} {body}");

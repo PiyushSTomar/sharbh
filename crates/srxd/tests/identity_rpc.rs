@@ -6,19 +6,22 @@ use srx_kernel::{AuditCategory, BreakerConfig};
 use srx_proto::{
     ApprovalDecision, ApprovalReceipt, CapFlags, ClientHello, ContentDigest, EgressTier,
     HandshakeAuth, HardwareSig, IdDeviceAddReq, IdDeviceListResp, IdDeviceRevokeReq,
-    IdDeviceRevokeResp, IdInitReq, IdInitResp, IdLinkTvReq, IdLinkTvResp, IdRecoveryExportResp,
-    IdRecoveryRotateReq, IdRecoveryRotateResp, IdStatusResp, IdUnlinkResp, IdVaultPurgeChunkReq,
-    IdVaultPurgeChunkResp, IdVaultSyncReq, IdVaultSyncResp, IdentityFailureCode,
-    PolicyVaultApplyReq, PolicyVaultApplyResp, RpcEnvelope, SessionId, Sha256Digest, SocketPlane,
-    SurfaceKind, VAULT_MASK_DISPLAY,
+    IdDeviceRevokeResp, IdFederationBindReq, IdFederationBindResp, IdFederationListResp,
+    IdFederationRevokeReq, IdFederationRevokeResp, IdInitReq, IdInitResp, IdLinkTvReq,
+    IdLinkTvResp, IdProfileListResp, IdRecoveryExportResp, IdRecoveryRotateReq,
+    IdRecoveryRotateResp, IdStatusResp, IdUnlinkResp, IdVaultPurgeChunkReq, IdVaultPurgeChunkResp,
+    IdVaultSyncReq, IdVaultSyncResp, IdentityFailureCode, PolicyVaultApplyReq,
+    PolicyVaultApplyResp, RpcEnvelope, SessionId, Sha256Digest, SocketPlane, SurfaceKind,
+    VAULT_MASK_DISPLAY,
 };
 use srx_store::{AuditStore, IdentityStore};
 use srxd::server::should_drop_revoked_identity_peer;
 use srxd::{
-    CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV,
-    CMD_ID_POLICY_APPLY, CMD_ID_RECOVERY_EXPORT, CMD_ID_RECOVERY_ROTATE, CMD_ID_STATUS,
-    CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK, CMD_ID_VAULT_SYNC, CMD_PING, DAEMON_PROTO_VERSION,
-    DaemonConfig, DaemonRuntime, DaemonStatus,
+    CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_FEDERATION_BIND,
+    CMD_ID_FEDERATION_LIST, CMD_ID_FEDERATION_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV,
+    CMD_ID_POLICY_APPLY, CMD_ID_PROFILE_LIST, CMD_ID_RECOVERY_EXPORT, CMD_ID_RECOVERY_ROTATE,
+    CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK, CMD_ID_VAULT_SYNC, CMD_PING,
+    DAEMON_PROTO_VERSION, DaemonConfig, DaemonRuntime, DaemonStatus,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -78,6 +81,10 @@ fn identity_rpcs_enforce_worker_wall_airgap_audit_and_revocation()
         CMD_ID_RECOVERY_ROTATE,
         CMD_ID_VAULT_PURGE_CHUNK,
         CMD_ID_POLICY_APPLY,
+        CMD_ID_FEDERATION_BIND,
+        CMD_ID_FEDERATION_LIST,
+        CMD_ID_FEDERATION_REVOKE,
+        CMD_ID_PROFILE_LIST,
     ] {
         assert!(
             rt.handle_rpc(SocketPlane::Worker, &rpc_env(op, vec![]))
@@ -825,6 +832,190 @@ fn identity_v030_vault_rpcs_enforce_approval_rotation_and_purge()
         assert!(!ev.payload_jcs.contains("SRX-RK1-"));
         assert!(!ev.payload_jcs.contains(&new_pk_hex));
     }
+
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&workspace);
+    Ok(())
+}
+
+fn b64url_nopad(input: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::with_capacity((input.len() * 4).div_ceil(3));
+    let mut i = 0;
+    while i + 3 <= input.len() {
+        let n = (u32::from(input[i]) << 16)
+            | (u32::from(input[i + 1]) << 8)
+            | u32::from(input[i + 2]);
+        out.push(T[((n >> 18) & 63) as usize] as char);
+        out.push(T[((n >> 12) & 63) as usize] as char);
+        out.push(T[((n >> 6) & 63) as usize] as char);
+        out.push(T[(n & 63) as usize] as char);
+        i += 3;
+    }
+    if i < input.len() {
+        let rem = input.len() - i;
+        let n = (u32::from(input[i]) << 16)
+            | if rem == 2 {
+                u32::from(input[i + 1]) << 8
+            } else {
+                0
+            };
+        out.push(T[((n >> 18) & 63) as usize] as char);
+        out.push(T[((n >> 12) & 63) as usize] as char);
+        if rem == 2 {
+            out.push(T[((n >> 6) & 63) as usize] as char);
+        }
+    }
+    out
+}
+
+#[test]
+fn identity_v040_federation_and_profile_rpcs() -> Result<(), Box<dyn std::error::Error>> {
+    let state_dir = temp_dir("v040");
+    let workspace = temp_dir("v040-ws");
+    let mut rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+
+    let init_req = serde_json::to_vec(&IdInitReq {
+        device_label: "Primary".to_owned(),
+        export_recovery_kit: false,
+        source_trust_rank: 4,
+    })?;
+    let _ = rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_INIT, init_req))?;
+
+    let sk = SigningKey::from_bytes(&[0x51u8; 32]);
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs() as i64;
+    let header = b64url_nopad(
+        serde_json::json!({ "alg": "EdDSA", "typ": "JWT", "kid": "k1" })
+            .to_string()
+            .as_bytes(),
+    );
+    let payload = b64url_nopad(
+        serde_json::json!({
+            "iss": "https://idp.example.com",
+            "sub": "alice",
+            "aud": "sharbh-cli",
+            "iat": now_secs - 5,
+            "exp": now_secs + 600,
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    let sig_input = format!("{header}.{payload}");
+    let sig = b64url_nopad(&sk.sign(sig_input.as_bytes()).to_bytes());
+    let jwt = format!("{sig_input}.{sig}");
+    let jwks_json = serde_json::json!({
+        "keys": [{
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "use": "sig",
+            "kid": "k1",
+            "x": b64url_nopad(&sk.verifying_key().to_bytes()),
+        }]
+    })
+    .to_string();
+
+    let bind_req = IdFederationBindReq {
+        jwt: jwt.clone(),
+        jwks_json,
+        expected_issuer: "https://idp.example.com".to_owned(),
+        expected_audience: "sharbh-cli".to_owned(),
+        expected_did_web: Some("did:web:idp.example.com".to_owned()),
+        actor_surface: Some(SurfaceKind::DesktopGui),
+        source_trust_rank: 4,
+    };
+
+    // Denied under default AirgapLocal.
+    let (air_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_FEDERATION_BIND, serde_json::to_vec(&bind_req)?),
+    )?;
+    let air_resp: IdFederationBindResp = serde_json::from_slice(&air_bytes)?;
+    assert!(!air_resp.bound);
+    assert_eq!(
+        air_resp.failure_code,
+        Some(IdentityFailureCode::AirgapBlocked)
+    );
+
+    // Switch to LanVpnMesh: untrusted rank and TvKiosk denied by inv-16g.
+    rt.axes.egress = EgressTier::LanVpnMesh;
+    let mut bad_rank = bind_req.clone();
+    bad_rank.source_trust_rank = 2;
+    let (rank_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_FEDERATION_BIND, serde_json::to_vec(&bad_rank)?),
+    )?;
+    let rank_resp: IdFederationBindResp = serde_json::from_slice(&rank_bytes)?;
+    assert!(!rank_resp.bound);
+    assert_eq!(
+        rank_resp.failure_code,
+        Some(IdentityFailureCode::FederationTokenInvalid)
+    );
+
+    let mut tv_bind = bind_req.clone();
+    tv_bind.actor_surface = Some(SurfaceKind::TvKiosk);
+    let (tv_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_FEDERATION_BIND, serde_json::to_vec(&tv_bind)?),
+    )?;
+    let tv_resp: IdFederationBindResp = serde_json::from_slice(&tv_bytes)?;
+    assert!(!tv_resp.bound);
+    assert_eq!(
+        tv_resp.failure_code,
+        Some(IdentityFailureCode::TvWriteRejected)
+    );
+
+    // Valid bind, list, revoke.
+    let (ok_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_FEDERATION_BIND, serde_json::to_vec(&bind_req)?),
+    )?;
+    let ok_resp: IdFederationBindResp = serde_json::from_slice(&ok_bytes)?;
+    assert!(ok_resp.bound);
+    let rec = ok_resp.record.ok_or("missing federation record")?;
+    assert_eq!(rec.subject, "alice");
+    assert!(!rec.revoked);
+
+    let (list_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_FEDERATION_LIST, vec![]),
+    )?;
+    let list_resp: IdFederationListResp = serde_json::from_slice(&list_bytes)?;
+    assert_eq!(list_resp.bindings.len(), 1);
+
+    let (rev_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(
+            CMD_ID_FEDERATION_REVOKE,
+            serde_json::to_vec(&IdFederationRevokeReq {
+                attestation_id_hex: rec.attestation_id_hex.clone(),
+            })?,
+        ),
+    )?;
+    let rev_resp: IdFederationRevokeResp = serde_json::from_slice(&rev_bytes)?;
+    assert!(rev_resp.revoked);
+
+    // Audit log never stores raw JWT.
+    let audit = AuditStore::open(&state_dir.join("srx-audit.db"), BreakerConfig::default())?;
+    for ev in audit.recent_events(50, Some(AuditCategory::IdentityEvent))? {
+        assert!(!ev.payload_jcs.contains(&jwt));
+    }
+
+    // Profile list returns default + valid non-symlink subdirectories only.
+    fs::create_dir_all(state_dir.join("profiles").join("work"))?;
+    fs::create_dir_all(state_dir.join("profiles").join("BAD_UPPER"))?;
+    let (prof_bytes, _) =
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_PROFILE_LIST, vec![]))?;
+    let prof_resp: IdProfileListResp = serde_json::from_slice(&prof_bytes)?;
+    let slugs: Vec<&str> = prof_resp.profiles.iter().map(|p| p.slug.as_str()).collect();
+    assert_eq!(slugs, vec!["default", "work"]);
+    assert!(prof_resp.profiles[0].active);
+    assert!(prof_resp.profiles[0].is_default);
+    assert!(!prof_resp.profiles[1].active);
 
     let _ = fs::remove_dir_all(&state_dir);
     let _ = fs::remove_dir_all(&workspace);

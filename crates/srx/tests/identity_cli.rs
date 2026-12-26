@@ -931,3 +931,201 @@ fn identity_cli_v030_rotate_purge_and_policy_apply_offline_and_daemon()
     let _ = fs::remove_dir_all(&state);
     Ok(())
 }
+
+fn b64url_nopad(input: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::with_capacity((input.len() * 4).div_ceil(3));
+    let mut i = 0;
+    while i + 3 <= input.len() {
+        let n = (u32::from(input[i]) << 16)
+            | (u32::from(input[i + 1]) << 8)
+            | u32::from(input[i + 2]);
+        out.push(T[((n >> 18) & 63) as usize] as char);
+        out.push(T[((n >> 12) & 63) as usize] as char);
+        out.push(T[((n >> 6) & 63) as usize] as char);
+        out.push(T[(n & 63) as usize] as char);
+        i += 3;
+    }
+    if i < input.len() {
+        let rem = input.len() - i;
+        let n = (u32::from(input[i]) << 16)
+            | if rem == 2 {
+                u32::from(input[i + 1]) << 8
+            } else {
+                0
+            };
+        out.push(T[((n >> 18) & 63) as usize] as char);
+        out.push(T[((n >> 12) & 63) as usize] as char);
+        if rem == 2 {
+            out.push(T[((n >> 6) & 63) as usize] as char);
+        }
+    }
+    out
+}
+
+#[test]
+fn identity_cli_v040_federation_and_profile_isolation() -> Result<(), Box<dyn std::error::Error>> {
+    use ed25519_dalek::{Signer, SigningKey};
+
+    let state = temp_dir("v040-cli");
+    let sdir = state.to_str().ok_or("non-utf8 path")?;
+
+    // Isolated profile init rejects traversal and creates distinct SrxIds.
+    let bad_slug = Command::new(SRX_BIN)
+        .args([
+            "id",
+            "profile",
+            "init",
+            "--slug",
+            "../escape",
+            "--state-dir",
+            sdir,
+            "--json",
+        ])
+        .output()?;
+    assert!(!bad_slug.status.success());
+
+    let work = run_srx(&[
+        "id",
+        "profile",
+        "init",
+        "--slug",
+        "work",
+        "--label",
+        "Work",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    let personal = run_srx(&[
+        "id",
+        "profile",
+        "init",
+        "--slug",
+        "personal",
+        "--label",
+        "Personal",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_ne!(work["srx_id"], personal["srx_id"]);
+
+    let profs = run_srx(&[
+        "id",
+        "profile",
+        "list",
+        "--offline",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    let slugs: Vec<&str> = profs["profiles"]
+        .as_array()
+        .ok_or("missing profiles array")?
+        .iter()
+        .filter_map(|p| p["slug"].as_str())
+        .collect();
+    assert_eq!(slugs, vec!["default", "personal", "work"]);
+
+    // Init default profile and test offline federation bind, list, revoke.
+    let _ = run_srx(&[
+        "id",
+        "init",
+        "--label",
+        "Default",
+        "--offline",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+
+    let sk = SigningKey::from_bytes(&[0x61u8; 32]);
+    let now_secs = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
+    let h = b64url_nopad(
+        serde_json::json!({ "alg": "EdDSA", "typ": "JWT", "kid": "k1" })
+            .to_string()
+            .as_bytes(),
+    );
+    let p = b64url_nopad(
+        serde_json::json!({
+            "iss": "https://idp.example.com",
+            "sub": "bob",
+            "aud": "sharbh-cli",
+            "iat": now_secs - 5,
+            "exp": now_secs + 600,
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    let sig_in = format!("{h}.{p}");
+    let jwt = format!(
+        "{sig_in}.{}",
+        b64url_nopad(&sk.sign(sig_in.as_bytes()).to_bytes())
+    );
+    let jwks = serde_json::json!({
+        "keys": [{
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "use": "sig",
+            "kid": "k1",
+            "x": b64url_nopad(&sk.verifying_key().to_bytes()),
+        }]
+    })
+    .to_string();
+    let jwt_path = state.join("token.jwt");
+    let jwks_path = state.join("jwks.json");
+    fs::write(&jwt_path, &jwt)?;
+    fs::write(&jwks_path, &jwks)?;
+
+    let bound = run_srx(&[
+        "id",
+        "federation",
+        "bind",
+        "--jwt-file",
+        jwt_path.to_str().ok_or("bad jwt path")?,
+        "--jwks-file",
+        jwks_path.to_str().ok_or("bad jwks path")?,
+        "--issuer",
+        "https://idp.example.com",
+        "--audience",
+        "sharbh-cli",
+        "--did-web",
+        "did:web:idp.example.com",
+        "--offline",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(bound["bound"], serde_json::json!(true));
+    let att_id = bound["record"]["attestation_id_hex"]
+        .as_str()
+        .ok_or("missing attestation_id_hex")?;
+
+    let list = run_srx(&[
+        "id",
+        "federation",
+        "list",
+        "--offline",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(list["bindings"].as_array().map(Vec::len), Some(1));
+
+    let rev = run_srx(&[
+        "id",
+        "federation",
+        "revoke",
+        "--attestation-id",
+        att_id,
+        "--offline",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(rev["revoked"], serde_json::json!(true));
+
+    let _ = fs::remove_dir_all(&state);
+    Ok(())
+}

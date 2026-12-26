@@ -8,20 +8,26 @@ use srx_collab::{
     DeviceAddPayload, DeviceRevokePayload, RECOVERY_KIT_PREFIX, build_recovery_rotation_checklist,
     decode_recovery_kit, derive_recovery_x25519_keypair, derive_root_ed25519_seed, derive_srx_id,
     encode_recovery_kit, format_srx_id, merge_id_log_dag, sign_bind_intent, sign_id_log_entry,
-    verify_bind_intent, verify_policy_vault_apply,
+    verify_bind_intent, verify_oidc_jwt_with_jwks, verify_policy_vault_apply,
 };
 use srx_proto::{
-    ApprovalReceipt, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_INIT,
-    CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY, CMD_ID_RECOVERY_EXPORT, CMD_ID_RECOVERY_ROTATE,
-    CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK, CMD_ID_VAULT_SYNC, CMD_PING,
-    IdDeviceAddReq, IdDeviceAddResp, IdDeviceListResp, IdDeviceRevokeReq, IdDeviceRevokeResp,
-    IdInitReq, IdInitResp, IdLinkTvReq, IdLinkTvResp, IdLogKind, IdRecoveryExportResp,
-    IdRecoveryRotateReq, IdRecoveryRotateResp, IdStatusResp, IdUnlinkResp, IdVaultPurgeChunkReq,
-    IdVaultPurgeChunkResp, IdVaultSyncReq, IdVaultSyncResp, IdentityFailureCode,
-    PolicyVaultApplyReq, PolicyVaultApplyResp, SignerRole, SocketPlane, SurfaceKind,
-    VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultId,
+    ApprovalReceipt, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE,
+    CMD_ID_FEDERATION_BIND, CMD_ID_FEDERATION_LIST, CMD_ID_FEDERATION_REVOKE, CMD_ID_INIT,
+    CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY, CMD_ID_PROFILE_LIST, CMD_ID_RECOVERY_EXPORT,
+    CMD_ID_RECOVERY_ROTATE, CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK,
+    CMD_ID_VAULT_SYNC, CMD_PING, FederatedAttestationRecord, IdDeviceAddReq, IdDeviceAddResp,
+    IdDeviceListResp, IdDeviceRevokeReq, IdDeviceRevokeResp, IdFederationBindReq,
+    IdFederationBindResp, IdFederationListResp, IdFederationRevokeReq, IdFederationRevokeResp,
+    IdInitReq, IdInitResp, IdLinkTvReq, IdLinkTvResp, IdLogKind, IdProfileListResp,
+    IdRecoveryExportResp, IdRecoveryRotateReq, IdRecoveryRotateResp, IdStatusResp, IdUnlinkResp,
+    IdVaultPurgeChunkReq, IdVaultPurgeChunkResp, IdVaultSyncReq, IdVaultSyncResp,
+    IdentityFailureCode, IdentityProfileSummary, PolicyVaultApplyReq, PolicyVaultApplyResp,
+    SignerRole, SocketPlane, SurfaceKind, VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultId,
 };
-use srx_store::{IdentityRootRow, IdentityStore};
+use srx_store::{
+    FederatedBindingRow, IdentityRootRow, IdentityStore, resolve_profile_state_dir,
+    validate_profile_slug,
+};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -236,6 +242,16 @@ pub enum IdAction {
         #[command(subcommand)]
         action: IdPolicyAction,
     },
+    /// Manage stateless OIDC/JWKS and did:web federation bindings (`ADR-0028`).
+    Federation {
+        #[command(subcommand)]
+        action: IdFederationAction,
+    },
+    /// Manage isolated named local SrxId profiles (`ADR-0028`).
+    Profile {
+        #[command(subcommand)]
+        action: IdProfileAction,
+    },
     /// Check or trigger encrypted vault sync status.
     Sync {
         #[arg(long)]
@@ -389,6 +405,162 @@ pub enum IdPolicyAction {
         #[arg(long)]
         json: bool,
     },
+}
+
+/// Stateless federation subcommands under `srx id federation` (`ADR-0028`).
+#[derive(Debug, Subcommand)]
+pub enum IdFederationAction {
+    /// Verify an EdDSA JWT against a local JWKS file and bind it to the local SrxId.
+    Bind {
+        #[arg(long)]
+        jwt_file: PathBuf,
+        #[arg(long)]
+        jwks_file: PathBuf,
+        #[arg(long)]
+        issuer: String,
+        #[arg(long)]
+        audience: String,
+        #[arg(long)]
+        did_web: Option<String>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List recorded federation bindings (including revoked entries).
+    List {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Revoke a federation binding without deleting its audit row.
+    Revoke {
+        #[arg(long)]
+        attestation_id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// Multi-profile isolation subcommands under `srx id profile` (`ADR-0028`).
+#[derive(Debug, Subcommand)]
+pub enum IdProfileAction {
+    /// List isolated SrxId profiles inside `<state_dir>/profiles/`.
+    List {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        via_daemon: bool,
+        #[arg(long, conflicts_with = "via_daemon")]
+        offline: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Initialize an isolated SrxId inside `<state_dir>/profiles/<slug>`.
+    Init {
+        #[arg(long)]
+        slug: String,
+        #[arg(long, default_value = "Profile Host")]
+        label: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+const MAX_FED_FILE_BYTES: usize = 64 * 1024;
+
+fn load_safe_utf8_file(path: &Path, max_bytes: usize, label: &str) -> Result<String, String> {
+    let raw = path.to_string_lossy();
+    if raw.is_empty() || raw.chars().any(is_unsafe_identity_char) {
+        return Err(ste_err(
+            &format!("Invalid {label} path"),
+            "The path is empty or contains forbidden control or BiDi characters",
+            "Pass a clean path to a regular file",
+        ));
+    }
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(ste_err(
+            &format!("Invalid {label} path"),
+            "Parent directory traversal ('..') is not allowed",
+            "Pass a canonical path without '..'",
+        ));
+    }
+    let pre = fs::symlink_metadata(path).map_err(|e| {
+        ste_err(
+            &format!("Cannot inspect {label}"),
+            &format!("Metadata lookup failed with {e}"),
+            "Verify the file path exists",
+        )
+    })?;
+    if pre.file_type().is_symlink() || !pre.is_file() {
+        return Err(ste_err(
+            &format!("Unsafe {label}"),
+            "The target must be a regular non-symlink file",
+            "Store the input in a regular file",
+        ));
+    }
+    if pre.len() as usize > max_bytes {
+        return Err(ste_err(
+            &format!("{label} too large"),
+            &format!("File exceeds {max_bytes} bytes"),
+            "Pass a smaller valid file",
+        ));
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(crate::audit::unix_o_nofollow() | crate::audit::unix_o_nonblock());
+    }
+    let file = opts.open(path).map_err(|e| {
+        ste_err(
+            &format!("Cannot open {label}"),
+            &format!("Open failed with {e}"),
+            "Check file permissions",
+        )
+    })?;
+    let mut buf = Vec::with_capacity(pre.len() as usize);
+    file.take((max_bytes as u64) + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| {
+            ste_err(
+                &format!("Cannot read {label}"),
+                &format!("Read failed with {e}"),
+                "Check file permissions",
+            )
+        })?;
+    if buf.len() > max_bytes {
+        return Err(ste_err(
+            &format!("{label} too large"),
+            &format!("File exceeds {max_bytes} bytes"),
+            "Pass a smaller valid file",
+        ));
+    }
+    String::from_utf8(buf).map_err(|_| {
+        ste_err(
+            &format!("Invalid {label} encoding"),
+            "File contents must be valid UTF-8",
+            "Save the file as UTF-8 and retry",
+        )
+    })
 }
 
 const MAX_RECEIPT_FILE_BYTES: usize = 16 * 1024;
@@ -1740,6 +1912,311 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     println!("policy apply: rejected ({code})");
                 }
                 Ok(())
+            }
+        },
+        IdAction::Federation { action } => match action {
+            IdFederationAction::Bind {
+                jwt_file,
+                jwks_file,
+                issuer,
+                audience,
+                did_web,
+                state_dir,
+                via_daemon,
+                offline,
+                json,
+            } => {
+                let dir = state_dir.unwrap_or(default_dir);
+                validate_id_state_dir(&dir)?;
+                let jwt = load_safe_utf8_file(&jwt_file, MAX_FED_FILE_BYTES, "JWT file")?;
+                let jwks_json = load_safe_utf8_file(&jwks_file, MAX_FED_FILE_BYTES, "JWKS file")?;
+                let req = IdFederationBindReq {
+                    jwt: jwt.trim().to_owned(),
+                    jwks_json,
+                    expected_issuer: issuer,
+                    expected_audience: audience,
+                    expected_did_web: did_web,
+                    actor_surface: Some(SurfaceKind::Cli),
+                    source_trust_rank: 4,
+                };
+                if should_use_daemon(&dir, via_daemon, offline)? {
+                    let resp: IdFederationBindResp = crate::client::rpc_call(
+                        &dir,
+                        SocketPlane::Client,
+                        CMD_ID_FEDERATION_BIND,
+                        &req,
+                    )
+                    .map_err(map_daemon_err)?;
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+                        );
+                    } else if resp.bound {
+                        println!("federation bind: ok");
+                    } else {
+                        let code = resp
+                            .failure_code
+                            .map_or("ID_FEDERATION_TOKEN_INVALID", |c| c.as_code());
+                        println!("federation bind: rejected ({code})");
+                    }
+                    return Ok(());
+                }
+                let db_path = identity_db(&dir);
+                let _ = ensure_identity_db_safe(&db_path)?;
+                let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
+                if store.root().map_err(|e| e.to_string())?.is_none() {
+                    return Err(ste_err(
+                        "No local identity found",
+                        "srx-identity.db has no root record",
+                        "Run srx id init before binding a federation attestation",
+                    ));
+                }
+                let resp = match verify_oidc_jwt_with_jwks(
+                    &req.jwt,
+                    &req.jwks_json,
+                    &req.expected_issuer,
+                    &req.expected_audience,
+                    req.expected_did_web.as_deref(),
+                    now_ns() / 1_000_000_000,
+                ) {
+                    Ok(rec) => {
+                        let att_id = decode_hex_32(&rec.attestation_id_hex)?;
+                        store
+                            .record_federated_binding(&FederatedBindingRow {
+                                attestation_id: att_id,
+                                kind: rec.kind,
+                                issuer: rec.issuer.clone(),
+                                subject: rec.subject.clone(),
+                                audience: rec.audience.clone(),
+                                jwks_kid: rec.jwks_kid.clone(),
+                                did_web: rec.did_web.clone(),
+                                issued_ns: rec.issued_ns,
+                                expires_ns: rec.expires_ns,
+                                revoked: false,
+                            })
+                            .map_err(|e| e.to_string())?;
+                        IdFederationBindResp {
+                            bound: true,
+                            record: Some(rec),
+                            failure_code: None,
+                        }
+                    }
+                    Err(_) => IdFederationBindResp {
+                        bound: false,
+                        record: None,
+                        failure_code: Some(IdentityFailureCode::FederationTokenInvalid),
+                    },
+                };
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+                    );
+                } else if resp.bound {
+                    println!("federation bind: ok");
+                } else {
+                    let code = resp
+                        .failure_code
+                        .map_or("ID_FEDERATION_TOKEN_INVALID", |c| c.as_code());
+                    println!("federation bind: rejected ({code})");
+                }
+                Ok(())
+            }
+            IdFederationAction::List {
+                state_dir,
+                via_daemon,
+                offline,
+                json,
+            } => {
+                let dir = state_dir.unwrap_or(default_dir);
+                validate_id_state_dir(&dir)?;
+                let resp = if should_use_daemon(&dir, via_daemon, offline)? {
+                    crate::client::rpc_call_empty::<IdFederationListResp>(
+                        &dir,
+                        SocketPlane::Client,
+                        CMD_ID_FEDERATION_LIST,
+                    )
+                    .map_err(map_daemon_err)?
+                } else {
+                    let db_path = identity_db(&dir);
+                    if ensure_identity_db_safe(&db_path)? {
+                        let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
+                        let rows = store.list_federated_bindings().map_err(|e| e.to_string())?;
+                        let bindings = rows
+                            .into_iter()
+                            .map(|r| FederatedAttestationRecord {
+                                attestation_id_hex: encode_hex(&r.attestation_id),
+                                kind: r.kind,
+                                issuer: r.issuer,
+                                subject: r.subject,
+                                audience: r.audience,
+                                jwks_kid: r.jwks_kid,
+                                did_web: r.did_web,
+                                issued_ns: r.issued_ns,
+                                expires_ns: r.expires_ns,
+                                revoked: r.revoked,
+                            })
+                            .collect();
+                        IdFederationListResp { bindings }
+                    } else {
+                        IdFederationListResp {
+                            bindings: Vec::new(),
+                        }
+                    }
+                };
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+                    );
+                } else {
+                    for b in &resp.bindings {
+                        println!(
+                            "{} {} sub={} revoked={}",
+                            b.attestation_id_hex, b.issuer, b.subject, b.revoked
+                        );
+                    }
+                }
+                Ok(())
+            }
+            IdFederationAction::Revoke {
+                attestation_id,
+                state_dir,
+                via_daemon,
+                offline,
+                json,
+            } => {
+                let id_bytes = decode_hex_32(&attestation_id)?;
+                if id_bytes == [0u8; 32] {
+                    return Err(ste_err(
+                        "Invalid attestation ID",
+                        "attestation_id must not be all-zero",
+                        "Pass a non-zero 64-character hex --attestation-id value",
+                    ));
+                }
+                let id_hex = encode_hex(&id_bytes);
+                let dir = state_dir.unwrap_or(default_dir);
+                validate_id_state_dir(&dir)?;
+                let resp = if should_use_daemon(&dir, via_daemon, offline)? {
+                    crate::client::rpc_call::<_, IdFederationRevokeResp>(
+                        &dir,
+                        SocketPlane::Client,
+                        CMD_ID_FEDERATION_REVOKE,
+                        &IdFederationRevokeReq {
+                            attestation_id_hex: id_hex,
+                        },
+                    )
+                    .map_err(map_daemon_err)?
+                } else {
+                    let db_path = identity_db(&dir);
+                    let _ = ensure_identity_db_safe(&db_path)?;
+                    let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
+                    let revoked = store
+                        .revoke_federated_binding(id_bytes)
+                        .map_err(|e| e.to_string())?;
+                    IdFederationRevokeResp {
+                        revoked,
+                        attestation_id_hex: id_hex,
+                    }
+                };
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+                    );
+                } else {
+                    println!("revoked: {} ({})", resp.attestation_id_hex, resp.revoked);
+                }
+                Ok(())
+            }
+        },
+        IdAction::Profile { action } => match action {
+            IdProfileAction::List {
+                state_dir,
+                via_daemon,
+                offline,
+                json,
+            } => {
+                let dir = state_dir.unwrap_or(default_dir);
+                validate_id_state_dir(&dir)?;
+                let resp = if should_use_daemon(&dir, via_daemon, offline)? {
+                    crate::client::rpc_call_empty::<IdProfileListResp>(
+                        &dir,
+                        SocketPlane::Client,
+                        CMD_ID_PROFILE_LIST,
+                    )
+                    .map_err(map_daemon_err)?
+                } else {
+                    let mut profiles = vec![IdentityProfileSummary {
+                        slug: "default".to_owned(),
+                        active: ensure_identity_db_safe(&identity_db(&dir)).unwrap_or(false),
+                        is_default: true,
+                    }];
+                    let root = dir.join("profiles");
+                    if let Ok(meta) = fs::symlink_metadata(&root)
+                        && !meta.file_type().is_symlink()
+                        && meta.is_dir()
+                        && let Ok(entries) = fs::read_dir(&root)
+                    {
+                        let mut named = Vec::new();
+                        for entry in entries.flatten() {
+                            let Ok(name) = entry.file_name().into_string() else {
+                                continue;
+                            };
+                            let Ok(clean) = validate_profile_slug(&name) else {
+                                continue;
+                            };
+                            let p = entry.path();
+                            let Ok(emeta) = fs::symlink_metadata(&p) else {
+                                continue;
+                            };
+                            if emeta.file_type().is_symlink() || !emeta.is_dir() {
+                                continue;
+                            }
+                            named.push(IdentityProfileSummary {
+                                active: ensure_identity_db_safe(&identity_db(&p)).unwrap_or(false),
+                                slug: clean,
+                                is_default: false,
+                            });
+                        }
+                        named.sort_by(|a, b| a.slug.cmp(&b.slug));
+                        profiles.extend(named);
+                    }
+                    IdProfileListResp { profiles }
+                };
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+                    );
+                } else {
+                    for p in &resp.profiles {
+                        println!(
+                            "{} active={} default={}",
+                            p.slug, p.active, p.is_default
+                        );
+                    }
+                }
+                Ok(())
+            }
+            IdProfileAction::Init {
+                slug,
+                label,
+                state_dir,
+                json,
+            } => {
+                let dir = state_dir.unwrap_or(default_dir);
+                validate_id_state_dir(&dir)?;
+                let profile_dir = resolve_profile_state_dir(&dir, &slug).map_err(|e| {
+                    ste_err(
+                        "Invalid profile slug or directory",
+                        &e.to_string(),
+                        "Use lowercase [a-z0-9][a-z0-9_-]{0,31} without symlinks",
+                    )
+                })?;
+                let seed = fill_random_32()?;
+                init_from_seed(&profile_dir, &label, &seed, json, true)
             }
         },
         IdAction::Sync {
