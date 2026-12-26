@@ -223,8 +223,8 @@ fn copy_regular_atomic_nofollow(src: &Path, dst: &Path, max_bytes: u64) -> Resul
     })
 }
 
-/// Hard non-test SLOC ceiling for M1 and M2 combined (`srx-arcade` + `srx-arcade-sys`).
-pub const ARCADE_MAX_SLOC: usize = 2_500;
+/// Hard non-test SLOC ceiling for the M22 6-game engine and hardened CLI (`srx-arcade` + `srx-arcade-sys`).
+pub const ARCADE_MAX_SLOC: usize = 3_000;
 /// Hard non-test SLOC ceiling for the unsafe FFI leaf (`srx-arcade-sys`).
 pub const ARCADE_SYS_MAX_SLOC: usize = 200;
 /// Hard GLSL ES 3.00 source byte ceiling.
