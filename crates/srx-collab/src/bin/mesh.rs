@@ -599,6 +599,7 @@ async fn main() -> ExitCode {
     };
 
     let leases = Arc::new(MeshLeaseTracker::new());
+    let reaper_worker_sock = cli.worker_sock.clone();
     let frame_handler: Arc<dyn MeshFrameHandler> = match (cli.worker_sock, cli.spec_sock) {
         (Some(sock), spec_sock) => Arc::new(
             DaemonBridgeMeshFrameHandler::new(sock, relay_ledger.clone(), cli.allow_relay_bulk)
@@ -793,11 +794,29 @@ async fn main() -> ExitCode {
     }
 
     let reaper_leases = leases.clone();
+    let reaper_sock_loop = reaper_worker_sock.clone();
     let reaper = tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_millis(MESH_HEARTBEAT_INTERVAL_MS));
         loop {
             tick.tick().await;
-            let _ = reaper_leases.reap_expired(current_unix_ms(), MESH_HEARTBEAT_TTL_MS);
+            #[cfg(unix)]
+            {
+                let leases_tick = reaper_leases.clone();
+                let sock_tick = reaper_sock_loop.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    srx_collab::compute::reap_expired_and_notify_worker(
+                        &leases_tick,
+                        sock_tick.as_deref(),
+                        current_unix_ms(),
+                        MESH_HEARTBEAT_TTL_MS,
+                    )
+                })
+                .await;
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = reaper_leases.reap_expired(current_unix_ms(), MESH_HEARTBEAT_TTL_MS);
+            }
         }
     });
 
@@ -820,6 +839,23 @@ async fn main() -> ExitCode {
         let _ = tokio::time::timeout(Duration::from_millis(500), task).await;
     }
     reaper.abort();
+    #[cfg(unix)]
+    {
+        let shutdown_leases = leases.clone();
+        let shutdown_sock = reaper_worker_sock;
+        let _ = tokio::time::timeout(
+            Duration::from_millis(500),
+            tokio::task::spawn_blocking(move || {
+                srx_collab::compute::reap_expired_and_notify_worker(
+                    &shutdown_leases,
+                    shutdown_sock.as_deref(),
+                    current_unix_ms(),
+                    0,
+                )
+            }),
+        )
+        .await;
+    }
     if let Ok(owned) = Arc::try_unwrap(node) {
         let _ = owned.shutdown().await;
     }

@@ -675,6 +675,34 @@ impl MeshLeaseTracker {
     }
 }
 
+/// Reaps leases whose heartbeat age is at least `ttl_ms` and forwards `CMD_MESH_CANCEL_LEASE`
+/// notifications to `srxd` over `worker_sock` when configured.
+#[cfg(unix)]
+pub fn reap_expired_and_notify_worker(
+    leases: &MeshLeaseTracker,
+    worker_sock: Option<&Path>,
+    now_ms: u64,
+    ttl_ms: u64,
+) -> usize {
+    let expired = leases.reap_expired(now_ms, ttl_ms);
+    if expired.is_empty() {
+        return 0;
+    }
+    if let Some(sock) = worker_sock
+        && validate_worker_sock_path(sock).is_ok()
+    {
+        for lease_id in &expired {
+            if let Ok(payload) = serde_json::to_vec(&serde_json::json!({ "lease_id": lease_id }))
+                && let Ok(mut client) =
+                    srx_proto::LocalRpcClient::connect(sock, srx_proto::SocketPlane::Worker)
+            {
+                let _ = client.call_raw(srx_proto::rpc_kind::CMD_MESH_CANCEL_LEASE, payload);
+            }
+        }
+    }
+    expired.len()
+}
+
 /// Dispatches decoded `sharbh/mesh/1` request frames to a response frame.
 pub trait MeshFrameHandler: Send + Sync + fmt::Debug + 'static {
     fn handle_frame(

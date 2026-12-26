@@ -2779,4 +2779,143 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         Ok(())
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn reaper_forwards_cmd_mesh_cancel_lease_to_worker_uds_for_expired_leases()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use srx_collab::compute::reap_expired_and_notify_worker;
+        use srx_proto::{
+            FrameFlags, KIND_CLIENT_HELLO, KIND_SERVER_HELLO, ProtoVersion, RpcEnvelope,
+            SocketPlane, StreamSeqTracker, read_wire_frame, rpc_kind, write_wire_frame,
+        };
+        use std::os::unix::net::{UnixListener, UnixStream};
+        use std::sync::Mutex;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let short_nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0);
+        let sock_dir =
+            std::path::PathBuf::from(format!("/tmp/srx-rc-{}-{short_nanos}", std::process::id()));
+        fs::create_dir_all(&sock_dir)?;
+        let worker_sock = sock_dir.join("w.sock");
+        let listener = UnixListener::bind(&worker_sock)?;
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = Arc::clone(&stop);
+        let cancelled = Arc::new(Mutex::new(Vec::<[u8; 16]>::new()));
+        let cancelled_bg = Arc::clone(&cancelled);
+
+        let server = std::thread::spawn(move || {
+            for incoming in listener.incoming() {
+                if stop_bg.load(Ordering::Acquire) {
+                    break;
+                }
+                let Ok(mut stream) = incoming else {
+                    break;
+                };
+                let mut rx = StreamSeqTracker::new();
+                let Ok((_, hello)) = read_wire_frame(&mut stream, true, &mut rx) else {
+                    continue;
+                };
+                if hello.kind != KIND_CLIENT_HELLO {
+                    continue;
+                }
+                let mut sh_bytes = Vec::with_capacity(36);
+                sh_bytes.extend_from_slice(&[1u8, 0u8]);
+                sh_bytes.extend_from_slice(&[9u8; 32]);
+                sh_bytes.extend_from_slice(&[0u8, 0u8]);
+                let sh = RpcEnvelope {
+                    proto_version: ProtoVersion::CURRENT,
+                    kind: KIND_SERVER_HELLO,
+                    body_bytes: sh_bytes,
+                    ext_bytes: Vec::new(),
+                };
+                if write_wire_frame(
+                    &mut stream,
+                    SocketPlane::Worker,
+                    FrameFlags::empty(),
+                    0,
+                    &sh,
+                    true,
+                )
+                .is_err()
+                {
+                    continue;
+                }
+                if read_wire_frame(&mut stream, true, &mut rx).is_err() {
+                    continue;
+                }
+                let Ok((_, req)) = read_wire_frame(&mut stream, false, &mut rx) else {
+                    continue;
+                };
+                if req.kind == rpc_kind::CMD_MESH_CANCEL_LEASE
+                    && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&req.body_bytes)
+                    && let Ok(id) = serde_json::from_value::<[u8; 16]>(
+                        val.get("lease_id").cloned().unwrap_or_default(),
+                    )
+                    && let Ok(mut guard) = cancelled_bg.lock()
+                {
+                    guard.push(id);
+                }
+                let resp = RpcEnvelope {
+                    proto_version: ProtoVersion::CURRENT,
+                    kind: req.kind,
+                    body_bytes: br#"{"cancelled":true}"#.to_vec(),
+                    ext_bytes: Vec::new(),
+                };
+                let _ = write_wire_frame(
+                    &mut stream,
+                    SocketPlane::Worker,
+                    FrameFlags::empty(),
+                    1,
+                    &resp,
+                    false,
+                );
+            }
+        });
+
+        let tracker = MeshLeaseTracker::new();
+        let stale_lease = [0x11u8; 16];
+        let fresh_lease = [0x22u8; 16];
+        tracker.register(stale_lease, 1_000);
+        tracker.register(fresh_lease, 15_000);
+
+        let reaped = reap_expired_and_notify_worker(
+            &tracker,
+            Some(&worker_sock),
+            1_000 + MESH_HEARTBEAT_TTL_MS,
+            MESH_HEARTBEAT_TTL_MS,
+        );
+        assert_eq!(reaped, 1);
+        assert!(!tracker.is_active(stale_lease));
+        assert!(tracker.is_active(fresh_lease));
+        {
+            let guard = cancelled.lock().map_err(|_| "cancelled lock poisoned")?;
+            assert_eq!(guard.as_slice(), &[stale_lease]);
+        }
+
+        // Clean-shutdown drain cancels all remaining active leases (ttl_ms = 0).
+        let drained = reap_expired_and_notify_worker(
+            &tracker,
+            Some(&worker_sock),
+            1_000 + MESH_HEARTBEAT_TTL_MS,
+            0,
+        );
+        assert_eq!(drained, 1);
+        assert_eq!(tracker.active_count(), 0);
+        {
+            let guard = cancelled.lock().map_err(|_| "cancelled lock poisoned")?;
+            assert_eq!(guard.as_slice(), &[stale_lease, fresh_lease]);
+        }
+
+        stop.store(true, Ordering::Release);
+        let _ = UnixStream::connect(&worker_sock);
+        let _ = server.join();
+        let _ = fs::remove_dir_all(&sock_dir);
+        Ok(())
+    }
 }
