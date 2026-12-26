@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra
 * **Version:** `0.0.1`
-* **Status:** Implemented (Waves 1–4 Complete; `VER-SURF-69`–`78` Verified)
+* **Status:** Implemented (Waves 1–5 Complete; `VER-SURF-69`–`78` Verified)
 * **Date:** 2026-12-23
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Feature Freeze](../features/freeze.md) | [Editor Spec](../features/editor.md) | [Settings Design](./settings.md) | [Surfaces Spec](../specs/surfaces.md) | [Kernel Spec](../specs/kernel.md) | [Protocol Spec](../specs/proto.md) | [Sandbox Spec](../specs/sandbox.md) | [Buffer ADR](../adr/0004-buffer.md) | [License ADR](../adr/0019-licensing.md) | [Release Roadmap](./roadmap.md) | [Portal Design](./portal.md) | [Editor Research](../research/editor.md) | [Sublime Text Dossier](../dossiers/sublime-text/README.md)
@@ -64,7 +64,7 @@ Rank 1 (hard security and license) boundaries stay active. Core code uses `Apach
 * **No `onig` or lookaround regex:** Reject engines that backtrack, lookarounds, and backreferences with explicit errors.
 * **No `unsafe` memory maps:** Never map user files with `memmap2` or `unsafe` pointers.
 * **No mutable `>= 100 MiB` piece table in `v0.1.0`:** Defer mutable streamed edits above the editable cap to a `v0.2.0` amendment to `ADR-0004`.
-* **No XML or CSS Sublime importers in `v0.1.0`:** Defer `.sublime-snippet` and `.sublime-color-scheme` parsers to `v0.2.0` (`FF-171`).
+* **No unsafe XML/DTD or CSS execution:** Wave 5 adds passive, DTD-free `.sublime-snippet` XML and hex-only `.sublime-color-scheme` JSONC importers. External entities and CSS color functions fail closed.
 * **No `.sublime-build` execution:** Never translate or execute external build commands automatically.
 * **No browser storage in `srx-web`:** Forbid `localStorage`, `sessionStorage`, `IndexedDB`, `ServiceWorker`, and cookies (`FF-185`).
 * **No C-ABI expansion in `srx-mobile`:** Keep exactly eight exported C symbols (`FF-186`).
@@ -634,7 +634,15 @@ All three residual post-Wave 4 gaps across Desktop, SSH TUI, and CLI are now wir
 
 * **Desktop (`crates/srx-ui/src/gpui_app.rs`, `workspace.rs`, `gpui/code.rs`, `gpui/chrome.rs`):** Wired `Distraction-Free Mode`, bookmark gutter marks (`◆`), declarative macros, soft undo and redo, `run_compound_goto`, and `import_sublime_keymap_text`.
 * **SSH TUI (`crates/srx-tui/src/{editor,render,runtime}.rs`):** Wired `distraction_free`, `keymap_preset`, `goto_compound`, `add_next_occurrence`, and the `/distraction-free`, `/goto`, `/find`, `/replace`, `/bookmark`, `/macro`, and `/keymap` commands.
-* **CLI (`crates/srx/src/main.rs:791`):** Wired multi-flag `srx import sublime` (`--keymap`, `--project`, `--macro`, and optional positional `<path>`) with unit test coverage.
+* **CLI (`crates/srx/src/main.rs:791`):** Wired multi-flag `srx import sublime` (`--keymap`, `--project`, `--macro`, `--snippet`, `--color-scheme`, and optional positional `<path>`) with unit test coverage.
+
+### Wave 5 — Passive Snippet XML and Color-Scheme JSONC Importers
+
+* **`srx-kit` (`crates/srx-kit/src/sublime.rs`):** Added `import_sublime_snippet_xml` (`64 KiB` body cap, `CDATA`, basic XML entities, zero DTD/XXE), `import_sublime_color_scheme_jsonc` (single-pass `var(...)` lookup, strict hex colors, WCAG AA contrast check), `SublimeSnippet::to_zed_snippet_entry`, and `render_imported_sublime_bundle_toml`.
+* **`srx` CLI (`crates/srx/src/main.rs`):** Extended `srx import sublime` with `--snippet` and `--color-scheme` flags and full `sublime.toml` bundle output.
+* **Desktop and SSH TUI (`srx-ui`, `srx-tui`):** Added passive snippet and color-scheme import methods, live `srx_editor::expand_snippet` tabstop expansion, and TV kiosk read-only guards.
+* **`srx-drive` (`VER-SURF-73`):** Added `snippet_xxe_rejected` and `color_scheme_guards_ok` checks to `VerSurf73Report`.
+* **Kept excluded:** Embedded Python `3.8`, `onig` regex, `memmap2`, and `.sublime-build` execution stay excluded.
 
 Allocate new post-Wave 4 verification gates from `VER-SURF-79` upward to avoid overlap with `specs/surfaces.md` §6.12 (`VER-SURF-69`–`78`).
 
