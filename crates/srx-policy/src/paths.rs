@@ -9,7 +9,10 @@ pub fn is_protected_path(rel_path: &str) -> bool {
         // Fail closed on control characters, invisible format chars, or Bidi override spoofing.
         return true;
     }
-    let trimmed = rel_path.trim();
+    if rel_path.trim() != rel_path {
+        return false;
+    }
+    let trimmed = rel_path;
     if trimmed.is_empty()
         || trimmed.contains('\0')
         || trimmed.contains('\\')
@@ -128,7 +131,10 @@ pub fn is_safe_vault_rel_path(rel_path: &str) -> bool {
     {
         return false;
     }
-    let trimmed = rel_path.trim();
+    if rel_path.trim() != rel_path {
+        return false;
+    }
+    let trimmed = rel_path;
     if trimmed.is_empty()
         || trimmed.starts_with('/')
         || trimmed.contains('\0')
@@ -190,7 +196,10 @@ pub fn is_blob_pointer_path(rel_path: &str) -> bool {
     {
         return mentions_blob_dir;
     }
-    let trimmed = rel_path.trim();
+    if rel_path.trim() != rel_path {
+        return false;
+    }
+    let trimmed = rel_path;
     if trimmed.is_empty() {
         return false;
     }
@@ -290,7 +299,10 @@ pub fn is_sensitive_search_path(rel_path: &str) -> bool {
     {
         return true;
     }
-    let trimmed = rel_path.trim();
+    if rel_path.trim() != rel_path {
+        return false;
+    }
+    let trimmed = rel_path;
     if trimmed.is_empty()
         || trimmed.contains('\0')
         || trimmed.contains('\\')
@@ -580,5 +592,7 @@ mod tests {
         assert!(!is_safe_vault_rel_path("plan/tasks/t-01.md"));
         assert!(!is_safe_vault_rel_path(".srx/vault.toml"));
         assert!(!is_safe_vault_rel_path("pages\\evil.md"));
+        assert!(!is_safe_vault_rel_path("pages/note.md "));
+        assert!(!is_safe_vault_rel_path(" pages/note.md"));
     }
 }

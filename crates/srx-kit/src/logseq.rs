@@ -20,6 +20,57 @@ pub const MAX_LOGSEQ_EDN_DEPTH: usize = 16;
 /// Maximum total AST entries accepted during one EDN parse.
 pub const MAX_LOGSEQ_ENTRIES: usize = 2_048;
 
+#[cfg(any(
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x0100;
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+const UNIX_O_NOFOLLOW: i32 = 0o100000;
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "aarch64", target_arch = "arm"))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0o400000;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "macos",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    ))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0;
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const UNIX_O_NONBLOCK: i32 = 0x0004;
+#[cfg(target_os = "linux")]
+const UNIX_O_NONBLOCK: i32 = 0o4000;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "macos",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    ))
+))]
+const UNIX_O_NONBLOCK: i32 = 0;
+
 /// Errors emitted by the passive Logseq EDN importer.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum LogseqImportError {
@@ -307,7 +358,21 @@ fn map_logseq_shortcut_command(action: &str) -> Option<&'static str> {
 }
 
 fn escape_toml_basic(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) <= 0x1F || (c as u32) == 0x7F => {
+                out.push_str(&format!("\\u{:04X}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Parses and validates a raw Logseq `config.edn` string without executing any code.
@@ -500,10 +565,25 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
 
 /// Passively reads `<dir>/logseq/config.edn` without modifying any files in `dir`.
 pub fn import_logseq_vault_dir(dir: &Path) -> Result<LogseqImportOutcome, LogseqImportError> {
-    let cfg_path = dir.join("logseq").join("config.edn");
+    let dir_meta = std::fs::symlink_metadata(dir)
+        .map_err(|e| LogseqImportError::Io(format!("stat {}: {e}", dir.display())))?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+        return Err(LogseqImportError::Io(
+            "vault directory must be a regular non-symlink directory".to_owned(),
+        ));
+    }
+    let logseq_dir = dir.join("logseq");
+    let logseq_meta = std::fs::symlink_metadata(&logseq_dir)
+        .map_err(|e| LogseqImportError::Io(format!("stat {}: {e}", logseq_dir.display())))?;
+    if logseq_meta.file_type().is_symlink() || !logseq_meta.file_type().is_dir() {
+        return Err(LogseqImportError::Io(
+            "logseq/ must be a regular non-symlink directory".to_owned(),
+        ));
+    }
+    let cfg_path = logseq_dir.join("config.edn");
     let meta = std::fs::symlink_metadata(&cfg_path)
         .map_err(|e| LogseqImportError::Io(format!("stat {}: {e}", cfg_path.display())))?;
-    if !meta.file_type().is_file() {
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
         return Err(LogseqImportError::Io(
             "logseq/config.edn must be a regular non-symlink file".to_owned(),
         ));
@@ -513,8 +593,39 @@ pub fn import_logseq_vault_dir(dir: &Path) -> Result<LogseqImportOutcome, Logseq
             limit: MAX_LOGSEQ_IMPORT_BYTES,
         });
     }
-    let file = std::fs::File::open(&cfg_path)
-        .map_err(|e| LogseqImportError::Io(format!("open {}: {e}", cfg_path.display())))?;
+    let file = {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK)
+                .open(&cfg_path)
+                .map_err(|e| LogseqImportError::Io(format!("open {}: {e}", cfg_path.display())))?
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::File::open(&cfg_path)
+                .map_err(|e| LogseqImportError::Io(format!("open {}: {e}", cfg_path.display())))?
+        }
+    };
+    let open_meta = file
+        .metadata()
+        .map_err(|e| LogseqImportError::Io(format!("fstat {}: {e}", cfg_path.display())))?;
+    if !open_meta.file_type().is_file() || open_meta.len() > MAX_LOGSEQ_IMPORT_BYTES as u64 {
+        return Err(LogseqImportError::Io(
+            "logseq/config.edn failed post-open regular/size check".to_owned(),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if open_meta.dev() != meta.dev() || open_meta.ino() != meta.ino() {
+            return Err(LogseqImportError::Io(
+                "logseq/config.edn changed during open".to_owned(),
+            ));
+        }
+    }
     let mut bytes = Vec::new();
     file.take((MAX_LOGSEQ_IMPORT_BYTES as u64).saturating_add(1))
         .read_to_end(&mut bytes)
@@ -616,5 +727,51 @@ mod tests {
         assert!(out.warnings.iter().any(|w| w.contains("logseq/custom.js")));
         assert!(out.warnings.iter().any(|w| w.contains("logseq/custom.css")));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn escapes_control_chars_in_toml_and_rejects_symlinks() {
+        let raw = r#"{:shortcuts {:go/journals "ctrl+j\n\"injected = true\u0007"}}"#;
+        let out = import_logseq_config_edn(raw).unwrap_or_else(|e| panic!("import: {e}"));
+        let chord_line = out
+            .rendered_toml
+            .lines()
+            .find(|l| l.starts_with("chord = "))
+            .unwrap_or_else(|| panic!("missing chord line: {}", out.rendered_toml));
+        assert!(chord_line.starts_with("chord = \"") && chord_line.ends_with('"'));
+        assert!(!out.rendered_toml.contains("\ninjected"));
+
+        #[cfg(unix)]
+        {
+            let root = std::env::temp_dir().join(format!("srx-logseq-sym-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            let outside = root.join("outside");
+            std::fs::create_dir_all(&outside).unwrap_or_else(|e| panic!("mkdir outside: {e}"));
+            std::fs::write(outside.join("config.edn"), "{}").unwrap_or_else(|e| panic!("w: {e}"));
+
+            let v_sym_dir = root.join("v-sym-dir");
+            std::fs::create_dir_all(&v_sym_dir).unwrap_or_else(|e| panic!("mkdir v1: {e}"));
+            std::os::unix::fs::symlink(&outside, v_sym_dir.join("logseq"))
+                .unwrap_or_else(|e| panic!("sym dir: {e}"));
+            assert!(matches!(
+                import_logseq_vault_dir(&v_sym_dir),
+                Err(LogseqImportError::Io(_))
+            ));
+
+            let v_sym_file = root.join("v-sym-file");
+            std::fs::create_dir_all(v_sym_file.join("logseq"))
+                .unwrap_or_else(|e| panic!("mkdir v2: {e}"));
+            std::os::unix::fs::symlink(
+                outside.join("config.edn"),
+                v_sym_file.join("logseq/config.edn"),
+            )
+            .unwrap_or_else(|e| panic!("sym file: {e}"));
+            assert!(matches!(
+                import_logseq_vault_dir(&v_sym_file),
+                Err(LogseqImportError::Io(_))
+            ));
+
+            let _ = std::fs::remove_dir_all(&root);
+        }
     }
 }

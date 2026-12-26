@@ -16,8 +16,60 @@ use srx_proto::{
     GraphStatusResp, MAX_CLIENT_INLINE_PAGE_BYTES, TrustRank,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::io::Read;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const UNIX_O_NOFOLLOW: i32 = 0x0100;
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+const UNIX_O_NOFOLLOW: i32 = 0o100000;
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "aarch64", target_arch = "arm"))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0o400000;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "macos",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    ))
+))]
+const UNIX_O_NOFOLLOW: i32 = 0;
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const UNIX_O_NONBLOCK: i32 = 0x0004;
+#[cfg(target_os = "linux")]
+const UNIX_O_NONBLOCK: i32 = 0o4000;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "macos",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    ))
+))]
+const UNIX_O_NONBLOCK: i32 = 0;
 
 /// Maximum lazy unlinked mention hits returned per `graph_backlinks` call.
 pub const DEFAULT_MAX_UNLINKED_HITS: u32 = 100;
@@ -105,11 +157,43 @@ fn safe_read_vault_file(root: &Path, rel_path: &str) -> Result<Option<(String, i
             "unsafe vault relative path: {rel_path}"
         )));
     }
+    let root_meta = std::fs::symlink_metadata(root)
+        .map_err(|e| IndexError::InvalidInput(format!("vault root unavailable: {e}")))?;
+    if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+        return Err(IndexError::InvalidInput(
+            "vault root must be a regular non-symlink directory".to_owned(),
+        ));
+    }
+    let segments: Vec<&str> = rel_path.split('/').collect();
+    let mut cur = root.to_path_buf();
+    for seg in &segments[..segments.len().saturating_sub(1)] {
+        cur.push(seg);
+        match std::fs::symlink_metadata(&cur) {
+            Ok(m) if !m.file_type().is_symlink() && m.file_type().is_dir() => {}
+            Ok(_) => {
+                return Err(IndexError::InvalidInput(format!(
+                    "vault parent directory is a symlink or non-directory: {rel_path}"
+                )));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => {
+                return Err(IndexError::Storage {
+                    detail: format!("stat vault parent for {rel_path}: {e}"),
+                });
+            }
+        }
+    }
     let full = root.join(rel_path);
-    let Ok(meta) = std::fs::symlink_metadata(&full) else {
-        return Ok(None);
+    let meta = match std::fs::symlink_metadata(&full) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(IndexError::Storage {
+                detail: format!("stat vault file {rel_path}: {e}"),
+            });
+        }
     };
-    if !meta.file_type().is_file() {
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
         return Err(IndexError::InvalidInput(format!(
             "vault entry is not a regular file (symlink refused): {rel_path}"
         )));
@@ -120,12 +204,55 @@ fn safe_read_vault_file(root: &Path, rel_path: &str) -> Result<Option<(String, i
             MAX_OUTLINER_BYTES
         )));
     }
-    let bytes = std::fs::read(&full).map_err(|e| IndexError::Storage {
-        detail: format!("read vault file {rel_path}: {e}"),
+    let file = {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK)
+                .open(&full)
+                .map_err(|e| IndexError::InvalidInput(format!("open vault file {rel_path}: {e}")))?
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::File::open(&full).map_err(|e| IndexError::Storage {
+                detail: format!("open vault file {rel_path}: {e}"),
+            })?
+        }
+    };
+    let open_meta = file.metadata().map_err(|e| IndexError::Storage {
+        detail: format!("fstat vault file {rel_path}: {e}"),
     })?;
+    if !open_meta.file_type().is_file() || open_meta.len() > MAX_OUTLINER_BYTES as u64 {
+        return Err(IndexError::InvalidInput(format!(
+            "vault entry failed post-open regular/size check: {rel_path}"
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if open_meta.dev() != meta.dev() || open_meta.ino() != meta.ino() {
+            return Err(IndexError::InvalidInput(format!(
+                "vault entry changed during open: {rel_path}"
+            )));
+        }
+    }
+    let mut bytes = Vec::new();
+    file.take((MAX_OUTLINER_BYTES as u64).saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| IndexError::Storage {
+            detail: format!("read vault file {rel_path}: {e}"),
+        })?;
+    if bytes.len() > MAX_OUTLINER_BYTES {
+        return Err(IndexError::InvalidInput(format!(
+            "vault entry exceeds {} bytes: {rel_path}",
+            MAX_OUTLINER_BYTES
+        )));
+    }
     let text = String::from_utf8(bytes)
         .map_err(|_| IndexError::InvalidInput(format!("vault file is not UTF-8: {rel_path}")))?;
-    let mtime_ns = meta
+    let mtime_ns = open_meta
         .modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
@@ -1087,5 +1214,56 @@ mod tests {
                 .as_deref()
                 .is_some_and(|d| d.contains("cycle"))
         );
+    }
+
+    #[test]
+    fn safe_read_vault_file_rejects_symlinks_and_oversized_entries() {
+        let root = std::env::temp_dir().join(format!(
+            "srx-index-safe-read-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let vault = root.join("vault");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(vault.join("pages")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        std::fs::create_dir_all(&outside).unwrap_or_else(|e| panic!("mkdir outside: {e}"));
+        std::fs::write(outside.join("secret.md"), "secret").unwrap_or_else(|e| panic!("w: {e}"));
+        std::fs::write(
+            vault.join("pages/big.md"),
+            vec![b'a'; MAX_OUTLINER_BYTES + 1],
+        )
+        .unwrap_or_else(|e| panic!("w big: {e}"));
+
+        assert!(matches!(
+            safe_read_vault_file(&vault, "pages/big.md"),
+            Err(IndexError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            safe_read_vault_file(&vault, "missing/note.md"),
+            Ok(None)
+        ));
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(outside.join("secret.md"), vault.join("pages/link.md"))
+                .unwrap_or_else(|e| panic!("symlink leaf: {e}"));
+            assert!(matches!(
+                safe_read_vault_file(&vault, "pages/link.md"),
+                Err(IndexError::InvalidInput(_))
+            ));
+
+            std::os::unix::fs::symlink(&outside, vault.join("linked_dir"))
+                .unwrap_or_else(|e| panic!("symlink dir: {e}"));
+            assert!(matches!(
+                safe_read_vault_file(&vault, "linked_dir/secret.md"),
+                Err(IndexError::InvalidInput(_))
+            ));
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

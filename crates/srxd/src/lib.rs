@@ -6459,6 +6459,16 @@ impl DaemonRuntime {
                 req.rel_path
             )));
         }
+        if req.vault_root.trim().is_empty()
+            || has_control_or_bidi(&req.vault_root)
+            || Path::new(&req.vault_root)
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err(DaemonError::BadRequest(
+                "invalid vault_root path".to_owned(),
+            ));
+        }
         let root_path = Path::new(&req.vault_root);
         let root_meta = std::fs::symlink_metadata(root_path)
             .map_err(|e| DaemonError::BadRequest(format!("vault_root unavailable: {e}")))?;
@@ -6466,6 +6476,18 @@ impl DaemonRuntime {
             return Err(DaemonError::BadRequest(
                 "vault_root must be a regular non-symlink directory".to_owned(),
             ));
+        }
+        let rel_segments: Vec<&str> = req.rel_path.split('/').collect();
+        let mut cur_dir = root_path.to_path_buf();
+        for seg in &rel_segments[..rel_segments.len().saturating_sub(1)] {
+            cur_dir.push(seg);
+            if let Ok(m) = std::fs::symlink_metadata(&cur_dir)
+                && (m.file_type().is_symlink() || !m.file_type().is_dir())
+            {
+                return Err(DaemonError::BadRequest(
+                    "intermediate vault directory is a symlink or non-directory".to_owned(),
+                ));
+            }
         }
         let confined = ConfinedDir::open(root_path)
             .map_err(|e| DaemonError::BadRequest(format!("cannot confine vault_root: {e}")))?;
@@ -6539,6 +6561,12 @@ impl DaemonRuntime {
             let s = op.start_byte as usize;
             let e = op.end_byte as usize;
             patched.replace_range(s..e, &op.replacement);
+        }
+
+        if (patched.len() as u64) > MAX_PATCH_FILE_BYTES {
+            return Err(DaemonError::BadRequest(
+                "patched file exceeds 2 MiB patch limit".to_owned(),
+            ));
         }
 
         if matches!(
@@ -10225,12 +10253,65 @@ mod editor_broker_tests {
 
         // Path traversal is rejected.
         let bad = rt.handle_outliner_patch_file(srx_proto::OutlinerPatchFileReq {
-            vault_root: vault_str,
+            vault_root: vault_str.clone(),
             rel_path: "../escape.md".to_owned(),
             expected_blake3: empty_hash,
             edits: Vec::new(),
         });
         assert!(matches!(bad, Err(DaemonError::BadRequest(_))));
+
+        // Patch expanding output past 2 MiB is rejected without modifying disk.
+        let oversized = rt.handle_outliner_patch_file(srx_proto::OutlinerPatchFileReq {
+            vault_root: vault_str.clone(),
+            rel_path: "journals/2026_12_26.md".to_owned(),
+            expected_blake3: initial.new_blake3,
+            edits: vec![srx_proto::OutlinerPatchOp {
+                start_byte: 0,
+                end_byte: 0,
+                replacement: "x".repeat(2 * 1024 * 1024 + 1),
+            }],
+        });
+        assert!(matches!(oversized, Err(DaemonError::BadRequest(_))));
+        assert_eq!(
+            std::fs::read_to_string(vault.join("journals/2026_12_26.md")).unwrap_or_default(),
+            "- TODO Ship Wave 1C\n"
+        );
+
+        // vault_root containing '..' or control characters is rejected.
+        let parent_root = rt.handle_outliner_patch_file(srx_proto::OutlinerPatchFileReq {
+            vault_root: format!("{vault_str}/../vault"),
+            rel_path: "journals/2026_12_26.md".to_owned(),
+            expected_blake3: initial.new_blake3,
+            edits: Vec::new(),
+        });
+        assert!(matches!(parent_root, Err(DaemonError::BadRequest(_))));
+        let ctrl_root = rt.handle_outliner_patch_file(srx_proto::OutlinerPatchFileReq {
+            vault_root: format!("{vault_str}\n"),
+            rel_path: "journals/2026_12_26.md".to_owned(),
+            expected_blake3: initial.new_blake3,
+            edits: Vec::new(),
+        });
+        assert!(matches!(ctrl_root, Err(DaemonError::BadRequest(_))));
+
+        // Symlinked intermediate directory is rejected.
+        #[cfg(unix)]
+        {
+            let outside = root.join("outside");
+            std::fs::create_dir_all(&outside).unwrap_or_else(|e| panic!("mkdir outside: {e}"));
+            std::os::unix::fs::symlink(&outside, vault.join("pages"))
+                .unwrap_or_else(|e| panic!("symlink pages: {e}"));
+            let sym_dir = rt.handle_outliner_patch_file(srx_proto::OutlinerPatchFileReq {
+                vault_root: vault_str,
+                rel_path: "pages/escape.md".to_owned(),
+                expected_blake3: empty_hash,
+                edits: vec![srx_proto::OutlinerPatchOp {
+                    start_byte: 0,
+                    end_byte: 0,
+                    replacement: "nope".to_owned(),
+                }],
+            });
+            assert!(matches!(sym_dir, Err(DaemonError::BadRequest(_))));
+        }
 
         // Lazy worker remains dormant across patch writes.
         assert!(
