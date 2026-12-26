@@ -2232,10 +2232,11 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
     let code_panel = match view.open_file {
         Some(fv) if fv.is_binary => {
             let open_ic = render_file_icon_use(&fv.rel_path, false, OpticalSize::Size20);
+            let notice = binary_file_preview_notice(&fv.rel_path, fv.size_bytes);
             format!(
-                "<h2>{open_ic}{}</h2><p class=\"badge badge-warn\">Binary file ({} B) — preview skipped</p>",
+                "<h2>{open_ic}{}</h2><p class=\"badge badge-warn\">{}</p>",
                 html_escape(&fv.rel_path),
-                fv.size_bytes
+                html_escape(&notice)
             )
         }
         Some(fv) => {
@@ -2258,8 +2259,13 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
             } else {
                 ""
             };
+            let svg_badge = if fv.rel_path.to_ascii_lowercase().ends_with(".svg") {
+                " <span class=\"badge badge-warn\">SVG source only — inline render disabled</span>"
+            } else {
+                ""
+            };
             format!(
-                "<h2>{open_ic}{} <span class=\"badge badge-ok\">Cedar ReadFile</span>{trunc_badge}</h2>\
+                "<h2>{open_ic}{} <span class=\"badge badge-ok\">Cedar ReadFile</span>{svg_badge}{trunc_badge}</h2>\
 <div class=\"code-view\"><table class=\"code-table\"><tbody>{rows}</tbody></table></div>",
                 html_escape(&fv.rel_path)
             )
@@ -7097,6 +7103,125 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(html.contains("a1b2c3d4e5f6"));
         assert!(!html.contains("<script"));
         assert!(!html.contains("style=\""));
+    }
+
+    #[test]
+    fn open_file_media_and_svg_render_safe_container_notices() {
+        assert_eq!(
+            binary_file_preview_notice("assets/shot.png", 1024),
+            "Raster image (1024 B) — fetch authenticated preview via GET /api/v1/media/blob?path=assets/shot.png"
+        );
+        assert_eq!(
+            binary_file_preview_notice("icons/logo.svgz", 200),
+            "SVG vector (200 B) — inline rendering disabled"
+        );
+        assert_eq!(
+            binary_file_preview_notice("audio/clip.mp3", 4096),
+            "Audio container (4096 B) — metadata only (open externally)"
+        );
+        assert_eq!(
+            binary_file_preview_notice("video/demo.mp4", 8192),
+            "Video container (8192 B) — metadata only (open externally)"
+        );
+        assert_eq!(
+            binary_file_preview_notice("pkg/mod.wasm", 512),
+            "Binary file (512 B) — preview skipped"
+        );
+
+        let sess = sample_session();
+        let board = WorkspacePlanBoard::default();
+        let daemon = DaemonSnapshot::default();
+        let probe = PolicyProbeInput::default();
+
+        let png_view = WorkspaceFileView {
+            rel_path: "assets/shot.png".to_owned(),
+            size_bytes: 1024,
+            truncated: false,
+            is_binary: true,
+            lines: Vec::new(),
+        };
+        let png_html = render_workspace_page(&WorkspaceView {
+            egress: EgressTier::LanVpnMesh,
+            session: &sess,
+            active_sessions: 1,
+            workspace_label: "sharbh",
+            current_dir: "",
+            entries: &[],
+            open_file: Some(&png_view),
+            highlight_line: None,
+            diff_view: None,
+            search_query: "",
+            search_scope_dir: false,
+            search_hits: &[],
+            plan_board: &board,
+            daemon: &daemon,
+            active_session_output: None,
+            worktree_diff: None,
+            audit_events: &[],
+            probe_form: &probe,
+            decision: None,
+            minted_invite: None,
+            notice: None,
+        });
+        assert!(png_html.contains("Raster image (1024 B)"));
+        assert!(png_html.contains("/api/v1/media/blob?path=assets/shot.png"));
+        assert!(!png_html.contains("<script"));
+        assert!(!png_html.contains("style=\""));
+        assert!(!png_html.contains("blob:"));
+
+        let svg_view = WorkspaceFileView {
+            rel_path: "icons/logo.svg".to_owned(),
+            size_bytes: 36,
+            truncated: false,
+            is_binary: false,
+            lines: vec!["<svg><script>alert(1)</script></svg>".to_owned()],
+        };
+        let svg_html = render_workspace_page(&WorkspaceView {
+            egress: EgressTier::LanVpnMesh,
+            session: &sess,
+            active_sessions: 1,
+            workspace_label: "sharbh",
+            current_dir: "",
+            entries: &[],
+            open_file: Some(&svg_view),
+            highlight_line: None,
+            diff_view: None,
+            search_query: "",
+            search_scope_dir: false,
+            search_hits: &[],
+            plan_board: &board,
+            daemon: &daemon,
+            active_session_output: None,
+            worktree_diff: None,
+            audit_events: &[],
+            probe_form: &probe,
+            decision: None,
+            minted_invite: None,
+            notice: None,
+        });
+        assert!(svg_html.contains("SVG source only"));
+        assert!(!svg_html.contains("<script"));
+        assert!(!svg_html.contains("<svg>"));
+        assert!(!svg_html.contains("style=\""));
+    }
+}
+
+fn binary_file_preview_notice(rel_path: &str, size_bytes: u64) -> String {
+    let ext = rel_path
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase());
+    match ext.as_deref() {
+        Some("png" | "jpg" | "jpeg" | "webp") => format!(
+            "Raster image ({size_bytes} B) — fetch authenticated preview via GET /api/v1/media/blob?path={rel_path}"
+        ),
+        Some("svg" | "svgz") => format!("SVG vector ({size_bytes} B) — inline rendering disabled"),
+        Some("mp3" | "wav" | "ogg" | "flac" | "m4a" | "aac" | "opus") => {
+            format!("Audio container ({size_bytes} B) — metadata only (open externally)")
+        }
+        Some("mp4" | "webm" | "mov" | "mkv" | "avi" | "m4v") => {
+            format!("Video container ({size_bytes} B) — metadata only (open externally)")
+        }
+        _ => format!("Binary file ({size_bytes} B) — preview skipped"),
     }
 }
 

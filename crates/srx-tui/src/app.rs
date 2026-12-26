@@ -542,9 +542,14 @@ pub struct ApprovalModal {
     pub chosen: Option<ApprovalDecisionOption>,
     pub minimized: bool,
     pub esc_hint_visible: bool,
+    pub dwell_hint_visible: bool,
+    opened_at: std::time::Instant,
 }
 
 impl ApprovalModal {
+    /// Minimum dwell time (ms) before a non-reversible Allow choice can be confirmed.
+    pub const NON_REVERSIBLE_DWELL_MS: u64 = 500;
+
     /// Opens an approval modal with Deny selected by default.
     pub fn new(card: ApprovalCard) -> Self {
         Self {
@@ -553,6 +558,8 @@ impl ApprovalModal {
             chosen: None,
             minimized: false,
             esc_hint_visible: false,
+            dwell_hint_visible: false,
+            opened_at: std::time::Instant::now(),
         }
     }
 
@@ -561,11 +568,29 @@ impl ApprovalModal {
         !self.minimized
     }
 
+    /// Returns the required dwell time in milliseconds before allowing the card.
+    pub fn required_dwell_ms(&self) -> u64 {
+        if self.card.reversible {
+            0
+        } else {
+            u64::from(self.card.arming_deadzone_ms).max(Self::NON_REVERSIBLE_DWELL_MS)
+        }
+    }
+
+    /// Returns elapsed milliseconds since the modal was opened or restored.
+    pub fn elapsed_ms(&self) -> u64 {
+        u64::try_from(self.opened_at.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
     /// Toggles minimized state without approving or denying the card (`Alt+A`).
     pub fn toggle_minimize(&mut self) -> bool {
         self.minimized = !self.minimized;
         if self.minimized {
             self.esc_hint_visible = false;
+            self.dwell_hint_visible = false;
+        } else {
+            self.opened_at = std::time::Instant::now();
+            self.dwell_hint_visible = false;
         }
         self.minimized
     }
@@ -577,6 +602,7 @@ impl ApprovalModal {
 
     /// Moves selection forward across the four choices.
     pub fn select_next(&mut self) {
+        self.dwell_hint_visible = false;
         self.selected_index = (self.selected_index + 1) % ApprovalDecisionOption::ALL.len();
     }
 
@@ -588,6 +614,27 @@ impl ApprovalModal {
             .unwrap_or(ApprovalDecisionOption::Deny);
         self.chosen = Some(decision);
         decision
+    }
+
+    /// Confirms the highlighted choice, enforcing dwell before non-reversible Allow.
+    pub fn confirm_with_dwell(&mut self, elapsed_ms: u64) -> Result<ApprovalDecisionOption, u64> {
+        let decision = ApprovalDecisionOption::ALL
+            .get(self.selected_index)
+            .copied()
+            .unwrap_or(ApprovalDecisionOption::Deny);
+        if matches!(
+            decision,
+            ApprovalDecisionOption::AllowOnce | ApprovalDecisionOption::AllowScopedSession
+        ) {
+            let required = self.required_dwell_ms();
+            if elapsed_ms < required {
+                self.dwell_hint_visible = true;
+                return Err(required.saturating_sub(elapsed_ms));
+            }
+        }
+        self.dwell_hint_visible = false;
+        self.chosen = Some(decision);
+        Ok(decision)
     }
 }
 
@@ -2252,5 +2299,65 @@ mod ide_dx_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn approval_modal_enforces_non_reversible_500ms_dwell() {
+        let make_card = |reversible: bool, arming_deadzone_ms: u32| ApprovalCard {
+            request_id: [1u8; 16],
+            session_id: srx_proto::SessionId([2u8; 16]),
+            worktree_label: "wt-main".to_owned(),
+            agent_label: "agent-1".to_owned(),
+            action_digest: ContentDigest([3u8; 32]),
+            challenge_nonce: [4u8; 32],
+            card_display_digest: srx_proto::Sha256Digest([5u8; 32]),
+            determining_policy_ids: vec!["inv-5".to_owned()],
+            scope_summary: "delete prod dir".to_owned(),
+            command_preview: "rm -rf dist".to_owned(),
+            diff_hunks: Vec::new(),
+            impacted_file_count: 1,
+            impacted_symbol_count: 0,
+            top_impacted_paths: vec!["dist/".to_owned()],
+            action_risk: 3,
+            reversible,
+            tainted: false,
+            session_scope_eligible: false,
+            prompt_options: vec!["Allow once".to_owned(), "Deny".to_owned()],
+            arming_deadzone_ms,
+            expires_ns: 9_999_999_999,
+        };
+
+        let mut modal = ApprovalModal::new(make_card(false, 400));
+        assert_eq!(modal.required_dwell_ms(), 500);
+        // Default index 2 is Deny, allowed immediately at 0 ms.
+        assert_eq!(
+            modal.confirm_with_dwell(0),
+            Ok(ApprovalDecisionOption::Deny)
+        );
+        assert!(!modal.dwell_hint_visible);
+
+        // AllowOnce at 0 ms and 499 ms is blocked and sets dwell hint.
+        let mut modal = ApprovalModal::new(make_card(false, 400));
+        modal.selected_index = 0;
+        assert_eq!(modal.confirm_with_dwell(0), Err(500));
+        assert!(modal.dwell_hint_visible);
+        assert!(modal.chosen.is_none());
+        assert_eq!(modal.confirm_with_dwell(499), Err(1));
+        assert!(modal.dwell_hint_visible);
+        assert_eq!(
+            modal.confirm_with_dwell(500),
+            Ok(ApprovalDecisionOption::AllowOnce)
+        );
+        assert!(!modal.dwell_hint_visible);
+
+        // Reversible card allows immediately at 0 ms.
+        let mut rev = ApprovalModal::new(make_card(true, 400));
+        assert_eq!(rev.required_dwell_ms(), 0);
+        rev.selected_index = 0;
+        assert_eq!(
+            rev.confirm_with_dwell(0),
+            Ok(ApprovalDecisionOption::AllowOnce)
+        );
+        assert!(!rev.dwell_hint_visible);
     }
 }

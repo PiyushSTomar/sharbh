@@ -1501,6 +1501,15 @@ fn render_approval_modal(
             safety_badge_style_for_palette(spec, false, app.output_cap),
         )));
     }
+    if modal.dwell_hint_visible {
+        lines.push(Line::from(Span::styled(
+            format!(
+                "Hold >= {} ms before confirming non-reversible Allow.",
+                modal.required_dwell_ms()
+            ),
+            safety_badge_style_for_palette(spec, true, app.output_cap),
+        )));
+    }
 
     let block = Block::default()
         .title("Approval Required")

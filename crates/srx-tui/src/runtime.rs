@@ -139,14 +139,18 @@ fn handle_approval_modal_key(app: &mut TuiApp, key: KeyEvent, bridge: Option<&Da
     match key.code {
         KeyCode::Down | KeyCode::Tab | KeyCode::Char('j') => {
             modal.esc_hint_visible = false;
+            modal.dwell_hint_visible = false;
             modal.select_next();
         }
         KeyCode::Up | KeyCode::Char('k') => {
             modal.esc_hint_visible = false;
+            modal.dwell_hint_visible = false;
             modal.selected_index = (modal.selected_index + len - 1) % len;
         }
         KeyCode::Enter => {
-            let decision = modal.confirm();
+            let Ok(decision) = modal.confirm_with_dwell(modal.elapsed_ms()) else {
+                return;
+            };
             let scope = modal.card.scope_summary.clone();
             let approval_id = format_request_id(modal.card.request_id);
             let allow = matches!(
