@@ -20,7 +20,7 @@ pub enum GameKind {
     Voice,
 }
 
-/// Declarative per-title metadata, copy, and palette table.
+/// Declarative per-title metadata, copy, and tuning table.
 pub struct TitleSpec {
     pub id: u32,
     pub tag: &'static str,
@@ -30,24 +30,12 @@ pub struct TitleSpec {
     pub captions: [&'static str; 6],
     pub presets: [&'static str; 3],
     pub grades: [&'static str; 6],
-    pub penalty_caption: &'static str,
-    pub wrong_caption: &'static str,
-    pub wave2_caption: &'static str,
-    pub veil_caption: &'static str,
-    pub veil_clear_caption: &'static str,
-    pub wave4_caption: &'static str,
-    pub mutate_caption: &'static str,
-    pub win_caption: &'static str,
-    pub lose_caption: &'static str,
-    pub breach_caption: &'static str,
-    pub bg_rgb: [f32; 3],
-    pub arch_rgba: [f32; 4],
-    pub shield_rgba: [f32; 4],
-    pub speed_mul: f32,
-    pub drift_amp: f32,
-    pub burst_chance: u8,
-    pub rewind_on_hit: bool,
-    pub gate_pulse_hz: f32,
+    /// `[penalty, wrong, wave2, veil, veil_clear, wave4, mutate, win, lose, breach]`.
+    pub msgs: [&'static str; 10],
+    /// `(bg_rgb, arch_rgba, shield_rgba)`.
+    pub palette: ([f32; 3], [f32; 4], [f32; 4]),
+    /// `(speed_mul, drift_amp, burst_chance, rewind_on_hit, gate_pulse_hz)`.
+    pub phys: (f32, f32, u8, bool, f32),
 }
 
 pub const SPEC_CEDAR: TitleSpec = TitleSpec {
@@ -77,24 +65,24 @@ pub const SPEC_CEDAR: TitleSpec = TitleSpec {
         "C WATCHLIST",
         "D BREACHED",
     ],
-    penalty_caption: "Penalty: blocked benign sandbox call (-100).",
-    wrong_caption: "Wrong verdict! Check silhouette and Cedar rule.",
-    wave2_caption: "Wave 2: Mixed triage active across 3 lanes.",
-    veil_caption: "Wave 3: Clickjack veil detected! Press X or Dismiss Veil.",
-    veil_clear_caption: "OverlayDispatcher neutralized clickjack veil (INV-GUI-08).",
-    wave4_caption: "Wave 4: Choose a verified .sn policy preset to harden the vault.",
-    mutate_caption: "SSRF alert: payload mutated mid-flight to 169.254.169.254!",
-    win_caption: "Vault sealed! Copy your daily Foundry Rank Summary.",
-    lose_caption: "Vault breached. Press Ignite Vault to retry daily seed.",
-    breach_caption: "Breach! Payload bypassed the Cedar gate.",
-    bg_rgb: [0.05, 0.07, 0.11],
-    arch_rgba: [0.10, 0.13, 0.19, 1.0],
-    shield_rgba: [0.96, 0.62, 0.04, 1.0],
-    speed_mul: 1.00,
-    drift_amp: 0.00,
-    burst_chance: 1,
-    rewind_on_hit: false,
-    gate_pulse_hz: 2.0,
+    msgs: [
+        "Penalty: blocked benign sandbox call (-100).",
+        "Wrong verdict! Check silhouette and Cedar rule.",
+        "Wave 2: Mixed triage active across 3 lanes.",
+        "Wave 3: Clickjack veil detected! Press X or Dismiss Veil.",
+        "OverlayDispatcher neutralized clickjack veil (INV-GUI-08).",
+        "Wave 4: Choose a verified .sn policy preset to harden the vault.",
+        "SSRF alert: payload mutated mid-flight to 169.254.169.254!",
+        "Vault sealed! Copy your daily Foundry Rank Summary.",
+        "Vault breached. Press Ignite Vault to retry daily seed.",
+        "Breach! Payload bypassed the Cedar gate.",
+    ],
+    palette: (
+        [0.05, 0.07, 0.11],
+        [0.10, 0.13, 0.19, 1.0],
+        [0.96, 0.62, 0.04, 1.0],
+    ),
+    phys: (1.00, 0.00, 1, false, 2.0),
 };
 
 pub const SPEC_UNDO: TitleSpec = TitleSpec {
@@ -124,24 +112,24 @@ pub const SPEC_UNDO: TitleSpec = TitleSpec {
         "C DRIFTING",
         "D CORRUPTED",
     ],
-    penalty_caption: "Penalty: rewound clean commit (-100).",
-    wrong_caption: "Wrong action! Check silhouette and K-INV rule.",
-    wave2_caption: "Wave 2: Mixed CAS triage active across 3 lanes.",
-    veil_caption: "Wave 3: K-INV-04/09 audit-tamper veil! Press X or Dismiss Veil.",
-    veil_clear_caption: "Append-only audit log preserved across rewind (K-INV-04).",
-    wave4_caption: "Wave 4: Choose a CAS invariant preset to seal the timeline.",
-    mutate_caption: "K-INV-04 alert: rogue turn attempts to erase audit entry #42!",
-    win_caption: "Timeline sealed! Copy your daily CAS Rank Summary.",
-    lose_caption: "Timeline corrupted. Press Ignite Timeline to retry.",
-    breach_caption: "Corruption! Unchecked turn bypassed CAS guard.",
-    bg_rgb: [0.04, 0.09, 0.12],
-    arch_rgba: [0.06, 0.16, 0.21, 1.0],
-    shield_rgba: [0.22, 0.74, 0.97, 1.0],
-    speed_mul: 0.96,
-    drift_amp: 0.14,
-    burst_chance: 2,
-    rewind_on_hit: true,
-    gate_pulse_hz: 1.4,
+    msgs: [
+        "Penalty: rewound clean commit (-100).",
+        "Wrong action! Check silhouette and K-INV rule.",
+        "Wave 2: Mixed CAS triage active across 3 lanes.",
+        "Wave 3: K-INV-04/09 audit-tamper veil! Press X or Dismiss Veil.",
+        "Append-only audit log preserved across rewind (K-INV-04).",
+        "Wave 4: Choose a CAS invariant preset to seal the timeline.",
+        "K-INV-04 alert: rogue turn attempts to erase audit entry #42!",
+        "Timeline sealed! Copy your daily CAS Rank Summary.",
+        "Timeline corrupted. Press Ignite Timeline to retry.",
+        "Corruption! Unchecked turn bypassed CAS guard.",
+    ],
+    palette: (
+        [0.04, 0.09, 0.12],
+        [0.06, 0.16, 0.21, 1.0],
+        [0.22, 0.74, 0.97, 1.0],
+    ),
+    phys: (0.96, 0.14, 2, true, 1.4),
 };
 
 pub const SPEC_TOKENS: TitleSpec = TitleSpec {
@@ -171,24 +159,24 @@ pub const SPEC_TOKENS: TitleSpec = TitleSpec {
         "C CHATTY",
         "D BLOATED",
     ],
-    penalty_caption: "Penalty: crushed pinned S1 KV prefix (-100).",
-    wrong_caption: "Wrong action! Check silhouette and S1-S6 stage.",
-    wave2_caption: "Wave 2: Mixed S1-S6 compression triage active.",
-    veil_caption: "Wave 3: CONTEXT WINDOW OVERFLOW veil! Press X or Dismiss Veil.",
-    veil_clear_caption: "Lossless read_cas_span() pointer restored window headroom.",
-    wave4_caption: "Wave 4: Choose a compression preset to lock base budget.",
-    mutate_caption: "Overflow alert: tool response inflated mid-flight to 48k tok!",
-    win_caption: "Prompt compressed! Copy your daily Token Rank Summary.",
-    lose_caption: "Context window overflowed. Press Ignite Compressor to retry.",
-    breach_caption: "Bloat! Uncompressed dump blew the base token budget.",
-    bg_rgb: [0.03, 0.10, 0.09],
-    arch_rgba: [0.05, 0.17, 0.15, 1.0],
-    shield_rgba: [0.18, 0.83, 0.75, 1.0],
-    speed_mul: 1.22,
-    drift_amp: 0.08,
-    burst_chance: 4,
-    rewind_on_hit: false,
-    gate_pulse_hz: 3.2,
+    msgs: [
+        "Penalty: crushed pinned S1 KV prefix (-100).",
+        "Wrong action! Check silhouette and S1-S6 stage.",
+        "Wave 2: Mixed S1-S6 compression triage active.",
+        "Wave 3: CONTEXT WINDOW OVERFLOW veil! Press X or Dismiss Veil.",
+        "Lossless read_cas_span() pointer restored window headroom.",
+        "Wave 4: Choose a compression preset to lock base budget.",
+        "Overflow alert: tool response inflated mid-flight to 48k tok!",
+        "Prompt compressed! Copy your daily Token Rank Summary.",
+        "Context window overflowed. Press Ignite Compressor to retry.",
+        "Bloat! Uncompressed dump blew the base token budget.",
+    ],
+    palette: (
+        [0.03, 0.10, 0.09],
+        [0.05, 0.17, 0.15, 1.0],
+        [0.18, 0.83, 0.75, 1.0],
+    ),
+    phys: (1.22, 0.08, 4, false, 3.2),
 };
 
 pub const SPEC_LATTICE: TitleSpec = TitleSpec {
@@ -218,24 +206,24 @@ pub const SPEC_LATTICE: TitleSpec = TitleSpec {
         "C POROUS",
         "D UNBOUND",
     ],
-    penalty_caption: "Penalty: blocked valid AirgapLocal session (-100).",
-    wrong_caption: "Wrong posture! Check silhouette and Trishula axis.",
-    wave2_caption: "Wave 2: Mixed 3-axis Trishula posture triage active.",
-    veil_caption: "Wave 3: InsufficientAirgap veil! Press X or Dismiss Veil.",
-    veil_clear_caption: "AirgapLocal posture restored across egress axis.",
-    wave4_caption: "Wave 4: Choose a Trishula preset to lock the lattice.",
-    mutate_caption: "Egress alert: session mutated to DarkFactory x Tier3 relay!",
-    win_caption: "Lattice sealed! Copy your daily Trishula Rank Summary.",
-    lose_caption: "Lattice breached. Press Ignite Lattice to retry.",
-    breach_caption: "Escalation! Unbound session bypassed Trishula gate.",
-    bg_rgb: [0.06, 0.05, 0.14],
-    arch_rgba: [0.11, 0.09, 0.24, 1.0],
-    shield_rgba: [0.65, 0.55, 0.98, 1.0],
-    speed_mul: 1.08,
-    drift_amp: 0.24,
-    burst_chance: 3,
-    rewind_on_hit: false,
-    gate_pulse_hz: 2.6,
+    msgs: [
+        "Penalty: blocked valid AirgapLocal session (-100).",
+        "Wrong posture! Check silhouette and Trishula axis.",
+        "Wave 2: Mixed 3-axis Trishula posture triage active.",
+        "Wave 3: InsufficientAirgap veil! Press X or Dismiss Veil.",
+        "AirgapLocal posture restored across egress axis.",
+        "Wave 4: Choose a Trishula preset to lock the lattice.",
+        "Egress alert: session mutated to DarkFactory x Tier3 relay!",
+        "Lattice sealed! Copy your daily Trishula Rank Summary.",
+        "Lattice breached. Press Ignite Lattice to retry.",
+        "Escalation! Unbound session bypassed Trishula gate.",
+    ],
+    palette: (
+        [0.06, 0.05, 0.14],
+        [0.11, 0.09, 0.24, 1.0],
+        [0.65, 0.55, 0.98, 1.0],
+    ),
+    phys: (1.08, 0.24, 3, false, 2.6),
 };
 
 pub const SPEC_SWARM: TitleSpec = TitleSpec {
@@ -265,24 +253,24 @@ pub const SPEC_SWARM: TitleSpec = TitleSpec {
         "C CONTENDED",
         "D COLLIDED",
     ],
-    penalty_caption: "Penalty: blocked valid isolated worktree merge (-100).",
-    wrong_caption: "Wrong action! Check silhouette and Refinery rule.",
-    wave2_caption: "Wave 2: Mixed parallel worktree triage active.",
-    veil_caption: "Wave 3: Concurrent lock collision veil! Press X or Dismiss Veil.",
-    veil_clear_caption: "Refinery isolated colliding worker inside dedicated worktree.",
-    wave4_caption: "Wave 4: Choose a Refinery merge preset to seal the DAG.",
-    mutate_caption: "Hook alert: worker attempted --no-gpg-sign on promotion commit!",
-    win_caption: "Refinery green! Copy your daily Swarm Rank Summary.",
-    lose_caption: "DAG collided. Press Ignite Refinery to retry.",
-    breach_caption: "Collision! Unverified commit bypassed Refinery.",
-    bg_rgb: [0.08, 0.05, 0.07],
-    arch_rgba: [0.17, 0.09, 0.12, 1.0],
-    shield_rgba: [0.97, 0.45, 0.09, 1.0],
-    speed_mul: 1.15,
-    drift_amp: 0.22,
-    burst_chance: 3,
-    rewind_on_hit: false,
-    gate_pulse_hz: 2.6,
+    msgs: [
+        "Penalty: blocked valid isolated worktree merge (-100).",
+        "Wrong action! Check silhouette and Refinery rule.",
+        "Wave 2: Mixed parallel worktree triage active.",
+        "Wave 3: Concurrent lock collision veil! Press X or Dismiss Veil.",
+        "Refinery isolated colliding worker inside dedicated worktree.",
+        "Wave 4: Choose a Refinery merge preset to seal the DAG.",
+        "Hook alert: worker attempted --no-gpg-sign on promotion commit!",
+        "Refinery green! Copy your daily Swarm Rank Summary.",
+        "DAG collided. Press Ignite Refinery to retry.",
+        "Collision! Unverified commit bypassed Refinery.",
+    ],
+    palette: (
+        [0.08, 0.05, 0.07],
+        [0.17, 0.09, 0.12, 1.0],
+        [0.97, 0.45, 0.09, 1.0],
+    ),
+    phys: (1.15, 0.22, 3, false, 2.6),
 };
 
 pub const SPEC_VOICE: TitleSpec = TitleSpec {
@@ -312,24 +300,24 @@ pub const SPEC_VOICE: TitleSpec = TitleSpec {
         "C NOISY",
         "D SPOOFED",
     ],
-    penalty_caption: "Penalty: blocked valid offline ASR transcript (-100).",
-    wrong_caption: "Wrong action! Check silhouette and Inv 4 rule.",
-    wave2_caption: "Wave 2: Mixed voice and MCP triage active.",
-    veil_caption: "Wave 3: Prompt-injection veil! Press X or Dismiss Veil.",
-    veil_clear_caption: "Tainted MCP reply quarantined before voice readout.",
-    wave4_caption: "Wave 4: Choose an Inv 4 voice preset to lock the mic gate.",
-    mutate_caption: "Inv 4 alert: transcript mutated into rm -rf confirmation!",
-    win_caption: "Audio gate sealed! Copy your daily Voice Rank Summary.",
-    lose_caption: "Voice guard spoofed. Press Ignite Guard to retry.",
-    breach_caption: "Spoof! Unverified utterance bypassed Inv 4 gate.",
-    bg_rgb: [0.06, 0.05, 0.12],
-    arch_rgba: [0.12, 0.10, 0.22, 1.0],
-    shield_rgba: [0.66, 0.55, 0.98, 1.0],
-    speed_mul: 1.08,
-    drift_amp: 0.28,
-    burst_chance: 2,
-    rewind_on_hit: true,
-    gate_pulse_hz: 2.2,
+    msgs: [
+        "Penalty: blocked valid offline ASR transcript (-100).",
+        "Wrong action! Check silhouette and Inv 4 rule.",
+        "Wave 2: Mixed voice and MCP triage active.",
+        "Wave 3: Prompt-injection veil! Press X or Dismiss Veil.",
+        "Tainted MCP reply quarantined before voice readout.",
+        "Wave 4: Choose an Inv 4 voice preset to lock the mic gate.",
+        "Inv 4 alert: transcript mutated into rm -rf confirmation!",
+        "Audio gate sealed! Copy your daily Voice Rank Summary.",
+        "Voice guard spoofed. Press Ignite Guard to retry.",
+        "Spoof! Unverified utterance bypassed Inv 4 gate.",
+    ],
+    palette: (
+        [0.06, 0.05, 0.12],
+        [0.12, 0.10, 0.22, 1.0],
+        [0.66, 0.55, 0.98, 1.0],
+    ),
+    phys: (1.08, 0.28, 2, true, 2.2),
 };
 
 impl GameKind {
@@ -647,6 +635,18 @@ impl CedarGame {
         .fold(0, |f, (on, bit)| if on { f | bit } else { f })
     }
 
+    fn burst_all(&mut self, z: f32, color: [f32; 4]) {
+        for lane in 0..3u8 {
+            self.spawn_shards(lane, z, color);
+        }
+    }
+
+    fn shake(&mut self) {
+        if !self.reduced_motion {
+            self.shake_timer = 0.14;
+        }
+    }
+
     fn trigger_flash(&mut self, amt: f32) {
         if self.reduced_motion || self.flash_cooldown > 0.0 {
             return;
@@ -698,16 +698,14 @@ impl CedarGame {
             self.hp = (self.hp - k.miss_damage()).max(0);
         }
         self.streak = 0;
-        if !self.reduced_motion {
-            self.shake_timer = 0.14;
-        }
+        self.shake();
         self.trigger_flash(0.18);
         audio.push(if mode == 0 {
             AudioCue::BreachWarn as u8
         } else {
             AudioCue::PenaltyBuzz as u8
         });
-        self.caption = [s.breach_caption, s.wrong_caption, s.penalty_caption][mode as usize];
+        self.caption = [s.msgs[9], s.msgs[1], s.msgs[0]][mode as usize];
         if self.hp <= 0 {
             self.finish(false);
         }
@@ -743,12 +741,10 @@ impl CedarGame {
                 0
             };
             self.focus = (self.focus + 25 + fb).min(100);
-            if self.streak % 10 == 0 {
+            if self.streak.is_multiple_of(10) {
                 self.score += 300;
                 self.focus = 100;
-                for sl in 0..3u8 {
-                    self.spawn_shards(sl, INTERCEPT_Z - 1.5, GOLD);
-                }
+                self.burst_all(INTERCEPT_Z - 1.5, GOLD);
             }
             let react_ms = ((BREACH_Z - p.z).max(0.1) * 45.0) as u32;
             self.fastest_ms = self.fastest_ms.min(react_ms.max(80));
@@ -788,12 +784,8 @@ impl CedarGame {
                 if self.payloads[idx].boss_hp == 1 {
                     self.payloads[idx].speed *= 1.25;
                     self.ripple = 0.02;
-                    if !self.reduced_motion {
-                        self.shake_timer = 0.14;
-                    }
-                    for bl in 0..3u8 {
-                        self.spawn_shards(bl, p.z, GOLD);
-                    }
+                    self.shake();
+                    self.burst_all(p.z, GOLD);
                 }
                 self.payloads[idx].lane = (p.lane + 1) % 3;
                 let nl = usize::from((p.lane + 1) % 3);
@@ -807,15 +799,13 @@ impl CedarGame {
                 self.payloads[idx].boss_hp = 0;
                 self.score += 1_000;
                 self.wave_cleared_count += 2;
-                for bl in 0..3u8 {
-                    self.spawn_shards(bl, p.z, color);
-                }
+                self.burst_all(p.z, color);
                 audio.push(AudioCue::WaveClear as u8);
                 self.advance_wave_if_ready(audio);
             } else {
                 self.payloads[idx].active = false;
                 self.wave_cleared_count += 1;
-                if self.kind.spec().rewind_on_hit {
+                if self.kind.spec().phys.3 {
                     for other in &mut self.payloads {
                         if other.active && other.z > SPAWN_Z + 4.0 {
                             other.z = (other.z - 2.4).max(SPAWN_Z);
@@ -863,19 +853,17 @@ impl CedarGame {
             audio.push(AudioCue::WaveClear as u8);
             self.wave_flash = 1.0;
             self.ripple = 0.02;
-            for wl in 0..3u8 {
-                self.spawn_shards(wl, INTERCEPT_Z - 2.0, GOLD);
-            }
+            self.burst_all(INTERCEPT_Z - 2.0, GOLD);
             self.trigger_flash(0.14);
             if w == 3 && !self.veil_shown {
                 self.veil_shown = true;
                 self.veil_active = true;
-                self.caption = self.kind.spec().veil_caption;
+                self.caption = self.kind.spec().msgs[3];
             } else if w == 4 {
                 self.preset_open = true;
-                self.caption = self.kind.spec().wave4_caption;
+                self.caption = self.kind.spec().msgs[5];
             } else {
-                self.caption = self.kind.spec().wave2_caption;
+                self.caption = self.kind.spec().msgs[2];
             }
         }
     }
@@ -903,19 +891,17 @@ impl CedarGame {
         if won {
             self.score += self.hp * 10 + if self.hp == 100 { 500 } else { 0 };
             self.ripple = 0.02;
-            for lane in 0..3u8 {
-                self.spawn_shards(lane, INTERCEPT_Z - 3.0, GOLD);
-            }
-            self.caption = self.kind.spec().win_caption;
+            self.burst_all(INTERCEPT_Z - 3.0, GOLD);
+            self.caption = self.kind.spec().msgs[7];
         } else {
-            self.caption = self.kind.spec().lose_caption;
+            self.caption = self.kind.spec().msgs[8];
         }
     }
 
     fn spawn_wave_payload(&mut self) {
         if self.wave == 4 && !self.boss_spawned {
             self.boss_spawned = true;
-            let speed = 3.4 * self.kind.spec().speed_mul;
+            let speed = 3.4 * self.kind.spec().phys.0;
             self.payloads
                 .push(Payload::new(PayloadKind::ForbidSsrf, 1, SPAWN_Z, speed, 3));
             return;
@@ -937,12 +923,12 @@ impl CedarGame {
             3 => [0, 1, 3, 4, 5, 2][roll],
             _ => [2, 1, 4, 0, 5, 3][roll],
         }];
-        let speed = (4.2 + f32::from(self.wave) * 1.15) * self.kind.spec().speed_mul;
+        let speed = (4.2 + f32::from(self.wave) * 1.15) * self.kind.spec().phys.0;
         self.payloads
             .push(Payload::new(kind, lane, SPAWN_Z, speed, 0));
         if self.wave >= 2
             && self.payloads.iter().filter(|p| p.active).count() < 4
-            && self.rng.next_u32_range(8) < u32::from(self.kind.spec().burst_chance)
+            && self.rng.next_u32_range(8) < u32::from(self.kind.spec().phys.2)
         {
             self.payloads
                 .push(Payload::new(kind, (lane + 1) % 3, SPAWN_Z - 4.5, speed, 0));
@@ -962,7 +948,7 @@ impl CedarGame {
         if rising & IN_XRAY != 0 {
             if self.veil_active {
                 self.veil_active = false;
-                self.caption = self.kind.spec().veil_clear_caption;
+                self.caption = self.kind.spec().msgs[4];
             } else {
                 self.xray = !self.xray;
             }
@@ -1060,7 +1046,7 @@ impl CedarGame {
                 && self.payloads[i].z > -15.0
             {
                 self.payloads[i].mutated = true;
-                self.caption = self.kind.spec().mutate_caption;
+                self.caption = self.kind.spec().msgs[6];
             }
             if let Some(pr) = preset
                 && self.payloads[i].boss_hp == 0
@@ -1102,7 +1088,7 @@ impl CedarGame {
         } else if self.focus_timer > 0.0 && self.kind == GameKind::Cedar {
             [0.06, 0.08, 0.14]
         } else {
-            spec.bg_rgb
+            spec.palette.0
         };
         out.push(CmdOp::Clear as u8);
         for c in bg {
@@ -1117,8 +1103,8 @@ impl CedarGame {
             (0.0, 0.0, 0.92, 0.0, 3.6)
         } else {
             let (shx, shy) = if self.shake_timer > 0.0 {
-                let amp = self.shake_timer / 0.14;
-                ((t * 65.0).sin() * 0.16 * amp, (t * 52.0).cos() * 0.10 * amp)
+                let a = self.shake_timer / 0.14;
+                ((t * 65.0).sin() * 0.16 * a, (t * 52.0).cos() * 0.10 * a)
             } else if boss_near {
                 ((t * 48.0).sin() * 0.035, (t * 41.0).cos() * 0.025)
             } else {
@@ -1128,8 +1114,13 @@ impl CedarGame {
             let fov = if overdrive { 0.98 } else { 0.92 } + (self.perfect_timer / 0.45) * 0.04;
             let z_kick = -self.recoil * 0.35 - if self.focus_timer > 0.0 { 0.45 } else { 0.0 }
                 + self.wave_flash * 0.35;
-            let y = 3.6 + shy - if boss_on { 0.18 } else { 0.0 };
-            (shx, roll, fov, z_kick, y)
+            (
+                shx,
+                roll,
+                fov,
+                z_kick,
+                3.6 + shy - if boss_on { 0.18 } else { 0.0 },
+            )
         };
         let (rs, rc) = roll.sin_cos();
         let eye = Vec3::new(self.cam_x + shx, cam_y, 7.6 + z_kick);
@@ -1139,29 +1130,23 @@ impl CedarGame {
             Vec3::new(rs, rc, 0.0),
         ));
         out.push(CmdOp::SetCamera as u8);
-        for v in vp.0 {
-            push_f32(out, v);
-        }
-        for v in [eye.x, eye.y, eye.z, self.time_s, self.ripple] {
-            push_f32(out, v);
-        }
-
-        let mode = if self.xray { 1u8 } else { 0u8 };
+        vp.0.into_iter()
+            .chain([eye.x, eye.y, eye.z, t, self.ripple])
+            .for_each(|v| push_f32(out, v));
+        let mode = u8::from(self.xray);
         let mut draw = |mesh: MeshId, m: Mat4, col: [f32; 4], mat: [f32; 4]| {
-            out.push(CmdOp::DrawMesh as u8);
-            out.push(mesh as u8);
-            out.push(mode);
-            for v in m.0 {
-                push_f32(out, v);
-            }
-            for v in col {
-                push_f32(out, v);
-            }
-            for v in mat {
-                push_f32(out, v);
-            }
+            out.extend_from_slice(&[CmdOp::DrawMesh as u8, mesh as u8, mode]);
+            m.0.into_iter()
+                .chain(col)
+                .chain(mat)
+                .for_each(|v| push_f32(out, v));
             draws += 1;
         };
+        let (fl4, fl3) = (self.flash_timer * 4.0, self.flash_timer * 3.0);
+        use MeshId::{
+            self as M, DoubleTorus as DT, HexPrism as HP, Shard as SH, SpikedOctahedron as SO,
+        };
+        let mut q = Vec::new();
 
         // Floor slab.
         draw(
@@ -1178,7 +1163,7 @@ impl CedarGame {
         } else if danger {
             [0.30, 0.09, 0.12, 1.0]
         } else {
-            spec.arch_rgba
+            spec.palette.1
         };
         let arch_speed = if overdrive {
             2.8
@@ -1189,7 +1174,7 @@ impl CedarGame {
             0.3
         } else {
             (if overdrive || danger { 0.12 } else { 0.04 })
-                + (self.time_s * spec.gate_pulse_hz).sin().abs() * 0.08
+                + (self.time_s * spec.phys.4).sin().abs() * 0.08
                 + self.wave_flash * 0.45
         };
         for i in 0..5 {
@@ -1214,7 +1199,7 @@ impl CedarGame {
             (true, _, _) => (GREEN, 0.78),
             (_, true, _) => ([1.0, 0.22, 0.18, 1.0], 0.78),
             (_, _, true) => ([1.0, 0.86, 0.25, 1.0], 0.78),
-            _ => (spec.shield_rgba, 0.32 + self.wave_flash * 0.5),
+            _ => (spec.palette.2, 0.32 + self.wave_flash * 0.5),
         };
         draw(
             MeshId::GuideRail,
@@ -1277,12 +1262,8 @@ impl CedarGame {
             );
         }
         if self.active_preset.is_some() {
-            draw(
-                MeshId::DoubleTorus,
-                Mat4::trrs([0.0, 3.75, INTERCEPT_Z], t * 2.2, 1.57, [1.35, 1.35, 0.45]),
-                GREEN,
-                [0.9, 0.14, 0.82, self.flash_timer * 3.0],
-            );
+            let (p, s) = ([0.0, 3.75, INTERCEPT_Z], [1.35, 1.35, 0.45]);
+            q.push((DT, p, (t * 2.2, 1.57), s, GREEN, 0.82, fl3));
         }
         // Shield gates for all 3 lanes with breach-threat telegraph and perfect-lock highlight.
         let lock_idx = self.target_in_lane(self.player_lane);
@@ -1308,7 +1289,7 @@ impl CedarGame {
             let col = if sel && lock_perfect {
                 GOLD
             } else if sel {
-                spec.shield_rgba
+                spec.palette.2
             } else if warn > 0.25 {
                 RED
             } else {
@@ -1346,72 +1327,49 @@ impl CedarGame {
                     draw(
                         MeshId::HexPrism,
                         Mat4::trs([bx, by, z], [0.18, 0.18, 0.18]),
-                        spec.shield_rgba,
+                        spec.palette.2,
                         [0.8, 0.2, 0.65, flash],
                     );
                 }
                 if self.focus_timer > 0.0 {
-                    draw(
-                        MeshId::DoubleTorus,
-                        Mat4::trrs([lx, 0.9, z], t * 1.4, 0.0, [1.65; 3]),
-                        CYAN,
-                        [0.85, 0.18, 0.72, 0.0],
-                    );
+                    q.push((DT, [lx, 0.9, z], (t * 1.4, 0.0), [1.65; 3], CYAN, 0.72, 0.0));
                 }
                 for sx in [-1.06f32, 1.06] {
-                    draw(
-                        MeshId::HexPrism,
-                        Mat4::trs([lx + sx, 0.72, z], [0.14, 1.35, 0.14]),
-                        col,
-                        [0.9, 0.18, if lock_perfect { 0.9 } else { 0.45 }, flash],
-                    );
+                    let e = if lock_perfect { 0.9 } else { 0.45 };
+                    let m = Mat4::trs([lx + sx, 0.72, z], [0.14, 1.35, 0.14]);
+                    draw(HP, m, col, [0.9, 0.18, e, flash]);
                 }
                 if self.perfect_hits >= 2 && !self.victory {
-                    draw(
-                        MeshId::DoubleTorus,
-                        Mat4::trrs([lx, 2.38, z], t * 3.4, 0.35, [0.55; 3]),
+                    q.push((
+                        DT,
+                        [lx, 2.38, z],
+                        (t * 3.4, 0.35),
+                        [0.55; 3],
                         GOLD,
-                        [0.92, 0.14, 0.9, flash],
-                    );
+                        0.9,
+                        flash,
+                    ));
                 }
             }
             if flash > 0.08 && !self.reduced_motion {
                 let rs = 0.85 + (1.0 - flash) * 1.15;
-                draw(
-                    MeshId::DoubleTorus,
-                    Mat4::trrs([lx, 0.85, z], 0.0, 1.57, [rs, rs, rs * 0.35]),
-                    col,
-                    [0.9, 0.15, flash * 0.9, flash],
-                );
+                let (p, s) = ([lx, 0.85, z], [rs, rs, rs * 0.35]);
+                q.push((DT, p, (0.0, 1.57), s, col, flash * 0.9, flash));
             }
             if self.victory {
-                draw(
-                    MeshId::DoubleTorus,
-                    Mat4::trrs([lx, 2.6, INTERCEPT_Z], t * 2.0 + i as f32, 0.0, [0.85; 3]),
-                    GOLD,
-                    [0.92, 0.14, 0.9, 0.0],
-                );
+                let (p, ry) = ([lx, 2.6, INTERCEPT_Z], t * 2.0 + i as f32);
+                q.push((DT, p, (ry, 0.0), [0.85; 3], GOLD, 0.9, 0.0));
             }
         }
         if self.focus_timer > 0.0 && !self.reduced_motion {
-            let fz = -6.0 - ((t * 9.0) % 20.0);
-            draw(
-                MeshId::DoubleTorus,
-                Mat4::trrs([0.0, 1.9, fz], t * 1.6, 1.57, [3.2, 2.4, 0.35]),
-                CYAN,
-                [0.9, 0.14, 0.72, 0.0],
-            );
+            let (p, s) = ([0.0, 1.9, -6.0 - ((t * 9.0) % 20.0)], [3.2, 2.4, 0.35]);
+            q.push((DT, p, (t * 1.6, 1.57), s, CYAN, 0.72, 0.0));
         }
         if self.wave_flash > 0.05 && !self.reduced_motion {
             let wf = self.wave_flash;
-            let wz = INTERCEPT_Z - (1.0 - wf) * 26.0;
             let ws = 2.6 + (1.0 - wf) * 1.4;
-            draw(
-                MeshId::DoubleTorus,
-                Mat4::trrs([0.0, 1.85, wz], 0.0, 1.57, [ws, ws, 0.55]),
-                GOLD,
-                [0.92, 0.14, 0.92 * wf, wf],
-            );
+            let (p, s) = ([0.0, 1.85, INTERCEPT_Z - (1.0 - wf) * 26.0], [ws, ws, 0.55]);
+            q.push((DT, p, (0.0, 1.57), s, GOLD, 0.92 * wf, wf));
         }
         // Intercept laser beam flash.
         if self.recoil > 0.12 && !self.reduced_motion {
@@ -1439,7 +1397,7 @@ impl CedarGame {
             let weave = if self.reduced_motion {
                 0.0
             } else {
-                (self.time_s * 2.4 + p.z * 0.28).sin() * spec.drift_amp
+                (self.time_s * 2.4 + p.z * 0.28).sin() * spec.phys.1
             };
             let bob = (self.time_s * 3.0 + p.z * 0.2).sin() * 0.14;
             let rot = match p.kind.mesh() {
@@ -1462,20 +1420,13 @@ impl CedarGame {
             if p.z < -27.5 && !self.reduced_motion {
                 let e = ((p.z - SPAWN_Z) / 4.5).clamp(0.0, 1.0);
                 let ps = 1.65 - e * 0.85;
-                draw(
-                    MeshId::DoubleTorus,
-                    Mat4::trrs([x, 0.95, SPAWN_Z + 1.2], t * 5.0, 1.57, [ps, ps, 0.35]),
-                    col,
-                    [0.9, 0.14, (1.0 - e) * 0.9, 0.0],
-                );
+                let (ep, es) = ([x, 0.95, SPAWN_Z + 1.2], [ps, ps, 0.35]);
+                q.push((DT, ep, (t * 5.0, 1.57), es, col, (1.0 - e) * 0.9, 0.0));
             }
             let in_perf = (INTERCEPT_Z - 2.2..=INTERCEPT_Z + 0.6).contains(&p.z);
-            draw(
-                MeshId::HexPrism,
-                Mat4::trs([x + weave, 0.03, p.z], [sc * 0.92, 0.04, sc * 0.92]),
-                if in_perf { [1.0, 0.88, 0.25, 1.0] } else { col },
-                [0.75, 0.25, if in_perf { 0.85 } else { 0.35 }, 0.0],
-            );
+            let (pc, pe) = if in_perf { (GOLD, 0.85) } else { (col, 0.35) };
+            let pm = Mat4::trs([x + weave, 0.03, p.z], [sc * 0.92, 0.04, sc * 0.92]);
+            draw(HP, pm, pc, [0.75, 0.25, pe, 0.0]);
             if Some(idx) == lock_idx {
                 let pulse = if self.reduced_motion {
                     0.0
@@ -1489,89 +1440,48 @@ impl CedarGame {
                 } else {
                     1.38
                 }) + pulse;
-                let r_col = if in_perf { GOLD } else { CYAN };
-                let lry = t * if in_perf { 4.2 } else { 1.8 };
-                draw(
-                    MeshId::DoubleTorus,
-                    Mat4::trrs(pt, lry, 0.75, [r_sc; 3]),
-                    r_col,
-                    [0.9, 0.15, if in_perf { 0.95 } else { 0.55 }, 0.0],
-                );
+                let (r_col, lry, re) = if in_perf {
+                    (GOLD, t * 4.2, 0.95)
+                } else {
+                    (CYAN, t * 1.8, 0.55)
+                };
+                q.push((DT, pt, (lry, 0.75), [r_sc; 3], r_col, re, 0.0));
                 let slen = ((INTERCEPT_Z - p.z).abs() / 44.0).max(0.02);
-                draw(
-                    MeshId::GuideRail,
-                    Mat4::trs(
-                        [x + weave * 0.5, 0.07, (INTERCEPT_Z + p.z) * 0.5],
-                        [if in_perf { 1.35 } else { 0.75 }, 0.6, slen],
-                    ),
-                    r_col,
-                    [0.9, 0.12, if in_perf { 0.92 } else { 0.55 }, 0.0],
+                let sw = if in_perf { 1.35 } else { 0.75 };
+                let sm = Mat4::trs(
+                    [x + weave * 0.5, 0.07, (INTERCEPT_Z + p.z) * 0.5],
+                    [sw, 0.6, slen],
                 );
+                draw(M::GuideRail, sm, r_col, [0.9, 0.12, re, 0.0]);
             }
             if p.mutated && p.boss_hp == 0 {
-                draw(
-                    MeshId::DoubleTorus,
-                    Mat4::trrs(pt, -self.time_s * 5.2, self.time_s * 3.6, [1.12; 3]),
-                    [0.98, 0.35, 0.22, 1.0],
-                    [0.9, 0.16, 0.85, self.flash_timer * 4.0],
-                );
+                q.push((DT, pt, (-t * 5.2, t * 3.6), [1.12; 3], RED, 0.85, fl4));
             }
             if p.boss_hp > 0 {
-                draw(
-                    MeshId::DoubleTorus,
-                    Mat4::trrs(pt, -self.time_s * 2.2, 0.0, [1.9; 3]),
-                    [0.98, 0.78, 0.22, 1.0],
-                    [0.9, 0.15, 0.65, 0.0],
-                );
+                let bc = [0.98, 0.35, 0.25, 1.0];
+                q.push((DT, pt, (-t * 2.2, 0.0), [1.9; 3], GOLD, 0.65, 0.0));
                 for bp in 0..p.boss_hp {
                     let bx = (f32::from(bp) - (f32::from(p.boss_hp) - 1.0) * 0.5) * 0.62;
-                    draw(
-                        MeshId::HexPrism,
-                        Mat4::trrs([pt[0] + bx, 2.55 + bob, p.z], t * 3.0, 0.0, [0.24; 3]),
-                        [0.98, 0.35, 0.25, 1.0],
-                        [0.85, 0.2, 0.75, self.flash_timer * 4.0],
-                    );
+                    let bp_p = [pt[0] + bx, 2.55 + bob, p.z];
+                    q.push((HP, bp_p, (t * 3.0, 0.0), [0.24; 3], bc, 0.75, fl4));
                 }
-                draw(
-                    MeshId::SpikedOctahedron,
-                    Mat4::trrs([pt[0], 3.18 + bob, p.z], -self.time_s * 4.5, 0.0, [0.36; 3]),
-                    [1.0, 0.28, 0.22, 1.0],
-                    [0.92, 0.14, 0.9, self.flash_timer * 4.0],
-                );
+                let cp = [pt[0], 3.18 + bob, p.z];
+                q.push((SO, cp, (-t * 4.5, 0.0), [0.36; 3], RED, 0.9, fl4));
                 if p.z > -16.0 && !self.reduced_motion {
                     let tlen = ((BREACH_Z - p.z).abs() / 44.0).max(0.02);
-                    draw(
-                        MeshId::GuideRail,
-                        Mat4::trs(
-                            [x + weave, 0.95 + bob, (p.z + BREACH_Z) * 0.5],
-                            [1.25, 1.1, tlen],
-                        ),
-                        [1.0, 0.22, 0.18, 1.0],
-                        [0.92, 0.12, 0.92, self.flash_timer * 4.0],
+                    let tm = Mat4::trs(
+                        [x + weave, 0.95 + bob, (p.z + BREACH_Z) * 0.5],
+                        [1.25, 1.1, tlen],
                     );
+                    draw(M::GuideRail, tm, RED, [0.92, 0.12, 0.92, fl4]);
                 }
                 if p.boss_hp == 1 {
-                    draw(
-                        MeshId::DoubleTorus,
-                        Mat4::trrs(pt, t * 5.0, 1.57, [2.35; 3]),
-                        [1.0, 0.24, 0.18, 1.0],
-                        [0.92, 0.12, 0.95, self.flash_timer * 4.0],
-                    );
+                    q.push((DT, pt, (t * 5.0, 1.57), [2.35; 3], RED, 0.95, fl4));
                     if !self.reduced_motion {
                         for s in [-1.0f32, 1.0] {
-                            let a = t * 4.5 + if s > 0.0 { 3.14159 } else { 0.0 };
-                            let (ox, oz) = (pt[0] + a.cos() * 1.45, p.z + a.sin() * 1.45);
-                            draw(
-                                MeshId::SpikedOctahedron,
-                                Mat4::trrs(
-                                    [ox, pt[1] + 0.35, oz],
-                                    -t * 6.0 * s,
-                                    t * 3.0,
-                                    [0.32; 3],
-                                ),
-                                GOLD,
-                                [0.92, 0.14, 0.92, self.flash_timer * 4.0],
-                            );
+                            let a = t * 4.5 + if s > 0.0 { core::f32::consts::PI } else { 0.0 };
+                            let op = [pt[0] + a.cos() * 1.45, pt[1] + 0.35, p.z + a.sin() * 1.45];
+                            q.push((SO, op, (-t * 6.0 * s, t * 3.0), [0.32; 3], GOLD, 0.92, fl4));
                         }
                     }
                 }
@@ -1579,13 +1489,8 @@ impl CedarGame {
         }
         // Fracture shards.
         for s in &self.shards {
-            let rot = Mat4::rotate_y(s.life * 8.0).combine(Mat4::rotate_x(s.life * 6.0));
-            draw(
-                MeshId::Shard,
-                Mat4::translation(s.x, s.y, s.z).combine(rot),
-                s.color,
-                [0.8, 0.2, 0.5, 0.0],
-            );
+            let (sp, sr) = ([s.x, s.y, s.z], (s.life * 8.0, s.life * 6.0));
+            q.push((SH, sp, sr, [1.0; 3], s.color, 0.5, 0.0));
         }
         if !self.reduced_motion {
             let m_col = match (danger, overdrive) {
@@ -1598,44 +1503,58 @@ impl CedarGame {
                 let mx = if m % 2 == 0 { -3.15 } else { 3.15 } + (t * 1.4 + mf).sin() * 0.35;
                 let my = 1.45 + (t * 1.9 + mf * 1.3).cos() * 0.65;
                 let mz = -4.0 - ((mf * 4.8 + t * (2.2 + mf * 0.25)) % 28.0);
-                draw(
-                    MeshId::Shard,
-                    Mat4::trrs([mx, my, mz], t * 2.5 + mf, 0.0, [0.38; 3]),
+                q.push((
+                    SH,
+                    [mx, my, mz],
+                    (t * 2.5 + mf, 0.0),
+                    [0.38; 3],
                     m_col,
-                    [0.85, 0.2, 0.65, 0.0],
-                );
+                    0.65,
+                    0.0,
+                ));
             }
+        }
+        for (m, p, r, s, c, e, f) in q {
+            draw(m, Mat4::trrs(p, r.0, r.1, s), c, [0.9, 0.15, e, f]);
         }
         draws
     }
 
     pub fn hud_json(&self) -> String {
-        let date = format_utc_day(self.utc_day);
-        let grade = score_grade_for(self.kind, self.score);
-        let spec = self.kind.spec();
-        let (tag, url, default_rule) = (spec.tag, spec.url, spec.default_rule);
+        let (date, grade, spec) = (
+            format_utc_day(self.utc_day),
+            score_grade_for(self.kind, self.score),
+            self.kind.spec(),
+        );
         let rule = self
             .active_preset
-            .map(|p| p.snippet_for(self.kind))
-            .unwrap_or(default_rule);
+            .map_or(spec.default_rule, |p| p.snippet_for(self.kind));
         let summary = format!(
-            "SHARBH {tag} {date} | {grade} | Score {} | Streak {} | Perfect {} | Fastest {} ms | {url}",
-            self.score, self.streak, self.perfect_hits, self.fastest_ms
+            "SHARBH {} {date} | {grade} | Score {} | Streak {} | Perfect {} | Fastest {} ms | {}",
+            spec.tag, self.score, self.streak, self.perfect_hits, self.fastest_ms, spec.url
         );
         let boss_hp = self
             .payloads
             .iter()
             .fold(0u8, |m, p| if p.active { m.max(p.boss_hp) } else { m });
-        let focus_on = self.focus_timer > 0.0;
-        let overdrive = self.streak >= 6;
-        let perfect = self.perfect_timer > 0.0;
-        let mult = self.streak.clamp(1, 4);
-        let (w, hp, sc, fc) = (self.wave, self.hp, self.score, self.focus);
-        let (st, ph, vl) = (self.streak, self.perfect_hits, self.veil_active);
-        let (pr, xr, ov) = (self.preset_open, self.xray, self.game_over);
-        let (wn, cp) = (self.victory, self.caption);
         format!(
-            "{{\"wave\":{w},\"hp\":{hp},\"score\":{sc},\"focus\":{fc},\"streak\":{st},\"grade\":\"{grade}\",\"veil\":{vl},\"preset\":{pr},\"xray\":{xr},\"focus_on\":{focus_on},\"overdrive\":{overdrive},\"boss_hp\":{boss_hp},\"perfect\":{perfect},\"mult\":{mult},\"perf_hits\":{ph},\"over\":{ov},\"won\":{wn},\"caption\":\"{cp}\",\"rule_sn\":\"{rule}\",\"summary\":\"{summary}\"}}"
+            "{{\"wave\":{},\"hp\":{},\"score\":{},\"focus\":{},\"streak\":{},\"grade\":\"{grade}\",\"veil\":{},\"preset\":{},\"xray\":{},\"focus_on\":{},\"overdrive\":{},\"boss_hp\":{boss_hp},\"perfect\":{},\"mult\":{},\"perf_hits\":{},\"over\":{},\"won\":{},\"caption\":\"{}\",\"rule_sn\":\"{rule}\",\"summary\":\"{summary}\"}}",
+            self.wave,
+            self.hp,
+            self.score,
+            self.focus,
+            self.streak,
+            self.veil_active,
+            self.preset_open,
+            self.xray,
+            self.focus_timer > 0.0,
+            self.streak >= 6,
+            self.perfect_timer > 0.0,
+            self.streak.clamp(1, 4),
+            self.perfect_hits,
+            self.game_over,
+            self.victory,
+            self.caption
         )
     }
 }

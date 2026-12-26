@@ -11,9 +11,8 @@ use crate::cedar::{CedarGame, GameKind};
 use crate::math::TICK_US;
 use crate::mesh::{MeshData, build_all_meshes};
 use crate::protocol::{
-    ARCADE_ABI_VERSION, ARCADE_MAGIC, ArcadeHeader, CMD_BUF_CAP, CmdOp, HEADER_SIZE, INPUT_BUF_LEN,
-    InputState, MAX_AUDIO_EVENTS, MAX_VIEWPORT_DIM, OPT_RESTART, RC_INVALID_GAME, RC_OK,
-    RC_OVERFLOW, push_u32,
+    ARCADE_ABI_VERSION, ARCADE_MAGIC, CMD_BUF_CAP, CmdOp, HEADER_SIZE, INPUT_BUF_LEN, InputState,
+    MAX_AUDIO_EVENTS, MAX_VIEWPORT_DIM, OPT_RESTART, RC_INVALID_GAME, RC_OK, RC_OVERFLOW, push_u32,
 };
 use crate::shaders::{FS_SRC, VS_SRC};
 
@@ -110,41 +109,41 @@ impl ArcadeEngine {
     pub fn render(&mut self) -> Result<u32, u32> {
         self.cmd_buf.clear();
         self.cmd_buf.resize(HEADER_SIZE, 0);
-
         let audio_count = self.audio_events.len().min(MAX_AUDIO_EVENTS);
         self.cmd_buf
             .extend_from_slice(&self.audio_events[..audio_count]);
         self.audio_events.clear();
-
         let cmd_start = self.cmd_buf.len();
         let was_dirty = self.dirty_gpu;
         if was_dirty {
             self.cmd_buf.push(CmdOp::UploadShaders as u8);
-            let vs_len = u32::try_from(VS_SRC.len()).map_err(|_| RC_OVERFLOW)?;
-            let fs_len = u32::try_from(FS_SRC.len()).map_err(|_| RC_OVERFLOW)?;
-            push_u32(&mut self.cmd_buf, vs_len);
-            push_u32(&mut self.cmd_buf, fs_len);
+            push_u32(
+                &mut self.cmd_buf,
+                u32::try_from(VS_SRC.len()).map_err(|_| RC_OVERFLOW)?,
+            );
+            push_u32(
+                &mut self.cmd_buf,
+                u32::try_from(FS_SRC.len()).map_err(|_| RC_OVERFLOW)?,
+            );
             self.cmd_buf.extend_from_slice(VS_SRC.as_bytes());
             self.cmd_buf.extend_from_slice(FS_SRC.as_bytes());
             for m in &self.meshes {
                 m.encode_upload(&mut self.cmd_buf);
             }
         }
-
-        let aspect = (self.width as f32) / (self.height.max(1) as f32);
-        let draw_calls = self.game.emit_draw_commands(&mut self.cmd_buf, aspect);
+        let draw_calls = self.game.emit_draw_commands(
+            &mut self.cmd_buf,
+            self.width as f32 / self.height.max(1) as f32,
+        );
         let cmd_bytes = self.cmd_buf.len() - cmd_start;
-
         let hud_offset = self.cmd_buf.len();
         let hud_json = self.game.hud_json();
         self.cmd_buf.extend_from_slice(hud_json.as_bytes());
-        let hud_bytes = hud_json.len();
-
         let lens = [
             cmd_bytes,
             audio_count,
             hud_offset,
-            hud_bytes,
+            hud_json.len(),
             self.cmd_buf.len(),
         ];
         if self.cmd_buf.len() > CMD_BUF_CAP || lens.iter().any(|&n| u32::try_from(n).is_err()) {
@@ -160,26 +159,15 @@ impl ArcadeEngine {
             total_len_u32,
         ] = lens.map(|n| n as u32);
         self.dirty_gpu = false;
-
-        let header = ArcadeHeader {
-            magic: ARCADE_MAGIC,
-            abi_version: ARCADE_ABI_VERSION,
-            cmd_bytes: cmd_bytes_u32,
-            audio_event_count: audio_count_u32,
-            hud_offset: hud_offset_u32,
-            hud_bytes: hud_bytes_u32,
-            flags: self.game.header_flags(),
-            draw_calls,
-        };
         let words = [
-            header.magic,
-            header.abi_version,
-            header.cmd_bytes,
-            header.audio_event_count,
-            header.hud_offset,
-            header.hud_bytes,
-            header.flags,
-            header.draw_calls,
+            ARCADE_MAGIC,
+            ARCADE_ABI_VERSION,
+            cmd_bytes_u32,
+            audio_count_u32,
+            hud_offset_u32,
+            hud_bytes_u32,
+            self.game.header_flags(),
+            draw_calls,
         ];
         for (i, w) in words.iter().enumerate() {
             self.cmd_buf[i * 4..(i + 1) * 4].copy_from_slice(&w.to_le_bytes());
