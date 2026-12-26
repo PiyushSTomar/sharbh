@@ -40,7 +40,7 @@ use crate::zed_runtime::{
 #[cfg(any(feature = "gpui-native", test))]
 use gpui::point;
 #[cfg(feature = "gpui-native")]
-use gpui::{App, TitlebarOptions, WindowBounds, WindowOptions, size};
+use gpui::{App, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use gpui::{
     AsyncApp, Bounds, ClipboardItem, Context, FocusHandle, KeyDownEvent, MouseButton,
     MouseMoveEvent, MouseUpEvent, Pixels, PowerMode, Rgba, ScrollHandle, ScrollStrategy,

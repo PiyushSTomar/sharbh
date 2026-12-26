@@ -4,15 +4,15 @@
 
 use clap::{Subcommand, ValueEnum};
 use srx_collab::bencode::{
-    Bep52FileEntry, Bep52TorrentHints, MAX_TORRENT_PATH_DEPTH, compute_bep52_file_piece_hashes,
-    encode_bep52_torrent_v2_with_hints, extract_bep52_torrent_hints, parse_bep52_torrent,
-    validate_torrent_rel_path,
+    Bep52FileEntry, Bep52TorrentHints, MAX_TORRENT_PATH_DEPTH, MAX_TORRENT_TRACKER_HINTS,
+    compute_bep52_file_piece_hashes, encode_bep52_torrent_v2_with_hints,
+    extract_bep52_torrent_hints, parse_bep52_torrent, validate_torrent_rel_path,
 };
 use srx_collab::sanitize_url_for_audit;
 use srx_policy::{CedarPolicyEngine, PolicyContext, PolicyRequest, PolicyVerdict};
 use srx_proto::{
-    ActionRisk, AgentMode, AutonomyMode, BlobArtifactKind, BlobExplainResponse, EgressTier,
-    SandboxTier, SessionId, SurfaceKind, TrustRank,
+    ActionRisk, AgentMode, AutonomyMode, BlobArtifactKind, BlobExplainResponse, BlobFetchRequest,
+    EgressTier, SandboxTier, SessionId, SurfaceKind, TrustRank,
 };
 use std::fs;
 use std::io::Read;
@@ -22,13 +22,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(any(unix, test))]
-use srx_collab::bencode::MAX_TORRENT_TRACKER_HINTS;
-#[cfg(any(unix, test))]
 use srx_collab::encode_blob_pointer_toml;
 #[cfg(any(unix, test))]
-use srx_proto::{
-    BLOB_POINTER_SCHEMA_VERSION, BlobDigestSet, BlobFetchRequest, BlobHints, BlobPointerManifest,
-};
+use srx_proto::{BLOB_POINTER_SCHEMA_VERSION, BlobDigestSet, BlobHints, BlobPointerManifest};
 #[cfg(any(unix, test))]
 use srx_sys::{CowClone, NativeCowClone, SysError};
 #[cfg(any(unix, test))]
@@ -46,10 +42,8 @@ const MAX_INSPECT_TORRENT_BYTES: u64 = 10 * 1024 * 1024;
 /// Maximum cumulative source bytes hashed by offline `srx blob create-torrent` (`256 MiB`).
 const MAX_OFFLINE_CREATE_TORRENT_BYTES: u64 = 256 * 1024 * 1024;
 /// Maximum `--peer` hints accepted per CLI invocation.
-#[cfg(any(unix, test))]
 const MAX_CLI_PEER_HINTS: usize = 64;
 /// Maximum UTF-8 byte length accepted for an explicit CLI `--tracker` URL.
-#[cfg(any(unix, test))]
 const MAX_CLI_TRACKER_URL_BYTES: usize = 2_048;
 /// Maximum byte length accepted for one inline or `@file` `--room-peer` JSON entry (`16 KiB`).
 const MAX_ROOM_PEER_FILE_BYTES: u64 = 16 * 1024;

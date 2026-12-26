@@ -876,6 +876,13 @@ fn apply_seccomp_filter(allow_udp: bool) -> Result<(), SandboxSysError> {
         ));
     };
 
+    // `libc` omits `SYS_kexec_file_load` on `aarch64-unknown-linux-musl`;
+    // Linux `asm-generic/unistd.h` assigns `__NR_kexec_file_load = 294`.
+    #[cfg(all(target_arch = "aarch64", target_env = "musl"))]
+    const SYS_KEXEC_FILE_LOAD: libc::c_long = 294;
+    #[cfg(not(all(target_arch = "aarch64", target_env = "musl")))]
+    const SYS_KEXEC_FILE_LOAD: libc::c_long = libc::SYS_kexec_file_load;
+
     let mut rules = BTreeMap::new();
     for nr in [
         libc::SYS_io_uring_setup,
@@ -890,7 +897,7 @@ fn apply_seccomp_filter(allow_udp: bool) -> Result<(), SandboxSysError> {
         libc::SYS_process_vm_writev,
         libc::SYS_perf_event_open,
         libc::SYS_open_by_handle_at,
-        libc::SYS_kexec_file_load,
+        SYS_KEXEC_FILE_LOAD,
         libc::SYS_init_module,
         libc::SYS_finit_module,
         libc::SYS_delete_module,
