@@ -388,15 +388,13 @@ mod unix_ui_opencode_tests {
             .unwrap_or_else(|e| panic!("delete forked session: {e}"));
 
         // Project into OpenCodeDeskState and verify full UX/settings parity helpers.
-        let mut desk = OpenCodeDeskState {
-            sessions: client.list_chat_sessions().unwrap_or_default(),
-            nodes: parent_detail.nodes,
-            pinned_ids: pins.pinned_ids,
-            diff_comments: comments,
-            machines: added,
-            auth_accounts: stored.accounts,
-            ..OpenCodeDeskState::default()
-        };
+        let mut desk = OpenCodeDeskState::default();
+        desk.sessions = client.list_chat_sessions().unwrap_or_default();
+        desk.nodes = parent_detail.nodes;
+        desk.pinned_ids = pins.pinned_ids;
+        desk.diff_comments = comments;
+        desk.machines = added;
+        desk.auth_accounts = stored.accounts;
         assert_eq!(desk.auth_accounts.len(), 1);
         desk.update_viewport_width(640);
         assert_eq!(desk.sessions.len(), 1);

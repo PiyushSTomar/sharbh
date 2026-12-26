@@ -6,7 +6,7 @@ use crate::gpui::tokens::{
     UiDensity, allows_elevation_shadow_for_intent_ref, chrome_border_ref, morph_card_radius_px,
     morph_chip_radius_px, rgba8, zone1_accent_border_ref, zone1_overlay_bg_palette,
 };
-use crate::gpui_app::{DesktopTab, SettingsSection, SharbhDesktopView};
+use crate::gpui_app::{MainStageOverlay, SettingsSection, SharbhDesktopView};
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
@@ -1706,8 +1706,7 @@ pub fn render_settings(
                                 .text_color(rgba8(chrome.accent_on_primary))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.select_tab(DesktopTab::Pairing);
-                                    this.close_overlays();
+                                    this.open_settings_section(SettingsSection::Pairing);
                                     cx.notify();
                                 }))
                                 .child("Open Full Pairing Console"),
@@ -2197,7 +2196,7 @@ pub fn render_settings(
                         .text_color(rgba8(chrome.fg_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.select_tab(DesktopTab::Report);
+                            this.open_stage_overlay(MainStageOverlay::Report);
                             this.close_overlays();
                             cx.notify();
                         }))

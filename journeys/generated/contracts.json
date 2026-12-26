@@ -216,14 +216,14 @@
           "slots": [
             { "id": "url_bar", "label": "BrowserUrlInput", "role": "chrome", "parent": null, "rect": { "x": 0, "y": 0, "w": 1120, "h": 48 }, "z_layer": 0, "anchor": "input-browser-url" },
             { "id": "open_btn", "label": "OpenProfileBtn", "role": "badge", "parent": null, "rect": { "x": 1120, "y": 0, "w": 240, "h": 48 }, "z_layer": 0, "anchor": "btn-browser-open" },
-            { "id": "browser_stage", "label": "BrowserQaTab", "role": "primary", "parent": null, "rect": { "x": 0, "y": 48, "w": 1360, "h": 780 }, "z_layer": 0, "anchor": "browser-qa-tab" },
+            { "id": "browser_stage", "label": "BrowserToolPanel", "role": "primary", "parent": null, "rect": { "x": 0, "y": 48, "w": 1360, "h": 780 }, "z_layer": 0, "anchor": "browser-qa-tab" },
             { "id": "status", "label": "StatusBar", "role": "status", "parent": null, "rect": { "x": 0, "y": 828, "w": 1360, "h": 32 }, "z_layer": 0, "anchor": "status-trust-badge" }
           ]
         },
         {
           "id": "eval_gate",
           "title": "Structured Output & Eval Gate",
-          "mode": "IdeFull",
+          "mode": "MainStageOverlay",
           "viewport_note": "Grammar + fail-closed gate",
           "slots": [
             { "id": "header", "label": "GrammarHeader", "role": "chrome", "parent": null, "rect": { "x": 0, "y": 0, "w": 1360, "h": 48 }, "z_layer": 0, "anchor": "eval-grammar-header" },

@@ -1539,13 +1539,13 @@ mod unix_desktop_tests {
     #[cfg(feature = "gpui-native")]
     #[test]
     fn gpui_view_proposes_applies_and_queries_map_over_live_ipc() {
-        use srx_ui::gpui_app::{DesktopTab, SharbhDesktopView};
+        use srx_ui::gpui_app::{MainStageOverlay, SharbhDesktopView};
 
         let dir = temp_dir("gp");
         spawn_mock_daemon(dir.clone());
 
         let mut view = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
-        view.select_tab(DesktopTab::Proposals);
+        view.open_stage_overlay(MainStageOverlay::Proposals);
 
         assert!(view.query_workspace_map("src".to_owned()).is_ok());
         let map = view
@@ -1582,7 +1582,7 @@ mod unix_desktop_tests {
     #[cfg(feature = "gpui-native")]
     #[test]
     fn gpui_view_worktree_runs_and_live_git_diff_hunks() {
-        use srx_ui::gpui_app::{DesktopTab, SharbhDesktopView};
+        use srx_ui::gpui_app::{MainStageOverlay, SharbhDesktopView};
         use std::process::Command;
 
         let dir = temp_dir("gl");
@@ -1758,13 +1758,13 @@ mod unix_desktop_tests {
     #[cfg(feature = "gpui-native")]
     #[test]
     fn gpui_view_dispatches_swarm_work_loop_council_and_blocks_kiosk_mutations() {
-        use srx_ui::gpui_app::{DesktopTab, SharbhDesktopView};
+        use srx_ui::gpui_app::{MainStageOverlay, SharbhDesktopView};
 
         let dir = temp_dir("gsw");
         spawn_mock_daemon(dir.clone());
 
         let mut view = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
-        view.select_tab(DesktopTab::Proposals);
+        view.open_stage_overlay(MainStageOverlay::Proposals);
 
         let plan_summary = view
             .dispatch_swarm_slash("/hyperplan --dry-run --council desktop-council")
@@ -1845,7 +1845,7 @@ mod unix_desktop_tests {
     #[cfg(feature = "gpui-native")]
     #[test]
     fn gpui_view_loads_worktree_diff_and_staged_diff_over_live_ipc() {
-        use srx_ui::gpui_app::{DesktopTab, SharbhDesktopView};
+        use srx_ui::gpui_app::{MainStageOverlay, SharbhDesktopView};
 
         let dir = temp_dir("gwtd");
         spawn_mock_daemon(dir.clone());
@@ -1885,14 +1885,14 @@ mod unix_desktop_tests {
     #[cfg(feature = "gpui-native")]
     #[test]
     fn gpui_view_loads_and_lays_out_mermaid_plan_roadmap() {
-        use srx_ui::gpui_app::{DesktopTab, SharbhDesktopView};
+        use srx_ui::gpui_app::{MainStageOverlay, SharbhDesktopView};
 
         let dir = temp_dir("grmap");
         spawn_mock_daemon(dir.clone());
 
         let mut view = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
-        view.select_tab(DesktopTab::Roadmap);
-        assert_eq!(view.active_tab, DesktopTab::Roadmap);
+        view.open_stage_overlay(MainStageOverlay::Roadmap);
+        assert_eq!(view.active_stage_overlay, Some(MainStageOverlay::Roadmap));
 
         let count = view
             .load_plan_graph()
@@ -1919,13 +1919,13 @@ mod unix_desktop_tests {
     #[cfg(feature = "gpui-native")]
     #[test]
     fn gpui_view_polls_worker_diagnostics_and_probes_over_live_ipc() {
-        use srx_ui::gpui_app::{DesktopTab, SharbhDesktopView};
+        use srx_ui::gpui_app::{MainStageOverlay, SharbhDesktopView};
 
         let dir = temp_dir("gwd");
         spawn_mock_daemon(dir.clone());
 
         let mut view = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
-        view.select_tab(DesktopTab::Report);
+        view.open_stage_overlay(MainStageOverlay::Report);
 
         assert!(view.refresh_worker_diagnostics().is_ok());
         assert_eq!(view.last_index_status.as_ref().map(|r| r.chunks), Some(128));
@@ -2051,13 +2051,13 @@ mod unix_desktop_tests {
     #[cfg(feature = "gpui-native")]
     #[test]
     fn gpui_view_polls_live_swarm_push_events_and_allows_kiosk_read() {
-        use srx_ui::gpui_app::{DesktopTab, SharbhDesktopView};
+        use srx_ui::gpui_app::{MainStageOverlay, SharbhDesktopView};
 
         let dir = temp_dir("gse");
         spawn_mock_daemon(dir.clone());
 
         let mut view = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
-        view.select_tab(DesktopTab::Proposals);
+        view.open_stage_overlay(MainStageOverlay::Proposals);
 
         assert_eq!(view.poll_swarm_events(8), Ok(1));
         assert_eq!(view.shell.swarm_events.len(), 1);
@@ -2076,13 +2076,13 @@ mod unix_desktop_tests {
     #[cfg(feature = "gpui-native")]
     #[test]
     fn gpui_view_creates_transitions_and_edits_plan_dependencies_with_kiosk_guard() {
-        use srx_ui::gpui_app::{DesktopTab, SharbhDesktopView};
+        use srx_ui::gpui_app::{MainStageOverlay, SharbhDesktopView};
 
         let dir = temp_dir("gpmut");
         spawn_mock_daemon(dir.clone());
 
         let mut view = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
-        view.select_tab(DesktopTab::Roadmap);
+        view.open_stage_overlay(MainStageOverlay::Roadmap);
         assert_eq!(view.load_plan_graph(), Ok(3));
         assert_eq!(view.plan_items.len(), 3);
 
@@ -2132,13 +2132,13 @@ mod unix_desktop_tests {
     #[cfg(feature = "gpui-native")]
     #[test]
     fn gpui_view_auto_refreshes_roadmap_on_live_plan_push_events_and_deduplicates() {
-        use srx_ui::gpui_app::{DesktopTab, SharbhDesktopView};
+        use srx_ui::gpui_app::{MainStageOverlay, SharbhDesktopView};
 
         let dir = temp_dir("gpau");
         spawn_mock_daemon(dir.clone());
 
         let mut view = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
-        view.select_tab(DesktopTab::Roadmap);
+        view.open_stage_overlay(MainStageOverlay::Roadmap);
 
         // First poll receives seeded seq=1; immediate second poll deduplicates to 0.
         assert_eq!(view.poll_swarm_events(8), Ok(1));
@@ -2180,13 +2180,13 @@ mod unix_desktop_tests {
     #[cfg(feature = "gpui-native")]
     #[test]
     fn gpui_view_previews_edits_and_deletes_plan_tasks_with_kiosk_guard() {
-        use srx_ui::gpui_app::{DesktopTab, SharbhDesktopView};
+        use srx_ui::gpui_app::{MainStageOverlay, SharbhDesktopView};
 
         let dir = temp_dir("gped");
         spawn_mock_daemon(dir.clone());
 
         let mut view = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
-        view.select_tab(DesktopTab::Roadmap);
+        view.open_stage_overlay(MainStageOverlay::Roadmap);
         assert_eq!(view.load_plan_graph(), Ok(3));
 
         view.select_plan_item("t-gamma".to_owned());

@@ -55,18 +55,18 @@ use srx_kit::{
     parse_swarm_slash_command,
 };
 use srx_proto::{
-    ActionRisk, ApprovalDecideReq, ChangeId, GateResolveReq, GateStatus, IndexStatusResp,
-    LoopConfigDto, LoopStartRequest, LoopStartResponse, MapRpcRequest, MapRpcResponse, McpCallReq,
-    McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeReq,
-    McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp, PairCreateReq, PairRevokeReq,
-    PlanGetRequest, PlanGetResponse, PlanListItem, PlanMutationOp, PlanProposalApplyResponse,
-    PlanProposeRequest, ProtoVersion, RelayProbeResp, RelayStatusResp, ReportDraft, ReportKind,
-    ReportSymptomKind, ReportValidationResult, RunCreateReq, RunRecord, RunUpdateReq,
-    SessionKillReq, SessionReadReq, SessionResizeReq, SessionSpawnReq, SessionWriteReq,
-    SurfaceKind, SwarmEventSubscribeRequest, SwarmPushEvent, VerifySelfTestResp, VerifyStatusResp,
-    WorkDispatchManifest, WorkDispatchRequest, WorkDispatchResponse, WorkTaskSpec,
-    WorktreeApplyPatchReq, WorktreeCardState, WorktreeCardUpdateReq, WorktreeCreateReq,
-    WorktreeDiffReq, WorktreeRemoveReq,
+    ActionRisk, ApprovalDecideReq, ChangeId, GateResolveReq, IndexStatusResp, LoopConfigDto,
+    LoopStartRequest, LoopStartResponse, MapRpcRequest, MapRpcResponse, McpCallReq, McpCallResp,
+    McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeReq, McpProbeResp,
+    McpRevokeReq, McpRevokeResp, McpStatusResp, PairCreateReq, PairRevokeReq, PlanGetRequest,
+    PlanGetResponse, PlanListItem, PlanMutationOp, PlanProposalApplyResponse, PlanProposeRequest,
+    ProtoVersion, RelayProbeResp, RelayStatusResp, ReportDraft, ReportKind, ReportSymptomKind,
+    ReportValidationResult, RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq, SessionReadReq,
+    SessionResizeReq, SessionSpawnReq, SessionWriteReq, SurfaceKind, SwarmEventSubscribeRequest,
+    SwarmPushEvent, VerifySelfTestResp, VerifyStatusResp, WorkDispatchManifest,
+    WorkDispatchRequest, WorkDispatchResponse, WorkTaskSpec, WorktreeApplyPatchReq,
+    WorktreeCardState, WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq,
+    WorktreeRemoveReq,
 };
 #[cfg(feature = "gpui-native")]
 use std::borrow::Cow;
@@ -107,37 +107,25 @@ pub enum InputTarget {
     OcTimelineFind,
 }
 
-/// Active secondary center-stage tab inside [`SharbhDesktopView`].
+/// Overlay views hosted temporarily on `MainStage` (replacing legacy flat `DesktopTab`s).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DesktopTab {
+pub enum MainStageOverlay {
     Board,
     Roadmap,
     Proposals,
-    Approvals,
-    Pairing,
     Report,
-    Schedules,
-    Plugins,
-    Browser,
     Eval,
-    Settings,
 }
 
-impl DesktopTab {
-    /// Returns the short UI tab label.
+impl MainStageOverlay {
+    /// Returns the short UI overlay label.
     pub const fn label(self) -> &'static str {
         match self {
             Self::Board => "Board",
             Self::Roadmap => "Roadmap",
             Self::Proposals => "Proposals",
-            Self::Approvals => "Approvals",
-            Self::Pairing => "Pairing",
             Self::Report => "Report",
-            Self::Schedules => "Schedules",
-            Self::Plugins => "Plugins",
-            Self::Browser => "Browser",
             Self::Eval => "Eval",
-            Self::Settings => "Settings",
         }
     }
 }
@@ -809,7 +797,7 @@ impl DesktopSettingsDeskState {
 
 pub struct SharbhDesktopView {
     pub shell: DesktopShell,
-    pub active_tab: Option<DesktopTab>,
+    pub active_stage_overlay: Option<MainStageOverlay>,
     pub selected_worktree: Option<String>,
     pub selected_run: Option<String>,
     pub selected_session: Option<String>,
@@ -1203,7 +1191,7 @@ impl SharbhDesktopView {
 
         Self {
             shell,
-            active_tab: None,
+            active_stage_overlay: None,
             selected_worktree,
             selected_run,
             selected_session,
@@ -1611,7 +1599,7 @@ impl SharbhDesktopView {
             }
             "ide" => {
                 self.set_workspace_mode(WorkspaceMode::IdeFull);
-                self.active_tab = None;
+                self.active_stage_overlay = None;
                 self.status_message = "Switched to IDE mode.".to_owned();
             }
             _ => {}
@@ -1624,7 +1612,7 @@ impl SharbhDesktopView {
             self.status_message = "Read-only TV kiosk blocks terminal spawn.".to_owned();
             return;
         }
-        if self.terminal_drawer_open && self.active_tab.is_none() {
+        if self.terminal_drawer_open && self.active_stage_overlay.is_none() {
             self.terminal_drawer_open = false;
             self.terminal_maximized = false;
             self.workspace.splits.bottom_dock.open = false;
@@ -1642,7 +1630,7 @@ impl SharbhDesktopView {
         if self.shell.layout.mode == WorkspaceMode::ThreadFirst {
             self.set_workspace_mode(WorkspaceMode::IdeFull);
         }
-        self.active_tab = None;
+        self.active_stage_overlay = None;
         if self.selected_session.is_some() {
             self.active_input = InputTarget::TerminalLive;
         }
@@ -1667,52 +1655,64 @@ impl SharbhDesktopView {
         fp.effective
     }
 
-    /// Selects the active secondary center-stage tab (`None` returns to primary workbench).
-    pub fn select_tab(&mut self, tab: DesktopTab) {
-        self.active_tab = Some(tab);
+    /// Opens a `MainStage` overlay (`> Board`, `> Roadmap`, `> Proposals`, `> Report`, `> Eval`).
+    pub fn open_stage_overlay(&mut self, overlay: MainStageOverlay) {
+        self.active_stage_overlay = Some(overlay);
         self.mark_region_dirty(PartRegion::MainStage);
         self.mark_region_dirty(PartRegion::TopBar);
     }
 
-    /// Returns to the primary workbench (`ThreadFirst` or `IdeFull`).
-    pub fn return_to_workbench(&mut self) {
-        self.active_tab = None;
+    /// Closes any active `MainStage` overlay and returns to the primary workbench.
+    pub fn close_stage_overlay(&mut self) {
+        self.active_stage_overlay = None;
         self.mark_region_dirty(PartRegion::MainStage);
         self.mark_region_dirty(PartRegion::TopBar);
     }
 
-    /// Docks a legacy secondary tab into the unified Inspector or Settings overlay.
-    pub fn dock_secondary_tab_to_workbench(&mut self, tab: DesktopTab) -> bool {
-        match tab {
-            DesktopTab::Approvals => {
-                self.inspector_open = true;
-                self.inspector_tab = InspectorTab::Approvals;
-                self.return_to_workbench();
-                true
+    /// Parses and locally dispatches an internal `srx-ref://` jump URI.
+    pub fn open_ref_uri(&mut self, raw: &str) -> Result<srx_kit::SrxRefUri, SurfaceError> {
+        let uri =
+            srx_kit::SrxRefUri::parse(raw).map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        match &uri {
+            srx_kit::SrxRefUri::Note { .. } => {
+                self.close_stage_overlay();
+                self.outliner
+                    .open_note_ref(&uri)
+                    .map_err(SurfaceError::Platform)?;
+                self.status_message = format!("Opened note {}.", self.outliner.active_rel_path);
+                self.mark_region_dirty(PartRegion::MainStage);
             }
-            DesktopTab::Proposals | DesktopTab::Roadmap => {
-                self.inspector_open = true;
-                self.inspector_tab = InspectorTab::Plan;
-                self.return_to_workbench();
-                true
+            srx_kit::SrxRefUri::Tool { tool } => {
+                self.open_tool(*tool)?;
             }
-            DesktopTab::Settings => {
-                self.open_settings_section(SettingsSection::Appearance);
-                self.return_to_workbench();
-                true
+            srx_kit::SrxRefUri::File { rel_path, line, .. } => {
+                self.close_stage_overlay();
+                self.outliner.active = false;
+                self.open_workspace_file(rel_path)?;
+                if let Some(ln) = line
+                    && let Some(doc) = self.workspace.active_doc.as_mut()
+                {
+                    let target = ln.saturating_sub(1) as usize;
+                    doc.cursor_line = target.min(doc.line_count().saturating_sub(1));
+                }
             }
-            DesktopTab::Pairing => {
-                self.open_settings_section(SettingsSection::Pairing);
-                self.return_to_workbench();
-                true
+            srx_kit::SrxRefUri::DiffHunk { .. } | srx_kit::SrxRefUri::DeltaOp { .. } => {
+                self.open_tool(srx_kit::ToolId::Review)?;
             }
-            DesktopTab::Report => {
-                self.open_settings_section(SettingsSection::Report);
-                self.return_to_workbench();
-                true
+            srx_kit::SrxRefUri::Pty { session_id } => {
+                self.select_session_and_focus(session_id.clone());
+                self.open_tool(srx_kit::ToolId::Terminal)?;
             }
-            _ => false,
+            srx_kit::SrxRefUri::ThreadTurn { turn, .. } => {
+                self.close_stage_overlay();
+                self.outliner.active = false;
+                self.set_workspace_mode(WorkspaceMode::ThreadFirst);
+                if let Some(t) = turn {
+                    self.oc.selected_turn_id = Some(u64::from(*t));
+                }
+            }
         }
+        Ok(uri)
     }
 
     /// Marks one workbench [`PartRegion`] dirty for the next `RenderGuard`-checked flush.
@@ -1992,6 +1992,7 @@ impl SharbhDesktopView {
             self.status_message = "Read-only TV kiosk blocks layout changes.".to_owned();
             return self.shell.layout.mode;
         }
+        self.active_stage_overlay = None;
         if self.shell.layout.mode != mode {
             let _ = self.shell.morph_workspace();
         }
@@ -2051,7 +2052,7 @@ impl SharbhDesktopView {
             (prov.turn_id, prov.prompt_title.clone())
         };
         self.oc.selected_turn_id = Some(turn_id);
-        self.active_tab = None;
+        self.active_stage_overlay = None;
         if !self.shell.is_kiosk_tv() {
             self.set_workspace_mode(WorkspaceMode::ThreadFirst);
         }
@@ -2167,37 +2168,6 @@ impl SharbhDesktopView {
             .filter(|c| c.resolved)
             .map(|c| c.annotation_id.clone())
             .collect();
-    }
-
-    pub(crate) fn oc_toggle_resolve_comment(&mut self, annotation_id: String) {
-        let next = self.oc.toggle_resolve_comment(&annotation_id);
-        #[cfg(unix)]
-        if let Some(sd) = self.shell.daemon_state_dir() {
-            let aid = annotation_id;
-            let _ = self.dispatch_bg_ipc(move || {
-                let client = DesktopDaemonClient::new(sd);
-                let result = client
-                    .resolve_diff_comment(&srx_proto::DiffCommentResolveReq {
-                        annotation_id: aid.clone(),
-                        resolved: next,
-                    })
-                    .map(|_| client.list_diff_comments(None).ok());
-                Box::new(move |view| match result {
-                    Ok(comments) => {
-                        if let Some(c) = comments {
-                            view.oc.diff_comments = c;
-                            view.sync_resolved_comments_from_records();
-                        }
-                        let state = if next { "Resolved" } else { "Reopened" };
-                        view.status_message = format!("{state} diff comment {aid}.");
-                    }
-                    Err(e) => {
-                        let _ = view.oc.toggle_resolve_comment(&aid);
-                        view.status_message = format!("Resolve comment failed: {e}");
-                    }
-                })
-            });
-        }
     }
 
     pub(crate) fn oc_refresh_all(&mut self) {
@@ -2317,60 +2287,6 @@ impl SharbhDesktopView {
         self.status_message = "Offline: connect with --state-dir to create sessions.".to_owned();
     }
 
-    pub(crate) fn oc_select_session(&mut self, session_id: String) {
-        self.oc.active_session_id = Some(session_id.clone());
-        #[cfg(unix)]
-        if let Some(sd) = self.shell.daemon_state_dir() {
-            let _ = self.dispatch_bg_ipc(move || {
-                let client = DesktopDaemonClient::new(sd);
-                let result = client.get_chat_session(&session_id);
-                Box::new(move |view| match result {
-                    Ok(detail) => {
-                        view.oc.nodes = detail.nodes;
-                        view.oc.inbox = detail.inbox;
-                        view.status_message = format!("Opened session {session_id}.");
-                    }
-                    Err(e) => view.status_message = format!("Open session failed: {e}"),
-                })
-            });
-        }
-    }
-
-    pub(crate) fn oc_revert(&mut self, phase: srx_proto::RevertPhaseDto) {
-        self.oc.revert_staged = matches!(phase, srx_proto::RevertPhaseDto::Stage);
-        #[cfg(unix)]
-        if let (Some(sd), Some(sid)) = (
-            self.shell.daemon_state_dir(),
-            self.oc.active_session_id.clone(),
-        ) {
-            let _ = self.dispatch_bg_ipc(move || {
-                let client = DesktopDaemonClient::new(sd);
-                let result = client
-                    .revert_chat(&srx_proto::ChatRevertReq {
-                        session_id: sid.clone(),
-                        phase,
-                        target_node_id: None,
-                        expected_worktree_digest: None,
-                    })
-                    .map(|r| {
-                        let nodes = client.get_chat_session(&sid).ok().map(|d| d.nodes);
-                        (r.phase, r.status, nodes)
-                    });
-                Box::new(move |view| match result {
-                    Ok((phase, status, nodes)) => {
-                        if let Some(n) = nodes {
-                            view.oc.nodes = n;
-                        }
-                        view.status_message = format!("Revert {phase} ({status}) complete.");
-                    }
-                    Err(e) => view.status_message = format!("Revert failed: {e}"),
-                })
-            });
-            return;
-        }
-        self.status_message = format!("Revert {phase:?} updated locally (offline).");
-    }
-
     pub(crate) fn oc_compact(&mut self) {
         #[cfg(unix)]
         if let (Some(sd), Some(sid)) = (
@@ -2404,28 +2320,6 @@ impl SharbhDesktopView {
             return;
         }
         self.status_message = "Offline: select a live session to compact.".to_owned();
-    }
-
-    pub(crate) fn oc_sync_pins_replace(&mut self) {
-        #[cfg(unix)]
-        if let Some(sd) = self.shell.daemon_state_dir() {
-            let session_ids = self.oc.pinned_ids.clone();
-            let _ = self.dispatch_bg_ipc(move || {
-                let client = DesktopDaemonClient::new(sd);
-                let resp = client
-                    .sync_pins(&srx_proto::PinSyncReq {
-                        action: srx_proto::PinSyncAction::Replace,
-                        session_ids,
-                    })
-                    .ok()
-                    .map(|r| r.pinned_ids);
-                Box::new(move |view| {
-                    if let Some(ids) = resp {
-                        view.oc.pinned_ids = ids;
-                    }
-                })
-            });
-        }
     }
 
     pub(crate) fn oc_persist_opencode_settings(&mut self) {
@@ -2833,40 +2727,6 @@ impl SharbhDesktopView {
         self.status_message = "Offline: select a live session to move.".to_owned();
     }
 
-    pub(crate) fn oc_cancel_inbox(&mut self, inbox_id: i64) {
-        #[cfg(unix)]
-        if let (Some(sd), Some(sid)) = (
-            self.shell.daemon_state_dir(),
-            self.oc.active_session_id.clone(),
-        ) {
-            let _ = self.dispatch_bg_ipc(move || {
-                let client = DesktopDaemonClient::new(sd);
-                let result = client
-                    .cancel_chat_inbox(&srx_proto::ChatInboxCancelReq {
-                        session_id: sid.clone(),
-                        inbox_id,
-                    })
-                    .map(|cancelled| {
-                        let detail = client.get_chat_session(&sid).ok();
-                        (cancelled, detail)
-                    });
-                Box::new(move |view| match result {
-                    Ok((cancelled, detail)) => {
-                        if let Some(d) = detail {
-                            view.oc.nodes = d.nodes;
-                            view.oc.inbox = d.inbox;
-                        }
-                        view.status_message =
-                            format!("Cancelled inbox item {inbox_id} (cancelled={cancelled}).");
-                    }
-                    Err(e) => view.status_message = format!("Cancel inbox failed: {e}"),
-                })
-            });
-            return;
-        }
-        self.status_message = "Offline: select a live session to cancel inbox items.".to_owned();
-    }
-
     pub(crate) fn oc_fork_session(&mut self) {
         #[cfg(unix)]
         if let (Some(sd), Some(sid)) = (
@@ -2904,119 +2764,6 @@ impl SharbhDesktopView {
             return;
         }
         self.status_message = "Offline: select a live session to fork.".to_owned();
-    }
-
-    pub(crate) fn oc_add_machine(&mut self, label: String, transport: String, host: String) {
-        #[cfg(unix)]
-        if let Some(sd) = self.shell.daemon_state_dir() {
-            let _ = self.dispatch_bg_ipc(move || {
-                let client = DesktopDaemonClient::new(sd);
-                let result = client.manage_machine(&srx_proto::MachineManageReq {
-                    action: "add".to_owned(),
-                    machine_id: None,
-                    label: label.clone(),
-                    transport,
-                    host,
-                    user: None,
-                });
-                Box::new(move |view| match result {
-                    Ok(list) => {
-                        view.oc.machines = list;
-                        view.status_message = format!("Added remote machine {label}.");
-                    }
-                    Err(e) => view.status_message = format!("Add machine failed: {e}"),
-                })
-            });
-            return;
-        }
-        self.status_message = "Offline: connect with --state-dir to add machines.".to_owned();
-    }
-
-    pub(crate) fn oc_register_keychain_ref(
-        &mut self,
-        provider: String,
-        label: String,
-        keyring_ref: String,
-    ) {
-        if !keyring_ref.starts_with("keychain://") {
-            self.status_message =
-                "Refused: provider credentials must use keychain:// references only.".to_owned();
-            return;
-        }
-        #[cfg(unix)]
-        if let Some(sd) = self.shell.daemon_state_dir() {
-            let _ = self.dispatch_bg_ipc(move || {
-                let client = DesktopDaemonClient::new(sd);
-                let result = client.auth_provider(&srx_proto::AuthProviderReq {
-                    action: "login".to_owned(),
-                    provider_id: Some(provider.clone()),
-                    account_label: Some(label.clone()),
-                    keyring_ref: Some(keyring_ref),
-                });
-                Box::new(move |view| match result {
-                    Ok(resp) => {
-                        view.oc.auth_accounts = resp.accounts;
-                        view.status_message =
-                            format!("Registered keychain ref {provider}/{label}.");
-                    }
-                    Err(e) => view.status_message = format!("Register keychain ref failed: {e}"),
-                })
-            });
-            return;
-        }
-        self.status_message =
-            "Offline: connect with --state-dir to register keychain refs.".to_owned();
-    }
-
-    pub(crate) fn oc_switch_auth(&mut self, provider: String, label: String) {
-        #[cfg(unix)]
-        if let Some(sd) = self.shell.daemon_state_dir() {
-            let _ = self.dispatch_bg_ipc(move || {
-                let client = DesktopDaemonClient::new(sd);
-                let result = client.auth_provider(&srx_proto::AuthProviderReq {
-                    action: "switch".to_owned(),
-                    provider_id: Some(provider.clone()),
-                    account_label: Some(label.clone()),
-                    keyring_ref: None,
-                });
-                Box::new(move |view| match result {
-                    Ok(resp) => {
-                        view.oc.auth_accounts = resp.accounts;
-                        view.status_message = format!("Switched keychain ref {provider}/{label}.");
-                    }
-                    Err(e) => view.status_message = format!("Switch keychain ref failed: {e}"),
-                })
-            });
-            return;
-        }
-        self.status_message =
-            "Offline: connect with --state-dir to switch keychain refs.".to_owned();
-    }
-
-    pub(crate) fn oc_logout_auth(&mut self, provider: String, label: String) {
-        #[cfg(unix)]
-        if let Some(sd) = self.shell.daemon_state_dir() {
-            let _ = self.dispatch_bg_ipc(move || {
-                let client = DesktopDaemonClient::new(sd);
-                let result = client.auth_provider(&srx_proto::AuthProviderReq {
-                    action: "logout".to_owned(),
-                    provider_id: Some(provider.clone()),
-                    account_label: Some(label.clone()),
-                    keyring_ref: None,
-                });
-                Box::new(move |view| match result {
-                    Ok(resp) => {
-                        view.oc.auth_accounts = resp.accounts;
-                        view.status_message =
-                            format!("Logged out keychain ref {provider}/{label}.");
-                    }
-                    Err(e) => view.status_message = format!("Logout keychain ref failed: {e}"),
-                })
-            });
-            return;
-        }
-        self.status_message =
-            "Offline: connect with --state-dir to logout keychain refs.".to_owned();
     }
 
     pub(crate) fn oc_export_session(&mut self) {
@@ -3086,7 +2833,7 @@ impl SharbhDesktopView {
                     Ok(pair) => {
                         let uri = format!("sharbh://pair?code={}", pair.ticket_code);
                         view.oc.last_pair_qr_uri = Some(uri.clone());
-                        view.select_tab(DesktopTab::Pairing);
+                        view.open_settings_section(SettingsSection::Pairing);
                         view.status_message = format!("Created mobile pairing QR: {uri}");
                     }
                     Err(e) => view.status_message = format!("Pair QR failed: {e}"),
@@ -3095,96 +2842,6 @@ impl SharbhDesktopView {
             return;
         }
         self.status_message = "Offline: connect with --state-dir to generate Pair QR.".to_owned();
-    }
-
-    pub(crate) fn oc_voice_check(&mut self, transcript: String) {
-        #[cfg(unix)]
-        if let Some(sd) = self.shell.daemon_state_dir() {
-            let session_id = self.oc.active_session_id.clone();
-            let _ = self.dispatch_bg_ipc(move || {
-                let client = DesktopDaemonClient::new(sd);
-                let result = client.voice_session(&srx_proto::VoiceSessionReq {
-                    session_id,
-                    action: "dictate".to_owned(),
-                    transcript_utf8: Some(transcript),
-                    audio_digest_hex: None,
-                    confidence_bps: 9_500,
-                });
-                Box::new(move |view| match result {
-                    Ok(v) => {
-                        view.status_message = if let Some(reason) = v.blocked_reason {
-                            format!("Voice BLOCKED: {reason}")
-                        } else if v.requires_confirmation {
-                            format!("Voice CONFIRM: {}", v.sanitized_transcript)
-                        } else {
-                            format!("Voice {}: {}", v.status, v.sanitized_transcript)
-                        };
-                    }
-                    Err(e) => view.status_message = format!("Voice check failed: {e}"),
-                })
-            });
-            return;
-        }
-        self.status_message = "Offline: connect with --state-dir for voice check.".to_owned();
-    }
-
-    pub(crate) fn oc_add_diff_comment(&mut self, file: String, body: String) {
-        #[cfg(unix)]
-        if let Some(sd) = self.shell.daemon_state_dir() {
-            let _ = self.dispatch_bg_ipc(move || {
-                let client = DesktopDaemonClient::new(sd);
-                let result = client
-                    .add_diff_comment(&srx_proto::DiffCommentAddReq {
-                        worktree_id: None,
-                        file_path: file,
-                        content_hash: "0".repeat(64),
-                        line_start: 1,
-                        line_end: 1,
-                        author: "desktop-reviewer".to_owned(),
-                        body,
-                        session_id: None,
-                    })
-                    .map(|c| (c.annotation_id, client.list_diff_comments(None).ok()));
-                Box::new(move |view| match result {
-                    Ok((annotation_id, comments)) => {
-                        if let Some(c) = comments {
-                            view.oc.diff_comments = c;
-                            view.sync_resolved_comments_from_records();
-                        }
-                        view.status_message = format!("Added diff comment {annotation_id}.");
-                    }
-                    Err(e) => view.status_message = format!("Add diff comment failed: {e}"),
-                })
-            });
-            return;
-        }
-        self.status_message = "Offline: connect with --state-dir to comment.".to_owned();
-    }
-
-    pub(crate) fn oc_remove_machine(&mut self, label: String, transport: String, host: String) {
-        #[cfg(unix)]
-        if let Some(sd) = self.shell.daemon_state_dir() {
-            let _ = self.dispatch_bg_ipc(move || {
-                let client = DesktopDaemonClient::new(sd);
-                let result = client.manage_machine(&srx_proto::MachineManageReq {
-                    action: "remove".to_owned(),
-                    machine_id: None,
-                    label: label.clone(),
-                    transport,
-                    host,
-                    user: None,
-                });
-                Box::new(move |view| match result {
-                    Ok(machines) => {
-                        view.oc.machines = machines;
-                        view.status_message = format!("Removed machine {label}.");
-                    }
-                    Err(e) => view.status_message = format!("Remove machine failed: {e}"),
-                })
-            });
-            return;
-        }
-        self.status_message = "Offline: connect with --state-dir to manage machines.".to_owned();
     }
 
     fn sync_marketplace_async(&mut self) {
@@ -3571,7 +3228,7 @@ impl SharbhDesktopView {
         self.workspace.splits.bottom_dock.open = false;
         self.sidebar_collapsed = true;
         self.inspector_open = false;
-        self.active_tab = None;
+        self.active_stage_overlay = None;
         self.active_input = InputTarget::ChatComposer;
         self.status_message = "Ready. Use / for commands or @ for context.".to_owned();
     }
@@ -4296,7 +3953,7 @@ impl SharbhDesktopView {
         let prev_drawer_tool = self.active_drawer_tool;
         match tool {
             srx_kit::ToolId::OpenFile => {
-                self.active_tab = None;
+                self.active_stage_overlay = None;
                 self.active_input = InputTarget::QuickOpen;
                 self.status_message =
                     "Jump Anywhere active. Type to filter, Enter to open.".to_owned();
@@ -4321,7 +3978,7 @@ impl SharbhDesktopView {
                 }
             }
             srx_kit::ToolId::Browser => {
-                self.active_tab = None;
+                self.active_stage_overlay = None;
                 self.active_drawer_tool = srx_kit::ToolId::Browser;
                 self.inspector_tab = InspectorTab::Browser;
                 self.preview_mode = crate::subsystems::PreviewSurfaceMode::Browser;
@@ -4339,7 +3996,7 @@ impl SharbhDesktopView {
                 self.persist_workbench_layout();
             }
             srx_kit::ToolId::Media => {
-                self.active_tab = None;
+                self.active_stage_overlay = None;
                 self.active_drawer_tool = srx_kit::ToolId::Media;
                 self.inspector_tab = InspectorTab::Media;
                 self.preview_mode = crate::subsystems::PreviewSurfaceMode::Media;
@@ -5229,7 +4886,7 @@ impl SharbhDesktopView {
                 return Ok(());
             }
         }
-        self.active_tab = None;
+        self.active_stage_overlay = None;
         if let Some(doc) = self.workspace.active_doc.as_mut() {
             doc.push_soft_undo();
         }
@@ -5549,6 +5206,11 @@ impl SharbhDesktopView {
             ("Switch to ThreadFirst Mode", "Mode", "chat"),
             ("Switch to IdeFull Mode", "Mode", "code"),
             ("Open Proposals", "View", "layers"),
+            ("> Board", "View", "layers"),
+            ("> Roadmap", "View", "layers"),
+            ("> Proposals", "View", "layers"),
+            ("> Report", "View", "file"),
+            ("> Eval", "View", "check"),
             ("Open Pairing Console", "Settings", "shield"),
             ("Open Diagnostics & Report", "Settings", "alert"),
             ("Open Report Composer", "Settings", "alert"),
@@ -5984,7 +5646,13 @@ impl SharbhDesktopView {
             "Switch to IdeFull Mode" => {
                 self.set_workspace_mode(WorkspaceMode::IdeFull);
             }
-            "Open Proposals" => self.select_tab(DesktopTab::Proposals),
+            "Open Proposals" | "> Proposals" => {
+                self.open_stage_overlay(MainStageOverlay::Proposals);
+            }
+            "> Board" => self.open_stage_overlay(MainStageOverlay::Board),
+            "> Roadmap" => self.open_stage_overlay(MainStageOverlay::Roadmap),
+            "> Report" => self.open_stage_overlay(MainStageOverlay::Report),
+            "> Eval" => self.open_stage_overlay(MainStageOverlay::Eval),
             "Open Pairing Console" => self.open_settings_section(SettingsSection::Pairing),
             "Open Diagnostics & Report" => self.open_settings_section(SettingsSection::Diagnostics),
             "Open Report Composer" => self.open_settings_section(SettingsSection::Report),
@@ -6316,28 +5984,28 @@ impl SharbhDesktopView {
             "OpenCode Settings: Providers" => {
                 self.oc.settings.active_page =
                     crate::opencode_desk::OpenCodeSettingsPage::Providers;
-                self.select_tab(DesktopTab::Settings);
+                self.open_settings();
             }
             "OpenCode Settings: Models" => {
                 self.oc.settings.active_page = crate::opencode_desk::OpenCodeSettingsPage::Models;
-                self.select_tab(DesktopTab::Settings);
+                self.open_settings();
             }
             "OpenCode Settings: Permissions" => {
                 self.oc.settings.active_page =
                     crate::opencode_desk::OpenCodeSettingsPage::Permissions;
-                self.select_tab(DesktopTab::Settings);
+                self.open_settings();
             }
             "OpenCode Settings: Servers" => {
                 self.oc.settings.active_page = crate::opencode_desk::OpenCodeSettingsPage::Servers;
-                self.select_tab(DesktopTab::Settings);
+                self.open_settings();
             }
             "OpenCode Settings: Secrets" => {
                 self.oc.settings.active_page = crate::opencode_desk::OpenCodeSettingsPage::Secrets;
-                self.select_tab(DesktopTab::Settings);
+                self.open_settings();
             }
             "OpenCode Settings: About" => {
                 self.oc.settings.active_page = crate::opencode_desk::OpenCodeSettingsPage::About;
-                self.select_tab(DesktopTab::Settings);
+                self.open_settings();
             }
             "Thread Hub: New Thread" => {
                 let provider = self.settings_desk.model.default_thread_provider.clone();
@@ -6822,7 +6490,7 @@ impl SharbhDesktopView {
                 );
             }
             "extensions: manage" => {
-                self.select_tab(DesktopTab::Plugins);
+                let _ = self.open_tool(srx_kit::ToolId::Plugins);
                 self.status_message = "Opened signed WASI 0.3 extensions view.".to_owned();
             }
             "collab: toggle follow" => {
@@ -10236,7 +9904,7 @@ impl SharbhDesktopView {
         let rel_path = hit.rel_path.clone();
         let line_1based = usize::try_from(hit.line).unwrap_or(1);
         self.open_workspace_file(&rel_path)?;
-        self.active_tab = None;
+        self.active_stage_overlay = None;
         let target_line = line_1based.saturating_sub(1);
         self.select_editor_line(target_line)?;
         let max_start = self
@@ -10435,7 +10103,7 @@ impl SharbhDesktopView {
                 Ok(resp) if resp.accepted => {
                     let change_id = resp.change_id;
                     let total_redacted = redacted_total.saturating_add(resp.redacted_count);
-                    if let Some(session) = view.ag.inline_command.as_mut() {
+                    if let Some(session) = view.ide_assist.inline_command.as_mut() {
                         session.begin_streaming(
                             change_id.clone(),
                             srx_editor::InlineEditSource::HumanInline,
@@ -10456,14 +10124,14 @@ impl SharbhDesktopView {
                     let reason = resp
                         .deny_reason
                         .unwrap_or_else(|| "Inline edit requires approval.".to_owned());
-                    if let Some(session) = view.ag.inline_command.as_mut() {
+                    if let Some(session) = view.ide_assist.inline_command.as_mut() {
                         session.mark_awaiting_approval(reason.clone());
                     }
                     view.status_message = format!("Cmd+I awaiting approval: {reason}");
                 }
                 Err(err) => {
                     let msg = err.to_string();
-                    if let Some(session) = view.ag.inline_command.as_mut() {
+                    if let Some(session) = view.ide_assist.inline_command.as_mut() {
                         session.fail(msg.clone());
                     }
                     view.status_message = format!("Cmd+I failed: {msg}");
@@ -11010,7 +10678,7 @@ impl SharbhDesktopView {
                         return true;
                     }
                     "p" if !shift => {
-                        self.active_tab = None;
+                        self.active_stage_overlay = None;
                         self.active_input = InputTarget::QuickOpen;
                         return true;
                     }
@@ -11074,24 +10742,24 @@ impl SharbhDesktopView {
             return true;
         }
         if mod_primary && shift && lower_key == "f" {
-            self.active_tab = None;
+            self.active_stage_overlay = None;
             self.active_input = InputTarget::WorkspaceSearch;
             self.status_message = "Workspace search active. Type query and press Enter.".to_owned();
             return true;
         }
         if mod_primary && !shift && lower_key == "f" {
-            self.active_tab = None;
+            self.active_stage_overlay = None;
             self.active_input = InputTarget::EditorFind;
             self.status_message = "Find in file active. Type query and press Enter.".to_owned();
             return true;
         }
         if mod_primary && lower_key == "p" {
-            self.active_tab = None;
+            self.active_stage_overlay = None;
             self.active_input = InputTarget::QuickOpen;
             self.status_message = "Jump Anywhere active. Type to filter, Enter to open.".to_owned();
             return true;
         }
-        if mod_primary && lower_key == "s" && self.active_tab.is_none() {
+        if mod_primary && lower_key == "s" && self.active_stage_overlay.is_none() {
             let res = self.save_active_document().map(|_| ());
             self.apply_action_status(res);
             return true;
@@ -11099,13 +10767,13 @@ impl SharbhDesktopView {
         if mod_primary
             && !shift
             && lower_key == "i"
-            && self.active_tab.is_none()
+            && self.active_stage_overlay.is_none()
             && self.active_input != InputTarget::TerminalLive
         {
             self.open_inline_command_prompt();
             return true;
         }
-        if self.active_tab.is_none()
+        if self.active_stage_overlay.is_none()
             && self.active_input != InputTarget::TerminalLive
             && self.ide_assist.ide_completion.is_active()
         {
@@ -11338,6 +11006,9 @@ impl SharbhDesktopView {
         match lower_key.as_str() {
             "escape" => {
                 self.active_input = InputTarget::None;
+                if self.active_stage_overlay.is_some() {
+                    self.close_stage_overlay();
+                }
                 return true;
             }
             "tab" => {
@@ -11520,14 +11191,14 @@ impl SharbhDesktopView {
         }
         match kind {
             FilePreviewKind::Image | FilePreviewKind::Pdf | FilePreviewKind::Binary => {
-                self.active_tab = None;
+                self.active_stage_overlay = None;
                 self.active_drawer_tool = srx_kit::ToolId::Media;
                 self.preview_mode = crate::subsystems::PreviewSurfaceMode::Media;
                 self.inspector_tab = InspectorTab::Media;
                 self.inspector_open = true;
             }
             FilePreviewKind::Code | FilePreviewKind::Markdown => {
-                self.active_tab = None;
+                self.active_stage_overlay = None;
             }
         }
         let lower_rel = rel_path.to_ascii_lowercase();
@@ -11565,7 +11236,7 @@ impl SharbhDesktopView {
             ));
         };
         self.workspace.open_preview(&rel_path)?;
-        self.active_tab = None;
+        self.active_stage_overlay = None;
         self.active_drawer_tool = srx_kit::ToolId::Media;
         self.preview_mode = crate::subsystems::PreviewSurfaceMode::Media;
         self.inspector_tab = InspectorTab::Media;
@@ -11850,7 +11521,7 @@ impl SharbhDesktopView {
             .child(content)
     }
 
-    fn render_board_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render_board_overlay(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let chrome = self.shell.active_palette();
         let chrome = chrome.chrome();
         let worktrees = &self.shell.live_state().worktrees;
@@ -12265,7 +11936,7 @@ impl SharbhDesktopView {
         self.plan_direction_lr
     }
 
-    fn render_eval_tab(&self, _cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render_eval_overlay(&self, _cx: &mut Context<'_, Self>) -> impl IntoElement {
         let chrome = self.shell.active_theme().chrome();
         let can_promote = self.eval_gate.can_promote();
         let verdict = if can_promote {
@@ -12343,7 +12014,7 @@ impl SharbhDesktopView {
             )
     }
 
-    fn render_roadmap_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render_roadmap_overlay(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let chrome = self.shell.active_palette();
         let chrome = chrome.chrome();
         let kiosk = self.shell.is_kiosk_tv();
@@ -12885,411 +12556,7 @@ impl SharbhDesktopView {
             .child(mermaid_box)
     }
 
-    fn render_approvals_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let chrome = self.shell.active_palette();
-        let chrome = chrome.chrome();
-        let approvals = &self.shell.live_state().approvals;
-        let kiosk = self.shell.is_kiosk_tv();
-
-        let mut list = div().flex().flex_col().gap_2();
-        if approvals.is_empty() {
-            list = list.child(
-                div()
-                    .text_xs()
-                    .text_color(rgba8_to_gpui(chrome.fg_muted))
-                    .child("No approvals queued."),
-            );
-        } else {
-            for item in approvals {
-                let id_allow = item.id.clone();
-                let id_deny = item.id.clone();
-                let is_pending = item.status == "pending";
-                list = list.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .p_3()
-                        .rounded_sm()
-                        .bg(rgba8_to_gpui(chrome.bg_elevated))
-                        .border_1()
-                        .border_color(rgba8_to_gpui(chrome.border_subtle))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                        .child(item.title.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgba8_to_gpui(chrome.fg_muted))
-                                        .child(format!("{} | {}", item.scope, item.status)),
-                                ),
-                        )
-                        .when(!kiosk && is_pending, |el| {
-                            el.child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .id(SharedString::from(format!("approve-{}", item.id)))
-                                            .px_2()
-                                            .py_1()
-                                            .rounded_sm()
-                                            .bg(rgba8_to_gpui(chrome.status_pass))
-                                            .text_xs()
-                                            .text_color(rgba8_to_gpui(chrome.fg_inverse))
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                let res =
-                                                    this.decide_approval(id_allow.clone(), true);
-                                                this.apply_action_status(res);
-                                                cx.notify();
-                                            }))
-                                            .child("Approve"),
-                                    )
-                                    .child(
-                                        div()
-                                            .id(SharedString::from(format!("deny-{}", item.id)))
-                                            .px_2()
-                                            .py_1()
-                                            .rounded_sm()
-                                            .bg(rgba8_to_gpui(chrome.status_fail))
-                                            .text_xs()
-                                            .text_color(rgba8_to_gpui(chrome.fg_inverse))
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                let res =
-                                                    this.decide_approval(id_deny.clone(), false);
-                                                this.apply_action_status(res);
-                                                cx.notify();
-                                            }))
-                                            .child("Deny"),
-                                    ),
-                            )
-                        }),
-                );
-            }
-        }
-        let gates = &self.shell.live_state().gates;
-        list = list.child(
-            div()
-                .mt_3()
-                .text_xs()
-                .text_color(rgba8_to_gpui(chrome.fg_primary))
-                .child(format!("Decision Gates ({})", gates.len())),
-        );
-        if gates.is_empty() {
-            list = list.child(
-                div()
-                    .text_xs()
-                    .text_color(rgba8_to_gpui(chrome.fg_muted))
-                    .child("No decision gates queued."),
-            );
-        } else {
-            for gate in gates {
-                let is_open = gate.status == GateStatus::Open;
-                let status_text = match (is_open, gate.decision.as_deref()) {
-                    (true, _) => "open".to_owned(),
-                    (false, Some(dec)) => format!("resolved ({dec})"),
-                    (false, None) => "resolved".to_owned(),
-                };
-                let mut row = div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .p_3()
-                    .rounded_sm()
-                    .bg(rgba8_to_gpui(chrome.bg_elevated))
-                    .border_1()
-                    .border_color(rgba8_to_gpui(chrome.border_subtle))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                    .child(gate.question.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgba8_to_gpui(chrome.fg_muted))
-                                    .child(format!("{} | {status_text}", gate.run_id)),
-                            ),
-                    );
-                if !kiosk && is_open {
-                    let options: Vec<String> = if gate.options.is_empty() {
-                        vec!["approve".to_owned(), "reject".to_owned()]
-                    } else {
-                        gate.options.iter().take(6).cloned().collect()
-                    };
-                    let mut btn_row = div().flex().flex_row().gap_2();
-                    for (idx, opt) in options.into_iter().enumerate() {
-                        let gate_id = gate.id.clone();
-                        let decision = opt.clone();
-                        let bg = if idx == 0 {
-                            chrome.status_pass
-                        } else {
-                            chrome.status_fail
-                        };
-                        btn_row = btn_row.child(
-                            div()
-                                .id(SharedString::from(format!("gate-{}-{idx}", gate.id)))
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(bg))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_inverse))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let res = this.resolve_gate(gate_id.clone(), decision.clone());
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child(opt),
-                        );
-                    }
-                    row = row.child(btn_row);
-                }
-                list = list.child(row);
-            }
-        }
-        list
-    }
-
-    fn render_pairing_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let chrome = self.shell.active_palette();
-        let chrome = chrome.chrome();
-        let devices = &self.shell.live_state().paired_devices;
-        let kiosk = self.shell.is_kiosk_tv();
-
-        let mut list = div().flex().flex_col().gap_2();
-        if devices.is_empty() {
-            list = list.child(
-                div()
-                    .text_xs()
-                    .text_color(rgba8_to_gpui(chrome.fg_muted))
-                    .child("No paired devices."),
-            );
-        } else {
-            for dev in devices {
-                let dev_id = dev.id.clone();
-                let dev_id_approve = dev.id.clone();
-                let (state_label, state_color) = if dev.revoked {
-                    ("revoked", chrome.status_fail)
-                } else if !dev.approved {
-                    ("pending approval", chrome.status_warn)
-                } else {
-                    ("active", chrome.status_pass)
-                };
-                list = list.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .p_3()
-                        .rounded_sm()
-                        .bg(rgba8_to_gpui(chrome.bg_elevated))
-                        .border_1()
-                        .border_color(rgba8_to_gpui(chrome.border_subtle))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                        .child(format!(
-                                            "{} | {}",
-                                            dev.surface,
-                                            if kiosk {
-                                                "[redacted]"
-                                            } else {
-                                                dev.ticket_code.as_str()
-                                            }
-                                        )),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgba8_to_gpui(state_color))
-                                        .child(state_label),
-                                ),
-                        )
-                        .when(!kiosk && !dev.revoked, |el| {
-                            el.child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .gap_1()
-                                    .when(!dev.approved, |row| {
-                                        row.child(
-                                            div()
-                                                .id(SharedString::from(format!(
-                                                    "approve-{}",
-                                                    dev.id
-                                                )))
-                                                .px_2()
-                                                .py_1()
-                                                .rounded_sm()
-                                                .bg(rgba8_to_gpui(chrome.status_pass))
-                                                .text_xs()
-                                                .text_color(rgba8_to_gpui(chrome.fg_inverse))
-                                                .cursor_pointer()
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    let res = this
-                                                        .approve_pair(dev_id_approve.clone())
-                                                        .map(|_| ());
-                                                    this.apply_action_status(res);
-                                                    cx.notify();
-                                                }))
-                                                .child("Approve"),
-                                        )
-                                    })
-                                    .child(
-                                        div()
-                                            .id(SharedString::from(format!("revoke-{}", dev.id)))
-                                            .px_2()
-                                            .py_1()
-                                            .rounded_sm()
-                                            .bg(rgba8_to_gpui(chrome.status_fail))
-                                            .text_xs()
-                                            .text_color(rgba8_to_gpui(chrome.fg_inverse))
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                let res = this.revoke_pair(dev_id.clone());
-                                                this.apply_action_status(res);
-                                                cx.notify();
-                                            }))
-                                            .child("Revoke"),
-                                    ),
-                            )
-                        }),
-                );
-            }
-        }
-
-        let qr_uri = self.oc.last_pair_qr_uri.clone().or_else(|| {
-            devices
-                .iter()
-                .find(|d| !d.revoked)
-                .map(|d| format!("sharbh://pair?code={}", d.ticket_code))
-        });
-
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .gap_3()
-            .when(!kiosk, |el| {
-                el.child(
-                    div().flex().flex_row().child(
-                        div()
-                            .id("btn-new-pair")
-                            .px_3()
-                            .py_1()
-                            .rounded_sm()
-                            .bg(rgba8_to_gpui(chrome.accent_primary))
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.accent_on_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this.create_pair_ticket();
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                            .child("New Pair Ticket"),
-                    ),
-                )
-            })
-            .when(!kiosk && qr_uri.is_some(), |el| {
-                let uri = qr_uri.unwrap_or_default();
-                let mut qr_box = div()
-                    .flex()
-                    .flex_col()
-                    .p_2()
-                    .rounded_sm()
-                    .bg(rgba8_to_gpui(chrome.bg_elevated))
-                    .border_1()
-                    .border_color(rgba8_to_gpui(chrome.border_subtle))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.fg_muted))
-                            .child(format!("Pairing QR preview: {uri}")),
-                    );
-                for row in crate::opencode_desk::OpenCodeDeskState::pairing_qr_rows(&uri) {
-                    qr_box = qr_box.child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.fg_primary))
-                            .child(row),
-                    );
-                }
-                el.child(qr_box)
-            })
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_2()
-                    .rounded_sm()
-                    .bg(rgba8_to_gpui(chrome.bg_recessed))
-                    .border_1()
-                    .border_color(rgba8_to_gpui(chrome.border_subtle))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.accent_primary))
-                            .child(format!(
-                                "Remote Machines ({}) · OS Keyring · Zero CT-Log Leaks",
-                                self.oc.machines.len()
-                            )),
-                    )
-                    .when(self.oc.machines.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_muted))
-                                .child("Local srxd active. Add SSH, WSL, or Iroh machines via CLI or Settings -> Servers."),
-                        )
-                    })
-                    .when(!self.oc.machines.is_empty(), |el| {
-                        let mut mlist = div().flex().flex_col().gap_1();
-                        for m in self.oc.machines.iter().take(8) {
-                            mlist = mlist.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                    .child(format!("{} [{}] {}", m.label, m.transport, m.host)),
-                            );
-                        }
-                        el.child(mlist)
-                    }),
-            )
-            .child(list)
-    }
-
-    fn render_proposals_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render_proposals_overlay(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let chrome = self.shell.active_palette();
         let chrome = chrome.chrome();
         let kiosk = self.shell.is_kiosk_tv();
@@ -13722,7 +12989,7 @@ impl SharbhDesktopView {
             .child(map_panel)
     }
 
-    fn render_report_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render_report_overlay(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let chrome = self.shell.active_palette();
         let chrome = chrome.chrome();
         let kiosk = self.shell.is_kiosk_tv();
@@ -14271,7 +13538,7 @@ impl Render for SharbhDesktopView {
         let chrome = self.shell.active_palette();
         let chrome = chrome.chrome();
         let sash_line = crate::gpui::tokens::chrome_border_ref(theme_id, chrome);
-        let center = match self.active_tab {
+        let center = match self.active_stage_overlay {
             None if self.outliner.active => div()
                 .flex()
                 .flex_col()
@@ -14389,25 +13656,19 @@ impl Render for SharbhDesktopView {
             }
             Some(other) => {
                 let secondary = match other {
-                    DesktopTab::Board => self.render_board_tab(cx).into_any_element(),
-                    DesktopTab::Roadmap => self.render_roadmap_tab(cx).into_any_element(),
-                    DesktopTab::Proposals => self.render_proposals_tab(cx).into_any_element(),
-                    DesktopTab::Approvals => self.render_approvals_tab(cx).into_any_element(),
-                    DesktopTab::Pairing => self.render_pairing_tab(cx).into_any_element(),
-                    DesktopTab::Report => self.render_report_tab(cx).into_any_element(),
-                    DesktopTab::Schedules => self.render_schedules_tab(cx).into_any_element(),
-                    DesktopTab::Plugins => self.render_plugins_tab(cx).into_any_element(),
-                    DesktopTab::Browser => self.render_browser_panel(cx).into_any_element(),
-                    DesktopTab::Eval => self.render_eval_tab(cx).into_any_element(),
-                    DesktopTab::Settings => self.render_settings_tab(cx).into_any_element(),
+                    MainStageOverlay::Board => self.render_board_overlay(cx).into_any_element(),
+                    MainStageOverlay::Roadmap => self.render_roadmap_overlay(cx).into_any_element(),
+                    MainStageOverlay::Proposals => {
+                        self.render_proposals_overlay(cx).into_any_element()
+                    }
+                    MainStageOverlay::Report => self.render_report_overlay(cx).into_any_element(),
+                    MainStageOverlay::Eval => self.render_eval_overlay(cx).into_any_element(),
                 };
                 let dock_label = match other {
-                    DesktopTab::Approvals | DesktopTab::Proposals | DesktopTab::Roadmap => {
+                    MainStageOverlay::Proposals | MainStageOverlay::Roadmap => {
                         Some("Dock in Inspector")
                     }
-                    DesktopTab::Settings | DesktopTab::Pairing | DesktopTab::Report => {
-                        Some("Open in Settings Overlay")
-                    }
+                    MainStageOverlay::Report => Some("Open in Settings Overlay"),
                     _ => None,
                 };
                 div()
@@ -14451,7 +13712,7 @@ impl Render for SharbhDesktopView {
                                             .text_color(rgba8_to_gpui(chrome.accent_primary))
                                             .cursor_pointer()
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                this.return_to_workbench();
+                                                this.close_stage_overlay();
                                                 cx.notify();
                                             }))
                                             .child(crate::gpui::assets::icon(
@@ -14488,7 +13749,20 @@ impl Render for SharbhDesktopView {
                                         .text_color(rgba8_to_gpui(chrome.accent_primary))
                                         .cursor_pointer()
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.dock_secondary_tab_to_workbench(other);
+                                            match other {
+                                                MainStageOverlay::Proposals
+                                                | MainStageOverlay::Roadmap => {
+                                                    this.inspector_open = true;
+                                                    this.inspector_tab = InspectorTab::Plan;
+                                                }
+                                                MainStageOverlay::Report => {
+                                                    this.open_settings_section(
+                                                        SettingsSection::Report,
+                                                    );
+                                                }
+                                                _ => {}
+                                            }
+                                            this.close_stage_overlay();
                                             cx.notify();
                                         }))
                                         .child(label),

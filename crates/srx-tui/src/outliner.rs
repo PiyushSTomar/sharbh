@@ -172,6 +172,47 @@ impl TuiOutlinerState {
         };
         self.apply_text_edit(edit).is_ok()
     }
+
+    /// Activates the TUI outliner from a validated `SrxRefUri::Note` jump target.
+    pub fn open_note_ref(&mut self, uri: &srx_kit::SrxRefUri) -> Result<String, String> {
+        let srx_kit::SrxRefUri::Note { page, block_id } = uri else {
+            return Err("tui outliner accepts only srx-ref://note/ targets".to_owned());
+        };
+        let rel_path = if page.starts_with("journals/") || page.starts_with("pages/") {
+            if page.ends_with(".md") {
+                page.clone()
+            } else {
+                format!("{page}.md")
+            }
+        } else if page.ends_with(".md") {
+            format!("pages/{page}")
+        } else {
+            format!("pages/{page}.md")
+        };
+        self.active = true;
+        self.active_rel_path = rel_path.clone();
+        self.active_slug = rel_path
+            .rsplit('/')
+            .next()
+            .unwrap_or(&rel_path)
+            .strip_suffix(".md")
+            .unwrap_or(&rel_path)
+            .to_ascii_lowercase();
+        if let Some(target_id) = block_id.as_deref()
+            && let Some(idx) = self
+                .block_tree
+                .blocks
+                .iter()
+                .position(|b| b.explicit_uuid.as_deref() == Some(target_id))
+        {
+            self.focused_block = idx;
+        }
+        self.status_banner = Some(match block_id.as_deref() {
+            Some(id) => format!("Opened {rel_path}#{id}"),
+            None => format!("Opened {rel_path}"),
+        });
+        Ok(rel_path)
+    }
 }
 
 fn spans_to_plain(spans: &[InlineSpan]) -> String {
@@ -507,5 +548,30 @@ mod tests {
             modal_full.contains('╭'),
             "expected rounded corners for F5 modal"
         );
+    }
+
+    #[test]
+    fn open_note_ref_activates_tui_outliner_and_rejects_other_variants() {
+        let mut st = TuiOutlinerState::default();
+        assert!(!st.active);
+        let note = srx_kit::SrxRefUri::Note {
+            page: "journals/2026_12_26".to_owned(),
+            block_id: Some("b-9".to_owned()),
+        };
+        let rel = st
+            .open_note_ref(&note)
+            .unwrap_or_else(|e| panic!("tui note ref failed: {e}"));
+        assert_eq!(rel, "journals/2026_12_26.md");
+        assert!(st.active);
+        assert_eq!(st.active_slug, "2026_12_26");
+        assert_eq!(
+            st.status_banner.as_deref(),
+            Some("Opened journals/2026_12_26.md#b-9")
+        );
+
+        let pty = srx_kit::SrxRefUri::Pty {
+            session_id: "pty-1".to_owned(),
+        };
+        assert!(st.open_note_ref(&pty).is_err());
     }
 }

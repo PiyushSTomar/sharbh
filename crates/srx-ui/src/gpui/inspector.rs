@@ -116,8 +116,22 @@ pub fn render_inspector(
         InspectorTab::Notebooks => render_notebooks_body(view, cx).into_any_element(),
         InspectorTab::Plugins => render_plugins_body(view, cx).into_any_element(),
         InspectorTab::BlockStack => render_block_stack_body(view, cx).into_any_element(),
-        InspectorTab::Browser => view.render_browser_panel(cx).into_any_element(),
-        InspectorTab::Media => view.render_preview_panel(cx).into_any_element(),
+        InspectorTab::Browser => div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .debug_selector(|| "insp-browser-body".to_owned())
+            .child(view.render_browser_panel(cx))
+            .into_any_element(),
+        InspectorTab::Media => div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .debug_selector(|| "insp-media-body".to_owned())
+            .child(view.render_preview_panel(cx))
+            .into_any_element(),
     };
 
     div()

@@ -203,6 +203,59 @@ impl DesktopOutlinerState {
     pub fn push_block_stack(&mut self, item: BlockStackRef) {
         self.block_stack.push_dedup(item);
     }
+
+    /// Activates the outliner from a validated `SrxRefUri::Note` jump target.
+    pub fn open_note_ref(&mut self, uri: &srx_kit::SrxRefUri) -> Result<String, String> {
+        let srx_kit::SrxRefUri::Note { page, block_id } = uri else {
+            return Err("outliner accepts only srx-ref://note/ targets".to_owned());
+        };
+        let rel_path = if page.starts_with("journals/") || page.starts_with("pages/") {
+            if page.ends_with(".md") {
+                page.clone()
+            } else {
+                format!("{page}.md")
+            }
+        } else if page.ends_with(".md") {
+            format!("pages/{page}")
+        } else {
+            format!("pages/{page}.md")
+        };
+        self.active = true;
+        let loaded_from_disk = if let Some(root) = self.vault_root.as_deref() {
+            let candidate = root.join(&rel_path);
+            let meta_ok = std::fs::symlink_metadata(&candidate)
+                .is_ok_and(|m| m.is_file() && !m.file_type().is_symlink());
+            if meta_ok && let Ok(text) = std::fs::read_to_string(&candidate) {
+                self.load_document(rel_path.clone(), text);
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if !loaded_from_disk && self.active_rel_path != rel_path {
+            self.active_rel_path = rel_path.clone();
+            self.active_slug = rel_path
+                .rsplit('/')
+                .next()
+                .unwrap_or(&rel_path)
+                .strip_suffix(".md")
+                .unwrap_or(&rel_path)
+                .to_ascii_lowercase();
+        }
+        self.embed_focus_target = block_id.clone();
+        if let Some(target_id) = block_id.as_deref()
+            && let Some(idx) = self
+                .block_tree
+                .blocks
+                .iter()
+                .position(|b| b.explicit_uuid.as_deref() == Some(target_id))
+        {
+            self.focused_block_idx = idx;
+        }
+        Ok(rel_path)
+    }
 }
 
 /// Formats styled inline spans into compact plain text for Live-Preview display.
@@ -642,5 +695,27 @@ mod tests {
         assert_eq!(st.query_cache.len(), MAX_OUTLINER_QUERY_CACHE);
 
         let _ = TrustRank::OperatorSigned;
+    }
+
+    #[test]
+    fn open_note_ref_activates_outliner_and_rejects_other_variants() {
+        let mut st = DesktopOutlinerState::default();
+        assert!(!st.active);
+        let note = srx_kit::SrxRefUri::Note {
+            page: "Architecture".to_owned(),
+            block_id: Some("blk-1".to_owned()),
+        };
+        let rel = st
+            .open_note_ref(&note)
+            .unwrap_or_else(|e| panic!("note ref failed: {e}"));
+        assert_eq!(rel, "pages/Architecture.md");
+        assert!(st.active);
+        assert_eq!(st.active_slug, "architecture");
+        assert_eq!(st.embed_focus_target.as_deref(), Some("blk-1"));
+
+        let tool_ref = srx_kit::SrxRefUri::Tool {
+            tool: srx_kit::ToolId::Review,
+        };
+        assert!(st.open_note_ref(&tool_ref).is_err());
     }
 }

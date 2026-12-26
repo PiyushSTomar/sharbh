@@ -276,7 +276,8 @@ pub fn render_titlebar(
                                 .child(canvas_tool_btn(
                                     "btn-tool-terminal",
                                     "Terminal",
-                                    view.terminal_drawer_open && view.active_tab.is_none(),
+                                    view.terminal_drawer_open
+                                        && view.active_stage_overlay.is_none(),
                                     chip_r,
                                     chrome,
                                     cx.listener(|this, _, _, cx| {
@@ -298,13 +299,13 @@ pub fn render_titlebar(
                                 .child(canvas_tool_btn(
                                     "btn-tool-files",
                                     "Files",
-                                    view.active_tab.is_none()
+                                    view.active_stage_overlay.is_none()
                                         && view.shell.layout.mode == WorkspaceMode::IdeFull,
                                     chip_r,
                                     chrome,
                                     cx.listener(|this, _, _, cx| {
                                         this.set_workspace_mode(WorkspaceMode::IdeFull);
-                                        this.return_to_workbench();
+                                        this.close_stage_overlay();
                                         cx.notify();
                                     }),
                                 )),

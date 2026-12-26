@@ -156,7 +156,7 @@ fn code_tab_close_click_does_not_reopen_tab() {
         assert!(v.open_workspace_file("a.rs").is_ok(), "open a.rs");
         assert!(v.open_workspace_file("b.rs").is_ok(), "open b.rs");
         v.set_workspace_mode(WorkspaceMode::IdeFull);
-        v.return_to_workbench();
+        v.close_stage_overlay();
         cx.notify();
     });
     vcx.run_until_parked();
@@ -294,7 +294,7 @@ fn ime_input_reaches_window_and_all_input_targets() {
         v.palette_open = false;
         assert!(v.open_workspace_file("a.rs").is_ok(), "open a.rs");
         v.set_workspace_mode(WorkspaceMode::IdeFull);
-        v.return_to_workbench();
+        v.close_stage_overlay();
         assert!(
             v.focus_input(InputTarget::EditorCanvas).is_ok(),
             "focus EditorCanvas"
@@ -994,7 +994,7 @@ fn wave3_tools_pill_and_progressive_editor_tab_strip_headless_e2e() {
         v.close_overlays();
         v.set_workspace_mode(WorkspaceMode::ThreadFirst);
         assert!(v.open_workspace_file("a.rs").is_ok(), "open a.rs");
-        v.return_to_workbench();
+        v.close_stage_overlay();
         cx.notify();
     });
     vcx.run_until_parked();
@@ -1043,7 +1043,7 @@ fn wave3_tools_pill_and_progressive_editor_tab_strip_headless_e2e() {
 fn wave3_browser_and_media_right_drawer_render_headless_e2e() {
     let mut cx = TestAppContext::single();
     let (view, vcx) = open_test_view(&mut cx, None);
-    let initial_tab = view.read_with(vcx, |v, _| v.active_tab);
+    let initial_tab = view.read_with(vcx, |v, _| v.active_stage_overlay);
 
     view.update(vcx, |v, cx| {
         assert!(v.open_tool(srx_kit::ToolId::Browser).is_ok());
@@ -1055,7 +1055,7 @@ fn wave3_browser_and_media_right_drawer_render_headless_e2e() {
         vcx.debug_bounds("insp-browser-body").is_some(),
         "insp-browser-body must render in right ToolDrawer"
     );
-    let after_browser_tab = view.read_with(vcx, |v, _| v.active_tab);
+    let after_browser_tab = view.read_with(vcx, |v, _| v.active_stage_overlay);
     assert_eq!(
         after_browser_tab, initial_tab,
         "opening Browser tool in right drawer must not hijack active_tab"
@@ -1071,7 +1071,7 @@ fn wave3_browser_and_media_right_drawer_render_headless_e2e() {
         vcx.debug_bounds("insp-media-body").is_some(),
         "insp-media-body must render in right ToolDrawer"
     );
-    let after_media_tab = view.read_with(vcx, |v, _| v.active_tab);
+    let after_media_tab = view.read_with(vcx, |v, _| v.active_stage_overlay);
     assert_eq!(
         after_media_tab, initial_tab,
         "opening Media tool in right drawer must not hijack active_tab"

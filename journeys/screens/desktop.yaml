@@ -352,7 +352,7 @@ screens:
         z_layer: 0
         anchor: btn-browser-open
       - id: browser_stage
-        label: BrowserQaTab
+        label: BrowserToolPanel
         role: primary
         parent: null
         rect:
@@ -375,7 +375,7 @@ screens:
         anchor: status-trust-badge
   - id: eval_gate
     title: Structured Output & Eval Gate
-    mode: IdeFull
+    mode: MainStageOverlay
     viewport_note: "Grammar + fail-closed gate"
     slots:
       - id: header

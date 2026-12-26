@@ -14,7 +14,7 @@ use srx_kit::hotexit::{
     encode_manifest_checked,
 };
 use srx_kit::{APPROVAL_ESC_MICRO_HINT, WorkspaceMode};
-use srx_ui::gpui_app::{DesktopTab, InputTarget, SharbhDesktopView};
+use srx_ui::gpui_app::{InputTarget, MainStageOverlay, SharbhDesktopView};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
@@ -305,7 +305,7 @@ fn j02_edit_desktop_tabs_and_ime() {
         assert!(v.open_workspace_file("a.rs").is_ok(), "open a.rs");
         assert!(v.open_workspace_file("b.rs").is_ok(), "open b.rs");
         v.set_workspace_mode(WorkspaceMode::IdeFull);
-        v.return_to_workbench();
+        v.close_stage_overlay();
         assert!(v.focus_input(InputTarget::EditorCanvas).is_ok());
         cx.notify();
     });
@@ -606,7 +606,7 @@ fn contracts_surface_topology_and_anchors() {
     let (br_view, br_vcx) = open_view(&mut br_cx, false);
     br_view.update(br_vcx, |v, cx| {
         v.set_workspace_mode(WorkspaceMode::IdeFull);
-        v.select_tab(DesktopTab::Browser);
+        assert!(v.open_tool(srx_kit::ToolId::Browser).is_ok());
         cx.notify();
     });
     br_vcx.run_until_parked();
@@ -617,7 +617,7 @@ fn contracts_surface_topology_and_anchors() {
 
     // Eval Gate tab anchors.
     br_view.update(br_vcx, |v, cx| {
-        v.select_tab(DesktopTab::Eval);
+        v.open_stage_overlay(MainStageOverlay::Eval);
         cx.notify();
     });
     br_vcx.run_until_parked();
@@ -638,7 +638,7 @@ fn j10_voice_desktop_browser_qa_and_gate() {
 
     view.update(vcx, |v, cx| {
         v.set_workspace_mode(WorkspaceMode::IdeFull);
-        v.select_tab(DesktopTab::Browser);
+        assert!(v.open_tool(srx_kit::ToolId::Browser).is_ok());
         assert!(v.focus_input(InputTarget::BrowserUrl).is_ok());
         assert!(v.oc.settings.voice_safety_gate);
         cx.notify();
@@ -668,7 +668,7 @@ fn j13_eval_desktop_structured_gate() {
             .record_case("c1", "OutputV1", false, "missing field");
         assert!(!v.eval_gate.can_promote());
         v.set_workspace_mode(WorkspaceMode::IdeFull);
-        v.select_tab(DesktopTab::Eval);
+        v.open_stage_overlay(MainStageOverlay::Eval);
         cx.notify();
     });
     vcx.run_until_parked();

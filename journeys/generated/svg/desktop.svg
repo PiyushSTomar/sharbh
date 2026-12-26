@@ -122,14 +122,14 @@
   <rect x="620" y="1600" width="441" height="16" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <rect x="1061" y="1600" width="94" height="16" fill="#0D1117" stroke="#16A34A" stroke-width="1"/>
   <rect x="620" y="1615" width="536" height="253" fill="#0D1117" stroke="#38BDF8" stroke-width="1"/>
-  <text x="624" y="1627" fill="#F8FAFC" font-family="monospace" font-size="9">BrowserQaTab</text>
+  <text x="624" y="1627" fill="#F8FAFC" font-family="monospace" font-size="9">BrowserToolPanel</text>
   <text x="624" y="1638" fill="#94A3B8" font-family="monospace" font-size="8">#browser-qa-tab</text>
   <rect x="620" y="1869" width="536" height="16" fill="#0D1117" stroke="#16A34A" stroke-width="1"/>
   <rect x="24" y="1916" width="560" height="340" rx="6" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <text x="36" y="1938" fill="#F8FAFC" font-family="monospace" font-size="13" font-weight="700">Structured Output &amp; Eval Gate (eval_gate)</text>
   <rect x="504" y="1926" width="68" height="18" rx="4" fill="#16A34A"/>
   <text x="538" y="1939" fill="#070A0F" font-family="monospace" font-size="10" font-weight="700" text-anchor="middle">WIRED</text>
-  <text x="36" y="1954" fill="#94A3B8" font-family="monospace" font-size="10">IdeFull | Grammar + fail-closed gate</text>
+  <text x="36" y="1954" fill="#94A3B8" font-family="monospace" font-size="10">MainStageOverlay | Grammar + fail-closed gate</text>
   <rect x="36" y="1964" width="536" height="280" fill="#070A0F" stroke="#30363D" stroke-width="1"/>
   <rect x="36" y="1964" width="536" height="16" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
   <rect x="36" y="1979" width="536" height="214" fill="#0D1117" stroke="#38BDF8" stroke-width="1"/>
