@@ -4,6 +4,8 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -11,7 +13,37 @@ const DEFAULT_SERVE_DIR: &str = "dist/website";
 const DEFAULT_SERVE_PORT: u16 = 8080;
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const MAX_SERVE_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_CONCURRENT_CONNS: usize = 32;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn is_unsafe_path_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+struct ConnGuard(Arc<AtomicUsize>);
+
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServeConfig {
@@ -46,6 +78,9 @@ pub fn parse_serve_args(repo_root: &Path, args: &[String]) -> Result<Option<Serv
                 let val = args
                     .get(i + 1)
                     .ok_or_else(|| "Missing path after --dir.".to_owned())?;
+                if val.is_empty() || val.chars().any(is_unsafe_path_char) {
+                    return Err("Invalid --dir value.".to_owned());
+                }
                 dir = Some(PathBuf::from(val));
                 i += 2;
             }
@@ -55,11 +90,11 @@ pub fn parse_serve_args(repo_root: &Path, args: &[String]) -> Result<Option<Serv
                     .ok_or_else(|| "Missing port number after --port.".to_owned())?;
                 port = val
                     .parse::<u16>()
-                    .map_err(|e| format!("Invalid --port value '{val}': {e}"))?;
+                    .map_err(|_| "Invalid --port value.".to_owned())?;
                 i += 2;
             }
-            other => {
-                return Err(format!("Unknown site serve argument '{other}'."));
+            _ => {
+                return Err("Unknown site serve argument.".to_owned());
             }
         }
     }
@@ -99,11 +134,43 @@ pub fn run_serve(repo_root: &Path, args: &[String]) -> Result<(), String> {
         "Serving {} on http://{bound}/ (Ctrl+C to stop)",
         cfg.root.display()
     );
+    let active_conns = Arc::new(AtomicUsize::new(0));
     for incoming in listener.incoming() {
         match incoming {
-            Ok(stream) => {
+            Ok(mut stream) => {
+                let acquired = {
+                    let mut cur = active_conns.load(Ordering::Acquire);
+                    loop {
+                        if cur >= MAX_CONCURRENT_CONNS {
+                            break false;
+                        }
+                        match active_conns.compare_exchange_weak(
+                            cur,
+                            cur + 1,
+                            Ordering::AcqRel,
+                            Ordering::Acquire,
+                        ) {
+                            Ok(_) => break true,
+                            Err(actual) => cur = actual,
+                        }
+                    }
+                };
+                if !acquired {
+                    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+                    let _ = write_response(
+                        &mut stream,
+                        "503 Service Unavailable",
+                        "text/plain; charset=utf-8",
+                        b"503 Service Unavailable\n",
+                        false,
+                        Some("Retry-After: 1"),
+                    );
+                    continue;
+                }
+                let guard = ConnGuard(Arc::clone(&active_conns));
                 let root = cfg.root.clone();
                 thread::spawn(move || {
+                    let _guard = guard;
                     let _ = handle_connection(stream, &root);
                 });
             }
@@ -151,10 +218,7 @@ fn resolve_request_path(canon_root: &Path, raw_target: &str) -> Result<PathBuf, 
         return Err(ResolveError::BadRequest);
     }
     let decoded = percent_decode(path_only)?;
-    if decoded
-        .bytes()
-        .any(|b| b == 0 || b < 0x20 || b == 0x7f || b == b'\\')
-    {
+    if decoded.contains('\\') || decoded.contains(':') || decoded.chars().any(is_unsafe_path_char) {
         return Err(ResolveError::BadRequest);
     }
 
@@ -163,7 +227,12 @@ fn resolve_request_path(canon_root: &Path, raw_target: &str) -> Result<PathBuf, 
         if seg.is_empty() {
             continue;
         }
-        if seg == "." || seg == ".." {
+        if seg == "."
+            || seg == ".."
+            || seg.starts_with(' ')
+            || seg.ends_with(' ')
+            || seg.ends_with('.')
+        {
             return Err(ResolveError::BadRequest);
         }
         let mut comps = Path::new(seg).components();
@@ -253,7 +322,34 @@ fn read_regular_capped(path: &Path) -> io::Result<Vec<u8>> {
             "file is not a bounded regular file",
         ));
     }
-    fs::read(path)
+    let file = fs::OpenOptions::new().read(true).open(path)?;
+    let fmeta = file.metadata()?;
+    if !fmeta.is_file() || fmeta.len() > MAX_SERVE_FILE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "file is not a bounded regular file",
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (fmeta.dev(), fmeta.ino()) != (meta.dev(), meta.ino()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "file changed between stat and open",
+            ));
+        }
+    }
+    let mut bytes = Vec::with_capacity(fmeta.len().min(64 * 1024) as usize);
+    file.take(MAX_SERVE_FILE_BYTES.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_SERVE_FILE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "file exceeds serve size cap",
+        ));
+    }
+    Ok(bytes)
 }
 
 fn write_response(
@@ -269,6 +365,8 @@ fn write_response(
 Content-Type: {content_type}\r\n\
 Content-Length: {}\r\n\
 X-Content-Type-Options: nosniff\r\n\
+X-Frame-Options: SAMEORIGIN\r\n\
+Referrer-Policy: no-referrer\r\n\
 Cache-Control: no-store\r\n\
 Connection: close\r\n",
         body.len()
@@ -285,7 +383,7 @@ Connection: close\r\n",
     stream.flush()
 }
 
-fn read_request_line(stream: &mut TcpStream) -> io::Result<String> {
+fn read_request_line(stream: &mut TcpStream) -> io::Result<Option<String>> {
     let mut buf = Vec::with_capacity(512);
     let mut chunk = [0u8; 1024];
     loop {
@@ -296,25 +394,39 @@ fn read_request_line(stream: &mut TcpStream) -> io::Result<String> {
         let room = MAX_REQUEST_BYTES.saturating_sub(buf.len());
         let take = n.min(room);
         buf.extend_from_slice(&chunk[..take]);
-        if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() >= MAX_REQUEST_BYTES {
-            break;
+        if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+            let text = String::from_utf8_lossy(&buf);
+            let line = text.split("\r\n").next().unwrap_or("").to_owned();
+            return Ok(Some(line));
+        }
+        if buf.len() >= MAX_REQUEST_BYTES {
+            return Ok(None);
         }
     }
+    if buf.is_empty() || !buf.windows(2).any(|w| w == b"\r\n") {
+        return Ok(None);
+    }
     let text = String::from_utf8_lossy(&buf);
-    Ok(text
-        .lines()
-        .next()
-        .unwrap_or("")
-        .trim_end_matches('\r')
-        .to_owned())
+    Ok(text.split("\r\n").next().map(str::to_owned))
 }
 
 fn handle_connection(mut stream: TcpStream, canon_root: &Path) -> io::Result<()> {
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
-    let req_line = read_request_line(&mut stream)?;
+    let Some(req_line) = read_request_line(&mut stream)? else {
+        return write_response(
+            &mut stream,
+            "400 Bad Request",
+            "text/plain; charset=utf-8",
+            b"400 Bad Request\n",
+            false,
+            None,
+        );
+    };
     let mut parts = req_line.split_whitespace();
-    let Some(method) = parts.next() else {
+    let (Some(method), Some(target), Some(version), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
         return write_response(
             &mut stream,
             "400 Bad Request",
@@ -324,7 +436,7 @@ fn handle_connection(mut stream: TcpStream, canon_root: &Path) -> io::Result<()>
             None,
         );
     };
-    let Some(target) = parts.next() else {
+    if !matches!(version, "HTTP/1.0" | "HTTP/1.1") {
         return write_response(
             &mut stream,
             "400 Bad Request",
@@ -333,7 +445,7 @@ fn handle_connection(mut stream: TcpStream, canon_root: &Path) -> io::Result<()>
             false,
             None,
         );
-    };
+    }
     let head_only = match method {
         "GET" => false,
         "HEAD" => true,
@@ -386,7 +498,10 @@ fn handle_connection(mut stream: TcpStream, canon_root: &Path) -> io::Result<()>
         ),
         Err(ResolveError::NotFound) => {
             let not_found_page = canon_root.join("404.html");
-            if let Ok(canon_404) = fs::canonicalize(&not_found_page)
+            if let Ok(meta) = fs::symlink_metadata(&not_found_page)
+                && !meta.file_type().is_symlink()
+                && meta.file_type().is_file()
+                && let Ok(canon_404) = fs::canonicalize(&not_found_page)
                 && canon_404.starts_with(canon_root)
                 && let Ok(bytes) = read_regular_capped(&canon_404)
             {
@@ -483,6 +598,8 @@ mod tests {
         let get_home = send_raw(addr, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
         assert!(get_home.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(get_home.contains("Content-Type: text/html; charset=utf-8\r\n"));
+        assert!(get_home.contains("X-Frame-Options: SAMEORIGIN\r\n"));
+        assert!(get_home.contains("Referrer-Policy: no-referrer\r\n"));
         assert!(get_home.ends_with("<h1>Home</h1>"));
 
         let head_css = send_raw(
@@ -510,6 +627,68 @@ mod tests {
         {
             let sym = send_raw(addr, "GET /escape.txt HTTP/1.1\r\nHost: localhost\r\n\r\n");
             assert!(sym.starts_with("HTTP/1.1 403 Forbidden\r\n"));
+        }
+
+        let _ = handle.join();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn serve_rejects_bad_request_lines_oversized_headers_unsafe_paths_and_symlink_404() {
+        let base = unique_dir("hardening");
+        let root = base.join("site");
+        let _ = fs::create_dir_all(&root);
+        fs::write(root.join("index.html"), b"<h1>Home</h1>")
+            .unwrap_or_else(|e| panic!("write index: {e}"));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("index.html"), root.join("404.html"))
+                .unwrap_or_else(|e| panic!("symlink 404: {e}"));
+        }
+
+        let canon_root = validate_root_dir(&root).unwrap_or_else(|e| panic!("validate root: {e}"));
+        let listener =
+            TcpListener::bind(("127.0.0.1", 0)).unwrap_or_else(|e| panic!("bind 0: {e}"));
+        let addr = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("local_addr: {e}"));
+
+        let oversized_hdr = format!(
+            "GET / HTTP/1.1\r\nX-Pad: {}\r\n\r\n",
+            "a".repeat(MAX_REQUEST_BYTES)
+        );
+        let cases: Vec<String> = vec![
+            "GET / HTTP/2.0\r\nHost: localhost\r\n\r\n".to_owned(),
+            "GET / HTTP/1.1 EXTRA\r\nHost: localhost\r\n\r\n".to_owned(),
+            oversized_hdr,
+            "GET /a:b HTTP/1.1\r\nHost: localhost\r\n\r\n".to_owned(),
+            "GET /a%E2%80%AEb HTTP/1.1\r\nHost: localhost\r\n\r\n".to_owned(),
+            "GET /a%F3%A0%81%81b HTTP/1.1\r\nHost: localhost\r\n\r\n".to_owned(),
+        ];
+        let total = cases.len() + usize::from(cfg!(unix));
+        let serve_root = canon_root.clone();
+        let handle = thread::spawn(move || {
+            for _ in 0..total {
+                if let Ok((stream, _)) = listener.accept() {
+                    let _ = handle_connection(stream, &serve_root);
+                }
+            }
+        });
+
+        for raw in &cases {
+            let resp = send_raw(addr, raw);
+            assert!(
+                resp.starts_with("HTTP/1.1 400 Bad Request\r\n"),
+                "expected 400, got: {resp}"
+            );
+        }
+
+        #[cfg(unix)]
+        {
+            let sym_404 = send_raw(addr, "GET /nope HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            assert!(sym_404.starts_with("HTTP/1.1 404 Not Found\r\n"));
+            assert!(sym_404.ends_with("404 Not Found\n"));
+            assert!(!sym_404.contains("<h1>Home</h1>"));
         }
 
         let _ = handle.join();
