@@ -5869,8 +5869,8 @@ fn minimal_opencode_default_f2_and_density_modes_on_website_and_gh_pages() {
         assert_eq!(report.non_arcade_js_file_count, 0);
         let home = fs::read_to_string(out.join("index.html"))
             .unwrap_or_else(|e| panic!("{label} read index.html: {e}"));
-        assert!(home.contains("id=\"morph-f2\" checked"));
-        assert!(!home.contains("id=\"morph-auto\" checked"));
+        assert!(home.contains("id=\"morph-auto\" checked"));
+        assert!(!home.contains("id=\"morph-f2\" checked"));
         assert!(home.contains("id=\"density-compact\""));
         assert!(home.contains("id=\"density-normal\" checked"));
         assert!(home.contains("id=\"density-comfortable\""));
@@ -5890,6 +5890,11 @@ fn minimal_opencode_default_f2_and_density_modes_on_website_and_gh_pages() {
         assert!(css.contains(":root:has(#density-compact:checked)"));
         assert!(css.contains(":root:has(#density-comfortable:checked)"));
         assert!(css.contains("--srx-pad-card"));
+        assert!(css.contains("--srx-pad-card-sm"));
+        assert!(css.contains("--srx-r-ctrl: 10px"));
+        assert!(css.contains("--srx-r-pill: 999px"));
+        assert!(css.contains(".hero-lanes"));
+        assert!(css.contains("forced-colors: active"));
         let _ = fs::remove_dir_all(&out);
     }
 }
