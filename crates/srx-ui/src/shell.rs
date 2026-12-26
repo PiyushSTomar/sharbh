@@ -97,6 +97,7 @@ pub struct DesktopShell {
     pub shader_breaker: ShaderFaultBreaker,
     pub offscreen_targets: OffscreenTargetBudget,
     pub last_ui_pressure: Option<UiPressurePush>,
+    ui_pressure_dropped_total: u64,
     last_effect_intent: EffectIntent,
     backend: Box<dyn SurfaceBackend>,
     parts: PartViewHost,
@@ -208,6 +209,7 @@ impl DesktopShell {
             shader_breaker: ShaderFaultBreaker::new(),
             offscreen_targets: OffscreenTargetBudget::new(),
             last_ui_pressure: None,
+            ui_pressure_dropped_total: 0,
             last_effect_intent,
             backend,
             parts,
@@ -608,6 +610,8 @@ impl DesktopShell {
             now_ms,
         );
         self.morph_slider.active_profile = intent.profile;
+        self.morph_slider.clamped_ceiling = self.morph_engine.last_clamped_ceiling();
+        self.morph_slider.clamp_reason = self.morph_engine.last_clamp_reason();
         self.last_effect_intent = intent;
         for rec in self.morph_engine.drain_transitions() {
             self.telemetry.record_morph_transition(rec);
@@ -714,10 +718,41 @@ impl DesktopShell {
                 .as_ref()
                 .is_some_and(|prev| push.seq <= prev.seq)
         {
+            self.record_ui_pressure_drop(1);
             return None;
         }
         self.last_ui_pressure = Some(push);
         Some(self.evaluate_morph(now_ms))
+    }
+
+    /// Increments the local UI pressure frame drop counter.
+    pub fn record_ui_pressure_drop(&mut self, count: u64) {
+        self.ui_pressure_dropped_total = self.ui_pressure_dropped_total.saturating_add(count);
+    }
+
+    /// Updates OS accessibility motion/transparency flags and re-evaluates morph policy.
+    pub fn update_platform_accessibility(
+        &mut self,
+        reduced_motion: bool,
+        reduced_transparency: bool,
+        now_ms: u64,
+    ) -> EffectIntent {
+        self.host_snapshot.os_reduced_motion = reduced_motion;
+        self.host_snapshot.os_reduced_transparency = reduced_transparency;
+        self.host_snapshot.health.accessibility = ProbeHealth::Live;
+        if reduced_transparency {
+            self.host_snapshot.supports_verified_backdrop_blur = false;
+        }
+        self.evaluate_morph(now_ms)
+    }
+
+    /// Returns a pure-data snapshot of morph fidelity, clamping, probes, and dropped frames.
+    pub fn morph_diagnostics_snapshot(&self) -> srx_kit::MorphDiagnosticsSnapshot {
+        self.morph_engine.diagnostics_snapshot(
+            &self.host_snapshot,
+            &self.morph_slider,
+            self.ui_pressure_dropped_total,
+        )
     }
 
     /// Polls live `CMD_UI_PRESSURE_SUBSCRIBE` push frames from the attached `srxd` client.
@@ -2140,6 +2175,38 @@ mod sublime_shell_tests {
         };
         assert!(pill.read_only_surface);
         assert_eq!(pill.badge_text, "PTC PAUSED · Read-only TV");
+    }
+
+    #[test]
+    fn platform_accessibility_and_pressure_drop_telemetry_populate_diagnostics() {
+        let theme_id = match ThemeId::from_slug("sharbh-dark") {
+            Some(id) => id,
+            None => panic!("expected sharbh-dark theme"),
+        };
+        let mut shell =
+            DesktopShell::new(Box::new(HeadlessDesktopBackend::default()), false, theme_id);
+        shell.host_snapshot.gpu_kind = srx_kit::GpuAdapterKind::Integrated;
+        shell.host_snapshot.health.gpu = ProbeHealth::Live;
+        shell.host_snapshot.health.memory = ProbeHealth::Live;
+        shell.host_snapshot.supports_verified_backdrop_blur = true;
+        let intent = shell.update_platform_accessibility(true, true, 100);
+        assert!(!intent.blur_enabled);
+        assert!(!shell.host_snapshot.supports_verified_backdrop_blur);
+        assert_eq!(shell.host_snapshot.health.accessibility, ProbeHealth::Live);
+
+        let first = UiPressurePush {
+            seq: 5,
+            pressure: srx_proto::PressureLevel::Nominal,
+            psi_some_avg10_bps: 0,
+            available_bytes: 16 * 1024 * 1024 * 1024,
+            llm_active: false,
+        };
+        assert!(shell.apply_ui_pressure_push(first.clone(), 200).is_some());
+        assert!(shell.apply_ui_pressure_push(first, 250).is_none());
+        let diag = shell.morph_diagnostics_snapshot();
+        assert!(diag.os_reduced_motion);
+        assert!(diag.os_reduced_transparency);
+        assert_eq!(diag.ui_pressure_dropped_total, 1);
     }
 }
 

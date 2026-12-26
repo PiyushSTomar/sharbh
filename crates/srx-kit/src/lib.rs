@@ -104,14 +104,15 @@ pub use morph::{
     FidelityRemoteKind, FidelityShaderPass, FidelityStartupVerdict, FidelityThermalLevel,
     FidelityTransitionRecord, GpuAdapterKind, HISTOGRAM_BINS, HostCapabilitySnapshot,
     HostPolicyCeiling, LatchedBackdropCap, MAX_MORPH_TRANSITION_RECORDS, MAX_MOTION_HORIZON_MS,
-    MIN_MODAL_BLUR_APCA_LC, MorphPolicyEngine, MorphSliderState, MorphTransitionRecord,
-    NON_CRITICAL_RATE_LIMIT_MS, OffscreenTargetBudget, PowerSource, ProbeHealth, ProbeHealthMap,
-    RefreshRate, RemoteKind, SOFT_FADE_MS, STABILITY_STEP_UP_MS, SUSTAINED_MISS_MS,
-    ShaderFaultBreaker, ShaderPassId, SurfaceProfilePref, THEME_COUNT, THEME_SCRIM_MIN_BPS,
-    ThermalLevel, TierRange, TumblingHistogram, UserSurfaceConfig, VrrTearingMode, WINDOW_MS,
-    YieldSignal, evaluate_phase_b_shader_pass, format_golden_vectors_yaml, latch_backdrop_cap,
-    read_user_global_surface_config_from_text, resolve_backdrop_vibrancy, resolve_vrr_tearing_mode,
-    target_budget_us, theme_scrim_min_bps, update_surface_config_toml,
+    MIN_MODAL_BLUR_APCA_LC, MorphDiagnosticsSnapshot, MorphPolicyEngine, MorphSliderState,
+    MorphTransitionRecord, NON_CRITICAL_RATE_LIMIT_MS, OffscreenTargetBudget, PowerSource,
+    ProbeHealth, ProbeHealthMap, RefreshRate, RemoteKind, SOFT_FADE_MS, STABILITY_STEP_UP_MS,
+    SUSTAINED_MISS_MS, ShaderFaultBreaker, ShaderPassId, SurfaceProfilePref, THEME_COUNT,
+    THEME_SCRIM_MIN_BPS, ThermalLevel, TierRange, TumblingHistogram, UserSurfaceConfig,
+    VrrTearingMode, WINDOW_MS, YieldSignal, evaluate_phase_b_shader_pass,
+    format_golden_vectors_yaml, latch_backdrop_cap, read_user_global_surface_config_from_text,
+    resolve_backdrop_vibrancy, resolve_vrr_tearing_mode, target_budget_us, theme_scrim_min_bps,
+    update_surface_config_toml,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use morph::{

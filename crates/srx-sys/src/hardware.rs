@@ -121,7 +121,16 @@ pub enum RawRemoteState {
     Unknown,
 }
 
-/// Pure-Rust snapshot of host hardware, power, thermal, and environment probes.
+/// Host GPU adapter classification without unsafe FFI or GPU crate dependencies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RawGpuKind {
+    Unknown,
+    Hardware,
+    Software,
+    Virtual,
+}
+
+/// Pure-Rust snapshot of host hardware, power, thermal, accessibility, GPU, and environment probes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RawHostProbes {
     pub total_ram_bytes: Option<u64>,
@@ -135,9 +144,43 @@ pub struct RawHostProbes {
     pub thermal_status: RawProbeStatus,
     pub remote_state: RawRemoteState,
     pub remote_status: RawProbeStatus,
+    pub os_reduced_motion: bool,
+    pub os_reduced_transparency: bool,
+    pub accessibility_status: RawProbeStatus,
+    pub gpu_kind: RawGpuKind,
+    pub gpu_status: RawProbeStatus,
     pub term_dumb: bool,
     pub no_color: bool,
     pub has_display: bool,
+}
+
+/// Parses boolean output from macOS `defaults read` (`1`/`0`, `true`/`false`, `YES`/`NO`).
+pub fn parse_macos_defaults_bool(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" => Some(true),
+        "0" | "false" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+/// Classifies a GPU probe from an optional adapter/chip brand string and forced-software env flag.
+pub fn classify_gpu_probe(
+    adapter_name: Option<&str>,
+    force_software_env: bool,
+) -> (RawGpuKind, RawProbeStatus) {
+    if force_software_env {
+        return (RawGpuKind::Software, RawProbeStatus::Live);
+    }
+    let Some(name) = adapter_name.map(str::trim).filter(|s| !s.is_empty()) else {
+        return (RawGpuKind::Unknown, RawProbeStatus::Unsupported);
+    };
+    if is_software_rasterizer_name(name) {
+        (RawGpuKind::Software, RawProbeStatus::Live)
+    } else if is_virtual_display_driver_name(name) {
+        (RawGpuKind::Virtual, RawProbeStatus::Live)
+    } else {
+        (RawGpuKind::Hardware, RawProbeStatus::Live)
+    }
 }
 
 /// Returns `true` when `name` matches a known software rasterizer adapter.
@@ -401,6 +444,17 @@ pub fn detect_host_probes_fast() -> RawHostProbes {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let has_display = display.as_deref().is_some_and(|v| !v.is_empty())
         || wayland_display.as_deref().is_some_and(|v| !v.is_empty());
+    let gtk_no_anim = std::env::var("GTK_ENABLE_ANIMATIONS")
+        .ok()
+        .is_some_and(|v| v.trim() == "0");
+    let force_sw = std::env::var("LIBGL_ALWAYS_SOFTWARE")
+        .ok()
+        .is_some_and(|v| v.trim() == "1" || v.eq_ignore_ascii_case("true"));
+    let (gpu_kind, gpu_status) = if force_sw {
+        (RawGpuKind::Software, RawProbeStatus::Live)
+    } else {
+        (RawGpuKind::Unknown, RawProbeStatus::Unsupported)
+    };
     RawHostProbes {
         total_ram_bytes: None,
         available_ram_bytes: None,
@@ -413,6 +467,15 @@ pub fn detect_host_probes_fast() -> RawHostProbes {
         thermal_status: RawProbeStatus::Unsupported,
         remote_state,
         remote_status: RawProbeStatus::Live,
+        os_reduced_motion: gtk_no_anim,
+        os_reduced_transparency: false,
+        accessibility_status: if gtk_no_anim {
+            RawProbeStatus::Live
+        } else {
+            RawProbeStatus::Degraded
+        },
+        gpu_kind,
+        gpu_status,
         term_dumb,
         no_color,
         has_display,
@@ -448,6 +511,11 @@ pub fn detect_host_probes() -> RawHostProbes {
         power_status,
         thermal_state,
         thermal_status,
+        os_reduced_motion,
+        os_reduced_transparency,
+        accessibility_status,
+        gpu_kind,
+        gpu_status,
         has_display,
     ) = {
         use crate::memory::MemoryPressureProbe;
@@ -462,6 +530,19 @@ pub fn detect_host_probes() -> RawHostProbes {
         };
         let (pwr, pwr_status) = probe_linux_power();
         let (therm, therm_status) = probe_linux_thermal();
+        let gtk_no_anim = std::env::var("GTK_ENABLE_ANIMATIONS")
+            .ok()
+            .is_some_and(|v| v.trim() == "0");
+        let force_sw = std::env::var("LIBGL_ALWAYS_SOFTWARE")
+            .ok()
+            .is_some_and(|v| v.trim() == "1" || v.eq_ignore_ascii_case("true"));
+        let (gpu_kind, gpu_status) = if force_sw {
+            (RawGpuKind::Software, RawProbeStatus::Live)
+        } else if std::path::Path::new("/sys/class/drm/renderD128").exists() {
+            (RawGpuKind::Hardware, RawProbeStatus::Live)
+        } else {
+            (RawGpuKind::Unknown, RawProbeStatus::Degraded)
+        };
         let has_disp = display.as_deref().is_some_and(|v| !v.is_empty())
             || wayland_display.as_deref().is_some_and(|v| !v.is_empty());
         (
@@ -473,6 +554,15 @@ pub fn detect_host_probes() -> RawHostProbes {
             pwr_status,
             therm,
             therm_status,
+            gtk_no_anim,
+            false,
+            if gtk_no_anim {
+                RawProbeStatus::Live
+            } else {
+                RawProbeStatus::Degraded
+            },
+            gpu_kind,
+            gpu_status,
             has_disp,
         )
     };
@@ -487,6 +577,11 @@ pub fn detect_host_probes() -> RawHostProbes {
         power_status,
         thermal_state,
         thermal_status,
+        os_reduced_motion,
+        os_reduced_transparency,
+        accessibility_status,
+        gpu_kind,
+        gpu_status,
         has_display,
     ) = {
         let total = run_macos_probe_stdout("/usr/sbin/sysctl", &["-n", "hw.memsize"])
@@ -510,6 +605,32 @@ pub fn detect_host_probes() -> RawHostProbes {
         let therm_out =
             run_macos_probe_stdout("/usr/bin/pmset", &["-g", "therm"]).unwrap_or_default();
         let (thermal_state, thermal_status) = parse_macos_pmset_thermal(&therm_out);
+        let defaults_exists = std::path::Path::new("/usr/bin/defaults").exists();
+        let reduced_motion = run_macos_probe_stdout(
+            "/usr/bin/defaults",
+            &["read", "com.apple.universalaccess", "reduceMotion"],
+        )
+        .and_then(|s| parse_macos_defaults_bool(&s))
+        .unwrap_or(false);
+        let reduced_transparency = run_macos_probe_stdout(
+            "/usr/bin/defaults",
+            &["read", "com.apple.universalaccess", "reduceTransparency"],
+        )
+        .and_then(|s| parse_macos_defaults_bool(&s))
+        .unwrap_or(false);
+        let a11y_status = if defaults_exists {
+            RawProbeStatus::Live
+        } else {
+            RawProbeStatus::Degraded
+        };
+        let has_disp = !matches!(remote_state, RawRemoteState::Ssh);
+        let chip_brand =
+            run_macos_probe_stdout("/usr/sbin/sysctl", &["-n", "machdep.cpu.brand_string"]);
+        let (gpu_kind, gpu_status) = match chip_brand.as_deref() {
+            Some(brand) if brand.contains("Apple") => (RawGpuKind::Hardware, RawProbeStatus::Live),
+            Some(_) if has_disp => (RawGpuKind::Hardware, RawProbeStatus::Degraded),
+            _ => classify_gpu_probe(chip_brand.as_deref(), false),
+        };
         (
             total,
             avail,
@@ -519,7 +640,12 @@ pub fn detect_host_probes() -> RawHostProbes {
             power_status,
             thermal_state,
             thermal_status,
-            !matches!(remote_state, RawRemoteState::Ssh),
+            reduced_motion,
+            reduced_transparency,
+            a11y_status,
+            gpu_kind,
+            gpu_status,
+            has_disp,
         )
     };
 
@@ -533,6 +659,11 @@ pub fn detect_host_probes() -> RawHostProbes {
         power_status,
         thermal_state,
         thermal_status,
+        os_reduced_motion,
+        os_reduced_transparency,
+        accessibility_status,
+        gpu_kind,
+        gpu_status,
         has_display,
     ) = (
         None,
@@ -542,6 +673,11 @@ pub fn detect_host_probes() -> RawHostProbes {
         RawPowerState::Unknown,
         RawProbeStatus::Unsupported,
         RawThermalState::Unknown,
+        RawProbeStatus::Unsupported,
+        false,
+        false,
+        RawProbeStatus::Unsupported,
+        RawGpuKind::Unknown,
         RawProbeStatus::Unsupported,
         !matches!(remote_state, RawRemoteState::Ssh),
     );
@@ -558,6 +694,11 @@ pub fn detect_host_probes() -> RawHostProbes {
         thermal_status,
         remote_state,
         remote_status: RawProbeStatus::Live,
+        os_reduced_motion,
+        os_reduced_transparency,
+        accessibility_status,
+        gpu_kind,
+        gpu_status,
         term_dumb,
         no_color,
         has_display,
@@ -822,5 +963,35 @@ Pages purgeable:                                 240.
             assert!(detect_self_rss_bytes().is_some_and(|b| b > 0));
             assert!(detect_self_pss_kib().is_some_and(|k| k > 0));
         }
+    }
+
+    #[test]
+    fn parse_defaults_bool_and_classify_gpu_probe() {
+        assert_eq!(parse_macos_defaults_bool("1\n"), Some(true));
+        assert_eq!(parse_macos_defaults_bool("YES"), Some(true));
+        assert_eq!(parse_macos_defaults_bool("0"), Some(false));
+        assert_eq!(parse_macos_defaults_bool("false "), Some(false));
+        assert_eq!(parse_macos_defaults_bool("maybe"), None);
+
+        assert_eq!(
+            classify_gpu_probe(Some("Apple M3 Max"), true),
+            (RawGpuKind::Software, RawProbeStatus::Live)
+        );
+        assert_eq!(
+            classify_gpu_probe(Some("llvmpipe (LLVM 18)"), false),
+            (RawGpuKind::Software, RawProbeStatus::Live)
+        );
+        assert_eq!(
+            classify_gpu_probe(Some("Parsec Virtual Display"), false),
+            (RawGpuKind::Virtual, RawProbeStatus::Live)
+        );
+        assert_eq!(
+            classify_gpu_probe(Some("Apple M3 Max"), false),
+            (RawGpuKind::Hardware, RawProbeStatus::Live)
+        );
+        assert_eq!(
+            classify_gpu_probe(None, false),
+            (RawGpuKind::Unknown, RawProbeStatus::Unsupported)
+        );
     }
 }

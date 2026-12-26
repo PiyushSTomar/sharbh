@@ -1688,6 +1688,8 @@ pub struct DiagBundleDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uds_connects_total: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_pressure_dropped_total: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kernel_db_lock_wait_us: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub webview_worker_state: Option<String>,

@@ -1650,6 +1650,12 @@ impl SharbhDesktopView {
         }
         self.shell
             .update_platform_thermal_state(map_gpui_thermal(cx.thermal_state()), now_ms);
+        let probes = srx_sys::detect_host_probes();
+        self.shell.update_platform_accessibility(
+            probes.os_reduced_motion,
+            probes.os_reduced_transparency,
+            now_ms,
+        );
         if cx.power_mode() == PowerMode::LowPower {
             self.shell.update_platform_low_power(true, now_ms);
         }
@@ -1691,6 +1697,11 @@ impl SharbhDesktopView {
         self.platform_subscriptions.push(thermal_sub);
         self.platform_subscriptions.push(activation_sub);
         self.platform_subscriptions.push(visibility_sub);
+    }
+
+    /// Returns a pure-data snapshot of morph fidelity, clamping, probes, and dropped frames.
+    pub fn morph_diagnostics_snapshot(&self) -> srx_kit::MorphDiagnosticsSnapshot {
+        self.shell.morph_diagnostics_snapshot()
     }
 
     /// Cycles to the next compiled `srx-icons` schema v2 theme while preserving CVD-safe mode.

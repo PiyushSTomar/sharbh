@@ -5,7 +5,9 @@ use srx_kit::{
     BackdropMode, DEFAULT_REFRESH_MHZ, GpuAdapterKind, HostCapabilitySnapshot, PowerSource,
     ProbeHealth, ProbeHealthMap, RemoteKind, SurfaceError, ThermalLevel, WorkspaceMode,
 };
-use srx_sys::{RawHostProbes, RawPowerState, RawProbeStatus, RawRemoteState, RawThermalState};
+use srx_sys::{
+    RawGpuKind, RawHostProbes, RawPowerState, RawProbeStatus, RawRemoteState, RawThermalState,
+};
 use std::collections::VecDeque;
 
 /// Maximum GPU device resets allowed inside [`GPU_RESET_WINDOW_SECS`] before software fallback.
@@ -226,12 +228,23 @@ pub fn host_snapshot_from_sys(
     } else {
         refresh_mhz
     };
+    let gpu_kind = match probes.gpu_kind {
+        RawGpuKind::Hardware => GpuAdapterKind::Integrated,
+        RawGpuKind::Software => GpuAdapterKind::Software,
+        RawGpuKind::Virtual => GpuAdapterKind::Virtual,
+        RawGpuKind::Unknown => GpuAdapterKind::Unknown,
+    };
+    let supports_verified_backdrop_blur = matches!(
+        gpu_kind,
+        GpuAdapterKind::Discrete | GpuAdapterKind::Integrated | GpuAdapterKind::Unified
+    ) && matches!(remote_session, RemoteKind::Local)
+        && !probes.os_reduced_transparency;
     HostCapabilitySnapshot {
         display_refresh_mhz,
         vrr_capable: None,
         oled_panel_hint: None,
-        gpu_kind: GpuAdapterKind::Unknown,
-        supports_verified_backdrop_blur: false,
+        gpu_kind,
+        supports_verified_backdrop_blur,
         total_ram_bytes: probes.total_ram_bytes,
         available_ram_bytes: probes.available_ram_bytes,
         vram_budget_bytes: None,
@@ -240,8 +253,8 @@ pub fn host_snapshot_from_sys(
         thermal_state,
         psi_some_avg10_bps: probes.psi_some_avg10_bps,
         remote_session,
-        os_reduced_motion: false,
-        os_reduced_transparency: false,
+        os_reduced_motion: probes.os_reduced_motion,
+        os_reduced_transparency: probes.os_reduced_transparency,
         high_contrast: theme_id.is_high_contrast(),
         true_black_oled: theme_id == ThemeId::ShunyaDark,
         backdrop_mode,
@@ -249,12 +262,12 @@ pub fn host_snapshot_from_sys(
         org_mdm_max_fidelity: None,
         health: ProbeHealthMap {
             display: ProbeHealth::Unsupported,
-            gpu: ProbeHealth::Unsupported,
+            gpu: map_health(probes.gpu_status),
             memory: map_health(probes.memory_status),
             power: map_health(probes.power_status),
             thermal: map_health(probes.thermal_status),
             remote: map_health(probes.remote_status),
-            accessibility: ProbeHealth::Degraded,
+            accessibility: map_health(probes.accessibility_status),
         },
     }
 }

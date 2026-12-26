@@ -1099,6 +1099,7 @@ pub struct DaemonRuntime {
     ui_pressure_seq: Arc<AtomicU64>,
     ui_pressure_tx: tokio::sync::broadcast::Sender<srx_proto::UiPressurePush>,
     ui_pressure_last: Arc<Mutex<Option<srx_proto::UiPressurePush>>>,
+    pub(crate) ui_pressure_dropped_total: Arc<AtomicU64>,
     ui_effects_yield_last: Arc<Mutex<Option<srx_proto::UiEffectsYieldAck>>>,
     mcp_state: Mutex<mcp_diag::McpRuntimeState>,
     org_mdm_sha256: Option<String>,
@@ -1433,6 +1434,7 @@ impl DaemonRuntime {
         let (ui_pressure_tx, _) = tokio::sync::broadcast::channel(64);
         let ui_pressure_seq = Arc::new(AtomicU64::new(0));
         let ui_pressure_last = Arc::new(Mutex::new(None));
+        let ui_pressure_dropped_total = Arc::new(AtomicU64::new(0));
         let ui_effects_yield_last = Arc::new(Mutex::new(None));
         let blob = Arc::new(
             blob::BlobRuntime::open_with_broker(
@@ -1500,6 +1502,7 @@ impl DaemonRuntime {
             ui_pressure_seq,
             ui_pressure_tx,
             ui_pressure_last,
+            ui_pressure_dropped_total,
             ui_effects_yield_last,
             mcp_state: Mutex::new(mcp_diag::McpRuntimeState::default()),
             org_mdm_sha256,
@@ -1643,6 +1646,17 @@ impl DaemonRuntime {
         let rx = self.ui_pressure_tx.subscribe();
         let last = self.ui_pressure_last.lock().ok().and_then(|g| g.clone());
         (last, rx)
+    }
+
+    /// Increments the daemon `ui_pressure_dropped_total` counter.
+    pub fn record_ui_pressure_drop(&self, count: u64) {
+        self.ui_pressure_dropped_total
+            .fetch_add(count, Ordering::Relaxed);
+    }
+
+    /// Returns the total number of dropped advisory `UiPressurePush` frames.
+    pub fn ui_pressure_dropped_total(&self) -> u64 {
+        self.ui_pressure_dropped_total.load(Ordering::Relaxed)
     }
 
     /// Returns the latest monotonic `UiEffectsYieldAck` recorded from `srx-ui`.
@@ -8953,6 +8967,7 @@ impl DaemonRuntime {
             cedar_schema_valid: doctor.cedar_schema_valid,
             kdf_min_memory_kib: doctor.kdf_min_memory_kib,
             uds_connects_total: Some(self.uds_connects_total.load(Ordering::Relaxed)),
+            ui_pressure_dropped_total: Some(self.ui_pressure_dropped_total()),
             kernel_db_lock_wait_us: Some(self.kernel_db_lock_wait_us.load(Ordering::Relaxed)),
             webview_worker_state: Some(
                 self.webview_sup

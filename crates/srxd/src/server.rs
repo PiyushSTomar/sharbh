@@ -1521,6 +1521,7 @@ fn dispatch_inbound(
                 let push_tx = out_tx.clone();
                 let push_shutdown = Arc::clone(&shutdown_notify);
                 let push_conn_closed = Arc::clone(&conn_closed);
+                let push_dropped = Arc::clone(&runtime.ui_pressure_dropped_total);
                 tokio::spawn(async move {
                     let _sub_permit = sub_permit;
                     let closed_fut = push_conn_closed.notified();
@@ -1542,7 +1543,10 @@ fn dispatch_inbound(
                             },
                         }) {
                             Ok(()) => last_seq = ev.seq,
-                            Err(mpsc::error::TrySendError::Full(_)) => last_seq = ev.seq,
+                            Err(mpsc::error::TrySendError::Full(_)) => {
+                                push_dropped.fetch_add(1, Ordering::Relaxed);
+                                last_seq = ev.seq;
+                            }
                             Err(mpsc::error::TrySendError::Closed(_)) => return,
                         }
                     }
@@ -1571,13 +1575,18 @@ fn dispatch_inbound(
                                                 ext_bytes: Vec::new(),
                                             },
                                         }) {
-                                            Ok(()) | Err(mpsc::error::TrySendError::Full(_)) => {
+                                            Ok(()) => last_seq = ev.seq,
+                                            Err(mpsc::error::TrySendError::Full(_)) => {
+                                                push_dropped.fetch_add(1, Ordering::Relaxed);
                                                 last_seq = ev.seq;
                                             }
                                             Err(mpsc::error::TrySendError::Closed(_)) => break,
                                         }
                                     }
-                                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                                    Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                                        push_dropped.fetch_add(skipped, Ordering::Relaxed);
+                                        continue;
+                                    }
                                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                                 }
                             }

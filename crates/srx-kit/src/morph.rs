@@ -620,6 +620,24 @@ pub fn resolve_backdrop_vibrancy(
     }
 }
 
+/// Diagnostics snapshot summarizing active morph fidelity, clamping, host probes, and drops.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MorphDiagnosticsSnapshot {
+    pub active_profile: FidelityProfile,
+    pub requested_ceiling: Option<FidelityProfile>,
+    pub clamped_ceiling: Option<FidelityProfile>,
+    pub clamp_reason: Option<ClampReason>,
+    pub os_reduced_motion: bool,
+    pub os_reduced_transparency: bool,
+    pub gpu_kind: GpuAdapterKind,
+    pub display_refresh_mhz: u32,
+    pub thermal_state: ThermalLevel,
+    pub power_source: PowerSource,
+    pub frames_missed_deadline: u64,
+    pub ui_pressure_dropped_total: u64,
+    pub probe_health: ProbeHealthMap,
+}
+
 /// Deterministic, allocation-free integer adaptive fidelity state machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MorphPolicyEngine {
@@ -641,6 +659,8 @@ pub struct MorphPolicyEngine {
     last_transition_ms: Option<u64>,
     frames_missed_deadline: u32,
     active_yield: Option<YieldSignal>,
+    last_clamped_ceiling: Option<FidelityProfile>,
+    last_clamp_reason: Option<ClampReason>,
     pending_transitions: [Option<MorphTransitionRecord>; MAX_MORPH_TRANSITION_RECORDS],
     transition_head: u8,
     transition_len: u8,
@@ -669,9 +689,45 @@ impl MorphPolicyEngine {
             last_transition_ms: None,
             frames_missed_deadline: 0,
             active_yield: None,
+            last_clamped_ceiling: None,
+            last_clamp_reason: None,
             pending_transitions: [None; MAX_MORPH_TRANSITION_RECORDS],
             transition_head: 0,
             transition_len: 0,
+        }
+    }
+
+    /// Returns the most recent clamped ceiling produced by `evaluate`.
+    pub const fn last_clamped_ceiling(&self) -> Option<FidelityProfile> {
+        self.last_clamped_ceiling
+    }
+
+    /// Returns the most recent clamp reason produced by `evaluate`.
+    pub const fn last_clamp_reason(&self) -> Option<ClampReason> {
+        self.last_clamp_reason
+    }
+
+    /// Builds a `no_std`-compatible diagnostics snapshot for Inspector and telemetry consumers.
+    pub fn diagnostics_snapshot(
+        &self,
+        snapshot: &HostCapabilitySnapshot,
+        slider: &MorphSliderState,
+        ui_pressure_dropped_total: u64,
+    ) -> MorphDiagnosticsSnapshot {
+        MorphDiagnosticsSnapshot {
+            active_profile: self.current_profile,
+            requested_ceiling: slider.user_ceiling(),
+            clamped_ceiling: self.last_clamped_ceiling,
+            clamp_reason: self.last_clamp_reason,
+            os_reduced_motion: snapshot.os_reduced_motion,
+            os_reduced_transparency: snapshot.os_reduced_transparency,
+            gpu_kind: snapshot.gpu_kind,
+            display_refresh_mhz: snapshot.display_refresh_mhz,
+            thermal_state: snapshot.thermal_state,
+            power_source: snapshot.power_source,
+            frames_missed_deadline: u64::from(self.frames_missed_deadline),
+            ui_pressure_dropped_total,
+            probe_health: snapshot.health,
         }
     }
 
@@ -1066,6 +1122,13 @@ impl MorphPolicyEngine {
                 self.stable_started_ms = None;
             }
         }
+
+        self.last_clamped_ceiling = if (ceiling as u8) < (self.tier_range.max as u8) {
+            Some(ceiling)
+        } else {
+            None
+        };
+        self.last_clamp_reason = next_reason;
 
         if next != prev {
             self.current_profile = next;
@@ -2266,6 +2329,26 @@ backdrop_mode = \"vibrancy\"
         assert_eq!(drained[0].timestamp_ms, 500);
         assert_eq!(drained[9].timestamp_ms, 1_400);
         assert_eq!(engine.transition_count(), 0);
+    }
+
+    #[test]
+    fn diagnostics_snapshot_captures_clamp_reason_accessibility_and_drops() {
+        let mut engine =
+            MorphPolicyEngine::new(TierRange::new(FidelityProfile::Flat, FidelityProfile::Full));
+        let mut snap = live_workstation();
+        snap.os_reduced_transparency = true;
+        let slider = MorphSliderState {
+            auto: true,
+            ..MorphSliderState::default()
+        };
+        let intent = engine.evaluate(&snap, &slider, &[], 1_000);
+        assert!(!intent.blur_enabled);
+        let diag = engine.diagnostics_snapshot(&snap, &slider, 7);
+        assert_eq!(diag.active_profile, intent.profile);
+        assert_eq!(diag.clamped_ceiling, Some(FidelityProfile::Balanced));
+        assert_eq!(diag.clamp_reason, Some(ClampReason::ReducedTransparency));
+        assert!(diag.os_reduced_transparency);
+        assert_eq!(diag.ui_pressure_dropped_total, 7);
     }
 }
 

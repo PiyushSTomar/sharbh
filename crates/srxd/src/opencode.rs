@@ -3366,8 +3366,11 @@ mod tests {
         assert!(overflow_resync);
 
         // 4. DiagBundleDto reports Phase 2 telemetry fields.
+        rt.record_ui_pressure_drop(3);
+        assert_eq!(rt.ui_pressure_dropped_total(), 3);
         let diag = rt.handle_diag_bundle()?;
         assert!(diag.uds_connects_total.is_some());
+        assert_eq!(diag.ui_pressure_dropped_total, Some(3));
         assert!(diag.kernel_db_lock_wait_us.is_some());
         assert_eq!(diag.webview_worker_state.as_deref(), Some("dormant"));
 
