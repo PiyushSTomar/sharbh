@@ -1306,3 +1306,216 @@ fn ver_surf_79_wave3_minimal_shell_and_tool_contract() {
     assert!(report.web_split_csp_and_hygiene_ok);
     assert!(report.passed);
 }
+
+#[test]
+fn stage6_minimal_shell_browser_policy_web_drawer_and_mobile_telemetry_gate() {
+    // 1. Protocol (Wave B): PLUGIN_UI_SLOT_ACTION opcode and strict DTO round-trip.
+    assert_eq!(srx_proto::rpc_kind::PLUGIN_UI_SLOT_ACTION, 0x0F0D);
+    let slot_req = srx_proto::PluginUiSlotActionReq {
+        plugin_id: "acme/lint".to_owned(),
+        slot_id: "status".to_owned(),
+        action_id: "run".to_owned(),
+        payload_json: Some("{}".to_owned()),
+    };
+    let slot_json = serde_json::to_string(&slot_req).unwrap_or_else(|e| panic!("encode req: {e}"));
+    let decoded_req: srx_proto::PluginUiSlotActionReq =
+        serde_json::from_str(&slot_json).unwrap_or_else(|e| panic!("decode req: {e}"));
+    assert_eq!(decoded_req, slot_req);
+    assert!(
+        serde_json::from_str::<srx_proto::PluginUiSlotActionReq>(
+            r#"{"plugin_id":"acme/lint","slot_id":"s","action_id":"a","extra":1}"#
+        )
+        .is_err()
+    );
+    let slot_resp = srx_proto::PluginUiSlotActionResp {
+        plugin_id: "acme/lint".to_owned(),
+        slot_id: "status".to_owned(),
+        action_id: "run".to_owned(),
+        accepted: true,
+        message: "ok".to_owned(),
+    };
+    let resp_json =
+        serde_json::to_string(&slot_resp).unwrap_or_else(|e| panic!("encode resp: {e}"));
+    let decoded_resp: srx_proto::PluginUiSlotActionResp =
+        serde_json::from_str(&resp_json).unwrap_or_else(|e| panic!("decode resp: {e}"));
+    assert_eq!(decoded_resp, slot_resp);
+
+    // 2. Desktop (Wave C): unified browser URL policy, closed cold-start layout, 0 WebViews, 0 Hz idle.
+    let guard = srx_ui::security::PreviewUrlGuard::new();
+    for allowed in ["http://feat-abc123.localhost:3000/", "https://docs.rs/srx"] {
+        assert!(
+            guard.validate_browser_url(allowed, &[]).is_ok(),
+            "expected browser URL allowed: {allowed}"
+        );
+    }
+    for blocked in [
+        "https://1password.com/",
+        "https://127.0.0.1/",
+        "http://169.254.169.254/latest",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "data:text/html,hi",
+        "https://user@example.com/",
+        "http://example.com/",
+    ] {
+        assert!(
+            guard.validate_browser_url(blocked, &[]).is_err(),
+            "expected browser URL blocked: {blocked}"
+        );
+    }
+
+    let layout = srx_ui::WorkbenchLayoutV2::default_for_repo([0x66; 32]);
+    assert!(!layout.drawer_open);
+    assert!(!layout.terminal_drawer_open);
+    let shell = srx_ui::DesktopShell::new(
+        Box::new(srx_ui::HeadlessDesktopBackend::default()),
+        false,
+        srx_icons::theme::ThemeId::SharbhDark,
+    );
+    assert_eq!(shell.webview_count(), 0);
+
+    #[cfg(feature = "gpui-native")]
+    {
+        let view = srx_ui::gpui_app::SharbhDesktopView::new(
+            None,
+            false,
+            srx_icons::theme::ThemeId::SharbhDark,
+            false,
+        );
+        assert_eq!(view.active_pacing_tier(), srx_kit::PacingTier::Dormant0Hz);
+    }
+
+    // 3. Web (Wave D): 0 B JS 7-tool CSS drawer, /ide link, zero inline style or storage tokens.
+    let session = srx_web::WebSessionSummary {
+        session_token: "tok".to_owned(),
+        sas_code: "123-456".to_owned(),
+        role: "Operator".to_owned(),
+        expires_ns: 1_000_000_000,
+        gpu_backend: "webgpu-glyph-grid".to_owned(),
+        theme_family: "sharbh".to_owned(),
+        theme_slug: "sharbh-dark".to_owned(),
+        cvd_safe: false,
+        ui_density: srx_kit::UiDensity::Normal,
+        morph_profile: "f2".to_owned(),
+    };
+    let board = srx_web::WorkspacePlanBoard::default();
+    let daemon = srx_web::DaemonSnapshot::default();
+    let probe = srx_web::ui::PolicyProbeInput::default();
+    let html = srx_web::ui::render_workspace_page(&srx_web::ui::WorkspaceView {
+        egress: srx_proto::EgressTier::AirgapLocal,
+        session: &session,
+        active_sessions: 1,
+        workspace_label: "sharbh",
+        current_dir: "",
+        entries: &[],
+        open_file: None,
+        highlight_line: None,
+        diff_view: None,
+        search_query: "",
+        search_scope_dir: false,
+        search_hits: &[],
+        plan_board: &board,
+        daemon: &daemon,
+        active_session_output: None,
+        worktree_diff: None,
+        audit_events: &[],
+        probe_form: &probe,
+        decision: None,
+        minted_invite: None,
+        notice: None,
+    });
+    assert!(html.contains("ws-tools-drawer"));
+    assert!(html.contains("href=\"/ide\""));
+    for label in [
+        "Open File",
+        "Review",
+        "Terminal",
+        "Browser",
+        "Media",
+        "Plugins",
+        "Background Tasks",
+    ] {
+        assert!(html.contains(label), "missing web tool label {label}");
+    }
+    assert!(!html.to_ascii_lowercase().contains("<script"));
+    assert!(!html.contains("style=\""));
+    for forbidden in ["localStorage", "sessionStorage", "indexedDB"] {
+        assert!(!html.contains(forbidden), "unexpected {forbidden}");
+    }
+
+    // 4. Mobile (Wave E): Stage 4 tail postcard variants round-trip with frozen discriminants intact.
+    assert_eq!(
+        postcard::to_allocvec(&srx_mobile::MobileRequest::Ping)
+            .unwrap_or_else(|e| panic!("ping: {e}")),
+        vec![0u8]
+    );
+    let ap_bytes = postcard::to_allocvec(&srx_mobile::MobileEvent::ApprovalReady {
+        request_id: [0x11; 16],
+    })
+    .unwrap_or_else(|e| panic!("approval: {e}"));
+    assert_eq!(ap_bytes.first().copied(), Some(1u8));
+
+    let bg = srx_mobile::MobileBgTasksSummary {
+        active_count: 2,
+        failed_count: 0,
+        entries: vec![srx_mobile::MobileBgTaskEntry {
+            id: "t-1".to_owned(),
+            kind: "Task".to_owned(),
+            label: "check".to_owned(),
+            state: "Running".to_owned(),
+            failed: false,
+        }],
+        truncated: false,
+    };
+    let mm = srx_mobile::MobileMediaMeta {
+        rel_path: "a.png".to_owned(),
+        mime_type: "image/png".to_owned(),
+        size_bytes: 64,
+        inline_preview_allowed: true,
+        os_handoff_required: false,
+    };
+    let wh = srx_mobile::MobileWorkerHealth {
+        state: "Dormant".to_owned(),
+        pid: None,
+        crash_trips: 0,
+        pss_kib: 0,
+        available_in_build: false,
+    };
+    for req in [
+        srx_mobile::MobileRequest::SyncBgTasksSummary {
+            summary: bg.clone(),
+        },
+        srx_mobile::MobileRequest::SyncMediaMeta { meta: mm.clone() },
+        srx_mobile::MobileRequest::SyncWorkerHealth { health: wh.clone() },
+    ] {
+        let bytes = postcard::to_allocvec(&req).unwrap_or_else(|e| panic!("req: {e}"));
+        let rt: srx_mobile::MobileRequest =
+            postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("rt req: {e}"));
+        assert_eq!(rt, req);
+    }
+    for resp in [
+        srx_mobile::MobileResponse::BgTasksSummaryState { summary: bg },
+        srx_mobile::MobileResponse::MediaMetaState { meta: Some(mm) },
+        srx_mobile::MobileResponse::WorkerHealthState { health: wh },
+    ] {
+        let bytes = postcard::to_allocvec(&resp).unwrap_or_else(|e| panic!("resp: {e}"));
+        let rt: srx_mobile::MobileResponse =
+            postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("rt resp: {e}"));
+        assert_eq!(rt, resp);
+    }
+    for ev in [
+        srx_mobile::MobileEvent::BgTasksUpdated {
+            active_count: 2,
+            failed_count: 0,
+        },
+        srx_mobile::MobileEvent::WorkerHealthChanged {
+            state: "Dormant".to_owned(),
+            crash_trips: 0,
+        },
+    ] {
+        let bytes = postcard::to_allocvec(&ev).unwrap_or_else(|e| panic!("ev: {e}"));
+        let rt: srx_mobile::MobileEvent =
+            postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("rt ev: {e}"));
+        assert_eq!(rt, ev);
+    }
+}
