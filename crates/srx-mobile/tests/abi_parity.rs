@@ -1158,3 +1158,64 @@ fn phase5_native_shells_wire_sse_v2_media_blob_and_lifecycle_hygiene() {
         }
     }
 }
+
+#[test]
+fn native_shells_surface_approval_thread_digest_and_risk_binding() {
+    let root = repo_root();
+    let models_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Models.swift"))
+            .unwrap_or_else(|e| panic!("read Models.swift: {e}"));
+    let screens_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileUI/Screens.swift"))
+            .unwrap_or_else(|e| panic!("read Screens.swift: {e}"));
+    let tests_swift = std::fs::read_to_string(
+        root.join("app/apple/Tests/SrxMobileKitTests/SrxMobileKitTests.swift"),
+    )
+    .unwrap_or_else(|e| panic!("read SrxMobileKitTests.swift: {e}"));
+
+    let models_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/net/Models.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read Models.kt: {e}"));
+    let app_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read SharbhApp.kt: {e}"));
+    let tests_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/test/kotlin/dev/sharbh/app/GatewayAndThemeTest.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read GatewayAndThemeTest.kt: {e}"));
+
+    for (label, src) in [("Models.swift", &models_swift), ("Models.kt", &models_kt)] {
+        for token in [
+            "thread_id",
+            "action_digest",
+            "action_risk",
+            "isNonReversible",
+            "bindingSummary",
+        ] {
+            assert!(
+                src.contains(token),
+                "{label} missing approval binding token {token}"
+            );
+        }
+    }
+    for (label, src) in [("Screens.swift", &screens_swift), ("SharbhApp.kt", &app_kt)] {
+        assert!(
+            src.contains("bindingSummary"),
+            "{label} missing bindingSummary render"
+        );
+        assert!(
+            src.contains("NON-REVERSIBLE"),
+            "{label} missing NON-REVERSIBLE badge render"
+        );
+    }
+    assert!(
+        tests_swift.contains("func testPendingApprovalRecordBindingDecodeAndNonReversibleSummary()"),
+        "SrxMobileKitTests.swift missing approval binding test"
+    );
+    assert!(
+        tests_kt.contains("fun pendingApprovalRecordBindingDecodeAndNonReversibleSummary()"),
+        "GatewayAndThemeTest.kt missing approval binding test"
+    );
+}

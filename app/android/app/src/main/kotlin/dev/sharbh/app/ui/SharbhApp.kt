@@ -1621,6 +1621,14 @@ private fun ApprovalsScreen(
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(ap.title, style = MaterialTheme.typography.titleMedium)
                     Text("Scope: ${ap.scope} · ${ap.status}", style = MaterialTheme.typography.bodySmall)
+                    Text(ap.bindingSummary, style = MaterialTheme.typography.bodySmall)
+                    if (ap.isNonReversible) {
+                        Text(
+                            "NON-REVERSIBLE",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
                     if (ap.status == "pending") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { onApproveBiometric(ap.id, true) }) { Text("Approve") }

@@ -87,14 +87,34 @@ data class PendingApprovalRecord(
     val scope: String,
     val status: String,
     val sessionId: String? = null,
+    val threadId: String? = null,
+    val actionDigest: String? = null,
+    val actionRisk: String? = null,
 ) {
+    val isNonReversible: Boolean
+        get() = when (actionRisk?.trim()?.lowercase()) {
+            "non-reversible", "non_reversible", "nonreversible", "destructive" -> true
+            else -> false
+        }
+
+    val bindingSummary: String
+        get() {
+            val thread = threadId ?: sessionId ?: "unbound"
+            val digest = actionDigest ?: "none"
+            val risk = actionRisk ?: "unspecified"
+            return "id=$id · thread=$thread · digest=$digest · risk=$risk"
+        }
+
     companion object {
         fun fromJson(json: JSONObject): PendingApprovalRecord = PendingApprovalRecord(
             id = json.optString("id"),
             title = json.optString("title"),
             scope = json.optString("scope"),
             status = json.optString("status", "pending"),
-            sessionId = if (json.isNull("session_id")) null else json.optString("session_id"),
+            sessionId = if (!json.has("session_id") || json.isNull("session_id")) null else json.optString("session_id").ifEmpty { null },
+            threadId = if (!json.has("thread_id") || json.isNull("thread_id")) null else json.optString("thread_id").ifEmpty { null },
+            actionDigest = if (!json.has("action_digest") || json.isNull("action_digest")) null else json.optString("action_digest").ifEmpty { null },
+            actionRisk = if (!json.has("action_risk") || json.isNull("action_risk")) null else json.optString("action_risk").ifEmpty { null },
         )
     }
 }

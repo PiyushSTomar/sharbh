@@ -85,10 +85,53 @@ public struct PendingApprovalRecord: Codable, Identifiable, Equatable, Sendable 
     public let scope: String
     public let status: String
     public let sessionId: String?
+    public let threadId: String?
+    public let actionDigest: String?
+    public let actionRisk: String?
+
+    public init(
+        id: String,
+        title: String,
+        scope: String,
+        status: String,
+        sessionId: String? = nil,
+        threadId: String? = nil,
+        actionDigest: String? = nil,
+        actionRisk: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.scope = scope
+        self.status = status
+        self.sessionId = sessionId
+        self.threadId = threadId
+        self.actionDigest = actionDigest
+        self.actionRisk = actionRisk
+    }
+
+    public var isNonReversible: Bool {
+        guard let normalized = actionRisk?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
+            return false
+        }
+        return normalized == "non-reversible"
+            || normalized == "non_reversible"
+            || normalized == "nonreversible"
+            || normalized == "destructive"
+    }
+
+    public var bindingSummary: String {
+        let thread = threadId ?? sessionId ?? "unbound"
+        let digest = actionDigest ?? "none"
+        let risk = actionRisk ?? "unspecified"
+        return "id=\(id) · thread=\(thread) · digest=\(digest) · risk=\(risk)"
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, title, scope, status
         case sessionId = "session_id"
+        case threadId = "thread_id"
+        case actionDigest = "action_digest"
+        case actionRisk = "action_risk"
     }
 }
 

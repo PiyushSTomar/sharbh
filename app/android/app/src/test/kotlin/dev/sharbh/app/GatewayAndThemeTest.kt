@@ -1073,4 +1073,30 @@ class GatewayAndThemeTest {
             tmpRoot.deleteRecursively()
         }
     }
+
+    @Test
+    fun pendingApprovalRecordBindingDecodeAndNonReversibleSummary() {
+        val boundJson = JSONObject(
+            """{"id":"ap-1","title":"Force push","scope":"git:force_push","status":"pending","session_id":"sess-1","thread_id":"thr-9","action_digest":"0123456789abcdef","action_risk":"Non-Reversible"}"""
+        )
+        val bound = PendingApprovalRecord.fromJson(boundJson)
+        assertTrue(bound.isNonReversible)
+        assertEquals(
+            "id=ap-1 · thread=thr-9 · digest=0123456789abcdef · risk=Non-Reversible",
+            bound.bindingSummary,
+        )
+
+        val legacyJson = JSONObject(
+            """{"id":"ap-2","title":"Read status","scope":"fs:read","status":"pending","session_id":"sess-2"}"""
+        )
+        val legacy = PendingApprovalRecord.fromJson(legacyJson)
+        assertNull(legacy.threadId)
+        assertNull(legacy.actionDigest)
+        assertNull(legacy.actionRisk)
+        assertFalse(legacy.isNonReversible)
+        assertEquals(
+            "id=ap-2 · thread=sess-2 · digest=none · risk=unspecified",
+            legacy.bindingSummary,
+        )
+    }
 }

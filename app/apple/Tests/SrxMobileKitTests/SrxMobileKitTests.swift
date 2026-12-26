@@ -1269,4 +1269,29 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: fileB.path))
         XCTAssertEqual(store.client.token, "")
     }
+
+    func testPendingApprovalRecordBindingDecodeAndNonReversibleSummary() throws {
+        let boundJson = """
+        {"id":"ap-1","title":"Force push","scope":"git:force_push","status":"pending","session_id":"sess-1","thread_id":"thr-9","action_digest":"0123456789abcdef","action_risk":"Non-Reversible"}
+        """.data(using: .utf8)!
+        let bound = try JSONDecoder().decode(PendingApprovalRecord.self, from: boundJson)
+        XCTAssertTrue(bound.isNonReversible)
+        XCTAssertEqual(
+            bound.bindingSummary,
+            "id=ap-1 · thread=thr-9 · digest=0123456789abcdef · risk=Non-Reversible"
+        )
+
+        let legacyJson = """
+        {"id":"ap-2","title":"Read status","scope":"fs:read","status":"pending","session_id":"sess-2"}
+        """.data(using: .utf8)!
+        let legacy = try JSONDecoder().decode(PendingApprovalRecord.self, from: legacyJson)
+        XCTAssertNil(legacy.threadId)
+        XCTAssertNil(legacy.actionDigest)
+        XCTAssertNil(legacy.actionRisk)
+        XCTAssertFalse(legacy.isNonReversible)
+        XCTAssertEqual(
+            legacy.bindingSummary,
+            "id=ap-2 · thread=sess-2 · digest=none · risk=unspecified"
+        )
+    }
 }

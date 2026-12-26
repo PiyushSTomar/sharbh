@@ -857,6 +857,14 @@ struct ApprovalsScreen: View {
                                 Text("Scope: \(approval.scope) · \(approval.status)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                                Text(approval.bindingSummary)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                if approval.isNonReversible {
+                                    Text("NON-REVERSIBLE")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(Color(srxHex: palette.errorHex))
+                                }
                                 if !store.client.tvKiosk && approval.status == "pending" {
                                     HStack {
                                         Button("Approve (Biometric)") {
