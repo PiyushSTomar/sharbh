@@ -254,6 +254,50 @@ impl WeightCasStore {
         import_safetensors_bundle(src_dir, &self.root, self.quota_gib)
     }
 
+    /// Promotes a staged safetensors bundle directory via atomic same-mount `rename()`.
+    pub fn import_safetensors_bundle_from_staging(
+        &self,
+        staged_dir: &Path,
+    ) -> Result<ModelImportResponse, LlmError> {
+        import_safetensors_bundle_move_from_staging(staged_dir, &self.root, self.quota_gib)
+    }
+
+    /// Imports a regular `.gguf` file or safetensors bundle directory by inspecting `path`.
+    pub fn import_path(
+        &self,
+        path: &Path,
+        move_from_staging: bool,
+    ) -> Result<ModelImportResponse, LlmError> {
+        validate_cas_path(path, "model import path")?;
+        let meta = std::fs::symlink_metadata(path).map_err(|e| LlmError::TransportFailed {
+            detail: format!("stat {}: {e}", path.display()),
+        })?;
+        if meta.file_type().is_symlink() {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: "regular file or directory".to_owned(),
+                actual: "symlink".to_owned(),
+            });
+        }
+        if meta.file_type().is_dir() {
+            if move_from_staging {
+                self.import_safetensors_bundle_from_staging(path)
+            } else {
+                self.import_safetensors_bundle(path)
+            }
+        } else if meta.file_type().is_file() {
+            if move_from_staging {
+                self.import_from_staging(path)
+            } else {
+                self.import(path)
+            }
+        } else {
+            Err(LlmError::WeightDigestMismatch {
+                expected: "regular file or directory".to_owned(),
+                actual: "non-regular".to_owned(),
+            })
+        }
+    }
+
     /// Returns the bundle directory path for a 64-hex bundle SHA-256 digest.
     pub fn bundle_dir(&self, bundle_sha256: &str) -> PathBuf {
         self.root.join(bundle_sha256)
@@ -1468,30 +1512,21 @@ fn validate_and_hash_json_file(
     Ok((sha256_hex, bytes.len() as u64, value))
 }
 
-/// Imports a single-file or sharded safetensors model directory into
-/// `<weights_dir>/<bundle_sha256>/` with `0400` immutable files and `bundle_sidecar.json`.
-pub fn import_safetensors_bundle(
-    src_dir: &Path,
-    weights_dir: &Path,
-    quota_gib: u32,
-) -> Result<ModelImportResponse, LlmError> {
-    validate_cas_path(src_dir, "source safetensors directory")?;
-    validate_cas_path(weights_dir, "weights_dir")?;
+struct PlannedSafetensorsBundle {
+    files: Vec<(String, String, u64)>,
+    index_file: Option<String>,
+    shard_count: u32,
+    total_bytes: u64,
+    bundle_sha256: String,
+}
 
+fn plan_safetensors_bundle(src_dir: &Path) -> Result<PlannedSafetensorsBundle, LlmError> {
     let src_meta = std::fs::symlink_metadata(src_dir).map_err(|e| LlmError::TransportFailed {
         detail: format!("stat {}: {e}", src_dir.display()),
     })?;
     if src_meta.file_type().is_symlink() || !src_meta.file_type().is_dir() {
         return Err(LlmError::WeightDigestMismatch {
             expected: "regular source directory".to_owned(),
-            actual: "symlink or non-directory".to_owned(),
-        });
-    }
-    if let Ok(meta) = std::fs::symlink_metadata(weights_dir)
-        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
-    {
-        return Err(LlmError::WeightDigestMismatch {
-            expected: "regular directory".to_owned(),
             actual: "symlink or non-directory".to_owned(),
         });
     }
@@ -1613,25 +1648,110 @@ pub fn import_safetensors_bundle(
             actual: shard_names.len().to_string(),
         })?;
     let bundle_sha256 = compute_safetensors_bundle_sha256(&planned);
-    let entry_dir = weights_dir.join(&bundle_sha256);
+
+    Ok(PlannedSafetensorsBundle {
+        files: planned,
+        index_file,
+        shard_count,
+        total_bytes,
+        bundle_sha256,
+    })
+}
+
+fn write_bundle_sidecar_atomic(
+    entry_dir: &Path,
+    sidecar: &SafetensorsBundleSidecar,
+) -> Result<(), LlmError> {
+    let sidecar_bytes = serde_json::to_vec(sidecar).map_err(|e| LlmError::TransportFailed {
+        detail: format!("serialize bundle_sidecar.json: {e}"),
+    })?;
+    let pid = std::process::id();
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_sidecar = entry_dir.join(format!(".bundle_sidecar.json.tmp.{pid}.{seq}"));
+    let sidecar_dest = entry_dir.join("bundle_sidecar.json");
+    let mut sc_file = create_temp_file(&tmp_sidecar)?;
+    let write_res = sc_file
+        .write_all(&sidecar_bytes)
+        .and_then(|()| sc_file.sync_all());
+    drop(sc_file);
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp_sidecar);
+        return Err(LlmError::TransportFailed {
+            detail: format!("write temp bundle_sidecar.json: {e}"),
+        });
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(e) =
+            std::fs::set_permissions(&tmp_sidecar, std::fs::Permissions::from_mode(0o400))
+        {
+            let _ = std::fs::remove_file(&tmp_sidecar);
+            return Err(LlmError::TransportFailed {
+                detail: format!("chmod temp bundle_sidecar.json: {e}"),
+            });
+        }
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(&sidecar_dest)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        let _ = std::fs::remove_file(&tmp_sidecar);
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "regular or absent bundle_sidecar.json".to_owned(),
+            actual: "symlink or non-regular".to_owned(),
+        });
+    }
+    std::fs::rename(&tmp_sidecar, &sidecar_dest).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp_sidecar);
+        LlmError::TransportFailed {
+            detail: format!("rename bundle_sidecar.json: {e}"),
+        }
+    })?;
+    Ok(())
+}
+
+/// Promotes a pre-staged safetensors bundle directory into `WeightCasStore` via atomic
+/// same-mount `rename()` (falls back to copy-import + unlink only on `EXDEV`).
+pub fn import_safetensors_bundle_move_from_staging(
+    staged_dir: &Path,
+    weights_dir: &Path,
+    quota_gib: u32,
+) -> Result<ModelImportResponse, LlmError> {
+    validate_cas_path(staged_dir, "staged safetensors directory")?;
+    validate_cas_path(weights_dir, "weights_dir")?;
+    if let Ok(meta) = std::fs::symlink_metadata(weights_dir)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "regular directory".to_owned(),
+            actual: "symlink or non-directory".to_owned(),
+        });
+    }
+
+    let plan = plan_safetensors_bundle(staged_dir)?;
+    let entry_dir = weights_dir.join(&plan.bundle_sha256);
 
     if let Ok(sc) = verify_safetensors_bundle(&entry_dir)
-        && sc.bundle_sha256 == bundle_sha256
-        && sc.total_bytes == total_bytes
+        && sc.bundle_sha256 == plan.bundle_sha256
+        && sc.total_bytes == plan.total_bytes
     {
+        for (name, _, _) in &plan.files {
+            let _ = std::fs::remove_file(staged_dir.join(name));
+        }
+        let _ = std::fs::remove_dir(staged_dir);
         return Ok(ModelImportResponse {
-            sha256: bundle_sha256,
-            bytes: total_bytes,
-            estimated_mib: estimate_model_mib(total_bytes, DEFAULT_CTX_TOKENS),
+            sha256: plan.bundle_sha256,
+            bytes: plan.total_bytes,
+            estimated_mib: estimate_model_mib(plan.total_bytes, DEFAULT_CTX_TOKENS),
         });
     }
 
     let quota_bytes = u64::from(quota_gib).saturating_mul(1_073_741_824);
     let current_bytes = sum_cas_model_bytes(weights_dir);
-    if current_bytes.saturating_add(total_bytes) > quota_bytes {
+    if current_bytes.saturating_add(plan.total_bytes) > quota_bytes {
         let req_mb = u32::try_from(
             current_bytes
-                .saturating_add(total_bytes)
+                .saturating_add(plan.total_bytes)
                 .div_ceil(1_048_576),
         )
         .unwrap_or(u32::MAX);
@@ -1643,14 +1763,155 @@ pub fn import_safetensors_bundle(
     }
 
     ensure_private_dir(weights_dir)?;
-    check_free_disk_space(weights_dir, total_bytes)?;
+    ensure_private_dir(&entry_dir)?;
+
+    let mut files = Vec::with_capacity(plan.files.len());
+    for (idx, (name, expected_sha, expected_bytes)) in plan.files.iter().enumerate() {
+        let staged_file = staged_dir.join(name);
+        let dest = entry_dir.join(name);
+        let f = open_regular_nofollow(&staged_file)?;
+        f.sync_all().map_err(|e| LlmError::TransportFailed {
+            detail: format!("fsync staged {name}: {e}"),
+        })?;
+        drop(f);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&staged_file, std::fs::Permissions::from_mode(0o400))
+                .map_err(|e| LlmError::TransportFailed {
+                    detail: format!("chmod staged {name}: {e}"),
+                })?;
+        }
+        if let Ok(meta) = std::fs::symlink_metadata(&dest)
+            && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+        {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: format!("regular or absent destination {name}"),
+                actual: "symlink or non-regular".to_owned(),
+            });
+        }
+        if let Err(rename_err) = std::fs::rename(&staged_file, &dest) {
+            #[cfg(unix)]
+            let is_exdev =
+                rename_err.raw_os_error() == Some(rustix::io::Errno::XDEV.raw_os_error());
+            #[cfg(not(unix))]
+            let is_exdev = false;
+            if idx == 0 && is_exdev {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(
+                        &staged_file,
+                        std::fs::Permissions::from_mode(0o600),
+                    );
+                }
+                let resp = import_safetensors_bundle(staged_dir, weights_dir, quota_gib)?;
+                for (clean_name, _, _) in &plan.files {
+                    let _ = std::fs::remove_file(staged_dir.join(clean_name));
+                }
+                let _ = std::fs::remove_dir(staged_dir);
+                return Ok(resp);
+            }
+            return Err(LlmError::TransportFailed {
+                detail: format!("atomic rename staged {name}: {rename_err}"),
+            });
+        }
+        let meta = std::fs::symlink_metadata(&dest).map_err(|e| LlmError::TransportFailed {
+            detail: format!("stat moved {name}: {e}"),
+        })?;
+        if meta.len() != *expected_bytes {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: format!("{name}: {expected_bytes} bytes"),
+                actual: format!("{name}: {} bytes", meta.len()),
+            });
+        }
+        let (dev, ino, mtime_ns) = extract_stat_tuple(&meta);
+        files.push(BundleFileEntry {
+            name: name.clone(),
+            sha256: expected_sha.clone(),
+            dev,
+            ino,
+            byte_size: meta.len(),
+            mtime_ns,
+        });
+    }
+
+    let sidecar = SafetensorsBundleSidecar {
+        schema_version: SAFETENSORS_BUNDLE_SCHEMA_VERSION,
+        bundle_sha256: plan.bundle_sha256.clone(),
+        total_bytes: plan.total_bytes,
+        shard_count: plan.shard_count,
+        index_file: plan.index_file,
+        files,
+    };
+    write_bundle_sidecar_atomic(&entry_dir, &sidecar)?;
+    let _ = std::fs::remove_dir(staged_dir);
+
+    Ok(ModelImportResponse {
+        sha256: plan.bundle_sha256,
+        bytes: plan.total_bytes,
+        estimated_mib: estimate_model_mib(plan.total_bytes, DEFAULT_CTX_TOKENS),
+    })
+}
+
+/// Imports a single-file or sharded safetensors model directory into
+/// `<weights_dir>/<bundle_sha256>/` with `0400` immutable files and `bundle_sidecar.json`.
+pub fn import_safetensors_bundle(
+    src_dir: &Path,
+    weights_dir: &Path,
+    quota_gib: u32,
+) -> Result<ModelImportResponse, LlmError> {
+    validate_cas_path(src_dir, "source safetensors directory")?;
+    validate_cas_path(weights_dir, "weights_dir")?;
+
+    if let Ok(meta) = std::fs::symlink_metadata(weights_dir)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "regular directory".to_owned(),
+            actual: "symlink or non-directory".to_owned(),
+        });
+    }
+
+    let plan = plan_safetensors_bundle(src_dir)?;
+    let entry_dir = weights_dir.join(&plan.bundle_sha256);
+
+    if let Ok(sc) = verify_safetensors_bundle(&entry_dir)
+        && sc.bundle_sha256 == plan.bundle_sha256
+        && sc.total_bytes == plan.total_bytes
+    {
+        return Ok(ModelImportResponse {
+            sha256: plan.bundle_sha256,
+            bytes: plan.total_bytes,
+            estimated_mib: estimate_model_mib(plan.total_bytes, DEFAULT_CTX_TOKENS),
+        });
+    }
+
+    let quota_bytes = u64::from(quota_gib).saturating_mul(1_073_741_824);
+    let current_bytes = sum_cas_model_bytes(weights_dir);
+    if current_bytes.saturating_add(plan.total_bytes) > quota_bytes {
+        let req_mb = u32::try_from(
+            current_bytes
+                .saturating_add(plan.total_bytes)
+                .div_ceil(1_048_576),
+        )
+        .unwrap_or(u32::MAX);
+        let cap_mb = u32::try_from(quota_bytes / 1_048_576).unwrap_or(u32::MAX);
+        return Err(LlmError::InsufficientMemory {
+            required_mb: req_mb,
+            budget_mb: cap_mb,
+        });
+    }
+
+    ensure_private_dir(weights_dir)?;
+    check_free_disk_space(weights_dir, plan.total_bytes)?;
     ensure_private_dir(&entry_dir)?;
 
     let pid = std::process::id();
-    let mut files = Vec::with_capacity(planned.len());
+    let mut files = Vec::with_capacity(plan.files.len());
     let mut buf = [0u8; HASH_BUF_BYTES];
 
-    for (name, expected_sha, expected_bytes) in &planned {
+    for (name, expected_sha, expected_bytes) in &plan.files {
         let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let dest = entry_dir.join(name);
         let tmp = entry_dir.join(format!(".{name}.tmp.{pid}.{seq}"));
@@ -1750,61 +2011,18 @@ pub fn import_safetensors_bundle(
 
     let sidecar = SafetensorsBundleSidecar {
         schema_version: SAFETENSORS_BUNDLE_SCHEMA_VERSION,
-        bundle_sha256: bundle_sha256.clone(),
-        total_bytes,
-        shard_count,
-        index_file,
+        bundle_sha256: plan.bundle_sha256.clone(),
+        total_bytes: plan.total_bytes,
+        shard_count: plan.shard_count,
+        index_file: plan.index_file,
         files,
     };
-    let sidecar_bytes = serde_json::to_vec(&sidecar).map_err(|e| LlmError::TransportFailed {
-        detail: format!("serialize bundle_sidecar.json: {e}"),
-    })?;
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp_sidecar = entry_dir.join(format!(".bundle_sidecar.json.tmp.{pid}.{seq}"));
-    let sidecar_dest = entry_dir.join("bundle_sidecar.json");
-    let mut sc_file = create_temp_file(&tmp_sidecar)?;
-    let write_res = sc_file
-        .write_all(&sidecar_bytes)
-        .and_then(|()| sc_file.sync_all());
-    drop(sc_file);
-    if let Err(e) = write_res {
-        let _ = std::fs::remove_file(&tmp_sidecar);
-        return Err(LlmError::TransportFailed {
-            detail: format!("write temp bundle_sidecar.json: {e}"),
-        });
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Err(e) =
-            std::fs::set_permissions(&tmp_sidecar, std::fs::Permissions::from_mode(0o400))
-        {
-            let _ = std::fs::remove_file(&tmp_sidecar);
-            return Err(LlmError::TransportFailed {
-                detail: format!("chmod temp bundle_sidecar.json: {e}"),
-            });
-        }
-    }
-    if let Ok(meta) = std::fs::symlink_metadata(&sidecar_dest)
-        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
-    {
-        let _ = std::fs::remove_file(&tmp_sidecar);
-        return Err(LlmError::WeightDigestMismatch {
-            expected: "regular or absent bundle_sidecar.json".to_owned(),
-            actual: "symlink or non-regular".to_owned(),
-        });
-    }
-    std::fs::rename(&tmp_sidecar, &sidecar_dest).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp_sidecar);
-        LlmError::TransportFailed {
-            detail: format!("rename bundle_sidecar.json: {e}"),
-        }
-    })?;
+    write_bundle_sidecar_atomic(&entry_dir, &sidecar)?;
 
     Ok(ModelImportResponse {
-        sha256: bundle_sha256,
-        bytes: total_bytes,
-        estimated_mib: estimate_model_mib(total_bytes, DEFAULT_CTX_TOKENS),
+        sha256: plan.bundle_sha256,
+        bytes: plan.total_bytes,
+        estimated_mib: estimate_model_mib(plan.total_bytes, DEFAULT_CTX_TOKENS),
     })
 }
 

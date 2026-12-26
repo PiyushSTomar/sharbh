@@ -31,7 +31,8 @@ pub mod types;
 pub use cas::{
     BundleFileEntry, SAFETENSORS_BUNDLE_SCHEMA_VERSION, SafetensorsBundleSidecar, WeightCasStore,
     WeightSidecar, default_weights_dir, estimate_model_mib, import_model,
-    import_model_with_provenance, import_safetensors_bundle, read_weight_provenance,
+    import_model_with_provenance, import_safetensors_bundle,
+    import_safetensors_bundle_move_from_staging, read_weight_provenance,
     validate_weight_provenance, verify_model, verify_safetensors_bundle, write_weight_provenance,
 };
 pub use catalog::{

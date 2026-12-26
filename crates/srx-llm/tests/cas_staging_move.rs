@@ -296,3 +296,121 @@ fn safetensors_single_file_bundle_and_fail_closed_security_checks() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn safetensors_move_from_staging_preserves_inodes_sets_0400_and_auto_dispatches() {
+    let root = unique_test_dir("st-move");
+    let staged_dir = root.join("staged");
+    let staged_dup_dir = root.join("staged-dup");
+    let weights_dir = root.join("weights");
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&staged_dir).unwrap_or_else(|e| panic!("mkdir staged: {e}"));
+    fs::create_dir_all(&staged_dup_dir).unwrap_or_else(|e| panic!("mkdir staged-dup: {e}"));
+
+    let shard1 = make_safetensors_bytes("layers.0.weight", &[3u8; 16]);
+    let shard2 = make_safetensors_bytes("layers.1.weight", &[4u8; 24]);
+    let index = serde_json::json!({
+        "metadata": { "total_size": 40 },
+        "weight_map": {
+            "layers.0.weight": "model-00001-of-00002.safetensors",
+            "layers.1.weight": "model-00002-of-00002.safetensors"
+        }
+    })
+    .to_string();
+    let config = r#"{"model_type":"llama"}"#;
+
+    for dir in [&staged_dir, &staged_dup_dir] {
+        fs::write(dir.join("model-00001-of-00002.safetensors"), &shard1)
+            .unwrap_or_else(|e| panic!("write shard1: {e}"));
+        fs::write(dir.join("model-00002-of-00002.safetensors"), &shard2)
+            .unwrap_or_else(|e| panic!("write shard2: {e}"));
+        fs::write(dir.join("model.safetensors.index.json"), &index)
+            .unwrap_or_else(|e| panic!("write index: {e}"));
+        fs::write(dir.join("config.json"), config).unwrap_or_else(|e| panic!("write config: {e}"));
+    }
+
+    #[cfg(unix)]
+    let (ino1, ino2) = {
+        use std::os::unix::fs::MetadataExt;
+        (
+            fs::metadata(staged_dir.join("model-00001-of-00002.safetensors"))
+                .unwrap_or_else(|e| panic!("stat shard1: {e}"))
+                .ino(),
+            fs::metadata(staged_dir.join("model-00002-of-00002.safetensors"))
+                .unwrap_or_else(|e| panic!("stat shard2: {e}"))
+                .ino(),
+        )
+    };
+
+    let cas = WeightCasStore::new(weights_dir.clone(), 4);
+    let resp = cas
+        .import_path(&staged_dir, true)
+        .unwrap_or_else(|e| panic!("import_path move dir: {e}"));
+    let expected_total = (shard1.len() + shard2.len() + index.len() + config.len()) as u64;
+    assert_eq!(resp.bytes, expected_total);
+    assert!(!staged_dir.join("model-00001-of-00002.safetensors").exists());
+    assert!(!staged_dir.join("model-00002-of-00002.safetensors").exists());
+
+    let bundle_dir = cas.bundle_dir(&resp.sha256);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let m1 = fs::metadata(bundle_dir.join("model-00001-of-00002.safetensors"))
+            .unwrap_or_else(|e| panic!("stat dest shard1: {e}"));
+        let m2 = fs::metadata(bundle_dir.join("model-00002-of-00002.safetensors"))
+            .unwrap_or_else(|e| panic!("stat dest shard2: {e}"));
+        let msc = fs::metadata(bundle_dir.join("bundle_sidecar.json"))
+            .unwrap_or_else(|e| panic!("stat sidecar: {e}"));
+        assert_eq!(m1.ino(), ino1);
+        assert_eq!(m2.ino(), ino2);
+        assert_eq!(m1.permissions().mode() & 0o777, 0o400);
+        assert_eq!(m2.permissions().mode() & 0o777, 0o400);
+        assert_eq!(msc.permissions().mode() & 0o777, 0o400);
+    }
+    let sc = cas
+        .verify_safetensors_bundle(&resp.sha256)
+        .unwrap_or_else(|e| panic!("verify moved bundle: {e}"));
+    assert_eq!(sc.shard_count, 2);
+    assert_eq!(sc.files.len(), 4);
+
+    // Idempotent staging move under zero quota cleans up duplicate staged dir.
+    let zero_cas = WeightCasStore::new(weights_dir.clone(), 0);
+    let dup_resp = zero_cas
+        .import_path(&staged_dup_dir, true)
+        .unwrap_or_else(|e| panic!("idempotent staging move: {e}"));
+    assert_eq!(dup_resp.sha256, resp.sha256);
+    assert!(!staged_dup_dir.exists());
+
+    // Auto-dispatch also routes regular `.gguf` files cleanly.
+    let gguf_file = root.join("tiny.gguf");
+    let mut gguf_payload = b"GGUF".to_vec();
+    gguf_payload.extend_from_slice(&[3u8, 0, 0, 0]);
+    gguf_payload.extend_from_slice(&[0x33u8; 256]);
+    fs::write(&gguf_file, &gguf_payload).unwrap_or_else(|e| panic!("write gguf: {e}"));
+    let gguf_resp = cas
+        .import_path(&gguf_file, false)
+        .unwrap_or_else(|e| panic!("import_path gguf: {e}"));
+    assert_eq!(gguf_resp.bytes, gguf_payload.len() as u64);
+
+    // Symlink file and symlink directory both fail closed with WeightDigestMismatch.
+    #[cfg(unix)]
+    {
+        let sym_gguf = root.join("tiny-link.gguf");
+        std::os::unix::fs::symlink(&gguf_file, &sym_gguf)
+            .unwrap_or_else(|e| panic!("symlink gguf: {e}"));
+        assert!(matches!(
+            cas.import_path(&sym_gguf, false),
+            Err(srx_llm::LlmError::WeightDigestMismatch { .. })
+        ));
+
+        let sym_dir = root.join("bundle-link");
+        std::os::unix::fs::symlink(&bundle_dir, &sym_dir)
+            .unwrap_or_else(|e| panic!("symlink bundle dir: {e}"));
+        assert!(matches!(
+            cas.import_path(&sym_dir, true),
+            Err(srx_llm::LlmError::WeightDigestMismatch { .. })
+        ));
+    }
+
+    let _ = fs::remove_dir_all(&root);
+}
