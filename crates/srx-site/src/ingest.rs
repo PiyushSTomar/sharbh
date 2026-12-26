@@ -1382,6 +1382,21 @@ pub fn parse_scenario(rel: &str, text: &str) -> Result<GameScenario, SiteError> 
     })
 }
 
+fn is_valid_release_manifest_tag(version: &str, tag: &str) -> bool {
+    let base_tag = format!("v{version}");
+    if tag == base_tag {
+        return true;
+    }
+    let Some(suffix) = tag.strip_prefix(&base_tag) else {
+        return false;
+    };
+    let Some(rev) = suffix.strip_prefix("-r") else {
+        return false;
+    };
+    let mut bytes = rev.bytes();
+    matches!(bytes.next(), Some(b'1'..=b'9')) && bytes.all(|b| b.is_ascii_digit())
+}
+
 pub fn load_release_manifest(path: &Path) -> Result<ReleaseManifest, SiteError> {
     let bytes = read_regular_bytes_capped(path, MAX_SITE_TEXT_FILE_BYTES)?;
     let manifest_sha256 = sha256_hex(&bytes);
@@ -1402,10 +1417,9 @@ pub fn load_release_manifest(path: &Path) -> Result<ReleaseManifest, SiteError> 
     let label = path.display().to_string();
     let version = req_string(&val, "version", &label)?;
     let tag = req_string(&val, "tag", &label)?;
-    let expected_tag = format!("v{version}");
-    if tag != expected_tag {
+    if !is_valid_release_manifest_tag(&version, &tag) {
         return Err(SiteError::InvalidManifest(format!(
-            "Release manifest tag '{tag}' does not match expected '{expected_tag}'."
+            "Release manifest tag '{tag}' does not match expected 'v{version}' or 'v{version}-r<N>'."
         )));
     }
     let published_at = req_string(&val, "published_at", &label)?;

@@ -103,31 +103,57 @@ jobs:
           fi
           rm -rf /tmp/srx-release
           mkdir -p /tmp/srx-release
-          if ! gh release download "$TAG" -p SHA256SUMS -p SHA256SUMS.sig -p "release-${TAG}.json" -D /tmp/srx-release; then
+          if ! gh release download "$TAG" -p SHA256SUMS -p SHA256SUMS.sig -D /tmp/srx-release \
+            || [ ! -f /tmp/srx-release/SHA256SUMS ] \
+            || [ ! -f /tmp/srx-release/SHA256SUMS.sig ]; then
             if [ "$EVENT_NAME" = "release" ]; then
-              echo "ERROR: Published release ${TAG} missing signed SHA256SUMS / release-${TAG}.json."
+              echo "ERROR: Published release ${TAG} missing signed SHA256SUMS / SHA256SUMS.sig."
               exit 1
             fi
-            echo "Notice: Release ${TAG} lacks signed release-${TAG}.json; staying in pre-GA mode."
+            echo "Notice: Release ${TAG} lacks signed SHA256SUMS / SHA256SUMS.sig; staying in pre-GA mode."
             echo "manifest_path=" >> "$GITHUB_OUTPUT"
             echo "bench_receipt_path=" >> "$GITHUB_OUTPUT"
             echo "attack_proof_path=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           ssh-keygen -Y verify -f .srx/allowed_signers -I sarvex@sharbh -n file -s /tmp/srx-release/SHA256SUMS.sig < /tmp/srx-release/SHA256SUMS
-          (cd /tmp/srx-release && awk -v f="release-${TAG}.json" '$2 == f' SHA256SUMS | sha256sum -c -)
-          echo "manifest_path=/tmp/srx-release/release-${TAG}.json" >> "$GITHUB_OUTPUT"
-          if awk -v f="bench-hooks-${TAG}.json" '$2 == f { found=1 } END { exit !found }' /tmp/srx-release/SHA256SUMS; then
-            gh release download "$TAG" -p "bench-hooks-${TAG}.json" -D /tmp/srx-release
-            (cd /tmp/srx-release && awk -v f="bench-hooks-${TAG}.json" '$2 == f' SHA256SUMS | sha256sum -c -)
-            echo "bench_receipt_path=/tmp/srx-release/bench-hooks-${TAG}.json" >> "$GITHUB_OUTPUT"
+          ASSET_TAG=""
+          if awk -v f="release-${TAG}.json" '$2 == f { found=1 } END { exit !found }' /tmp/srx-release/SHA256SUMS; then
+            ASSET_TAG="$TAG"
+          elif [[ "$TAG" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?)-r[1-9][0-9]*$ ]]; then
+            BASE_TAG="${BASH_REMATCH[1]}"
+            if awk -v f="release-${BASE_TAG}.json" '$2 == f { found=1 } END { exit !found }' /tmp/srx-release/SHA256SUMS; then
+              ASSET_TAG="$BASE_TAG"
+            fi
+          fi
+          if [ -z "$ASSET_TAG" ]; then
+            if [ "$EVENT_NAME" = "release" ]; then
+              echo "ERROR: Published release ${TAG} missing signed release manifest entry in SHA256SUMS."
+              exit 1
+            fi
+            echo "Notice: Release ${TAG} lacks signed release manifest entry in SHA256SUMS; staying in pre-GA mode."
+            echo "manifest_path=" >> "$GITHUB_OUTPUT"
+            echo "bench_receipt_path=" >> "$GITHUB_OUTPUT"
+            echo "attack_proof_path=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh release download "$TAG" -p "release-${ASSET_TAG}.json" -D /tmp/srx-release
+          test -f "/tmp/srx-release/release-${ASSET_TAG}.json"
+          (cd /tmp/srx-release && awk -v f="release-${ASSET_TAG}.json" '$2 == f' SHA256SUMS | sha256sum -c -)
+          echo "manifest_path=/tmp/srx-release/release-${ASSET_TAG}.json" >> "$GITHUB_OUTPUT"
+          if awk -v f="bench-hooks-${ASSET_TAG}.json" '$2 == f { found=1 } END { exit !found }' /tmp/srx-release/SHA256SUMS; then
+            gh release download "$TAG" -p "bench-hooks-${ASSET_TAG}.json" -D /tmp/srx-release
+            test -f "/tmp/srx-release/bench-hooks-${ASSET_TAG}.json"
+            (cd /tmp/srx-release && awk -v f="bench-hooks-${ASSET_TAG}.json" '$2 == f' SHA256SUMS | sha256sum -c -)
+            echo "bench_receipt_path=/tmp/srx-release/bench-hooks-${ASSET_TAG}.json" >> "$GITHUB_OUTPUT"
           else
             echo "bench_receipt_path=" >> "$GITHUB_OUTPUT"
           fi
-          if awk -v f="attack-proof-${TAG}.json" '$2 == f { found=1 } END { exit !found }' /tmp/srx-release/SHA256SUMS; then
-            gh release download "$TAG" -p "attack-proof-${TAG}.json" -D /tmp/srx-release
-            (cd /tmp/srx-release && awk -v f="attack-proof-${TAG}.json" '$2 == f' SHA256SUMS | sha256sum -c -)
-            echo "attack_proof_path=/tmp/srx-release/attack-proof-${TAG}.json" >> "$GITHUB_OUTPUT"
+          if awk -v f="attack-proof-${ASSET_TAG}.json" '$2 == f { found=1 } END { exit !found }' /tmp/srx-release/SHA256SUMS; then
+            gh release download "$TAG" -p "attack-proof-${ASSET_TAG}.json" -D /tmp/srx-release
+            test -f "/tmp/srx-release/attack-proof-${ASSET_TAG}.json"
+            (cd /tmp/srx-release && awk -v f="attack-proof-${ASSET_TAG}.json" '$2 == f' SHA256SUMS | sha256sum -c -)
+            echo "attack_proof_path=/tmp/srx-release/attack-proof-${ASSET_TAG}.json" >> "$GITHUB_OUTPUT"
           else
             echo "attack_proof_path=" >> "$GITHUB_OUTPUT"
           fi

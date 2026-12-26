@@ -225,6 +225,26 @@ fn release_manifest_and_verify_site_block_symlinks_traversal_and_banned_html() {
         assert!(load_release_manifest(&sym_manifest).is_err());
     }
 
+    let valid_rev = r#"{"schema_version":1,"version":"0.0.1","tag":"v0.0.1-r2","published_at":"2026-12-26T05:23:20Z","artifacts":[{"os":"Linux","arch":"x86_64","filename":"sharbh-linux.tar.gz","bytes":10,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://github.com/SharbhDev/sharbh/releases/download/v0.0.1-r2/sharbh-linux.tar.gz"}]}"#;
+    let valid_rev_path = dir.join("valid-rev.json");
+    std::fs::write(&valid_rev_path, valid_rev).unwrap_or_else(|e| panic!("write valid_rev: {e}"));
+    let parsed_rev = load_release_manifest(&valid_rev_path)
+        .unwrap_or_else(|e| panic!("expected v0.0.1-r2 manifest to pass: {e}"));
+    assert_eq!(parsed_rev.tag, "v0.0.1-r2");
+
+    for bad_tag in ["v0.0.1-r0", "v0.0.1-r", "v0.0.1-r2x", "v0.0.2"] {
+        let bad_tag_json = format!(
+            r#"{{"schema_version":1,"version":"0.0.1","tag":"{bad_tag}","published_at":"2026-12-26T05:23:20Z","artifacts":[]}}"#
+        );
+        let bad_tag_path = dir.join(format!("bad-{bad_tag}.json"));
+        std::fs::write(&bad_tag_path, bad_tag_json)
+            .unwrap_or_else(|e| panic!("write {bad_tag}: {e}"));
+        assert!(
+            load_release_manifest(&bad_tag_path).is_err(),
+            "expected tag '{bad_tag}' to fail"
+        );
+    }
+
     let make_site_out = |name: &str, body: &str| {
         let out = dir.join(name);
         std::fs::create_dir_all(&out).unwrap_or_else(|e| panic!("mkdir out: {e}"));
