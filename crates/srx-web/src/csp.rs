@@ -11,6 +11,9 @@ pub const MAX_RELAY_URL_BYTES: usize = 512;
 /// Normative Document CSP for default `0 B` JS SSR HTML routes (`connect-src 'self'`; zero remote hosts).
 pub const DOCUMENT_CSP: &str = "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
 
+/// Alias for [`DOCUMENT_CSP`] naming the `script-src 'none'` policy on static `0 B` JavaScript routes.
+pub const STATIC_NO_JS_CSP: &str = DOCUMENT_CSP;
+
 /// Normative Document CSP for the `/editor` `wasm32` island route.
 pub const EDITOR_DOCUMENT_CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
 

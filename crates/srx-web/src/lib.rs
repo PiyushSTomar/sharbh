@@ -26,7 +26,7 @@ pub mod workspace;
 
 pub use csp::{
     DOCUMENT_CSP, EDITOR_DOCUMENT_CSP, FORBIDDEN_WASM_RUNTIME_TOKENS, MAX_RELAY_URL_BYTES,
-    build_worker_csp, validate_bundle_hygiene, validate_relay_url,
+    STATIC_NO_JS_CSP, build_worker_csp, validate_bundle_hygiene, validate_relay_url,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use daemon::{

@@ -35,7 +35,9 @@ pub const MAX_ACTIVE_SESSIONS: usize = 256;
 pub const MAX_IP_RATE_BUCKETS: usize = 4096;
 /// Maximum in-memory audit events retained by `WebAuthState`.
 pub const MAX_AUDIT_EVENTS: usize = 64;
-pub use crate::csp::{DOCUMENT_CSP, EDITOR_DOCUMENT_CSP, MAX_RELAY_URL_BYTES, validate_relay_url};
+pub use crate::csp::{
+    DOCUMENT_CSP, EDITOR_DOCUMENT_CSP, MAX_RELAY_URL_BYTES, STATIC_NO_JS_CSP, validate_relay_url,
+};
 
 static ENTROPY_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -117,7 +119,7 @@ pub fn document_headers() -> Vec<(&'static str, String)> {
             "camera=(self), microphone=(), geolocation=()".to_owned(),
         ),
         ("Cache-Control", "no-store".to_owned()),
-        ("Content-Security-Policy", DOCUMENT_CSP.to_owned()),
+        ("Content-Security-Policy", STATIC_NO_JS_CSP.to_owned()),
     ]
 }
 
