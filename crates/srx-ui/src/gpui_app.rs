@@ -590,6 +590,10 @@ pub struct SharbhDesktopView {
     zen_saved_sidebar_collapsed: Option<bool>,
     df_saved_chrome: Option<(bool, bool, bool)>,
     pub focus_restore_stack: srx_kit::FocusRestoreStack,
+    pub active_drawer_tool: srx_kit::ToolId,
+    pub last_bg_tasks: Option<srx_proto::BgTasksSummaryResp>,
+    pub last_media_stat: Option<srx_proto::MediaStatRangeResp>,
+    pub last_webview_health: Option<srx_proto::WebviewHealthResp>,
     #[allow(dead_code)]
     platform_subscriptions: Vec<Subscription>,
 }
@@ -978,6 +982,10 @@ impl SharbhDesktopView {
             zen_saved_sidebar_collapsed: None,
             df_saved_chrome: None,
             focus_restore_stack: srx_kit::FocusRestoreStack::new(),
+            active_drawer_tool: srx_kit::ToolId::Review,
+            last_bg_tasks: None,
+            last_media_stat: None,
+            last_webview_health: None,
             platform_subscriptions: Vec::new(),
         }
     }
@@ -3426,6 +3434,210 @@ impl SharbhDesktopView {
         })
     }
 
+    /// Computes passive Wave 3 attention counters (`0 Hz` when dormant).
+    #[must_use]
+    pub fn tool_badge_counts(&self) -> srx_kit::ToolBadgeCounts {
+        let live = self.shell.live_state();
+        let (active_tasks, failed_tasks) = match self.last_bg_tasks.as_ref() {
+            Some(bg) => (bg.active_count, bg.failed_count),
+            None => {
+                let active = live.runs.iter().filter(|r| r.status == "active").count();
+                let failed = live.runs.iter().filter(|r| r.status == "failed").count();
+                (
+                    u16::try_from(active).unwrap_or(u16::MAX),
+                    u16::try_from(failed).unwrap_or(u16::MAX),
+                )
+            }
+        };
+        let unread_review_hunks =
+            u16::try_from(self.shell.diff_review.hunks.len()).unwrap_or(u16::MAX);
+        let failed_terminals = u16::try_from(
+            live.sessions
+                .iter()
+                .filter(|s| s.exit_code.is_some_and(|c| c != 0))
+                .count(),
+        )
+        .unwrap_or(u16::MAX);
+        let pending_approvals = u16::try_from(
+            live.pending_approval_count
+                .saturating_add(live.open_gate_count),
+        )
+        .unwrap_or(u16::MAX);
+        srx_kit::ToolBadgeCounts {
+            active_tasks,
+            failed_tasks,
+            unread_review_hunks,
+            failed_terminals,
+            pending_approvals,
+        }
+    }
+
+    /// Refreshes the unified background-tasks rollup over `CMD_BG_TASKS_SUMMARY` (`0x00CB`).
+    pub fn refresh_bg_tasks_summary(
+        &mut self,
+        include_completed: bool,
+    ) -> Result<srx_proto::BgTasksSummaryResp, SurfaceError> {
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            return Err(SurfaceError::Platform(
+                "daemon state_dir not attached".to_owned(),
+            ));
+        };
+        let resp = crate::daemon::UiDaemonBridge::new(dir.to_path_buf()).bg_tasks_summary(
+            &srx_proto::BgTasksSummaryReq {
+                include_completed,
+                limit: 64,
+            },
+        )?;
+        self.status_message = format!(
+            "Tasks: {} active, {} failed.",
+            resp.active_count, resp.failed_count
+        );
+        self.last_bg_tasks = Some(resp.clone());
+        self.mark_region_dirty(PartRegion::DiffDrawer);
+        self.mark_region_dirty(PartRegion::TopBar);
+        Ok(resp)
+    }
+
+    /// Probes lazy `srx-webview` health posture via `CMD_WEBVIEW_HEALTH` (`0x00CC`).
+    pub fn probe_webview_health(&mut self) -> Result<srx_proto::WebviewHealthResp, SurfaceError> {
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            return Err(SurfaceError::Platform(
+                "daemon state_dir not attached".to_owned(),
+            ));
+        };
+        let health = self
+            .shell
+            .subsystems_mut()
+            .webview_bridge
+            .probe_daemon_health(&dir)?;
+        self.status_message = format!(
+            "WebView health: {:?} (available_in_build={}).",
+            health.state, health.available_in_build
+        );
+        self.last_webview_health = Some(health.clone());
+        Ok(health)
+    }
+
+    /// Queries bounded media metadata and handoff posture via `CMD_MEDIA_STAT_RANGE` (`0x00CA`).
+    pub fn stat_workspace_media(
+        &mut self,
+        worktree_id: impl Into<String>,
+        rel_path: impl Into<String>,
+    ) -> Result<srx_proto::MediaStatRangeResp, SurfaceError> {
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            return Err(SurfaceError::Platform(
+                "daemon state_dir not attached".to_owned(),
+            ));
+        };
+        let resp = crate::daemon::UiDaemonBridge::new(dir.to_path_buf()).media_stat_range(
+            &srx_proto::MediaStatRangeReq {
+                worktree_id: worktree_id.into(),
+                rel_path: rel_path.into(),
+            },
+        )?;
+        self.status_message = if resp.os_handoff_required {
+            format!("Media '{}' requires OS Open in Viewer.", resp.rel_path)
+        } else {
+            format!(
+                "Media '{}' ({}, {} B).",
+                resp.rel_path, resp.mime_type, resp.size_bytes
+            )
+        };
+        self.last_media_stat = Some(resp.clone());
+        Ok(resp)
+    }
+
+    /// Opens a canonical Wave 3 [`srx_kit::ToolId`] in its orthogonal mount region.
+    pub fn open_tool(&mut self, tool: srx_kit::ToolId) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            let cap = srx_kit::surface_tool_capability(srx_kit::SurfaceToolKind::TvKiosk, tool);
+            if cap == srx_kit::ToolCapability::Unavailable || tool == srx_kit::ToolId::Terminal {
+                return Err(SurfaceError::TvKioskReadOnly);
+            }
+        }
+        match tool {
+            srx_kit::ToolId::OpenFile => {
+                self.active_tab = DesktopTab::Editor;
+                self.active_input = InputTarget::QuickOpen;
+                self.status_message =
+                    "Jump Anywhere active. Type to filter, Enter to open.".to_owned();
+                self.mark_region_dirty(PartRegion::MainStage);
+            }
+            srx_kit::ToolId::Review => {
+                self.active_drawer_tool = srx_kit::ToolId::Review;
+                self.inspector_tab = InspectorTab::Diff;
+                if !self.inspector_open {
+                    self.push_focus_frame(PartRegion::MainStage, None);
+                    self.inspector_open = true;
+                }
+                self.mark_region_dirty(PartRegion::DiffDrawer);
+                self.persist_workbench_layout();
+            }
+            srx_kit::ToolId::Terminal => {
+                if !self.terminal_drawer_open {
+                    self.toggle_terminal_drawer();
+                } else {
+                    self.active_input = InputTarget::TerminalLive;
+                    self.mark_region_dirty(PartRegion::TerminalDock);
+                }
+            }
+            srx_kit::ToolId::Browser => {
+                self.active_drawer_tool = srx_kit::ToolId::Browser;
+                self.preview_mode = crate::subsystems::PreviewSurfaceMode::Browser;
+                self.active_tab = DesktopTab::Preview;
+                if self.shell.live_state().connected {
+                    let _ = self.probe_webview_health();
+                }
+                self.status_message =
+                    "Browser tool active (@eN preview; OS Open in Browser for live sites)."
+                        .to_owned();
+                self.mark_region_dirty(PartRegion::MainStage);
+            }
+            srx_kit::ToolId::Media => {
+                self.active_drawer_tool = srx_kit::ToolId::Media;
+                self.preview_mode = crate::subsystems::PreviewSurfaceMode::Media;
+                self.active_tab = DesktopTab::Preview;
+                self.status_message =
+                    "Media tool active (inline rasters <= 10 MiB; OS Open in Viewer for PDF/A/V)."
+                        .to_owned();
+                self.mark_region_dirty(PartRegion::MainStage);
+            }
+            srx_kit::ToolId::Plugins => {
+                self.active_drawer_tool = srx_kit::ToolId::Plugins;
+                self.inspector_tab = InspectorTab::Plugins;
+                if !self.inspector_open {
+                    self.push_focus_frame(PartRegion::MainStage, None);
+                    self.inspector_open = true;
+                }
+                self.mark_region_dirty(PartRegion::DiffDrawer);
+                self.persist_workbench_layout();
+            }
+            srx_kit::ToolId::BackgroundTasks => {
+                self.active_drawer_tool = srx_kit::ToolId::BackgroundTasks;
+                self.inspector_tab = InspectorTab::Agents;
+                if !self.inspector_open {
+                    self.push_focus_frame(PartRegion::MainStage, None);
+                    self.inspector_open = true;
+                }
+                if self.shell.live_state().connected {
+                    let _ = self.refresh_bg_tasks_summary(false);
+                }
+                self.mark_region_dirty(PartRegion::DiffDrawer);
+                self.persist_workbench_layout();
+            }
+            srx_kit::ToolId::BlockStack => {
+                self.active_drawer_tool = srx_kit::ToolId::BlockStack;
+                if !self.inspector_open {
+                    self.push_focus_frame(PartRegion::MainStage, None);
+                    self.inspector_open = true;
+                }
+                self.mark_region_dirty(PartRegion::DiffDrawer);
+                self.persist_workbench_layout();
+            }
+        }
+        Ok(())
+    }
+
     /// Saves a focus frame onto [`Self::focus_restore_stack`].
     pub fn push_focus_frame(&mut self, region: PartRegion, drawer_tool: Option<srx_kit::ToolId>) {
         self.focus_restore_stack.push(srx_kit::FocusFrame {
@@ -4279,6 +4491,13 @@ impl SharbhDesktopView {
             ("Editor: Soft Redo", "Cmd+Shift+U", "redo"),
             ("Editor: Toggle Macro Recording", "Ctrl+Q", "play"),
             ("Editor: Play Last Macro", "Ctrl+Shift+Q", "play"),
+            ("Tools: Open File", "Cmd+P", "file"),
+            ("Tools: Review", "Drawer", "diff"),
+            ("Tools: Terminal", "Cmd+J", "terminal"),
+            ("Tools: Browser", "Drawer", "globe"),
+            ("Tools: Media", "Drawer", "eye"),
+            ("Tools: Plugins", "Drawer", "layers"),
+            ("Tools: Background Tasks", "Drawer", "play"),
             ("Workspace: Split Pane Right", "Split", "split-h"),
             ("Workspace: Split Pane Down", "Split", "split-v"),
             ("Workspace: Close Pane", "Split", "x"),
@@ -4713,6 +4932,34 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("editor: keymap sublime");
                 self.apply_action_status(res);
             }
+            "Tools: Open File" => {
+                let res = self.execute_palette_action("tools: open file");
+                self.apply_action_status(res);
+            }
+            "Tools: Review" => {
+                let res = self.execute_palette_action("tools: review");
+                self.apply_action_status(res);
+            }
+            "Tools: Terminal" => {
+                let res = self.execute_palette_action("tools: terminal");
+                self.apply_action_status(res);
+            }
+            "Tools: Browser" => {
+                let res = self.execute_palette_action("tools: browser");
+                self.apply_action_status(res);
+            }
+            "Tools: Media" => {
+                let res = self.execute_palette_action("tools: media");
+                self.apply_action_status(res);
+            }
+            "Tools: Plugins" => {
+                let res = self.execute_palette_action("tools: plugins");
+                self.apply_action_status(res);
+            }
+            "Tools: Background Tasks" => {
+                let res = self.execute_palette_action("tools: background tasks");
+                self.apply_action_status(res);
+            }
             "Editor: Keymap Vim" => {
                 let res = self.execute_palette_action("editor: keymap vim");
                 self.apply_action_status(res);
@@ -5137,6 +5384,27 @@ impl SharbhDesktopView {
             }
             "editor: keymap sublime" => {
                 self.set_keymap_preset(srx_kit::KeymapPreset::Sublime);
+            }
+            "tools: open file" => {
+                self.open_tool(srx_kit::ToolId::OpenFile)?;
+            }
+            "tools: review" => {
+                self.open_tool(srx_kit::ToolId::Review)?;
+            }
+            "tools: terminal" => {
+                self.open_tool(srx_kit::ToolId::Terminal)?;
+            }
+            "tools: browser" => {
+                self.open_tool(srx_kit::ToolId::Browser)?;
+            }
+            "tools: media" => {
+                self.open_tool(srx_kit::ToolId::Media)?;
+            }
+            "tools: plugins" => {
+                self.open_tool(srx_kit::ToolId::Plugins)?;
+            }
+            "tools: background tasks" => {
+                self.open_tool(srx_kit::ToolId::BackgroundTasks)?;
             }
             "view: toggle distraction-free" => {
                 let _ = self.toggle_distraction_free()?;

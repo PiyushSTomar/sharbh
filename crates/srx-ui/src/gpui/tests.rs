@@ -3366,6 +3366,7 @@ fn non_reversible_approval_enforces_500ms_dwell_and_allows_immediate_deny() {
         thread_id: Some("thr-1".to_owned()),
         action_digest: Some("0123456789abcdef".to_owned()),
         action_risk: Some("Non-Reversible".to_owned()),
+        payload_blake3: None,
     };
     let mut live = view.shell.live_state().clone();
     live.approvals = vec![rec.clone()];
@@ -3516,4 +3517,102 @@ fn collab_join_and_leave_room_enforce_kiosk_and_relay_guards() {
         ),
         None
     );
+}
+
+#[test]
+fn gpui_wave3_unified_tool_router_orthogonality_and_badges() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    assert!(!view.inspector_open);
+    assert!(!view.terminal_drawer_open);
+
+    // Orthogonal docks: Review (right ToolDrawer) and Terminal (bottom TerminalDock) stay open together.
+    assert!(view.open_tool(srx_kit::ToolId::Review).is_ok());
+    assert!(view.inspector_open);
+    assert_eq!(view.inspector_tab, InspectorTab::Diff);
+    assert!(view.open_tool(srx_kit::ToolId::Terminal).is_ok());
+    assert!(view.inspector_open);
+    assert!(view.terminal_drawer_open);
+
+    // Remaining tools route to their canonical surfaces.
+    assert!(view.open_tool(srx_kit::ToolId::OpenFile).is_ok());
+    assert_eq!(view.active_tab, DesktopTab::Editor);
+    assert_eq!(view.active_input, InputTarget::QuickOpen);
+
+    assert!(view.open_tool(srx_kit::ToolId::Browser).is_ok());
+    assert_eq!(view.active_tab, DesktopTab::Preview);
+    assert_eq!(
+        view.preview_mode,
+        crate::subsystems::PreviewSurfaceMode::Browser
+    );
+
+    assert!(view.open_tool(srx_kit::ToolId::Media).is_ok());
+    assert_eq!(view.active_tab, DesktopTab::Preview);
+    assert_eq!(
+        view.preview_mode,
+        crate::subsystems::PreviewSurfaceMode::Media
+    );
+
+    assert!(view.open_tool(srx_kit::ToolId::Plugins).is_ok());
+    assert_eq!(view.inspector_tab, InspectorTab::Plugins);
+
+    assert!(view.open_tool(srx_kit::ToolId::BackgroundTasks).is_ok());
+    assert_eq!(view.inspector_tab, InspectorTab::Agents);
+
+    // Passive ToolBadgeCounts reflect bg_tasks rollup and diff hunks.
+    view.last_bg_tasks = Some(srx_proto::BgTasksSummaryResp {
+        active_count: 3,
+        failed_count: 1,
+        entries: vec![srx_proto::BgTaskRollupEntry {
+            id: "t-1".to_owned(),
+            kind: srx_proto::BgTaskRollupKind::Task,
+            label: "build".to_owned(),
+            state: "failed".to_owned(),
+            failed: true,
+        }],
+        truncated: false,
+    });
+    let _ = view
+        .load_unified_diff("diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n+a\n");
+    let badges = view.tool_badge_counts();
+    assert_eq!(badges.active_tasks, 3);
+    assert_eq!(badges.failed_tasks, 1);
+    assert_eq!(badges.unread_review_hunks, 1);
+
+    // Palette actions execute cleanly.
+    for action in [
+        "tools: open file",
+        "tools: review",
+        "tools: terminal",
+        "tools: browser",
+        "tools: media",
+        "tools: plugins",
+        "tools: background tasks",
+    ] {
+        assert!(
+            view.execute_palette_action(action).is_ok(),
+            "palette action failed: {action}"
+        );
+    }
+
+    // TV kiosk denies interactive/unavailable tools and allows read-only drawer views.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    for blocked in [
+        srx_kit::ToolId::OpenFile,
+        srx_kit::ToolId::Browser,
+        srx_kit::ToolId::Media,
+        srx_kit::ToolId::Terminal,
+    ] {
+        assert_eq!(
+            kiosk.open_tool(blocked),
+            Err(SurfaceError::TvKioskReadOnly),
+            "kiosk must reject {blocked:?}"
+        );
+    }
+    for allowed in [
+        srx_kit::ToolId::Review,
+        srx_kit::ToolId::Plugins,
+        srx_kit::ToolId::BackgroundTasks,
+    ] {
+        assert!(kiosk.open_tool(allowed).is_ok(), "kiosk allows {allowed:?}");
+    }
 }

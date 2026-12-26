@@ -1046,6 +1046,61 @@ fn render_agents_body(
                 }),
         );
     }
+    if let Some(summary) = view.last_bg_tasks.as_ref()
+        && !summary.entries.is_empty()
+    {
+        col = col.child(
+            div()
+                .pt_2()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba8(chrome.fg_secondary))
+                .child(format!(
+                    "Background Tasks ({} active, {} failed)",
+                    summary.active_count, summary.failed_count
+                )),
+        );
+        for entry in &summary.entries {
+            let kind_label = match entry.kind {
+                srx_proto::BgTaskRollupKind::Run => "run",
+                srx_proto::BgTaskRollupKind::Task => "task",
+                srx_proto::BgTaskRollupKind::Schedule => "sched",
+                srx_proto::BgTaskRollupKind::Subagent => "agent",
+                srx_proto::BgTaskRollupKind::Process => "proc",
+            };
+            let fg = if entry.failed {
+                chrome.status_fail
+            } else {
+                chrome.fg_primary
+            };
+            col = col.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .text_xs()
+                    .child(
+                        div()
+                            .text_color(rgba8(fg))
+                            .child(format!("[{kind_label}] {}", entry.label)),
+                    )
+                    .child(
+                        div()
+                            .text_color(rgba8(if entry.failed {
+                                chrome.status_fail
+                            } else {
+                                chrome.fg_muted
+                            }))
+                            .child(entry.state.clone()),
+                    ),
+            );
+        }
+    }
     let dap_state = if view.zed_dap.active {
         if view.zed_dap.paused {
             "paused"

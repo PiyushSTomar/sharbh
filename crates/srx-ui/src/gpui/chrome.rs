@@ -415,7 +415,56 @@ pub fn render_titlebar(
                     }),
                 ))
                 .when(!kiosk, |el| {
-                    el.child(drawer_pill(
+                    let badges = view.tool_badge_counts();
+                    let tools_label = if badges.failed_tasks > 0 {
+                        format!("Tools · !{}", badges.failed_tasks)
+                    } else if badges.active_tasks > 0 {
+                        format!("Tools · {}", badges.active_tasks)
+                    } else {
+                        "Tools".to_owned()
+                    };
+                    el.child(
+                        div()
+                            .id("btn-titlebar-tools")
+                            .debug_selector(|| "btn-titlebar-tools".to_owned())
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(dm.capsule_gap_px as f32))
+                            .h(px(28.0))
+                            .px(px(dm.row_px as f32))
+                            .rounded(px(pill_r))
+                            .bg(rgba8(chrome.bg_elevated))
+                            .border_1()
+                            .border_color(rgba8(if badges.failed_tasks > 0 {
+                                chrome.status_fail
+                            } else {
+                                border
+                            }))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .text_xs()
+                            .text_color(rgba8(if badges.failed_tasks > 0 {
+                                chrome.status_fail
+                            } else {
+                                chrome.fg_secondary
+                            }))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_palette();
+                                cx.notify();
+                            }))
+                            .child(icon(
+                                "layers",
+                                12.0,
+                                if badges.failed_tasks > 0 {
+                                    chrome.status_fail
+                                } else {
+                                    chrome.fg_muted
+                                },
+                            ))
+                            .child(tools_label),
+                    )
+                    .child(drawer_pill(
                         "btn-new-pty",
                         "terminal",
                         &format!("Term ({term_count})"),
