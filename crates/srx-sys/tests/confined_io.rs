@@ -28,7 +28,10 @@ fn validate_clean_dir_path_rejects_empty_traversal_and_invisible_chars() {
     assert!(validate_clean_dir_path(std::path::Path::new(""), "empty").is_err());
     assert!(validate_clean_dir_path(std::path::Path::new("a/../b"), "trav").is_err());
     assert!(validate_clean_dir_path(std::path::Path::new("a/\u{202E}b"), "bidi").is_err());
+    assert!(validate_clean_dir_path(std::path::Path::new("a/\u{E0041}b"), "tag").is_err());
     assert!(validate_clean_dir_path(std::path::Path::new("a/\0b"), "nul").is_err());
+    assert!(open_regular_read_nofollow(std::path::Path::new("a/../b")).is_err());
+    assert!(open_regular_read_nofollow(std::path::Path::new("a/\u{E0041}b")).is_err());
     assert!(validate_clean_dir_path(std::path::Path::new("safe/path.txt"), "ok").is_ok());
 }
 
@@ -71,6 +74,15 @@ fn open_new_private_file_sets_0600_and_rejects_existing_or_0644_files() {
         assert!(open_new_private_file(&link, "link").is_err());
         assert!(open_regular_read_nofollow(&link).is_err());
         assert!(read_regular_file_capped(&link, 1024, "link").is_err());
+
+        let real_sub = dir.join("real-sub");
+        fs::create_dir_all(&real_sub).unwrap_or_else(|e| panic!("mkdir real-sub: {e}"));
+        let inside = real_sub.join("inside.txt");
+        fs::write(&inside, b"inside").unwrap_or_else(|e| panic!("write inside: {e}"));
+        let sym_dir = dir.join("sym-dir");
+        symlink(&real_sub, &sym_dir).unwrap_or_else(|e| panic!("symlink dir: {e}"));
+        assert!(open_regular_read_nofollow(&sym_dir.join("inside.txt")).is_err());
+        assert!(open_new_private_file(&sym_dir.join("new.bin"), "sym-parent-new").is_err());
     }
 
     let _ = fs::remove_dir_all(&dir);

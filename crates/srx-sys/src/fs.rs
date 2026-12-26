@@ -11,6 +11,15 @@ pub struct ConfinedDir(PathBuf);
 impl ConfinedDir {
     /// Opens and validates an existing non-symlink directory root.
     pub fn open(path: &Path) -> Result<Self, SysError> {
+        if path
+            .to_string_lossy()
+            .chars()
+            .any(crate::is_invisible_format)
+        {
+            return Err(SysError::PathTraversal(
+                "root contains control or invisible characters".to_owned(),
+            ));
+        }
         let meta = std::fs::symlink_metadata(path)
             .map_err(|e| SysError::Io(format!("stat root {}: {e}", path.display())))?;
         if meta.file_type().is_symlink() {
@@ -434,9 +443,27 @@ pub fn validate_clean_dir_path(path: &Path, label: &str) -> Result<(), SysError>
     Ok(())
 }
 
+#[cfg(unix)]
+fn check_parent_dir_not_symlink(path: &Path) -> Result<&Path, SysError> {
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let parent_meta = std::fs::symlink_metadata(parent)
+        .map_err(|e| SysError::Io(format!("stat parent `{}` failed: {e}", parent.display())))?;
+    if parent_meta.file_type().is_symlink() || !parent_meta.file_type().is_dir() {
+        return Err(SysError::PathTraversal(format!(
+            "parent is symlink or not a directory: {}",
+            parent.display()
+        )));
+    }
+    Ok(parent)
+}
+
 /// Opens an existing non-symlink regular file without blocking on FIFOs and checks
 /// `(dev, ino)` equality between `symlink_metadata` and `fstat` on Unix to prevent TOCTOU swaps.
 pub fn open_regular_read_nofollow(path: &Path) -> Result<std::fs::File, SysError> {
+    validate_clean_dir_path(path, "source")?;
     let pre_meta = std::fs::symlink_metadata(path)
         .map_err(|e| SysError::Io(format!("stat source `{}` failed: {e}", path.display())))?;
     if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
@@ -445,15 +472,34 @@ pub fn open_regular_read_nofollow(path: &Path) -> Result<std::fs::File, SysError
             path.display()
         )));
     }
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        let flags = (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32;
-        opts.custom_flags(flags);
-    }
-    let file = opts
+    let file = {
+        use rustix::fs::{Mode, OFlags, openat};
+        let parent = check_parent_dir_not_symlink(path)?;
+        let name = path.file_name().ok_or_else(|| {
+            SysError::PathTraversal(format!("missing file name: {}", path.display()))
+        })?;
+        let dir_fd = openat(
+            rustix::fs::CWD,
+            parent,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|e| {
+            SysError::PathTraversal(format!("open parent `{}` failed: {e}", parent.display()))
+        })?;
+        let fd = openat(
+            &dir_fd,
+            name,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|e| SysError::Io(format!("open source `{}` failed: {e}", path.display())))?;
+        std::fs::File::from(fd)
+    };
+    #[cfg(not(unix))]
+    let file = std::fs::OpenOptions::new()
+        .read(true)
         .open(path)
         .map_err(|e| SysError::Io(format!("open source `{}` failed: {e}", path.display())))?;
     let fmeta = file
@@ -506,12 +552,17 @@ pub fn read_regular_file_capped(
 /// Atomically creates a new non-symlink `0600` regular file (`O_CREAT | O_EXCL | O_NOFOLLOW`).
 pub fn open_new_private_file(path: &Path, label: &str) -> Result<std::fs::File, SysError> {
     validate_clean_dir_path(path, label)?;
+    #[cfg(unix)]
+    check_parent_dir_not_symlink(path)?;
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        let flags = (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32;
+        let flags = (rustix::fs::OFlags::NOFOLLOW
+            | rustix::fs::OFlags::NONBLOCK
+            | rustix::fs::OFlags::CLOEXEC)
+            .bits() as i32;
         opts.custom_flags(flags).mode(0o600);
     }
     let file = opts
@@ -529,7 +580,11 @@ pub fn open_new_private_file(path: &Path, label: &str) -> Result<std::fs::File, 
     {
         use std::os::unix::fs::PermissionsExt;
         #[allow(clippy::disallowed_methods)]
-        let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+        if let Err(e) = file.set_permissions(std::fs::Permissions::from_mode(0o600)) {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return Err(SysError::Io(format!("chmod 0600 `{label}` failed: {e}")));
+        }
     }
     Ok(file)
 }
