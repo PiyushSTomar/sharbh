@@ -14,7 +14,7 @@ The repository stays at the current `VERSION` until Checkpoint `0A` starts.
 
 ```mermaid
 flowchart LR
-    O["ORCA (MIT, 1.4.214)"] --> F["features/freeze.md (FF-001..FF-228)"]
+    O["ORCA (MIT, 1.4.214)"] --> F["features/freeze.md (FF-001..FF-236)"]
     R["RSCode (Apache-2.0, 1.151.0.4)"] --> F
     C["OpenCode v2.6.4 (MIT)"] --> F
     Z["Zed (Clean-Room Apache-2.0 Spec)"] --> F
@@ -421,6 +421,15 @@ Rows `FF-204`–`FF-207` cover Zed and Zed Delta parity. All rows below land cle
 | `FF-230` | Peer `MainStage` `DocsOutline` view, Hybrid Live-Preview, `ToolId::BlockStack` in `ToolDrawer`, static click-to-focus embed cards, 1–2 hop neighbor explorer, `srx-tui` `/journal` and `/outliner`, and read-only TV kiosk KPI tile | [design/outliner.md](../design/outliner.md) | `srx-kit`, `srx-ui`, `srx-tui` | `v0.1.0` | Supersede. Keep `ThreadFirst` default and `PART_REGION_COUNT = 6`; zero `rusqlite`/WebKit in `srx-ui`; `ApprovalModal` keeps priority in TUI. |
 | `FF-231` | Zero-storage `srx-web` `0 B JS` SSR routes, sandboxed asset validation, `srx-mobile` thin tail-appended `postcard` frames, and passive pure-Rust `srx import logseq` EDN importer | [design/outliner.md](../design/outliner.md) | `srx-kit`, `srx-kernel`, `srx-web`, `srx-mobile`, `srx` | `v0.1.0` | Supersede. `0 B` browser storage (`FF-185`); frozen 8-symbol `srx_mobile.h`; strip `:custom.js`/`:macros`/`:view`; guard `SafetyCapsuleLock`. |
 | `FF-232` | Static `0 B JS` `srx-site` routes (`/outliner/`, `/migrate/logseq/`, `/learn/play/outliner/`, `/features/outliner/`), clean-room `dossiers/logseq/README.md`, and `srx-drive` gates `VER-SURF-85`–`92` | [design/outliner.md](../design/outliner.md), [dossiers/logseq/README.md](../dossiers/logseq/README.md) | `srx-site`, `srx-drive` | `v0.1.0` | Supersede. `AGPL-3.0` Logseq excluded strictly; zero code, prompt, or schema reuse. |
+
+### 10.16 OpenCode Minimal Shell, SSE v2 Push Broker, and Dual-Lane Mobile Reducer (`FF-233`–`FF-236`)
+
+| ID | Capability | Source Lineage | Owner Crate(s) | Milestone | Reuse Posture & Security Rule |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `FF-233` | Desktop `self.oc` unification, `session-headers.v1.json` (`0o600`), 4-entry session LRU, real `Dormant0Hz` observers, and `ExternalLauncher` sensitive-path guards | [design/opencode.md](../design/opencode.md), [design/workbench.md](../design/workbench.md) | `srx-ui`, `srx-sys` | `v0.1.0` | Supersede. Reject repo-local launcher overrides (`INV-SURF-02`); block `.env`, `.ssh`, and `*.pem`. |
+| `FF-234` | Confined workspace file, diff, and browser RPCs (`0x00C2..=0x00C8`), `AirgapLocal` zero-DNS enforcement, `WebviewSupervisor` 60 s reap plus 3-crash breaker, and `srx-webview` raster/metadata-only PDF worker | [design/opencode.md](../design/opencode.md), [specs/surfaces.md](../specs/surfaces.md) | `srxd`, `srx-webview`, `srx-store` | `v0.1.0` | Supersede. Enforce `O_NOFOLLOW`, `O_NONBLOCK`, `<= 10 MiB` file cap, and `<= 16 MiB` RGBA cap. |
+| `FF-235` | `srx-relay` `0x00CE` (`OPENCODE_SYNC_V1`) `DaemonEventBroker`, `/api/v1/events/sse?protocol=v2`, `Authorization: Bearer`, `Last-Event-ID`, `GET /api/v1/media/blob`, and `0 B JS` web/TUI/site parity | [design/opencode.md](../design/opencode.md), [specs/surfaces.md](../specs/surfaces.md) | `srx-relay`, `srx-web`, `srx-tui`, `srx-site` | `v0.1.0` | Supersede. Enforce `<= 10 MiB` blob cap, `nosniff`, `sandbox` CSP, and zero browser storage. |
+| `FF-236` | `0x00CF` P-256 device-signed approval check with atomic nonce replay denial, dual-lane `libsrx_mobile` (`64`-cap coalesced deltas plus non-droppable `ApprovalReady`, `OSC 52` strip), and native iOS/Android `0600` temp media cleanup | [design/opencode.md](../design/opencode.md), [specs/surfaces.md](../specs/surfaces.md) | `srxd`, `srx-mobile`, `srx-drive` | `v0.1.0` | Supersede. Keep frozen 8-symbol `srx_mobile.h`; wipe temp files on `SuspendNow` and `DeviceRevoked`. |
 
 ---
 

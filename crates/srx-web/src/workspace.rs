@@ -130,6 +130,152 @@ pub struct WorkspaceEntry {
     pub size_bytes: u64,
 }
 
+/// Maximum bytes allowed for bounded web media previews (`10 MiB`).
+pub const MAX_WEB_MEDIA_PREVIEW_BYTES: u64 = 10 * 1024 * 1024;
+
+/// Bounded media metadata parsed from file header bytes (`0 B JS` SSR previews).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MediaSummaryView {
+    pub format: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dimensions: Option<(u32, u32)>,
+    pub within_cap: bool,
+    pub is_raster: bool,
+}
+
+/// Parses bounded PNG, JPEG, WebP, GIF, PDF, or AV media metadata without external crates.
+pub fn inspect_media_header(
+    rel_path: &str,
+    bytes: &[u8],
+    size_bytes: u64,
+) -> Option<MediaSummaryView> {
+    let within_cap = size_bytes <= MAX_WEB_MEDIA_PREVIEW_BYTES;
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.len() >= 24 && &bytes[12..16] == b"IHDR" {
+        let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+        let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+        return Some(MediaSummaryView {
+            format: "PNG".to_owned(),
+            dimensions: Some((w, h)),
+            within_cap,
+            is_raster: true,
+        });
+    }
+    if bytes.starts_with(b"\xFF\xD8\xFF") {
+        let dims = parse_jpeg_dimensions(bytes);
+        return Some(MediaSummaryView {
+            format: "JPEG".to_owned(),
+            dimensions: dims,
+            within_cap,
+            is_raster: true,
+        });
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        let dims = parse_webp_dimensions(bytes);
+        return Some(MediaSummaryView {
+            format: "WebP".to_owned(),
+            dimensions: dims,
+            within_cap,
+            is_raster: true,
+        });
+    }
+    if (bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) && bytes.len() >= 10 {
+        let w = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
+        let h = u16::from_le_bytes([bytes[8], bytes[9]]) as u32;
+        return Some(MediaSummaryView {
+            format: "GIF".to_owned(),
+            dimensions: Some((w, h)),
+            within_cap,
+            is_raster: true,
+        });
+    }
+    if bytes.starts_with(b"%PDF-") {
+        return Some(MediaSummaryView {
+            format: "PDF".to_owned(),
+            dimensions: None,
+            within_cap,
+            is_raster: false,
+        });
+    }
+    let ext = Path::new(rel_path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "mp3" | "wav" | "m4a" | "ogg" | "flac" => Some(MediaSummaryView {
+            format: format!("Audio ({})", ext.to_ascii_uppercase()),
+            dimensions: None,
+            within_cap,
+            is_raster: false,
+        }),
+        "mp4" | "webm" | "mov" => Some(MediaSummaryView {
+            format: format!("Video ({})", ext.to_ascii_uppercase()),
+            dimensions: None,
+            within_cap,
+            is_raster: false,
+        }),
+        _ => None,
+    }
+}
+
+fn parse_jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut i = 2usize;
+    while i + 4 < bytes.len() {
+        if bytes[i] != 0xFF {
+            i += 1;
+            continue;
+        }
+        while i < bytes.len() && bytes[i] == 0xFF {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let marker = bytes[i];
+        i += 1;
+        if marker == 0xD8 || marker == 0xD9 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            continue;
+        }
+        if i + 2 > bytes.len() {
+            break;
+        }
+        let seg_len = u16::from_be_bytes([bytes[i], bytes[i + 1]]) as usize;
+        if seg_len < 2 || i + seg_len > bytes.len() {
+            break;
+        }
+        if matches!(marker, 0xC0 | 0xC2) && seg_len >= 7 {
+            let h = u16::from_be_bytes([bytes[i + 3], bytes[i + 4]]) as u32;
+            let w = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
+            return Some((w, h));
+        }
+        i += seg_len;
+    }
+    None
+}
+
+fn parse_webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() >= 30 && &bytes[12..16] == b"VP8X" {
+        let w = 1 + u32::from_le_bytes([bytes[24], bytes[25], bytes[26], 0]);
+        let h = 1 + u32::from_le_bytes([bytes[27], bytes[28], bytes[29], 0]);
+        return Some((w, h));
+    }
+    if bytes.len() >= 30 && &bytes[12..16] == b"VP8 " {
+        let w = (u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3FFF) as u32;
+        let h = (u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3FFF) as u32;
+        return Some((w, h));
+    }
+    if bytes.len() >= 25 && &bytes[12..16] == b"VP8L" && bytes[20] == 0x2F {
+        let b0 = bytes[21] as u32;
+        let b1 = bytes[22] as u32;
+        let b2 = bytes[23] as u32;
+        let b3 = bytes[24] as u32;
+        let w = 1 + (b0 | ((b1 & 0x3F) << 8));
+        let h = 1 + ((b1 >> 6) | (b2 << 2) | ((b3 & 0x0F) << 10));
+        return Some((w, h));
+    }
+    None
+}
+
 /// Read-only line-numbered file view shown in the workspace code viewer.
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkspaceFileView {
@@ -137,6 +283,8 @@ pub struct WorkspaceFileView {
     pub size_bytes: u64,
     pub truncated: bool,
     pub is_binary: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_summary: Option<MediaSummaryView>,
     pub lines: Vec<String>,
 }
 
@@ -396,11 +544,14 @@ pub fn read_workspace_file(
     }
     let is_binary = buf.contains(&0);
     if is_binary {
+        let header_slice = &buf[..buf.len().min(64 * 1024)];
+        let media_summary = inspect_media_header(clean_rel, header_slice, size_bytes);
         return Ok(WorkspaceFileView {
             rel_path: clean_rel.to_owned(),
             size_bytes,
             truncated,
             is_binary: true,
+            media_summary,
             lines: Vec::new(),
         });
     }
@@ -411,6 +562,7 @@ pub fn read_workspace_file(
         size_bytes,
         truncated,
         is_binary: false,
+        media_summary: None,
         lines,
     })
 }

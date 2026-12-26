@@ -3689,6 +3689,10 @@ fn build_website(
 <tr><td>Push Relay</td><td>Cloudflare Workers / Bun lock-in</td><td>Pure-Rust E2EE ChaCha20-Poly1305 push boxes</td></tr>\
 <tr><td>Policy Engine</td><td>Prompt rules (unsandboxed plugins)</td><td>cvc5-checked Cedar + Landlock / microVM</td></tr>\
 <tr><td>Settings Sync</td><td>Split local settings without tighten-only clamp</td><td>YAML-persisted OpenCode settings synced across all surfaces with tighten-only clamping</td></tr>\
+<tr><td>Internal Tools</td><td>Ad-hoc browser and file tabs</td><td>5 isolated tools (<code>Preview Browser</code>, <code>Review</code>, <code>Terminal</code>, <code>Media</code>, <code>Open File</code>) inside minimal thread-first shell</td></tr>\
+<tr><td>Live Stream &amp; Approvals</td><td>Polling / single-lane WS</td><td><code>0x00CE</code> push broker, <code>/api/v1/events/sse?protocol=v2</code> (<code>Bearer</code> + <code>Last-Event-ID</code>), <code>0x00CF</code> P-256 check, non-droppable <code>ApprovalReady</code> lane, <code>OSC 52</code> strip</td></tr>\
+<tr><td>Media Preview</td><td>Unbounded downloads or WebViews</td><td><code>&lt;= 10 MiB</code> <code>0600</code> temp files (<code>ImageIO</code>/<code>PDFKit</code>/<code>AVKit</code>, <code>Coil 3</code>/<code>PdfRenderer</code>/<code>Media3</code>), wiped on <code>SuspendNow</code>/<code>DeviceRevoked</code></td></tr>\
+<tr><td>Speed Budgets</td><td>High idle RSS and tab stutter</td><td><code>&lt; 100 ms</code> cold start, <code>&lt; 16 ms</code> session switch, <code>&lt; 8 ms</code> keystroke, <code>Dormant0Hz</code> <code>0</code> wakeups/min, <code>&lt;= 180 MiB</code> PSS</td></tr>\
 <tr><td>Migration Bridge</td><td><code>opencode acp</code></td><td>Optional BYO-subscription ACP interop</td></tr>\
 </tbody></table></div>\n\
 <h2>Quick Migration Checklist</h2>\n\

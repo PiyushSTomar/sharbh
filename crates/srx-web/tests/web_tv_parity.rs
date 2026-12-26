@@ -133,6 +133,7 @@ fn sample_workspace_html() -> String {
         decision: None,
         minted_invite: None,
         notice: None,
+        browser_snapshot: None,
     };
     render_workspace_page(&view)
 }

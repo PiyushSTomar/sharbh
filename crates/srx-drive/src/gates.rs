@@ -1349,9 +1349,132 @@ impl DriveRunner {
     }
 }
 
+/// Maximum cold-start latency budget (`< 100 ms`, `VER-SURF-80`).
+pub const OPENCODE_COLD_START_BUDGET_MS: u64 = 100;
+/// Maximum session-switch latency budget (`< 16 ms`, `VER-SURF-81`).
+pub const OPENCODE_SESSION_SWITCH_BUDGET_MS: u64 = 16;
+/// Maximum keystroke-to-glass latency budget (`< 8 ms`, `VER-SURF-82`).
+pub const OPENCODE_KEYSTROKE_BUDGET_MS: u64 = 8;
+/// Maximum idle wakeups per minute under `Dormant0Hz` (`0`, `VER-SURF-83`).
+pub const OPENCODE_DORMANT_WAKEUPS_MAX: u32 = 0;
+/// Maximum base PSS memory ceiling (`<= 180 MiB`, `VER-SURF-84`).
+pub const OPENCODE_BASE_PSS_BUDGET_MIB: u64 = 180;
+
+/// Measured inputs for OpenCode minimal-shell parity gates (`VER-SURF-80..=VER-SURF-84`, `VER-SURF-93`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpencodeParityGateInput {
+    pub cold_start_ms: u64,
+    pub session_switch_ms: u64,
+    pub keystroke_to_glass_ms: u64,
+    pub dormant_wakeups_per_min: u32,
+    pub base_pss_mib: u64,
+    pub sse_v2_approval_retained: bool,
+}
+
+/// Evaluation verdict for OpenCode minimal-shell parity gates (`VER-SURF-80..=VER-SURF-84`, `VER-SURF-93`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpencodeParityGateReport {
+    pub input: OpencodeParityGateInput,
+    pub ver_surf_80_cold_start_ok: bool,
+    pub ver_surf_81_session_switch_ok: bool,
+    pub ver_surf_82_keystroke_ok: bool,
+    pub ver_surf_83_dormant_ok: bool,
+    pub ver_surf_84_pss_ok: bool,
+    pub ver_surf_93_sse_v2_ok: bool,
+    pub all_passed: bool,
+    pub failures: Vec<String>,
+}
+
+/// Evaluates `VER-SURF-80..=VER-SURF-84` and `VER-SURF-93` OpenCode parity budgets.
+pub fn evaluate_opencode_parity_gate(input: &OpencodeParityGateInput) -> OpencodeParityGateReport {
+    let ver_surf_80_cold_start_ok = input.cold_start_ms < OPENCODE_COLD_START_BUDGET_MS;
+    let ver_surf_81_session_switch_ok = input.session_switch_ms < OPENCODE_SESSION_SWITCH_BUDGET_MS;
+    let ver_surf_82_keystroke_ok = input.keystroke_to_glass_ms < OPENCODE_KEYSTROKE_BUDGET_MS;
+    let ver_surf_83_dormant_ok = input.dormant_wakeups_per_min == OPENCODE_DORMANT_WAKEUPS_MAX;
+    let ver_surf_84_pss_ok = input.base_pss_mib <= OPENCODE_BASE_PSS_BUDGET_MIB;
+    let ver_surf_93_sse_v2_ok = input.sse_v2_approval_retained;
+    let mut failures = Vec::new();
+    if !ver_surf_80_cold_start_ok {
+        failures.push(format!(
+            "VER-SURF-80 cold start {} ms must be < {OPENCODE_COLD_START_BUDGET_MS} ms",
+            input.cold_start_ms
+        ));
+    }
+    if !ver_surf_81_session_switch_ok {
+        failures.push(format!(
+            "VER-SURF-81 session switch {} ms must be < {OPENCODE_SESSION_SWITCH_BUDGET_MS} ms",
+            input.session_switch_ms
+        ));
+    }
+    if !ver_surf_82_keystroke_ok {
+        failures.push(format!(
+            "VER-SURF-82 keystroke {} ms must be < {OPENCODE_KEYSTROKE_BUDGET_MS} ms",
+            input.keystroke_to_glass_ms
+        ));
+    }
+    if !ver_surf_83_dormant_ok {
+        failures.push(format!(
+            "VER-SURF-83 Dormant0Hz wakeups {} /min must be == {OPENCODE_DORMANT_WAKEUPS_MAX}",
+            input.dormant_wakeups_per_min
+        ));
+    }
+    if !ver_surf_84_pss_ok {
+        failures.push(format!(
+            "VER-SURF-84 base PSS {} MiB exceeds {OPENCODE_BASE_PSS_BUDGET_MIB} MiB",
+            input.base_pss_mib
+        ));
+    }
+    if !ver_surf_93_sse_v2_ok {
+        failures.push("VER-SURF-93 SSE v2 ApprovalReady lane retention check failed".to_owned());
+    }
+    let all_passed = failures.is_empty();
+    OpencodeParityGateReport {
+        input: *input,
+        ver_surf_80_cold_start_ok,
+        ver_surf_81_session_switch_ok,
+        ver_surf_82_keystroke_ok,
+        ver_surf_83_dormant_ok,
+        ver_surf_84_pss_ok,
+        ver_surf_93_sse_v2_ok,
+        all_passed,
+        failures,
+    }
+}
+
 #[cfg(test)]
 mod morph_gate_tests {
     use super::*;
+
+    #[test]
+    fn opencode_parity_gate_enforces_exact_ver_surf_80_to_84_and_93_boundaries() {
+        let ok = evaluate_opencode_parity_gate(&OpencodeParityGateInput {
+            cold_start_ms: 99,
+            session_switch_ms: 15,
+            keystroke_to_glass_ms: 7,
+            dormant_wakeups_per_min: 0,
+            base_pss_mib: 180,
+            sse_v2_approval_retained: true,
+        });
+        assert!(ok.all_passed);
+        assert!(ok.failures.is_empty());
+
+        let bad = evaluate_opencode_parity_gate(&OpencodeParityGateInput {
+            cold_start_ms: 100,
+            session_switch_ms: 16,
+            keystroke_to_glass_ms: 8,
+            dormant_wakeups_per_min: 1,
+            base_pss_mib: 181,
+            sse_v2_approval_retained: false,
+        });
+        assert!(!bad.all_passed);
+        assert!(!bad.ver_surf_80_cold_start_ok);
+        assert!(!bad.ver_surf_81_session_switch_ok);
+        assert!(!bad.ver_surf_82_keystroke_ok);
+        assert!(!bad.ver_surf_83_dormant_ok);
+        assert!(!bad.ver_surf_84_pss_ok);
+        assert!(!bad.ver_surf_93_sse_v2_ok);
+        assert_eq!(bad.failures.len(), 6);
+    }
 
     #[test]
     fn hardware_tier_maps_to_fidelity_and_display_relative_budget() {

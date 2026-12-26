@@ -1423,6 +1423,7 @@ fn stage6_minimal_shell_browser_policy_web_drawer_and_mobile_telemetry_gate() {
         decision: None,
         minted_invite: None,
         notice: None,
+        browser_snapshot: None,
     });
     assert!(html.contains("ws-tools-drawer"));
     assert!(html.contains("href=\"/ide\""));

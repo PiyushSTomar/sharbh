@@ -4012,11 +4012,66 @@ pub fn dispatch_submitted_line(
                             profile: "default".to_owned(),
                             max_tokens: 1500,
                         }) {
-                            Ok(s) => app.push_chat_line(&format!(
-                                "[browser] snapshot {} ref(s)",
-                                s.elements.len()
-                            )),
+                            Ok(s) => {
+                                app.browser_url = s.profile.clone();
+                                app.browser_frame_epoch = s.frame_epoch;
+                                app.browser_refs = s
+                                    .elements
+                                    .iter()
+                                    .take(64)
+                                    .map(|e| crate::app::BrowserTextRef {
+                                        handle: e.handle.clone(),
+                                        role: e.role.clone(),
+                                        accessible_name: e.accessible_name.clone(),
+                                    })
+                                    .collect();
+                                app.push_chat_line(&format!(
+                                    "[browser] snapshot {} ref(s) epoch={} profile={}",
+                                    s.elements.len(),
+                                    s.frame_epoch,
+                                    s.profile
+                                ));
+                                let lines: Vec<String> = app
+                                    .browser_refs
+                                    .iter()
+                                    .take(16)
+                                    .map(|r| {
+                                        format!(
+                                            "[browser] {} [{}] {}",
+                                            r.handle, r.role, r.accessible_name
+                                        )
+                                    })
+                                    .collect();
+                                for line in lines {
+                                    app.push_chat_line(&line);
+                                }
+                            }
                             Err(e) => app.push_chat_line(&format!("[browser] {e}")),
+                        }
+                    } else if let Some(rest) = arg.strip_prefix("act ") {
+                        let mut parts = rest.split_whitespace();
+                        if let Some(handle) = parts.next() {
+                            let epoch = parts
+                                .next()
+                                .and_then(|s| s.parse::<u64>().ok())
+                                .unwrap_or(app.browser_frame_epoch);
+                            match b.browser_act(&srx_proto::BrowserActReq {
+                                profile: "default".to_owned(),
+                                target: srx_proto::BrowserElementRefDto {
+                                    handle: handle.to_owned(),
+                                    frame_epoch: epoch,
+                                    role: "button".to_owned(),
+                                    accessible_name: String::new(),
+                                },
+                                action_json: r#"{"kind":"click"}"#.to_owned(),
+                            }) {
+                                Ok(_) => app.push_chat_line(&format!(
+                                    "[browser] acted on {handle} (epoch={epoch})"
+                                )),
+                                Err(e) => app.push_chat_line(&format!("[browser] {e}")),
+                            }
+                        } else {
+                            app.push_chat_line("[browser] usage: /browser act <@eN> [epoch]");
                         }
                     } else if arg.trim() == "logs" {
                         match b.browser_logs(&srx_proto::BrowserLogsReq {
@@ -4051,6 +4106,33 @@ pub fn dispatch_submitted_line(
                             );
                         }
                     }
+                }
+            }
+            SlashCommandResult::MediaPreviewCmd(arg) => {
+                let rel = arg.trim();
+                let Some(root) = workspace_root else {
+                    app.push_chat_line("[media] no active workspace root");
+                    return TuiLoopAction::Continue;
+                };
+                let kitty = crate::app::detect_kitty_graphics_support();
+                match crate::app::inspect_tui_media_preview(root, rel, kitty) {
+                    Ok(summary) => {
+                        let dims = match summary.dimensions {
+                            Some((w, h)) => format!("{w}x{h}"),
+                            None => "n/a".to_owned(),
+                        };
+                        let mode = if summary.kitty_supported {
+                            "kitty-graphics: ready"
+                        } else {
+                            "exif-metadata-only"
+                        };
+                        app.push_chat_line(&format!(
+                            "[media] {} ({} {dims}, {} B, EXIF: {}, {mode})",
+                            summary.rel_path, summary.format, summary.byte_len, summary.exif_note
+                        ));
+                        app.media_preview = Some(summary);
+                    }
+                    Err(e) => app.push_chat_line(&format!("[media] {e}")),
                 }
             }
         },

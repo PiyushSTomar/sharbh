@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`@sarvex`)
 * **Version:** `0.0.1`
-* **Status:** Proposed
+* **Status:** Implemented (Phases 1–6)
 * **Date:** 2026-12-25
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Minimal 2-Zone Shell](./shell.md) | [Desktop Workbench RFC](./workbench.md) | [Sublime Parity](./sublime.md) | [Adaptive Fidelity Spec](./morph.md) | [Surfaces Spec](../specs/surfaces.md) | [Feature Freeze](../features/freeze.md) | [OpenCode Desktop Dossier](../dossiers/opencode-desktop/README.md) | [OpenCode Mobile Dossier](../dossiers/opencode-mobile/README.md)
@@ -10,7 +10,7 @@
 ---
 
 > [!NOTE]
-> **Single-authority shell reconciliation (2026-12-26):** [workbench.md](./workbench.md) Wave 3 is the single authority for shared resting-shell `PartRegion` topology, `workbench-layout.v2.json`, the `v0.1.0` `srx-webview` boundary ([ADR-0001](../adr/0001-ui.md)), `CapFlags::SHELL_DRAWER_V1 = 1 << 29`, disjoint opcodes `0x00C2..=0x00CD`, and `srx-mobile` `postcard` tail order. OpenCode-specific session workflows and parity details remain in this document.
+> **Single-authority shell & ID reconciliation (2026-12-26):** [workbench.md](./workbench.md) Wave 3 is the single authority for shared resting-shell `PartRegion` topology, `workbench-layout.v2.json`, the `v0.1.0` `srx-webview` boundary ([ADR-0001](../adr/0001-ui.md)), `CapFlags::SHELL_DRAWER_V1 = 1 << 29`, disjoint opcodes `0x00C2..=0x00CD`, and `srx-mobile` `postcard` tail order. Because concurrent commits claimed `0x00C2..=0x00CD`, `FF-223..=FF-232`, `VER-SURF-79`, and `VER-SURF-85..=VER-SURF-92`, this implementation landed with `CapFlags::OPENCODE_SYNC_V1 = 1 << 30`, opcodes `0x00CE` (`CMD_EVENTS_SUBSCRIBE`) and `0x00CF` (`CMD_DEVICE_APPROVAL_CHECK`), feature IDs `FF-233..=FF-236`, and verification gates `VER-SURF-80..=VER-SURF-84` plus `VER-SURF-93`.
 
 ## Overview
 

@@ -78,6 +78,7 @@ fn w5_web_bundle_respects_gzip_cap_dom_canvas2d_markers_and_failover() {
         decision: None,
         minted_invite: None,
         notice: None,
+        browser_snapshot: None,
     };
 
     let html = render_workspace_page(&view);

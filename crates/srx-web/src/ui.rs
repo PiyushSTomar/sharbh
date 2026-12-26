@@ -127,6 +127,7 @@ pub struct WorkspaceView<'a> {
     pub decision: Option<(&'a str, &'a PolicyDecision)>,
     pub minted_invite: Option<(&'a str, i64)>,
     pub notice: Option<(&'a str, &'a str)>,
+    pub browser_snapshot: Option<&'a srx_proto::BrowserSnapshotPayload>,
 }
 
 /// Sanitized read-only view rendered on the 10-foot `?mode=tv` wallboard (`VER-SURF-50`).
@@ -2243,12 +2244,40 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
     let code_panel = match view.open_file {
         Some(fv) if fv.is_binary => {
             let open_ic = render_file_icon_use(&fv.rel_path, false, OpticalSize::Size20);
-            let notice = binary_file_preview_notice(&fv.rel_path, fv.size_bytes);
-            format!(
-                "<h2>{open_ic}{}</h2><p class=\"badge badge-warn\">{}</p>",
-                html_escape(&fv.rel_path),
-                html_escape(&notice)
-            )
+            if let Some(ms) = &fv.media_summary {
+                let dims = match ms.dimensions {
+                    Some((w, h)) => format!(" · {w}x{h} px"),
+                    None => String::new(),
+                };
+                let cap_badge = if ms.within_cap {
+                    "<span class=\"badge badge-ok\">&lt;= 10 MiB</span>"
+                } else {
+                    "<span class=\"badge badge-warn\">&gt; 10 MiB cap</span>"
+                };
+                let preview = if ms.is_raster && ms.within_cap {
+                    format!(
+                        "<figure class=\"media-preview\"><img class=\"srx-media-thumb\" src=\"/api/v1/media/blob?path={}\" loading=\"lazy\" alt=\"{}\"></figure>",
+                        html_escape(&fv.rel_path),
+                        html_escape(&fv.rel_path),
+                    )
+                } else {
+                    "<p class=\"badge\">Metadata-only handoff (zero JS/WASM viewer).</p>".to_owned()
+                };
+                format!(
+                    "<h2>{open_ic}{} <span class=\"badge\">{}</span> {cap_badge} <span class=\"badge\">nosniff · sandbox</span></h2>\
+<p class=\"badge\">{} B{dims}</p>{preview}",
+                    html_escape(&fv.rel_path),
+                    html_escape(&ms.format),
+                    fv.size_bytes
+                )
+            } else {
+                let notice = binary_file_preview_notice(&fv.rel_path, fv.size_bytes);
+                format!(
+                    "<h2>{open_ic}{}</h2><p class=\"badge badge-warn\">{}</p>",
+                    html_escape(&fv.rel_path),
+                    html_escape(&notice)
+                )
+            }
         }
         Some(fv) => {
             let open_ic = render_file_icon_use(&fv.rel_path, false, OpticalSize::Size20);
@@ -3162,7 +3191,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
     } else {
         view.daemon.settings_preset.as_str()
     };
-    let ade_summary_html = render_antigravity_workbench_html(
+    let mut ade_summary_html = render_antigravity_workbench_html(
         view.daemon,
         &tok,
         &cur_dir_esc,
@@ -3171,6 +3200,14 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
         ade_breaker,
         ade_preset,
     );
+    if let Some(snap) = view.browser_snapshot {
+        ade_summary_html.push_str(&render_browser_snapshot_ssr_html(
+            snap,
+            &tok,
+            &cur_dir_esc,
+            is_operator,
+        ));
+    }
     let plugins_panel_html = format!(
         "<div class=\"card-spacer\">{}</div>",
         render_plugin_workspace_panel_html(
@@ -6430,6 +6467,7 @@ mod wave2_ui_tests {
             decision: None,
             minted_invite: None,
             notice: None,
+            browser_snapshot: None,
         });
         assert!(!empty_html.contains("data-approval-beacon=\"true\""));
         assert!(!empty_html.contains("approval-capsule-active"));
@@ -6472,6 +6510,7 @@ mod wave2_ui_tests {
             decision: None,
             minted_invite: None,
             notice: None,
+            browser_snapshot: None,
         });
         assert!(pending_html.contains("data-approval-beacon=\"true\""));
         assert!(pending_html.contains("href=\"#srx-approvals\""));
@@ -6549,6 +6588,7 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
             decision: None,
             minted_invite: None,
             notice: None,
+            browser_snapshot: None,
         });
 
         assert!(html.contains("badge badge-warn"));
@@ -6914,6 +6954,7 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
             decision: None,
             minted_invite: None,
             notice: None,
+            browser_snapshot: None,
         });
 
         assert!(html.contains("class=\"skip-link\""));
@@ -7109,6 +7150,7 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
             decision: None,
             minted_invite: None,
             notice: None,
+            browser_snapshot: None,
         });
         assert!(html.contains("data-quota-pill=\"true\""));
         assert!(html.contains("Measured"));
@@ -7153,6 +7195,7 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
             size_bytes: 1024,
             truncated: false,
             is_binary: true,
+            media_summary: None,
             lines: Vec::new(),
         };
         let png_html = render_workspace_page(&WorkspaceView {
@@ -7177,6 +7220,7 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
             decision: None,
             minted_invite: None,
             notice: None,
+            browser_snapshot: None,
         });
         assert!(png_html.contains("Raster image (1024 B)"));
         assert!(png_html.contains("/api/v1/media/blob?path=assets/shot.png"));
@@ -7189,6 +7233,7 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
             size_bytes: 36,
             truncated: false,
             is_binary: false,
+            media_summary: None,
             lines: vec!["<svg><script>alert(1)</script></svg>".to_owned()],
         };
         let svg_html = render_workspace_page(&WorkspaceView {
@@ -7213,6 +7258,7 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
             decision: None,
             minted_invite: None,
             notice: None,
+            browser_snapshot: None,
         });
         assert!(svg_html.contains("SVG source only"));
         assert!(!svg_html.contains("<script"));
@@ -7323,10 +7369,77 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
             decision: None,
             minted_invite: None,
             notice: None,
+            browser_snapshot: None,
         });
         assert!(page.contains("data-quota-exhausted=\"true\""));
         assert!(!page.contains("<script"));
         assert!(!page.contains("style=\""));
+    }
+
+    #[test]
+    fn phase6_media_card_and_browser_snapshot_render_zero_js_and_zero_storage() {
+        let sess = sample_session();
+        let board = WorkspacePlanBoard::default();
+        let daemon = DaemonSnapshot::default();
+        let probe = PolicyProbeInput::default();
+        let media_fv = crate::workspace::WorkspaceFileView {
+            rel_path: "shots/demo.png".to_owned(),
+            size_bytes: 1_024,
+            truncated: false,
+            is_binary: true,
+            media_summary: Some(crate::workspace::MediaSummaryView {
+                format: "PNG".to_owned(),
+                dimensions: Some((800, 600)),
+                within_cap: true,
+                is_raster: true,
+            }),
+            lines: Vec::new(),
+        };
+        let snap = srx_proto::BrowserSnapshotPayload {
+            profile: "default".to_owned(),
+            frame_epoch: 7,
+            trust_rank: srx_proto::TrustRank::UntrustedExternal,
+            elements: vec![srx_proto::BrowserElementRefDto {
+                handle: "@e1".to_owned(),
+                frame_epoch: 7,
+                role: "button".to_owned(),
+                accessible_name: "Submit".to_owned(),
+            }],
+        };
+        let html = render_workspace_page(&WorkspaceView {
+            egress: EgressTier::AirgapLocal,
+            session: &sess,
+            active_sessions: 1,
+            workspace_label: "sharbh",
+            current_dir: "",
+            entries: &[],
+            open_file: Some(&media_fv),
+            highlight_line: None,
+            diff_view: None,
+            search_query: "",
+            search_scope_dir: false,
+            search_hits: &[],
+            plan_board: &board,
+            daemon: &daemon,
+            active_session_output: None,
+            worktree_diff: None,
+            audit_events: &[],
+            probe_form: &probe,
+            decision: None,
+            minted_invite: None,
+            notice: None,
+            browser_snapshot: Some(&snap),
+        });
+        assert!(html.contains("srx-media-thumb"));
+        assert!(html.contains("800x600 px"));
+        assert!(html.contains("/api/v1/media/blob?path=shots/demo.png"));
+        assert!(html.contains("data-browser-snapshot=\"true\""));
+        assert!(html.contains("@e1"));
+        assert!(html.contains("action=\"/workspace/daemon/browser/act\""));
+        assert!(html.contains("action=\"/workspace/daemon/browser/add-to-chat\""));
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("localStorage"));
+        assert!(!html.contains("sessionStorage"));
     }
 }
 
@@ -7394,12 +7507,13 @@ fn pool_exhaustion_summary(
                     .collect()
             })
             .unwrap_or_default();
-        let all_windows_empty = !acct_windows.is_empty()
-            && acct_windows.iter().all(|w| {
-                let req_empty = matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0);
-                let tok_empty = matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0);
-                req_empty || tok_empty
-            });
+        let all_windows_empty = !acct_windows.is_empty() && acct_windows.iter().all(|w| {
+            let req_empty =
+                matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0);
+            let tok_empty =
+                matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0);
+            req_empty || tok_empty
+        });
 
         if acct.status == "active" && !acct.draining && !all_windows_empty {
             return None;
@@ -7514,7 +7628,12 @@ fn render_quota_pool_card(
             let reset_badge = w
                 .reset_at_ns
                 .and_then(|t| format_duration_remaining(t, now_ns))
-                .map(|eta| format!("<span class=\"badge\">resets in {}</span>", html_escape(&eta)))
+                .map(|eta| {
+                    format!(
+                        "<span class=\"badge\">resets in {}</span>",
+                        html_escape(&eta)
+                    )
+                })
                 .unwrap_or_default();
             rows.push_str(&format!(
                 "<div class=\"audit-row\" data-quota-window=\"true\">\
@@ -7551,7 +7670,12 @@ fn render_quota_pool_card(
         let cooldown_badge = acct
             .cooldown_until_ns
             .and_then(|cd| format_duration_remaining(cd, now_ns))
-            .map(|eta| format!("<span class=\"badge badge-warn\">Cooldown: {}</span>", html_escape(&eta)))
+            .map(|eta| {
+                format!(
+                    "<span class=\"badge badge-warn\">Cooldown: {}</span>",
+                    html_escape(&eta)
+                )
+            })
             .unwrap_or_default();
         let (drain_val, drain_btn_lbl) = if acct.draining {
             ("undrain", "Undrain")
@@ -7601,6 +7725,56 @@ fn render_quota_pool_card(
 <div class=\"audit-list\">{rows}</div>\
 </section>",
         pool.quota_revision
+    )
+}
+
+/// Renders a `0 B JS` SSR `@eN` accessibility snapshot table with POST actions.
+pub fn render_browser_snapshot_ssr_html(
+    snap: &srx_proto::BrowserSnapshotPayload,
+    tok: &str,
+    cur_dir_esc: &str,
+    is_operator: bool,
+) -> String {
+    let mut rows = String::new();
+    for el in snap.elements.iter().take(64) {
+        let handle = html_escape(&el.handle);
+        let role = html_escape(&el.role);
+        let name = html_escape(&el.accessible_name);
+        let epoch = el.frame_epoch;
+        let actions = if is_operator {
+            format!(
+                "<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/browser/act\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"profile\" value=\"default\">\
+<input type=\"hidden\" name=\"target\" value=\"{handle}\">\
+<input type=\"hidden\" name=\"frame_epoch\" value=\"{epoch}\">\
+<input type=\"hidden\" name=\"action_json\" value=\"{{}}\">\
+<button class=\"btn\" type=\"submit\">Click</button></form>\
+<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/browser/add-to-chat\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"profile\" value=\"default\">\
+<input type=\"hidden\" name=\"handle\" value=\"{handle}\">\
+<input type=\"hidden\" name=\"frame_epoch\" value=\"{epoch}\">\
+<button class=\"btn\" type=\"submit\">Add to Chat</button></form>"
+            )
+        } else {
+            "<span class=\"badge\">Read-only</span>".to_owned()
+        };
+        rows.push_str(&format!(
+            "<tr><td><code>{handle}</code></td><td>{role}</td><td>{name}</td><td>{actions}</td></tr>\n"
+        ));
+    }
+    let profile_esc = html_escape(&snap.profile);
+    format!(
+        "<section class=\"card card-spacer\" data-browser-snapshot=\"true\" aria-label=\"Browser @eN Snapshot\">\
+<h4>Preview Browser @eN Snapshot <span class=\"badge\">{} refs</span> <span class=\"badge\">epoch {}</span></h4>\
+<p class=\"badge\">profile: {profile_esc}</p>\
+<div class=\"table-scroll\"><table><thead><tr><th>Ref</th><th>Role</th><th>Name</th><th>Action</th></tr></thead>\
+<tbody>{rows}</tbody></table></div></section>",
+        snap.elements.len(),
+        snap.frame_epoch
     )
 }
 

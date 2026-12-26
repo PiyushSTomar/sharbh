@@ -1718,6 +1718,52 @@ pub fn render_plugin_slot_lines(
         .collect())
 }
 
+/// Renders sanitized text-mode `@eN` browser accessibility lines (`FF-097`).
+pub fn render_browser_text_lines(app: &TuiApp) -> Vec<String> {
+    if app.browser_refs.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![format!(
+        "Browser @eN ({} refs · epoch {} · {})",
+        app.browser_refs.len(),
+        app.browser_frame_epoch,
+        app.browser_url
+    )];
+    for r in app.browser_refs.iter().take(64) {
+        lines.push(format!("  {} [{}] {}", r.handle, r.role, r.accessible_name));
+    }
+    lines
+        .into_iter()
+        .map(|l| crate::app::sanitize_terminal_text(&l))
+        .collect()
+}
+
+/// Renders sanitized EXIF/Kitty media preview metadata lines for `srx-tui`.
+pub fn render_media_preview_lines(app: &TuiApp) -> Vec<String> {
+    let Some(m) = &app.media_preview else {
+        return Vec::new();
+    };
+    let dims = match m.dimensions {
+        Some((w, h)) => format!("{w}x{h}"),
+        None => "n/a".to_owned(),
+    };
+    let kitty = if m.kitty_supported {
+        "kitty-graphics: ready"
+    } else {
+        "exif-metadata-only"
+    };
+    vec![
+        format!("Media: {} ({})", m.rel_path, m.format),
+        format!(
+            "  Size: {} B  Dims: {}  EXIF: {}  Mode: {}",
+            m.byte_len, dims, m.exif_note, kitty
+        ),
+    ]
+    .into_iter()
+    .map(|l| crate::app::sanitize_terminal_text(&l))
+    .collect()
+}
+
 /// Renders sanitized five-bucket `Alt+A` plugin approval lines for `srx-tui` (`FF-169`).
 pub fn render_plugin_approval_lines(
     prompt: &srx_kit::PluginApprovalPrompt,
@@ -1840,6 +1886,63 @@ mod plugin_render_tests {
             Err(e) => panic!("expected slot lines: {e}"),
         };
         assert!(lines.iter().any(|l| l.contains("clean")));
+
+        let mut app = TuiApp::new();
+        app.browser_url = "http://127.0.0.1:3000".to_owned();
+        app.browser_frame_epoch = 4;
+        app.browser_refs = vec![crate::app::BrowserTextRef {
+            handle: "@e1".to_owned(),
+            role: "button".to_owned(),
+            accessible_name: "Submit".to_owned(),
+        }];
+        let browser_lines = render_browser_text_lines(&app);
+        assert!(
+            browser_lines
+                .iter()
+                .any(|l| l.contains("@e1 [button] Submit"))
+        );
+        assert!(browser_lines.iter().any(|l| l.contains("epoch 4")));
+
+        let tmp = std::env::temp_dir().join(format!("srx-tui-media-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        if std::fs::create_dir_all(&tmp).is_ok() {
+            let mut png = vec![0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n'];
+            png.extend_from_slice(&13u32.to_be_bytes());
+            png.extend_from_slice(b"IHDR");
+            png.extend_from_slice(&640u32.to_be_bytes());
+            png.extend_from_slice(&480u32.to_be_bytes());
+            png.extend_from_slice(&[8, 2, 0, 0, 0]);
+            let _ = std::fs::write(tmp.join("ok.png"), &png);
+            let _ = std::fs::write(tmp.join(".env"), b"SECRET=1");
+            let summary = crate::app::inspect_tui_media_preview(&tmp, "ok.png", true);
+            assert!(matches!(
+                summary,
+                Ok(ref s) if s.format == "PNG" && s.dimensions == Some((640, 480)) && s.kitty_supported
+            ));
+            if let Ok(s) = summary {
+                app.media_preview = Some(s);
+                let media_lines = render_media_preview_lines(&app);
+                assert!(
+                    media_lines
+                        .iter()
+                        .any(|l| l.contains("kitty-graphics: ready"))
+                );
+            }
+            assert!(crate::app::inspect_tui_media_preview(&tmp, "../escape.png", false).is_err());
+            assert!(crate::app::inspect_tui_media_preview(&tmp, ".env", false).is_err());
+            let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10];
+            jpg.extend_from_slice(b"Exif\0\0\x00\x00");
+            let _ = std::fs::write(tmp.join("meta.jpg"), &jpg);
+            let jpg_sum = crate::app::inspect_tui_media_preview(&tmp, "meta.jpg", false);
+            assert!(matches!(
+                jpg_sum,
+                Ok(ref s) if s.format == "JPEG" && s.exif_note == "EXIF present" && !s.kitty_supported
+            ));
+            let _ = std::fs::write(tmp.join("doc.pdf"), b"%PDF-1.7\n");
+            let pdf_sum = crate::app::inspect_tui_media_preview(&tmp, "doc.pdf", false);
+            assert!(matches!(pdf_sum, Ok(ref s) if s.format == "PDF"));
+            let _ = std::fs::remove_dir_all(&tmp);
+        }
 
         let prompt = PluginApprovalPrompt {
             plugin_id: "acme/lint".to_owned(),

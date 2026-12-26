@@ -247,6 +247,7 @@ fn web_ide_state_import_vscode_and_workspace_html() {
         decision: None,
         minted_invite: None,
         notice: None,
+        browser_snapshot: None,
     });
     assert!(html.contains("IDE Workbench &amp; Trust Posture"));
     assert!(html.contains("Restricted Mode (fail-closed)"));
@@ -544,6 +545,7 @@ fn web_stage3_ide_route_shell_drawer_endpoints_and_tools_drawer() {
         decision: None,
         minted_invite: None,
         notice: None,
+        browser_snapshot: None,
     });
     assert!(html.contains("ws-tools-drawer"));
     assert!(html.contains("href=\"/ide\""));

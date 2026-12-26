@@ -1086,6 +1086,51 @@ fn render_ws_html(
     minted_invite: Option<(&str, i64)>,
     notice: Option<(&str, &str)>,
 ) -> HttpResponse {
+    render_ws_html_with_browser(
+        cfg,
+        auth,
+        now_ns,
+        session,
+        current_dir,
+        entries,
+        open_file,
+        highlight_line,
+        diff_view,
+        active_session_output,
+        worktree_diff,
+        search_query,
+        search_scope_dir,
+        search_hits,
+        probe_form,
+        decision,
+        minted_invite,
+        notice,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_ws_html_with_browser(
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+    session: &WebSessionSummary,
+    current_dir: &str,
+    entries: &[WorkspaceEntry],
+    open_file: Option<&crate::workspace::WorkspaceFileView>,
+    highlight_line: Option<usize>,
+    diff_view: Option<&WorkspaceDiffView>,
+    active_session_output: Option<&SessionReadResp>,
+    worktree_diff: Option<&WorktreeDiffResp>,
+    search_query: &str,
+    search_scope_dir: bool,
+    search_hits: &[WorkspaceSearchHit],
+    probe_form: &PolicyProbeInput,
+    decision: Option<(&str, &PolicyDecision)>,
+    minted_invite: Option<(&str, i64)>,
+    notice: Option<(&str, &str)>,
+    browser_snapshot: Option<&srx_proto::BrowserSnapshotPayload>,
+) -> HttpResponse {
     let label = workspace_label(cfg);
     let plan_board = load_plan(cfg);
     let daemon = load_daemon(cfg);
@@ -1112,6 +1157,7 @@ fn render_ws_html(
         decision,
         minted_invite,
         notice,
+        browser_snapshot,
     };
     HttpResponse::html(200, render_workspace_page_for_view(&view, "threads"))
 }
@@ -1154,6 +1200,7 @@ fn render_ws_html_for_view(
         decision: None,
         minted_invite: None,
         notice,
+        browser_snapshot: None,
     };
     HttpResponse::html(200, render_workspace_page_for_view(&view, active_view))
 }
@@ -11601,6 +11648,7 @@ fn dispatch(
             let dir = form.get("dir").map(String::as_str).unwrap_or("");
             let entries = load_dir_entries(cfg, dir).unwrap_or_default();
             let probe = PolicyProbeInput::default();
+            let mut captured_browser_snapshot: Option<srx_proto::BrowserSnapshotPayload> = None;
             let notice: (&str, String) = match cfg.state_dir.as_deref() {
                 None => ("alert-warn", "No --state-dir configured.".to_owned()),
                 Some(sd) => match req.path.as_str() {
@@ -12161,10 +12209,11 @@ fn dispatch(
                                 max_tokens: 1500,
                             },
                         ) {
-                            Ok(s) => (
-                                "alert-ok",
-                                format!("Snapshot captured ({} refs).", s.elements.len()),
-                            ),
+                            Ok(s) => {
+                                let count = s.elements.len();
+                                captured_browser_snapshot = Some(s);
+                                ("alert-ok", format!("Snapshot captured ({count} refs)."))
+                            }
                             Err(e) => ("alert-bad", e.to_string()),
                         }
                     }
@@ -12874,7 +12923,7 @@ fn dispatch(
                     }
                 },
             };
-            render_ws_html(
+            render_ws_html_with_browser(
                 cfg,
                 auth,
                 now_ns,
@@ -12893,6 +12942,7 @@ fn dispatch(
                 None,
                 None,
                 Some((notice.0, &notice.1)),
+                captured_browser_snapshot.as_ref(),
             )
         }
         ("GET", "/api/v1/daemon/machines") => {

@@ -283,6 +283,7 @@ pub enum SlashCommandResult {
     ThinkingCycled(String),
     AuxTabCycled(String),
     BrowserCmd(String),
+    MediaPreviewCmd(String),
     OpenedIdeWorkbench(IdeOverlayTab),
     OpenedEvalGate,
     OpenedTool(srx_kit::ToolId),
@@ -1015,7 +1016,200 @@ pub struct TuiApp {
     pub esc_timeout_ms: u64,
     pub kkp_enabled: bool,
     pub zed_delta: crate::zed::TuiZedDeltaState,
+    pub browser_url: String,
+    pub browser_frame_epoch: u64,
+    pub browser_refs: Vec<BrowserTextRef>,
+    pub media_preview: Option<MediaPreviewSummary>,
     secrets: LinearSecretMatcher,
+}
+
+/// Text-mode `@eN` browser accessibility reference (`FF-097`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrowserTextRef {
+    pub handle: String,
+    pub role: String,
+    pub accessible_name: String,
+}
+
+/// Bounded media metadata summary for `srx-tui` EXIF/Kitty previews.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaPreviewSummary {
+    pub rel_path: String,
+    pub format: String,
+    pub dimensions: Option<(u32, u32)>,
+    pub byte_len: u64,
+    pub exif_note: String,
+    pub kitty_supported: bool,
+}
+
+/// Maximum bytes allowed for `srx-tui` media preview inspection (`10 MiB`).
+pub const MAX_TUI_MEDIA_BYTES: u64 = 10 * 1024 * 1024;
+
+/// Detects whether the current terminal advertises Kitty graphics support.
+pub fn detect_kitty_graphics_support() -> bool {
+    let term = std::env::var("TERM").unwrap_or_default();
+    term == "xterm-kitty" || std::env::var_os("KITTY_WINDOW_ID").is_some()
+}
+
+/// Inspects a workspace-confined media file header (<= 64 KiB read, <= 10 MiB cap).
+pub fn inspect_tui_media_preview(
+    workspace_root: &std::path::Path,
+    rel_path: &str,
+    kitty_supported: bool,
+) -> Result<MediaPreviewSummary, String> {
+    use std::io::Read;
+    let trimmed = rel_path.trim().trim_start_matches("./");
+    if trimmed.is_empty() {
+        return Err("media path is empty".to_owned());
+    }
+    let path_obj = std::path::Path::new(trimmed);
+    if path_obj.is_absolute()
+        || path_obj.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir | std::path::Component::RootDir
+            )
+        })
+    {
+        return Err("media path traversal or absolute path rejected".to_owned());
+    }
+    if srx_policy::is_sensitive_search_path(trimmed) {
+        return Err("sensitive media path rejected".to_owned());
+    }
+    let norm = trimmed.replace('\\', "/").to_ascii_lowercase();
+    for seg in norm.split('/') {
+        if matches!(seg, ".env" | ".envrc" | ".ssh" | ".aws" | ".gnupg" | ".git")
+            || seg.ends_with(".pem")
+            || seg.ends_with(".key")
+        {
+            return Err("sensitive media path rejected".to_owned());
+        }
+    }
+    let full = workspace_root.join(path_obj);
+    let link_meta =
+        std::fs::symlink_metadata(&full).map_err(|_| "media file not found".to_owned())?;
+    if link_meta.file_type().is_symlink() || !link_meta.file_type().is_file() {
+        return Err("symlink or non-regular media file rejected".to_owned());
+    }
+    let canon_root = std::fs::canonicalize(workspace_root)
+        .map_err(|_| "workspace root unavailable".to_owned())?;
+    let canon_file =
+        std::fs::canonicalize(&full).map_err(|_| "media file unavailable".to_owned())?;
+    if !canon_file.starts_with(&canon_root) {
+        return Err("media path escapes workspace root".to_owned());
+    }
+    #[cfg(unix)]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        #[cfg(any(
+            target_os = "macos",
+            target_os = "freebsd",
+            target_os = "openbsd",
+            target_os = "netbsd",
+            target_os = "dragonfly"
+        ))]
+        const O_NOFOLLOW: i32 = 0x0100;
+        #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+        const O_NOFOLLOW: i32 = 0o100000;
+        #[cfg(all(
+            target_os = "linux",
+            not(any(target_arch = "aarch64", target_arch = "arm"))
+        ))]
+        const O_NOFOLLOW: i32 = 0o400000;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(O_NOFOLLOW)
+            .open(&canon_file)
+            .map_err(|_| "failed to open media file safely".to_owned())?
+    };
+    #[cfg(not(unix))]
+    let file =
+        std::fs::File::open(&canon_file).map_err(|_| "failed to open media file".to_owned())?;
+    let byte_len = file
+        .metadata()
+        .map_err(|_| "media stat failed".to_owned())?
+        .len();
+    if byte_len > MAX_TUI_MEDIA_BYTES {
+        return Err(format!("media file exceeds 10 MiB cap ({byte_len} B)"));
+    }
+    let mut header = Vec::new();
+    file.take(64 * 1024)
+        .read_to_end(&mut header)
+        .map_err(|_| "failed to read media header".to_owned())?;
+    let (format, dimensions, exif_note) = if header.starts_with(b"\x89PNG\r\n\x1a\n")
+        && header.len() >= 24
+        && &header[12..16] == b"IHDR"
+    {
+        let w = u32::from_be_bytes([header[16], header[17], header[18], header[19]]);
+        let h = u32::from_be_bytes([header[20], header[21], header[22], header[23]]);
+        ("PNG".to_owned(), Some((w, h)), "none".to_owned())
+    } else if header.starts_with(b"\xFF\xD8\xFF") {
+        let has_exif = header.windows(6).any(|w| w == b"Exif\0\0");
+        let dims = parse_tui_jpeg_dims(&header);
+        (
+            "JPEG".to_owned(),
+            dims,
+            if has_exif {
+                "EXIF present".to_owned()
+            } else {
+                "none".to_owned()
+            },
+        )
+    } else if header.len() >= 12 && &header[0..4] == b"RIFF" && &header[8..12] == b"WEBP" {
+        ("WebP".to_owned(), None, "none".to_owned())
+    } else if (header.starts_with(b"GIF87a") || header.starts_with(b"GIF89a")) && header.len() >= 10
+    {
+        let w = u16::from_le_bytes([header[6], header[7]]) as u32;
+        let h = u16::from_le_bytes([header[8], header[9]]) as u32;
+        ("GIF".to_owned(), Some((w, h)), "none".to_owned())
+    } else if header.starts_with(b"%PDF-") {
+        ("PDF".to_owned(), None, "metadata-only".to_owned())
+    } else {
+        ("BINARY".to_owned(), None, "unsupported".to_owned())
+    };
+    Ok(MediaPreviewSummary {
+        rel_path: trimmed.replace('\\', "/"),
+        format,
+        dimensions,
+        byte_len,
+        exif_note,
+        kitty_supported,
+    })
+}
+
+fn parse_tui_jpeg_dims(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut i = 2usize;
+    while i + 4 < bytes.len() {
+        if bytes[i] != 0xFF {
+            i += 1;
+            continue;
+        }
+        while i < bytes.len() && bytes[i] == 0xFF {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let marker = bytes[i];
+        i += 1;
+        if marker == 0xD8 || marker == 0xD9 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            continue;
+        }
+        if i + 2 > bytes.len() {
+            break;
+        }
+        let seg_len = u16::from_be_bytes([bytes[i], bytes[i + 1]]) as usize;
+        if seg_len < 2 || i + seg_len > bytes.len() {
+            break;
+        }
+        if matches!(marker, 0xC0 | 0xC2) && seg_len >= 7 {
+            let h = u16::from_be_bytes([bytes[i + 3], bytes[i + 4]]) as u32;
+            let w = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
+            return Some((w, h));
+        }
+        i += seg_len;
+    }
+    None
 }
 
 impl Default for TuiApp {
@@ -1111,6 +1305,10 @@ impl TuiApp {
             esc_timeout_ms: crate::editor::DEFAULT_ESC_TIMEOUT_MS,
             kkp_enabled: false,
             zed_delta: crate::zed::TuiZedDeltaState::default(),
+            browser_url: String::new(),
+            browser_frame_epoch: 0,
+            browser_refs: Vec::new(),
+            media_preview: None,
             secrets: LinearSecretMatcher::new(),
         }
     }
@@ -1881,6 +2079,7 @@ impl TuiApp {
                     SlashCommandResult::None
                 }
             }
+            "/media" => SlashCommandResult::MediaPreviewCmd(rest.to_owned()),
             "/eval" => {
                 self.overlay = TuiOverlay::EvalGate;
                 self.push_chat_line("[eval] Opened Structured Output & Eval Gate overlay.");
@@ -2028,7 +2227,7 @@ impl TuiApp {
             }
             "/help" => {
                 self.push_chat_line(
-                    "Commands: /plan /fast /goal /compact /btw /diff /agents /tools /swarm /thread /model /handoff /checkpoint /checkpoints /queue /revert /commit /push /pr /connect /schedule /fork /learn /grill-me /add-dir /usage /quota /accounts /config /plugin /marketplace /browser /clear /exit",
+                    "Commands: /plan /fast /goal /compact /btw /diff /agents /tools /swarm /thread /model /handoff /checkpoint /checkpoints /queue /revert /commit /push /pr /connect /schedule /fork /learn /grill-me /add-dir /usage /quota /accounts /config /plugin /marketplace /browser /media /clear /exit",
                 );
                 SlashCommandResult::ShowHelp
             }
