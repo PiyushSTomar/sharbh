@@ -1,14 +1,32 @@
-use crate::lock::{now_epoch_secs, read_regular_utf8_capped};
+use crate::lock::{FlowLock, now_epoch_secs, read_regular_utf8_capped};
 use crate::worktree::{
     GH_CMD_TIMEOUT, GIT_CMD_TIMEOUT, MAX_CMD_STDERR_BYTES, MAX_CMD_STDOUT_BYTES, PROBE_CMD_TIMEOUT,
-    git_output, hardened_git_cmd, primary_worktree_path, read_meta_field, run_command_bounded,
+    common_git_dir, git_output, hardened_git_cmd, primary_worktree_path, read_meta_field,
+    run_command_bounded,
 };
+use std::collections::BTreeMap;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
 pub const REQUIRED_SHARBH_EMAIL: &str = "sarvex.jatasra@gmail.com";
+
+pub const REQUIRED_CITIER1_JOBS: &[&str] = &["ubuntu-latest", "supply-chain"];
+
+pub const ALLOWED_SKIPPED_JOBS: &[&str] = &[
+    "macos-latest",
+    "windows-latest",
+    "pqc-archive (ubuntu-latest)",
+    "pqc-archive (macos-latest)",
+    "track-b-sn (ubuntu-latest)",
+    "track-b-sn (macos-latest)",
+    "android-native-check",
+    "native-live-gateway-e2e",
+    "live-daemon-e2e",
+    "apple-xcframework-and-ios",
+    "tdd-replay",
+];
 
 const IDENTITY_OVERRIDE_VARS: &[&str] = &["GIT_CONFIG_PARAMETERS"];
 
@@ -436,9 +454,187 @@ fn is_zero_oid(oid: &str) -> bool {
     !oid.is_empty() && oid.bytes().all(|b| b == b'0')
 }
 
-/// Validate `pre-push` hook stdin lines against force-push and deletion on `refs/heads/main`.
-pub fn check_pre_push(repo: &Path, stdin_text: &str) -> Result<(), String> {
-    check_commit_env(repo, false)?;
+fn split_json_objects(raw: &str) -> Result<Vec<&str>, String> {
+    let mut out = Vec::new();
+    let bytes = raw.as_bytes();
+    let mut i = 0usize;
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut escape = false;
+    let mut start: Option<usize> = None;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_str {
+            if escape {
+                escape = false;
+            } else if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+        } else if b == b'"' {
+            in_str = true;
+        } else if b == b'{' {
+            if depth == 0 {
+                start = Some(i);
+            }
+            depth += 1;
+        } else if b == b'}' {
+            if depth == 0 {
+                return Err("malformed JSON check-runs payload: unmatched '}'".to_owned());
+            }
+            depth -= 1;
+            if depth == 0
+                && let Some(s) = start.take()
+            {
+                out.push(&raw[s..=i]);
+            }
+        }
+        i += 1;
+    }
+    if depth != 0 || in_str {
+        return Err("malformed JSON check-runs payload: truncated object".to_owned());
+    }
+    Ok(out)
+}
+
+/// Evaluate paginated GitHub `check-runs` JSON output fail-closed against `REQUIRED_CITIER1_JOBS`.
+pub fn evaluate_check_runs_json(raw_paginated: &str) -> Result<(), String> {
+    let trimmed = raw_paginated.trim();
+    if trimmed.is_empty() {
+        return Err("empty check-runs response from gh api.".to_owned());
+    }
+    let pages = split_json_objects(trimmed)?;
+    if pages.is_empty() {
+        return Err("no JSON objects found in gh api check-runs response.".to_owned());
+    }
+    let mut jobs: BTreeMap<String, (String, String)> = BTreeMap::new();
+    for page in pages {
+        let parsed = crate::json::parse_json(page)
+            .map_err(|e| format!("failed to parse check-runs JSON: {e}"))?;
+        let Some(runs) = parsed.get_array("check_runs") else {
+            return Err("check-runs payload missing 'check_runs' array.".to_owned());
+        };
+        for run in runs {
+            let name = run.get_str("name").unwrap_or("").to_owned();
+            let status = run.get_str("status").unwrap_or("").to_owned();
+            let conclusion = run.get_str("conclusion").unwrap_or("").to_owned();
+            if name.is_empty() {
+                continue;
+            }
+            jobs.insert(name, (status, conclusion));
+        }
+    }
+    if jobs.is_empty() {
+        return Err("no check runs recorded for staging tip.".to_owned());
+    }
+    for (name, (status, conclusion)) in &jobs {
+        if status != "completed" {
+            return Err(format!(
+                "check run '{name}' is not completed (status={status})."
+            ));
+        }
+        if conclusion == "success" {
+            continue;
+        }
+        if conclusion == "skipped" && ALLOWED_SKIPPED_JOBS.contains(&name.as_str()) {
+            continue;
+        }
+        return Err(format!(
+            "check run '{name}' did not pass (conclusion={conclusion})."
+        ));
+    }
+    for &req in REQUIRED_CITIER1_JOBS {
+        match jobs.get(req) {
+            Some((status, conclusion)) if status == "completed" && conclusion == "success" => {}
+            Some((status, conclusion)) => {
+                return Err(format!(
+                    "required CiTier 1 job '{req}' did not succeed (status={status}, conclusion={conclusion})."
+                ));
+            }
+            None => {
+                return Err(format!(
+                    "required CiTier 1 job '{req}' is missing on staging tip."
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_hex_oid(s: &str) -> bool {
+    (s.len() == 40 || s.len() == 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn ls_remote_staging_tip(repo: &Path) -> Result<String, String> {
+    let mut cmd = hardened_git_cmd(repo);
+    cmd.args(["ls-remote", "origin", crate::queue::VERIFIED_REF]);
+    let out = run_command_bounded(
+        &mut cmd,
+        None,
+        GIT_CMD_TIMEOUT,
+        MAX_CMD_STDOUT_BYTES,
+        MAX_CMD_STDERR_BYTES,
+    )
+    .map_err(|e| format!("failed to query remote staging ref: {e}"))?;
+    if !out.status.success() {
+        let stderr = redact_secrets(&String::from_utf8_lossy(&out.stderr));
+        return Err(format!("git ls-remote failed: {}", stderr.trim()));
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let tip = text
+        .lines()
+        .find_map(|line| line.split_whitespace().next())
+        .unwrap_or("")
+        .to_owned();
+    if !is_hex_oid(&tip) {
+        return Err(format!(
+            "remote {} is missing or invalid; run `cargo xtask flow stage-push` first.",
+            crate::queue::VERIFIED_REF
+        ));
+    }
+    Ok(tip)
+}
+
+fn fetch_check_runs_via_gh(repo: &Path, staging_tip: &str) -> Result<String, String> {
+    let target = crate::issue::resolve_target_repo(repo, None)?;
+    let ep = format!("repos/{target}/commits/{staging_tip}/check-runs");
+    let mut cmd = Command::new("gh");
+    cmd.args(["api", "--paginate", &ep]);
+    let out = run_command_bounded(
+        &mut cmd,
+        None,
+        GH_CMD_TIMEOUT,
+        MAX_CMD_STDOUT_BYTES,
+        MAX_CMD_STDERR_BYTES,
+    )
+    .map_err(|e| format!("failed to invoke gh api (fail-closed): {e}"))?;
+    if !out.status.success() {
+        let stderr = redact_secrets(&String::from_utf8_lossy(&out.stderr));
+        return Err(format!(
+            "gh api check-runs failed (fail-closed): {}",
+            stderr.trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Validate `pre-push` hook stdin lines with injectable environment and remote lookups.
+pub fn check_pre_push_with<FEnv, FLsRemote, FGh>(
+    repo: &Path,
+    stdin_text: &str,
+    env_get: FEnv,
+    ls_remote: FLsRemote,
+    fetch_checks: FGh,
+) -> Result<(), String>
+where
+    FEnv: Fn(&str) -> Option<String>,
+    FLsRemote: Fn(&Path) -> Result<String, String>,
+    FGh: Fn(&Path, &str) -> Result<String, String>,
+{
+    check_commit_env_with(repo, false, &env_get)?;
+    let stage_push_env = env_get("SRX_STAGE_PUSH").as_deref() == Some("1");
     for line in stdin_text.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -452,13 +648,38 @@ pub fn check_pre_push(repo: &Path, stdin_text: &str) -> Result<(), String> {
         let local_oid = cols[1];
         let remote_ref = cols[2];
         let remote_oid = cols[3];
+
+        // Legacy local staging namespace is unconditionally blocked from remote push.
         if remote_ref.starts_with("refs/refinery/staging/")
-            || remote_ref.starts_with("refs/heads/refinery/")
             || local_ref.starts_with("refs/refinery/staging/")
+        {
+            return Err(format!(
+                "Pushing legacy staging ref ({local_ref} -> {remote_ref}) is blocked."
+            ));
+        }
+        if remote_ref == crate::queue::VERIFIED_REF {
+            let lock_held = common_git_dir(repo)
+                .map(|common| FlowLock::is_held(&common))
+                .unwrap_or(false);
+            if !stage_push_env && !lock_held {
+                return Err(format!(
+                    "Direct push to {} is blocked. Run `cargo xtask flow stage-push` instead.",
+                    crate::queue::VERIFIED_REF
+                ));
+            }
+            if is_zero_oid(local_oid) {
+                return Err(format!(
+                    "Deletion of {} is blocked by pre-push guard.",
+                    crate::queue::VERIFIED_REF
+                ));
+            }
+            continue;
+        }
+        if remote_ref.starts_with("refs/heads/refinery/")
             || local_ref.starts_with("refs/heads/refinery/")
         {
             return Err(format!(
-                "Pushing Refinery staging ref ({local_ref} -> {remote_ref}) is blocked. Run `cargo xtask flow promote` to sign and promote."
+                "Pushing Refinery ref ({local_ref} -> {remote_ref}) is blocked. Use `cargo xtask flow stage-push` or `promote-execute`."
             ));
         }
         if remote_ref != "refs/heads/main" {
@@ -486,8 +707,88 @@ pub fn check_pre_push(repo: &Path, stdin_text: &str) -> Result<(), String> {
                 );
             }
         }
+
+        let enforce_staging = env_get("SRX_STAGING_PRE_PUSH").as_deref() == Some("enforce");
+        let staging_check: Result<(), String> = (|| {
+            let staging_tip = ls_remote(repo)?;
+            if !is_hex_oid(&staging_tip) {
+                return Err("remote staging tip is not a valid commit OID.".to_owned());
+            }
+            let local_tree = git_output(
+                repo,
+                &["rev-parse", "--verify", &format!("{local_oid}^{{tree}}")],
+            )
+            .map_err(|e| format!("failed to resolve local tree OID: {e}"))?
+            .trim()
+            .to_owned();
+            let staging_tree = git_output(
+                repo,
+                &["rev-parse", "--verify", &format!("{staging_tip}^{{tree}}")],
+            )
+            .map_err(|_| {
+                format!(
+                    "remote staging tip {staging_tip} is not available locally; fetch origin refinery/verified first."
+                )
+            })?
+            .trim()
+            .to_owned();
+            if local_tree != staging_tree {
+                return Err(format!(
+                    "local tree_oid ({local_tree}) does not match verified staging tree_oid ({staging_tree})."
+                ));
+            }
+            if !is_zero_oid(remote_oid) {
+                let local_parent =
+                    git_output(repo, &["rev-parse", "--verify", &format!("{local_oid}^")])
+                        .map_err(|e| format!("failed to resolve promoted commit parent: {e}"))?
+                        .trim()
+                        .to_owned();
+                if local_parent != remote_oid {
+                    return Err(format!(
+                        "promoted base_oid ({local_parent}) does not match remote main ({remote_oid})."
+                    ));
+                }
+                let mut anc_cmd = hardened_git_cmd(repo);
+                anc_cmd.args(["merge-base", "--is-ancestor", remote_oid, &staging_tip]);
+                let anc_ok = run_command_bounded(
+                    &mut anc_cmd,
+                    None,
+                    GIT_CMD_TIMEOUT,
+                    4_096,
+                    MAX_CMD_STDERR_BYTES,
+                )
+                .map(|o| o.status.success())
+                .unwrap_or(false);
+                if !anc_ok {
+                    return Err(format!(
+                        "remote main ({remote_oid}) is not an ancestor of staging tip ({staging_tip})."
+                    ));
+                }
+            }
+            let checks_raw = fetch_checks(repo, &staging_tip)?;
+            evaluate_check_runs_json(&checks_raw)
+        })();
+        if let Err(msg) = staging_check {
+            if enforce_staging {
+                return Err(msg);
+            }
+            eprintln!(
+                "WARN [PRE-PUSH staging-warn-window]: {msg} (set SRX_STAGING_PRE_PUSH=enforce to fail closed)"
+            );
+        }
     }
     Ok(())
+}
+
+/// Validate `pre-push` hook stdin lines against force-push, deletion, and unverified `main` pushes.
+pub fn check_pre_push(repo: &Path, stdin_text: &str) -> Result<(), String> {
+    check_pre_push_with(
+        repo,
+        stdin_text,
+        |k| env::var(k).ok(),
+        ls_remote_staging_tip,
+        fetch_check_runs_via_gh,
+    )
 }
 
 /// Validate `reference-transaction` hook stdin lines during the `prepared` phase.

@@ -14,7 +14,8 @@ use srx_flow::issue::{
 use srx_flow::json::JsonValue;
 use srx_flow::pr::{MAX_PR_DIFF_BYTES, inspect_pr, review_pr};
 use srx_flow::queue::{
-    check_dependency_lane, enqueue, promote_manifest, status_summary, step_queue,
+    check_dependency_lane, enqueue, promote_execute, promote_manifest, stage_push, status_summary,
+    step_queue,
 };
 use srx_flow::report::{
     MAX_INPUT_BYTES, file_report, prepare_report, report_schema, validate_report, validated_to_json,
@@ -42,7 +43,11 @@ fn print_help() {
     );
     println!("  srx-flow fold-changelog [--dry-run] [--repo <path>]");
     println!("  srx-flow check-deps [--base <ref>] [--require-deny] [--repo <path>]");
+    println!("  srx-flow stage-push [--repo <path>]");
     println!("  srx-flow promote [--json] [--repo <path>]");
+    println!(
+        "  srx-flow promote-execute [--message <text>] [--sign-off <trailer>] [--repo <path>]"
+    );
     println!("  srx-flow agents <render|check|list> [--dry-run] [--repo <path>]  (alias: doors)");
     println!(
         "  srx-flow report prepare <bug|feature> [--surface <name>] [--crate <name>] [--repo <path>]"
@@ -359,6 +364,20 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
                 Err(attr) => Err(format!("dependency check failed ({attr})")),
             }
         }
+        "stage-push" => {
+            let mut repo = default_repo()?;
+            let mut i = 0;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    other => return Err(format!("unknown argument: {other}")),
+                }
+                i += 1;
+            }
+            let tip = stage_push(&repo)?;
+            println!("OK: staged refs/heads/refinery/verified at {tip}");
+            Ok(ExitCode::SUCCESS)
+        }
         "promote" => {
             let mut repo = default_repo()?;
             let mut json = false;
@@ -372,6 +391,26 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
                 i += 1;
             }
             println!("{}", promote_manifest(&repo, json)?);
+            Ok(ExitCode::SUCCESS)
+        }
+        "promote-execute" => {
+            let mut repo = default_repo()?;
+            let mut message: Option<String> = None;
+            let mut sign_off: Option<String> = None;
+            let mut i = 0;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--message" => message = Some(next_val(args, &mut i, "--message")?.to_owned()),
+                    "--sign-off" => {
+                        sign_off = Some(next_val(args, &mut i, "--sign-off")?.to_owned());
+                    }
+                    other => return Err(format!("unknown argument: {other}")),
+                }
+                i += 1;
+            }
+            let promoted = promote_execute(&repo, message.as_deref(), sign_off.as_deref())?;
+            println!("OK: promoted {promoted} to refs/heads/main");
             Ok(ExitCode::SUCCESS)
         }
         "agents" | "doors" => dispatch_doors(args),

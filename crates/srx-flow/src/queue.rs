@@ -15,8 +15,16 @@ use std::process::Command;
 
 pub const QUEUE_FILE_NAME: &str = "queue.tsv";
 pub const EVENTS_FILE_NAME: &str = "events.jsonl";
-pub const VERIFIED_REF: &str = "refs/refinery/staging/verified";
+pub const VERIFIED_REF: &str = "refs/heads/refinery/verified";
+pub const LEGACY_VERIFIED_REF: &str = "refs/refinery/staging/verified";
 pub const STAGE_WORKTREE_NAME: &str = "sharbh-refinery-stage";
+
+/// Delete any stale local `refs/refinery/staging/verified` ref left by older versions.
+pub fn cleanup_legacy_verified_ref(repo: &Path) {
+    if git_output(repo, &["rev-parse", "--verify", LEGACY_VERIFIED_REF]).is_ok() {
+        let _ = git_run(repo, &["update-ref", "-d", LEGACY_VERIFIED_REF]);
+    }
+}
 
 pub fn stage_worktree_name_for(repo: &Path) -> String {
     format!("{}-refinery-stage", repo_prefix_for(repo))
@@ -712,6 +720,7 @@ pub fn step_queue(
 ) -> Result<StepReport, String> {
     let common = common_git_dir(repo)?;
     let _lock = FlowLock::acquire(&common)?;
+    cleanup_legacy_verified_ref(repo);
     let mut rows = load_rows(&common)?;
     let ts = now_epoch_secs();
     let batch_size = max_batch.max(1);
@@ -918,11 +927,26 @@ pub fn step_queue(
     })
 }
 
-pub fn promote_manifest(repo: &Path, json: bool) -> Result<String, String> {
+struct PromoteData {
+    tip: String,
+    tree: String,
+    base_oid: String,
+    changelog_blob: String,
+    commit_oids: Vec<String>,
+    log: String,
+    manifest_sha256: String,
+}
+
+fn collect_promote_data(repo: &Path) -> Result<PromoteData, String> {
     let tip = git_output(repo, &["rev-parse", "--verify", VERIFIED_REF])
-        .map_err(|_| "no refs/refinery/staging/verified tip found. Run `srx-flow step` first.")?;
-    let tip = tip.trim();
+        .map_err(|_| "no refs/heads/refinery/verified tip found. Run `srx-flow step` first.")?
+        .trim()
+        .to_owned();
     let tree = git_output(repo, &["rev-parse", &format!("{tip}^{{tree}}")])?
+        .trim()
+        .to_owned();
+    let base_oid = git_output(repo, &["rev-parse", "--verify", "origin/main"])
+        .or_else(|_| git_output(repo, &["rev-parse", "HEAD"]))?
         .trim()
         .to_owned();
     let changelog_blob = git_output(
@@ -931,7 +955,7 @@ pub fn promote_manifest(repo: &Path, json: bool) -> Result<String, String> {
     )
     .map(|s| s.trim().to_owned())
     .unwrap_or_else(|_| "-".to_owned());
-    let range = format!("origin/main..{tip}");
+    let range = format!("{base_oid}..{tip}");
     let mut commit_oids: Vec<String> = git_output(repo, &["rev-list", "--reverse", &range])
         .unwrap_or_default()
         .lines()
@@ -947,24 +971,39 @@ pub fn promote_manifest(repo: &Path, json: bool) -> Result<String, String> {
     canonical.push_str(&format!("verified_ref={VERIFIED_REF}\n"));
     canonical.push_str(&format!("head_oid={tip}\n"));
     canonical.push_str(&format!("tree_oid={tree}\n"));
+    canonical.push_str(&format!("base_oid={base_oid}\n"));
     canonical.push_str(&format!("changelog_blob={changelog_blob}\n"));
     for oid in &sorted_oids {
         canonical.push_str(&format!("commit={oid}\n"));
     }
     let manifest_sha256 = sha256_bytes_via_os(canonical.as_bytes())?;
+    Ok(PromoteData {
+        tip,
+        tree,
+        base_oid,
+        changelog_blob,
+        commit_oids,
+        log,
+        manifest_sha256,
+    })
+}
 
+pub fn promote_manifest(repo: &Path, json: bool) -> Result<String, String> {
+    let data = collect_promote_data(repo)?;
     if json {
-        let commits_json: Vec<String> = commit_oids
+        let commits_json: Vec<String> = data
+            .commit_oids
             .iter()
             .map(|c| format!("\"{}\"", escape_json_str(c)))
             .collect();
         return Ok(format!(
-            "{{\"verified_ref\":\"{}\",\"head_oid\":\"{}\",\"tree_oid\":\"{}\",\"changelog_blob\":\"{}\",\"manifest_sha256\":\"{}\",\"commits\":[{}]}}",
+            "{{\"verified_ref\":\"{}\",\"head_oid\":\"{}\",\"tree_oid\":\"{}\",\"base_oid\":\"{}\",\"changelog_blob\":\"{}\",\"manifest_sha256\":\"{}\",\"commits\":[{}]}}",
             escape_json_str(VERIFIED_REF),
-            escape_json_str(tip),
-            escape_json_str(&tree),
-            escape_json_str(&changelog_blob),
-            escape_json_str(&manifest_sha256),
+            escape_json_str(&data.tip),
+            escape_json_str(&data.tree),
+            escape_json_str(&data.base_oid),
+            escape_json_str(&data.changelog_blob),
+            escape_json_str(&data.manifest_sha256),
             commits_json.join(",")
         ));
     }
@@ -972,20 +1011,153 @@ pub fn promote_manifest(repo: &Path, json: bool) -> Result<String, String> {
     let mut out = String::new();
     out.push_str("Sharbh Wave Promotion Manifest\n");
     out.push_str(&format!("  verified_ref: {VERIFIED_REF}\n"));
-    out.push_str(&format!("  head_oid: {tip}\n"));
-    out.push_str(&format!("  tree_oid: {tree}\n"));
-    out.push_str(&format!("  changelog_blob: {changelog_blob}\n"));
-    out.push_str(&format!("  manifest_sha256: {manifest_sha256}\n"));
+    out.push_str(&format!("  head_oid: {}\n", data.tip));
+    out.push_str(&format!("  tree_oid: {}\n", data.tree));
+    out.push_str(&format!("  base_oid: {}\n", data.base_oid));
+    out.push_str(&format!("  changelog_blob: {}\n", data.changelog_blob));
+    out.push_str(&format!("  manifest_sha256: {}\n", data.manifest_sha256));
     out.push_str("  commits:\n");
-    for line in log.lines() {
+    for line in data.log.lines() {
         out.push_str(&format!("    - {line}\n"));
     }
     out.push_str("  sign_and_push:\n");
     out.push_str(&format!(
-        "    PROMOTED=$(git commit-tree {tree} -p origin/main -S -m \"chore(wave): promote verified Refinery batch\" -m \"Signed-off-by: <Name> <email>\" -m \"Refinery-Attestation: sha256:{manifest_sha256}\")\n"
+        "    PROMOTED=$(git commit-tree {} -p origin/main -S -m \"chore(wave): promote verified Refinery batch\" -m \"Signed-off-by: <Name> <email>\" -m \"Refinery-Attestation: sha256:{}\")\n",
+        data.tree, data.manifest_sha256
     ));
     out.push_str("    git push origin \"$PROMOTED\":refs/heads/main\n");
     Ok(out.trim_end().to_owned())
+}
+
+/// Push `refs/heads/refinery/verified` to `origin` while holding the Refinery advisory lock.
+pub fn stage_push(repo: &Path) -> Result<String, String> {
+    let common = common_git_dir(repo)?;
+    let _lock = FlowLock::acquire(&common)?;
+    cleanup_legacy_verified_ref(repo);
+    let tip = git_output(repo, &["rev-parse", "--verify", VERIFIED_REF])
+        .map_err(|_| "no refs/heads/refinery/verified tip found. Run `srx-flow step` first.")?
+        .trim()
+        .to_owned();
+    let refspec = format!("{VERIFIED_REF}:{VERIFIED_REF}");
+    // Do not use hardened_git_cmd here: `-c` injects GIT_CONFIG_PARAMETERS, which pre-push rejects.
+    let mut cmd = Command::new("git");
+    cmd.arg("-C")
+        .arg(repo)
+        .args(["push", "origin", &refspec])
+        .env_remove("GIT_CONFIG_PARAMETERS")
+        .env("SRX_STAGE_PUSH", "1");
+    let out = run_command_bounded(
+        &mut cmd,
+        None,
+        BUILD_VERIFY_TIMEOUT,
+        MAX_CMD_STDOUT_BYTES,
+        MAX_CMD_STDERR_BYTES,
+    )
+    .map_err(|e| format!("failed to run git push for staging ref: {e}"))?;
+    if !out.status.success() {
+        let stderr = redact_secrets(&String::from_utf8_lossy(&out.stderr));
+        return Err(format!("stage-push failed: {}", stderr.trim()));
+    }
+    Ok(tip)
+}
+
+/// Create one SSH-signed wave commit bound to `(tree_oid, base_oid)` and push `refs/heads/main`.
+pub fn promote_execute(
+    repo: &Path,
+    message: Option<&str>,
+    sign_off: Option<&str>,
+) -> Result<String, String> {
+    let common = common_git_dir(repo)?;
+    let _lock = FlowLock::acquire(&common)?;
+    let data = collect_promote_data(repo)?;
+    let base_oid = git_output(repo, &["rev-parse", "--verify", "origin/main"])
+        .map_err(|_| "origin/main is required for promote-execute.".to_owned())?
+        .trim()
+        .to_owned();
+    let subject = message.unwrap_or("chore(wave): promote verified Refinery batch");
+    let sob_value = match sign_off {
+        Some(explicit) if !explicit.trim().is_empty() => explicit.trim().to_owned(),
+        _ => {
+            let name = git_output(repo, &["config", "--get", "user.name"])?
+                .trim()
+                .to_owned();
+            let email = git_output(repo, &["config", "--get", "user.email"])?
+                .trim()
+                .to_owned();
+            if name.is_empty() || email.is_empty() {
+                return Err("missing git user.name or user.email for Signed-off-by.".to_owned());
+            }
+            format!("{name} <{email}>")
+        }
+    };
+    let sob_trailer = if sob_value.starts_with("Signed-off-by:") {
+        sob_value
+    } else {
+        format!("Signed-off-by: {sob_value}")
+    };
+    let att_trailer = format!("Refinery-Attestation: sha256:{}", data.manifest_sha256);
+
+    let mut commit_cmd = Command::new("git");
+    commit_cmd
+        .arg("-C")
+        .arg(repo)
+        .args([
+            "commit-tree",
+            &data.tree,
+            "-p",
+            &base_oid,
+            "-S",
+            "-m",
+            subject,
+            "-m",
+            &sob_trailer,
+            "-m",
+            &att_trailer,
+        ])
+        .env_remove("GIT_CONFIG_PARAMETERS");
+    let commit_out = run_command_bounded(
+        &mut commit_cmd,
+        None,
+        GIT_CMD_TIMEOUT,
+        MAX_CMD_STDOUT_BYTES,
+        MAX_CMD_STDERR_BYTES,
+    )
+    .map_err(|e| format!("failed to run git commit-tree: {e}"))?;
+    if !commit_out.status.success() {
+        let stderr = redact_secrets(&String::from_utf8_lossy(&commit_out.stderr));
+        return Err(format!(
+            "promote-execute commit-tree failed: {}",
+            stderr.trim()
+        ));
+    }
+    let promoted_oid = String::from_utf8_lossy(&commit_out.stdout)
+        .trim()
+        .to_owned();
+    if promoted_oid.is_empty() {
+        return Err("git commit-tree returned an empty commit OID.".to_owned());
+    }
+
+    let refspec = format!("{promoted_oid}:refs/heads/main");
+    let mut push_cmd = Command::new("git");
+    push_cmd
+        .arg("-C")
+        .arg(repo)
+        .args(["push", "origin", &refspec])
+        .env_remove("GIT_CONFIG_PARAMETERS")
+        .env_remove("SRX_STAGE_PUSH");
+    let push_out = run_command_bounded(
+        &mut push_cmd,
+        None,
+        BUILD_VERIFY_TIMEOUT,
+        MAX_CMD_STDOUT_BYTES,
+        MAX_CMD_STDERR_BYTES,
+    )
+    .map_err(|e| format!("failed to push promoted wave commit: {e}"))?;
+    if !push_out.status.success() {
+        let stderr = redact_secrets(&String::from_utf8_lossy(&push_out.stderr));
+        return Err(format!("promote-execute push failed: {}", stderr.trim()));
+    }
+    Ok(promoted_oid)
 }
 
 #[cfg(test)]

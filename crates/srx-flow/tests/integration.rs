@@ -4,16 +4,18 @@ use srx_flow::doors::{
 };
 use srx_flow::fragment::{CHANGELOG_DIR, fold_changelog_fragments};
 use srx_flow::guard::{
-    GuardDecision, check_commit_env_with, check_pre_push, check_ref_transaction, escape_json_str,
-    eval_hook_guard, format_guard_output, is_prebuilt_fresh, redact_secrets,
+    GuardDecision, check_commit_env_with, check_pre_push, check_pre_push_with,
+    check_ref_transaction, escape_json_str, eval_hook_guard, evaluate_check_runs_json,
+    format_guard_output, is_prebuilt_fresh, redact_secrets,
 };
 use srx_flow::issue::{CommentMode, parse_github_remote, prepare_comment_body};
 use srx_flow::json::parse_json;
 use srx_flow::lock::FlowLock;
 use srx_flow::queue::{
-    BisectOutcome, EVENTS_FILE_NAME, FailureAttribution, QueueRow, REFINERY_TARGET_DIR_NAME,
-    STAGE_WORKTREE_NAME, VERIFIED_REF, bisect_batch, build_env_for_stage, check_dependency_lane,
-    promote_manifest, status_summary, step_queue, touches_dependency_manifests,
+    BisectOutcome, EVENTS_FILE_NAME, FailureAttribution, LEGACY_VERIFIED_REF, QueueRow,
+    REFINERY_TARGET_DIR_NAME, STAGE_WORKTREE_NAME, VERIFIED_REF, bisect_batch, build_env_for_stage,
+    check_dependency_lane, cleanup_legacy_verified_ref, promote_manifest, status_summary,
+    step_queue, touches_dependency_manifests,
 };
 use srx_flow::report::{
     file_report, prepare_report, redact_local_paths, report_schema, scan_secret_residue,
@@ -501,15 +503,37 @@ fn pre_push_and_ref_transaction_guards() -> TestResult {
     let non_ff_line = format!("refs/heads/side {side_oid} refs/heads/main {main_oid}\n");
     assert!(check_pre_push(&fix.repo, &non_ff_line).is_err());
 
-    // Fast-forward push to refs/heads/main allowed.
+    // Phase 2 warn-window (default unset) warns but permits a clean fast-forward push to main.
     let ff_line = format!("refs/heads/main {main_oid} refs/heads/main {base_oid}\n");
-    assert!(check_pre_push(&fix.repo, &ff_line).is_ok());
+    assert!(
+        check_pre_push_with(
+            &fix.repo,
+            &ff_line,
+            |_| None,
+            |_| Err("no staging ref yet".to_owned()),
+            |_, _| Err("gh offline".to_owned())
+        )
+        .is_ok()
+    );
+
+    // With SRX_STAGING_PRE_PUSH=enforce, unverified fast-forward push fails closed.
+    let enforce_env = |k: &str| (k == "SRX_STAGING_PRE_PUSH").then(|| "enforce".to_owned());
+    assert!(
+        check_pre_push_with(
+            &fix.repo,
+            &ff_line,
+            enforce_env,
+            |_| Err("no staging ref".to_owned()),
+            |_, _| Err("gh offline".to_owned())
+        )
+        .is_err()
+    );
 
     // Non-main ref deletion allowed.
     let other_del = format!("(delete) {zeros} refs/heads/feature {side_oid}\n");
     assert!(check_pre_push(&fix.repo, &other_del).is_ok());
 
-    // Refinery staging refs are blocked from push.
+    // Legacy local staging refs are unconditionally blocked from push.
     let staging_push = format!("refs/refinery/staging/foo {side_oid} refs/heads/main {main_oid}\n");
     assert!(check_pre_push(&fix.repo, &staging_push).is_err());
     let staging_dst = format!("refs/heads/main {main_oid} refs/refinery/staging/foo {base_oid}\n");
@@ -517,6 +541,133 @@ fn pre_push_and_ref_transaction_guards() -> TestResult {
     let legacy_refinery =
         format!("refs/heads/refinery/verified {side_oid} refs/heads/main {main_oid}\n");
     assert!(check_pre_push(&fix.repo, &legacy_refinery).is_err());
+
+    // refs/heads/refinery/verified requires SRX_STAGE_PUSH=1 or held lock.
+    let stage_dst = format!(
+        "refs/heads/refinery/verified {main_oid} refs/heads/refinery/verified {base_oid}\n"
+    );
+    assert!(
+        check_pre_push_with(
+            &fix.repo,
+            &stage_dst,
+            |_| None,
+            |_| Err("unused".into()),
+            |_, _| Err("unused".into())
+        )
+        .is_err()
+    );
+    assert!(
+        check_pre_push_with(
+            &fix.repo,
+            &stage_dst,
+            |k| (k == "SRX_STAGE_PUSH").then(|| "1".to_owned()),
+            |_| Err("unused".into()),
+            |_, _| Err("unused".into())
+        )
+        .is_ok()
+    );
+
+    // Legacy staging push blocked even with SRX_STAGE_PUSH=1.
+    assert!(
+        check_pre_push_with(
+            &fix.repo,
+            &staging_dst,
+            |k| (k == "SRX_STAGE_PUSH").then(|| "1".to_owned()),
+            |_| Err("unused".into()),
+            |_, _| Err("unused".into())
+        )
+        .is_err()
+    );
+
+    // Validated CiTier 1 push matching (tree_oid, base_oid) succeeds.
+    let ok_checks = r#"{"check_runs":[{"name":"ubuntu-latest","status":"completed","conclusion":"success"},{"name":"supply-chain","status":"completed","conclusion":"success"},{"name":"android-native-check","status":"completed","conclusion":"skipped"}]}"#;
+    assert!(
+        check_pre_push_with(
+            &fix.repo,
+            &ff_line,
+            enforce_env,
+            |_| Ok(main_oid.clone()),
+            |_, _| Ok(ok_checks.to_owned())
+        )
+        .is_ok()
+    );
+
+    // Mismatched tree_oid fails closed.
+    assert!(
+        check_pre_push_with(
+            &fix.repo,
+            &ff_line,
+            enforce_env,
+            |_| Ok(side_oid.clone()),
+            |_, _| Ok(ok_checks.to_owned())
+        )
+        .is_err()
+    );
+
+    // Mismatched base_oid fails closed.
+    let bad_base = format!("refs/heads/main {main_oid} refs/heads/main {side_oid}\n");
+    assert!(
+        check_pre_push_with(
+            &fix.repo,
+            &bad_base,
+            enforce_env,
+            |_| Ok(main_oid.clone()),
+            |_, _| Ok(ok_checks.to_owned())
+        )
+        .is_err()
+    );
+
+    // gh failure fails closed.
+    assert!(
+        check_pre_push_with(
+            &fix.repo,
+            &ff_line,
+            enforce_env,
+            |_| Ok(main_oid.clone()),
+            |_, _| Err("gh offline".to_owned())
+        )
+        .is_err()
+    );
+
+    // Check-runs edge cases including multi-page pagination.
+    let paged_ok = concat!(
+        r#"{"check_runs":[{"name":"ubuntu-latest","status":"completed","conclusion":"success"}]}"#,
+        "\n",
+        r#"{"check_runs":[{"name":"supply-chain","status":"completed","conclusion":"success"}]}"#
+    );
+    assert!(evaluate_check_runs_json(paged_ok).is_ok());
+    assert!(
+        evaluate_check_runs_json(
+            r#"{"check_runs":[{"name":"ubuntu-latest","status":"completed","conclusion":"success"}]}"#
+        )
+        .is_err()
+    );
+    assert!(
+        evaluate_check_runs_json(
+            r#"{"check_runs":[{"name":"ubuntu-latest","status":"completed","conclusion":"success"},{"name":"supply-chain","status":"completed","conclusion":"success"},{"name":"custom-job","status":"completed","conclusion":"skipped"}]}"#
+        )
+        .is_err()
+    );
+    assert!(
+        evaluate_check_runs_json(
+            r#"{"check_runs":[{"name":"ubuntu-latest","status":"in_progress","conclusion":null},{"name":"supply-chain","status":"completed","conclusion":"success"}]}"#
+        )
+        .is_err()
+    );
+    assert!(
+        evaluate_check_runs_json(
+            r#"{"check_runs":[{"name":"ubuntu-latest","status":"completed","conclusion":"failure"},{"name":"supply-chain","status":"completed","conclusion":"success"}]}"#
+        )
+        .is_err()
+    );
+
+    // Cleanup of legacy staging verified ref removes stale ref cleanly.
+    fix.git(&["update-ref", LEGACY_VERIFIED_REF, &main_oid])?;
+    cleanup_legacy_verified_ref(&fix.repo);
+    assert!(
+        fix.git(&["rev-parse", "--verify", LEGACY_VERIFIED_REF])
+            .is_err()
+    );
 
     // reference-transaction blocks main deletion only in prepared phase.
     let tx_del = format!("{main_oid} {zeros} refs/heads/main\n");

@@ -216,6 +216,32 @@ impl FlowLock {
             Some(compact)
         }
     }
+
+    /// Return `true` if another process or handle currently holds the Refinery advisory lock.
+    pub fn is_held(common_git_dir: &Path) -> bool {
+        let lock_path = common_git_dir.join("srx-flow").join(LOCK_FILE_NAME);
+        let Ok(meta) = fs::symlink_metadata(&lock_path) else {
+            return false;
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return false;
+        }
+        let mut opts = OpenOptions::new();
+        opts.read(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(unix_o_nofollow() | unix_o_nonblock());
+        }
+        let Ok(file) = opts.open(&lock_path) else {
+            return false;
+        };
+        match file.try_lock() {
+            Ok(()) => false,
+            Err(std::fs::TryLockError::WouldBlock) => true,
+            Err(_) => false,
+        }
+    }
 }
 
 fn write_holder_nofollow(path: &Path, body: &[u8]) -> Result<(), String> {
