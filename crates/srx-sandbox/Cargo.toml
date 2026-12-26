@@ -24,6 +24,7 @@ proxy = [
     "dep:http-body-util",
 ]
 oci-fetch = ["proxy"]
+pqc-tls = ["proxy", "srx-sandbox-sys/pqc-compsig"]
 
 [[bin]]
 name = "srx-proxy"

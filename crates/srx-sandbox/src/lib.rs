@@ -10,6 +10,8 @@ pub mod hub_download;
 pub mod kdf;
 #[cfg(feature = "oci-fetch")]
 pub mod oci;
+#[cfg(feature = "pqc-tls")]
+pub mod pqc_tls;
 mod preview;
 mod provider;
 #[cfg(feature = "proxy")]
@@ -36,6 +38,11 @@ pub use oci::{
     MAX_OCI_ARTIFACT_BYTES, MAX_OCI_MANIFEST_BYTES, MAX_OCI_REDIRECTS, MAX_OCI_REF_BYTES,
     OciFetchPolicy, OciPinnedReference, OciPulledBlob, ensure_ring_rustls_provider,
     parse_digest_pinned_oci_reference, pull_verified_oci_blob,
+};
+#[cfg(feature = "pqc-tls")]
+pub use pqc_tls::{
+    X25519MLKEM768, build_pqc_strict_webpki_client_config, build_pqc_tls13_client_config,
+    pqc_ring_provider,
 };
 pub use preview::{LoopbackPreviewProxy, MAX_PREVIEW_ROUTES, PREVIEW_COOKIE_NAME};
 pub use provider::{

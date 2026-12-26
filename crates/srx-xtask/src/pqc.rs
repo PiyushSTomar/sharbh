@@ -769,8 +769,34 @@ fn run_linked_e2e(repo_root: &Path) -> Result<(), String> {
         &["skipping live"],
     )?;
 
+    let (tls_out, tls_err) = run_linked_cargo_test(
+        repo_root,
+        &lib_dir,
+        &target_dir,
+        "srx-sandbox live X25519MLKEM768 TLS 1.3 suite",
+        &[
+            "-p",
+            "srx-sandbox",
+            "--features",
+            "pqc-tls",
+            "--test",
+            "pqc_tls",
+            "live_archive_x25519mlkem768_tls13_handshake_and_downgrade_rejection",
+            "--",
+            "--exact",
+            "--nocapture",
+        ],
+    )?;
+    verify_linked_e2e_output(
+        "srx-sandbox live X25519MLKEM768 TLS 1.3 suite",
+        &tls_out,
+        &tls_err,
+        &["live_archive_x25519mlkem768_tls13_handshake_and_downgrade_rejection ... ok"],
+        &["skipping live"],
+    )?;
+
     println!(
-        "OK: ADR-0010/ADR-0017 live-linked srx-pqc-sys E2E verified (srx-sandbox-sys FFI seam, srx-collab X-Wing DTN mailbox, srx airgap_cli G17.5 suite, srx-verify hybrid release manifest)."
+        "OK: ADR-0010/ADR-0017 live-linked srx-pqc-sys E2E verified (srx-sandbox-sys FFI seam, srx-collab X-Wing DTN mailbox, srx airgap_cli G17.5 suite, srx-verify hybrid release manifest, srx-sandbox X25519MLKEM768 TLS 1.3)."
     );
     Ok(())
 }

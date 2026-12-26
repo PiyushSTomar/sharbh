@@ -1698,6 +1698,10 @@ pub fn build_rustls_client_config() -> Result<rustls::ClientConfig, SandboxError
 
 /// Builds a TLS 1.3-only `rustls::ClientConfig` for PQC-enforcing outbound connections (`ADR-0010`).
 pub fn build_pqc_strict_rustls_client_config() -> Result<rustls::ClientConfig, SandboxError> {
+    #[cfg(feature = "pqc-tls")]
+    if srx_sandbox_sys::pqc::is_pqc_archive_linked() {
+        return crate::pqc_tls::build_pqc_strict_webpki_client_config();
+    }
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     // `deny.toml` pins `ring` over `aws-lc-rs` in default builds.

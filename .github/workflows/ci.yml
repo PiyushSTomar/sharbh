@@ -510,6 +510,7 @@ jobs:
         run: |
           CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo clippy -p srx-sandbox-sys --all-targets --features pqc-compsig -- -D warnings
           CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo clippy -p srx-verify --all-targets --features pqc-archive -- -D warnings
+          CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo clippy -p srx-sandbox --all-targets --features pqc-tls -- -D warnings
 
       - name: Check srx-pqc-sys against root deny.toml
         if: matrix.os == 'ubuntu-latest'
