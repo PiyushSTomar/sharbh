@@ -46,7 +46,7 @@ pub fn render_inspector(
         (InspectorTab::Plugins, "layers", "Plugins"),
         (InspectorTab::BlockStack, "layers", "BlockStack"),
         (InspectorTab::Browser, "globe", "Browser"),
-        (InspectorTab::Media, "eye", "Media"),
+        (InspectorTab::Media, "image", "Media"),
     ];
 
     let mut seg = div()
@@ -116,8 +116,8 @@ pub fn render_inspector(
         InspectorTab::Notebooks => render_notebooks_body(view, cx).into_any_element(),
         InspectorTab::Plugins => render_plugins_body(view, cx).into_any_element(),
         InspectorTab::BlockStack => render_block_stack_body(view, cx).into_any_element(),
-        InspectorTab::Browser => render_browser_body(view, cx).into_any_element(),
-        InspectorTab::Media => render_media_body(view, cx).into_any_element(),
+        InspectorTab::Browser => view.render_browser_panel(cx).into_any_element(),
+        InspectorTab::Media => view.render_preview_panel(cx).into_any_element(),
     };
 
     div()
@@ -2316,155 +2316,4 @@ fn render_plugins_body(
         view, cx,
     ));
     col
-}
-
-fn render_browser_body(
-    view: &SharbhDesktopView,
-    cx: &mut Context<'_, SharbhDesktopView>,
-) -> impl IntoElement {
-    let chrome = view.shell.active_palette();
-    let chrome = chrome.chrome();
-    let intent = view.shell.active_effect_intent();
-    let card_r = morph_card_radius_px(intent);
-    let chip_r = morph_chip_radius_px(intent);
-    let border = chrome_border_ref(view.shell.theme_ref(), chrome);
-    let url_label = if view.ag.browser_url.trim().is_empty() {
-        "Loopback preview (<branch>-<hash>.localhost)".to_owned()
-    } else {
-        view.ag.browser_url.clone()
-    };
-    let health_label = match view.last_webview_health.as_ref() {
-        Some(h) => format!("Worker: {:?} (available={})", h.state, h.available_in_build),
-        None => "Worker: dormant (zero-WebView v0.1.0 build)".to_owned(),
-    };
-
-    div()
-        .id("insp-browser-body")
-        .debug_selector(|| "insp-browser-body".to_owned())
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(
-            div()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgba8(chrome.fg_primary))
-                .child("Browser (@eN Snapshot)"),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_2()
-                .rounded(px(card_r))
-                .bg(rgba8(chrome.bg_recessed))
-                .border_1()
-                .border_color(rgba8(border))
-                .text_xs()
-                .child(
-                    div()
-                        .text_color(rgba8(chrome.fg_secondary))
-                        .child(url_label),
-                )
-                .child(div().text_color(rgba8(chrome.fg_muted)).child(health_label))
-                .child(
-                    div()
-                        .text_color(rgba8(chrome.fg_muted))
-                        .child("v0.1.0 ships zero embedded WebViews (ADR-0001)."),
-                ),
-        )
-        .child(
-            div()
-                .id("btn-insp-browser-full-view")
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_center()
-                .px_2()
-                .py_1()
-                .rounded(px(chip_r))
-                .bg(rgba8(chrome.bg_elevated))
-                .border_1()
-                .border_color(rgba8(border))
-                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(rgba8(chrome.accent_primary))
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.select_tab(crate::gpui_app::DesktopTab::Browser);
-                    cx.notify();
-                }))
-                .child("Open Full View"),
-        )
-}
-
-fn render_media_body(
-    view: &SharbhDesktopView,
-    _cx: &mut Context<'_, SharbhDesktopView>,
-) -> impl IntoElement {
-    let chrome = view.shell.active_palette();
-    let chrome = chrome.chrome();
-    let intent = view.shell.active_effect_intent();
-    let card_r = morph_card_radius_px(intent);
-    let border = chrome_border_ref(view.shell.theme_ref(), chrome);
-
-    let mut card = div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .p_2()
-        .rounded(px(card_r))
-        .bg(rgba8(chrome.bg_recessed))
-        .border_1()
-        .border_color(rgba8(border))
-        .text_xs();
-    if let Some(stat) = view.last_media_stat.as_ref() {
-        let mode_line = if stat.os_handoff_required {
-            "Requires OS Open in Viewer".to_owned()
-        } else {
-            "Inline EXIF-stripped raster (<= 10 MiB, <= 2048x2048, <= 16 MiB RGBA8)".to_owned()
-        };
-        card = card
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgba8(chrome.fg_primary))
-                    .child(stat.rel_path.clone()),
-            )
-            .child(
-                div()
-                    .text_color(rgba8(chrome.fg_secondary))
-                    .child(format!("{} · {} B", stat.mime_type, stat.size_bytes)),
-            )
-            .child(div().text_color(rgba8(chrome.fg_muted)).child(mode_line));
-    } else {
-        card = card.child(
-            div()
-                .text_color(rgba8(chrome.fg_muted))
-                .child("PNG, JPEG, and WebP rasters decode off-thread (<= 10 MiB, <= 2048x2048, EXIF-stripped). PDF, audio, and video use OS Open in Viewer."),
-        );
-    }
-
-    div()
-        .id("insp-media-body")
-        .debug_selector(|| "insp-media-body".to_owned())
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(
-            div()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgba8(chrome.fg_primary))
-                .child("Media Preview"),
-        )
-        .child(card)
-        .child(
-            div()
-                .text_xs()
-                .text_color(rgba8(chrome.fg_muted))
-                .child("v0.1.0 ships zero embedded WebViews (ADR-0001)."),
-        )
 }

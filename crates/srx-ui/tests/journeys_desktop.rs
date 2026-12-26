@@ -305,7 +305,7 @@ fn j02_edit_desktop_tabs_and_ime() {
         assert!(v.open_workspace_file("a.rs").is_ok(), "open a.rs");
         assert!(v.open_workspace_file("b.rs").is_ok(), "open b.rs");
         v.set_workspace_mode(WorkspaceMode::IdeFull);
-        v.select_tab(DesktopTab::Editor);
+        v.return_to_workbench();
         assert!(v.focus_input(InputTarget::EditorCanvas).is_ok());
         cx.notify();
     });

@@ -45,7 +45,7 @@ fn desktop_view_cycles_themes_tabs_and_blocks_kiosk_mutations() {
     assert_eq!(desktop.toggle_workspace_mode(), WorkspaceMode::ThreadFirst);
 
     view.select_tab(DesktopTab::Proposals);
-    assert_eq!(view.active_tab, DesktopTab::Proposals);
+    assert_eq!(view.active_tab, Some(DesktopTab::Proposals));
     assert_eq!(
         view.apply_active_proposal(),
         Err(SurfaceError::TvKioskReadOnly)
@@ -54,7 +54,7 @@ fn desktop_view_cycles_themes_tabs_and_blocks_kiosk_mutations() {
     assert!(view.shell.proposal_review.is_none());
 
     view.select_tab(DesktopTab::Approvals);
-    assert_eq!(view.active_tab, DesktopTab::Approvals);
+    assert_eq!(view.active_tab, Some(DesktopTab::Approvals));
 
     assert_eq!(
         view.create_quick_worktree(),
@@ -185,7 +185,7 @@ fn diff_tokens_convert_across_all_22_themes() {
 fn desktop_view_report_redacts_paths_blocks_secrets_and_kiosk() {
     let mut desktop = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
     desktop.select_tab(DesktopTab::Report);
-    assert_eq!(desktop.active_tab, DesktopTab::Report);
+    assert_eq!(desktop.active_tab, Some(DesktopTab::Report));
 
     let validation = desktop
         .draft_sanitized_report(
@@ -264,7 +264,7 @@ fn desktop_view_workspace_explorer_editor_preview_and_kiosk() {
 
     view.open_workspace_file("src/lib.rs")
         .unwrap_or_else(|e| panic!("open lib.rs: {e}"));
-    assert_eq!(view.active_tab, DesktopTab::Editor);
+    assert_eq!(view.active_tab, None);
     assert_eq!(view.search_active_document("hi"), 1);
     view.append_editor_note("// note")
         .unwrap_or_else(|e| panic!("append note: {e}"));
@@ -280,14 +280,18 @@ fn desktop_view_workspace_explorer_editor_preview_and_kiosk() {
 
     view.open_workspace_file("README.md")
         .unwrap_or_else(|e| panic!("open README.md: {e}"));
-    assert_eq!(view.active_tab, DesktopTab::Editor);
+    assert_eq!(view.active_tab, None);
     view.open_active_in_preview()
         .unwrap_or_else(|e| panic!("preview README.md: {e}"));
-    assert_eq!(view.active_tab, DesktopTab::Preview);
+    assert_eq!(view.active_tab, None);
+    assert!(view.inspector_open);
+    assert_eq!(view.inspector_tab, InspectorTab::Media);
 
     view.open_workspace_file("doc.pdf")
         .unwrap_or_else(|e| panic!("open doc.pdf: {e}"));
-    assert_eq!(view.active_tab, DesktopTab::Preview);
+    assert_eq!(view.active_tab, None);
+    assert!(view.inspector_open);
+    assert_eq!(view.inspector_tab, InspectorTab::Media);
 
     let mut kiosk = SharbhDesktopView::with_workspace(
         None,
@@ -333,7 +337,7 @@ fn desktop_view_interactive_keyboard_input_editor_quick_open_sessions_and_kiosk(
 
     // Cmd/Ctrl+P activates Jump Anywhere quick-open, typing filters, Enter opens top match.
     assert!(view.handle_key_input("p", Some("p"), true, false));
-    assert_eq!(view.active_tab, DesktopTab::Editor);
+    assert_eq!(view.active_tab, None);
     assert_eq!(view.active_input, InputTarget::QuickOpen);
     for ch in ["a", "p", "p"] {
         assert!(view.handle_key_input(ch, Some(ch), false, false));
@@ -433,7 +437,7 @@ fn desktop_view_workspace_search_and_editor_find_shortcuts() {
 
     // Cmd/Ctrl+Shift+F activates WorkspaceSearch and Enter runs FsWorkspaceSource search.
     assert!(view.handle_key_input_with_modifiers("f", Some("f"), true, false, true));
-    assert_eq!(view.active_tab, DesktopTab::Editor);
+    assert_eq!(view.active_tab, None);
     assert_eq!(view.active_input, InputTarget::WorkspaceSearch);
     for ch in ["n", "e", "e", "d", "l", "e"] {
         assert!(view.handle_key_input_with_modifiers(ch, Some(ch), false, false, false));
@@ -559,7 +563,7 @@ fn desktop_view_live_terminal_drawer_shortcuts_and_kiosk_guard() {
     let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
     assert!(!view.terminal_drawer_open);
     assert!(view.sidebar_collapsed);
-    assert_eq!(view.active_tab, DesktopTab::Chat);
+    assert_eq!(view.active_tab, None);
 
     // Cmd/Ctrl+B toggles the sidebar cleanly.
     assert!(view.handle_key_input_with_modifiers("b", Some("b"), true, false, false));
@@ -581,7 +585,7 @@ fn desktop_view_live_terminal_drawer_shortcuts_and_kiosk_guard() {
     // Stream polling stays fast (50 ms) while drawer is open with a selected session.
     view.streaming_enabled = true;
     view.selected_session = Some("s-1".to_owned());
-    view.active_tab = DesktopTab::Editor;
+    view.active_tab = None;
     assert_eq!(view.stream_interval_ms(), None);
 
     // TV kiosk blocks TerminalLive focus and drawer mutations.
@@ -598,7 +602,7 @@ fn desktop_view_live_terminal_drawer_shortcuts_and_kiosk_guard() {
 #[test]
 fn desktop_workbench_palette_settings_splits_and_raw_ctrl_pty() {
     let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
-    assert_eq!(view.center_split, CenterSplitMode::CodeOnly);
+    assert!(!view.terminal_drawer_open);
     assert!(!view.inspector_open);
 
     // Cmd+K opens palette, filters entries, and Escape restores prior focus.
@@ -624,10 +628,14 @@ fn desktop_workbench_palette_settings_splits_and_raw_ctrl_pty() {
 
     // Cmd+\ cycles center split modes cleanly from CodeOnly.
     assert!(view.handle_key_input_with_modifiers("\\", Some("\\"), false, true, false));
-    assert_eq!(view.center_split, CenterSplitMode::SideBySide);
-    assert_eq!(view.cycle_center_split(), CenterSplitMode::Stacked);
-    assert_eq!(view.cycle_center_split(), CenterSplitMode::TerminalOnly);
-    assert_eq!(view.cycle_center_split(), CenterSplitMode::CodeOnly);
+    assert!(
+        view.terminal_drawer_open
+            && !view.terminal_maximized
+            && view.terminal_split_axis == srx_kit::PaneSplitAxis::Horizontal
+    );
+    assert_eq!(view.cycle_center_split(), "stacked");
+    assert_eq!(view.cycle_center_split(), "terminal_only");
+    assert_eq!(view.cycle_center_split(), "code_only");
 
     // Cmd+, opens Settings and Escape closes it.
     assert!(view.handle_key_input_with_modifiers(",", Some(","), false, true, false));
@@ -810,7 +818,7 @@ fn workbench_layout_persists_resizes_and_hides_legacy_aux_by_default() {
         (DEFAULT_INSPECTOR_WIDTH_PX + 100.0).min(MAX_INSPECTOR_WIDTH_PX)
     );
     assert!((reloaded.split_ratio - 0.65).abs() < 0.001);
-    assert_eq!(reloaded.center_split, CenterSplitMode::CodeOnly);
+    assert!(!reloaded.terminal_drawer_open);
     // Wave 3 cold-start rule: drawers always start closed while active tool persists.
     assert!(!reloaded.inspector_open);
     assert!(!reloaded.terminal_drawer_open);
@@ -1555,7 +1563,6 @@ fn dock_secondary_tab_routes_legacy_views_to_inspector_and_settings_overlay() {
     let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
 
     for (tab, expected_insp) in [
-        (DesktopTab::Diff, InspectorTab::Diff),
         (DesktopTab::Approvals, InspectorTab::Approvals),
         (DesktopTab::Proposals, InspectorTab::Plan),
         (DesktopTab::Roadmap, InspectorTab::Plan),
@@ -1565,7 +1572,7 @@ fn dock_secondary_tab_routes_legacy_views_to_inspector_and_settings_overlay() {
         assert!(view.dock_secondary_tab_to_workbench(tab));
         assert!(view.inspector_open);
         assert_eq!(view.inspector_tab, expected_insp);
-        assert_eq!(view.active_tab, DesktopTab::Editor);
+        assert_eq!(view.active_tab, None);
     }
 
     for (tab, expected_section) in [
@@ -1578,13 +1585,13 @@ fn dock_secondary_tab_routes_legacy_views_to_inspector_and_settings_overlay() {
         assert!(view.dock_secondary_tab_to_workbench(tab));
         assert!(view.settings_open);
         assert_eq!(view.settings_section, expected_section);
-        assert_eq!(view.active_tab, DesktopTab::Editor);
+        assert_eq!(view.active_tab, None);
     }
 
     for tab in [DesktopTab::Board, DesktopTab::Browser] {
         view.select_tab(tab);
         assert!(!view.dock_secondary_tab_to_workbench(tab));
-        assert_eq!(view.active_tab, tab);
+        assert_eq!(view.active_tab, Some(tab));
     }
 }
 
@@ -2359,7 +2366,7 @@ fn active_pacing_tier_uses_live_host_display_refresh_mhz() {
     };
     view.shell.set_live_state_for_test(live);
     view.streaming_enabled = true;
-    view.active_tab = DesktopTab::Sessions;
+    view.active_tab = None;
     view.selected_session = Some("s-1".to_owned());
     assert_eq!(
         view.active_pacing_tier(),
@@ -2522,9 +2529,20 @@ fn cross_os_shortcuts_preserve_terminal_passthrough_and_inline_ctrl_k() {
     assert!(view.settings_open);
     assert!(view.handle_key_input_with_modifiers("escape", None, false, false, false));
 
-    let before_split = view.center_split;
+    let before_split = (
+        view.terminal_drawer_open,
+        view.terminal_maximized,
+        view.terminal_split_axis,
+    );
     assert!(view.handle_key_input_with_modifiers("\\", Some("\\"), true, false, false));
-    assert_ne!(view.center_split, before_split);
+    assert_ne!(
+        (
+            view.terminal_drawer_open,
+            view.terminal_maximized,
+            view.terminal_split_axis
+        ),
+        before_split
+    );
 
     let before_insp = view.inspector_open;
     assert!(view.handle_key_input_with_modifiers("i", Some("I"), true, false, true));
@@ -2536,13 +2554,24 @@ fn cross_os_shortcuts_preserve_terminal_passthrough_and_inline_ctrl_k() {
 
     // Inside TerminalLive, unshifted Ctrl+K, Ctrl+,, and Ctrl+\ do NOT trigger workbench chrome.
     view.active_input = InputTarget::TerminalLive;
-    let split_in_term = view.center_split;
+    let split_in_term = (
+        view.terminal_drawer_open,
+        view.terminal_maximized,
+        view.terminal_split_axis,
+    );
     assert!(view.handle_key_input_with_modifiers("k", Some("k"), true, false, false));
     assert!(!view.palette_open);
     assert!(view.handle_key_input_with_modifiers(",", Some(","), true, false, false));
     assert!(!view.settings_open);
     assert!(view.handle_key_input_with_modifiers("\\", Some("\\"), true, false, false));
-    assert_eq!(view.center_split, split_in_term);
+    assert_eq!(
+        (
+            view.terminal_drawer_open,
+            view.terminal_maximized,
+            view.terminal_split_axis
+        ),
+        split_in_term
+    );
 }
 
 #[test]
@@ -2649,11 +2678,11 @@ fn minimal_boot_defaults_f2_flat_and_collapsed_drawers() {
     assert_eq!(layout.center_split, "code_only");
 
     let view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
-    assert_eq!(view.active_tab, DesktopTab::Chat);
+    assert_eq!(view.active_tab, None);
     assert!(view.sidebar_collapsed);
     assert!(!view.inspector_open);
     assert!(!view.terminal_drawer_open);
-    assert_eq!(view.center_split, CenterSplitMode::CodeOnly);
+    assert!(!view.terminal_drawer_open);
     assert!(!view.shell.morph_slider.auto);
     assert_eq!(
         view.shell.morph_slider.preferred_profile,
@@ -3219,7 +3248,7 @@ fn active_pacing_tier_drops_to_dormant_0hz_when_terminal_drawer_closed() {
     };
     view.shell.set_live_state_for_test(live);
     view.streaming_enabled = true;
-    view.active_tab = DesktopTab::Chat;
+    view.active_tab = None;
     view.terminal_drawer_open = false;
     view.selected_session = Some("s-idle".to_owned());
 
@@ -3567,14 +3596,14 @@ fn gpui_wave3_unified_tool_router_orthogonality_and_badges() {
 
     // Remaining tools route to their canonical surfaces.
     assert!(view.open_tool(srx_kit::ToolId::OpenFile).is_ok());
-    assert_eq!(view.active_tab, DesktopTab::Editor);
+    assert_eq!(view.active_tab, None);
     assert_eq!(view.active_input, InputTarget::QuickOpen);
 
     assert!(view.open_tool(srx_kit::ToolId::Browser).is_ok());
     assert!(view.inspector_open);
     assert_eq!(view.inspector_tab, InspectorTab::Browser);
     assert_eq!(view.current_drawer_tool(), Some(srx_kit::ToolId::Browser));
-    assert_eq!(view.active_tab, DesktopTab::Editor);
+    assert_eq!(view.active_tab, None);
     assert_eq!(
         view.preview_mode,
         crate::subsystems::PreviewSurfaceMode::Browser
@@ -3588,7 +3617,7 @@ fn gpui_wave3_unified_tool_router_orthogonality_and_badges() {
     assert!(view.inspector_open);
     assert_eq!(view.inspector_tab, InspectorTab::Media);
     assert_eq!(view.current_drawer_tool(), Some(srx_kit::ToolId::Media));
-    assert_eq!(view.active_tab, DesktopTab::Editor);
+    assert_eq!(view.active_tab, None);
     assert_eq!(
         view.preview_mode,
         crate::subsystems::PreviewSurfaceMode::Media

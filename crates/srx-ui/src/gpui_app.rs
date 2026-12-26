@@ -43,7 +43,7 @@ use gpui::{
     AsyncApp, Bounds, ClipboardItem, Context, FocusHandle, KeyDownEvent, MouseButton,
     MouseMoveEvent, MouseUpEvent, Pixels, PowerMode, Rgba, ScrollHandle, ScrollStrategy,
     SharedString, Subscription, Task, ThermalState, UniformListScrollHandle, WeakEntity, Window,
-    WindowBackgroundAppearance, canvas, div, prelude::*, px, relative,
+    WindowBackgroundAppearance, canvas, div, prelude::*, relative,
 };
 use sha2::{Digest, Sha256};
 use srx_editor::{KeymapMode, ModalEngine, ModalKey, TextBuffer};
@@ -107,15 +107,10 @@ pub enum InputTarget {
     OcTimelineFind,
 }
 
-/// Active center workspace tab inside [`SharbhDesktopView`].
+/// Active secondary center-stage tab inside [`SharbhDesktopView`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesktopTab {
     Board,
-    Chat,
-    Editor,
-    Preview,
-    Sessions,
-    Diff,
     Roadmap,
     Proposals,
     Approvals,
@@ -133,11 +128,6 @@ impl DesktopTab {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Board => "Board",
-            Self::Chat => "Chat",
-            Self::Editor => "Editor",
-            Self::Preview => "Preview",
-            Self::Sessions => "Sessions",
-            Self::Diff => "Diff",
             Self::Roadmap => "Roadmap",
             Self::Proposals => "Proposals",
             Self::Approvals => "Approvals",
@@ -322,16 +312,6 @@ pub const fn native_backend_label() -> &'static str {
     } else {
         "gpui-vulkan"
     }
-}
-
-/// Center stage split layout mode in the ORCA + Zed workbench.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum CenterSplitMode {
-    #[default]
-    SideBySide,
-    Stacked,
-    CodeOnly,
-    TerminalOnly,
 }
 
 /// Active tab inside the collapsible right inspector.
@@ -829,7 +809,7 @@ impl DesktopSettingsDeskState {
 
 pub struct SharbhDesktopView {
     pub shell: DesktopShell,
-    pub active_tab: DesktopTab,
+    pub active_tab: Option<DesktopTab>,
     pub selected_worktree: Option<String>,
     pub selected_run: Option<String>,
     pub selected_session: Option<String>,
@@ -841,7 +821,8 @@ pub struct SharbhDesktopView {
     pub rail_width_px: f32,
     pub inspector_width_px: f32,
     pub open_tabs: Vec<String>,
-    pub center_split: CenterSplitMode,
+    pub terminal_split_axis: srx_kit::PaneSplitAxis,
+    pub terminal_maximized: bool,
     pub split_ratio: f32,
     active_resize: Option<crate::gpui::splits::ResizeHandle>,
     resize_origin_px: f32,
@@ -1123,7 +1104,6 @@ impl SharbhDesktopView {
             WorkspaceMode::ThreadFirst
         };
         shell.sync_layout_mode(target_mode);
-        let center_split = CenterSplitMode::CodeOnly;
         let inspector_tab = match layout_v2.active_drawer_tool.as_str() {
             "plugins" => InspectorTab::Plugins,
             "background_tasks" => InspectorTab::Agents,
@@ -1223,7 +1203,7 @@ impl SharbhDesktopView {
 
         Self {
             shell,
-            active_tab: DesktopTab::Chat,
+            active_tab: None,
             selected_worktree,
             selected_run,
             selected_session,
@@ -1235,7 +1215,8 @@ impl SharbhDesktopView {
             rail_width_px: layout_v2.rail_width_px,
             inspector_width_px: layout_v2.drawer_width_px,
             open_tabs: Vec::new(),
-            center_split,
+            terminal_split_axis: srx_kit::PaneSplitAxis::Horizontal,
+            terminal_maximized: false,
             split_ratio: layout_v2.split_ratio,
             active_resize: None,
             resize_origin_px: 0.0,
@@ -1630,7 +1611,7 @@ impl SharbhDesktopView {
             }
             "ide" => {
                 self.set_workspace_mode(WorkspaceMode::IdeFull);
-                self.select_tab(DesktopTab::Editor);
+                self.active_tab = None;
                 self.status_message = "Switched to IDE mode.".to_owned();
             }
             _ => {}
@@ -1643,12 +1624,10 @@ impl SharbhDesktopView {
             self.status_message = "Read-only TV kiosk blocks terminal spawn.".to_owned();
             return;
         }
-        if self.terminal_drawer_open
-            && matches!(self.active_tab, DesktopTab::Editor | DesktopTab::Sessions)
-            && self.center_split != CenterSplitMode::CodeOnly
-        {
+        if self.terminal_drawer_open && self.active_tab.is_none() {
             self.terminal_drawer_open = false;
-            self.center_split = CenterSplitMode::CodeOnly;
+            self.terminal_maximized = false;
+            self.workspace.splits.bottom_dock.open = false;
             self.persist_workbench_layout();
             self.status_message = "Closed terminal drawer.".to_owned();
             return;
@@ -1657,13 +1636,13 @@ impl SharbhDesktopView {
             let _ = self.spawn_shell_session();
         }
         self.terminal_drawer_open = true;
-        if self.center_split == CenterSplitMode::CodeOnly {
-            self.center_split = CenterSplitMode::SideBySide;
-        }
+        self.terminal_maximized = false;
+        self.terminal_split_axis = srx_kit::PaneSplitAxis::Horizontal;
+        self.workspace.splits.bottom_dock.open = true;
         if self.shell.layout.mode == WorkspaceMode::ThreadFirst {
             self.set_workspace_mode(WorkspaceMode::IdeFull);
         }
-        self.active_tab = DesktopTab::Editor;
+        self.active_tab = None;
         if self.selected_session.is_some() {
             self.active_input = InputTarget::TerminalLive;
         }
@@ -1688,9 +1667,16 @@ impl SharbhDesktopView {
         fp.effective
     }
 
-    /// Selects the active center workspace tab.
+    /// Selects the active secondary center-stage tab (`None` returns to primary workbench).
     pub fn select_tab(&mut self, tab: DesktopTab) {
-        self.active_tab = tab;
+        self.active_tab = Some(tab);
+        self.mark_region_dirty(PartRegion::MainStage);
+        self.mark_region_dirty(PartRegion::TopBar);
+    }
+
+    /// Returns to the primary workbench (`ThreadFirst` or `IdeFull`).
+    pub fn return_to_workbench(&mut self) {
+        self.active_tab = None;
         self.mark_region_dirty(PartRegion::MainStage);
         self.mark_region_dirty(PartRegion::TopBar);
     }
@@ -1698,37 +1684,31 @@ impl SharbhDesktopView {
     /// Docks a legacy secondary tab into the unified Inspector or Settings overlay.
     pub fn dock_secondary_tab_to_workbench(&mut self, tab: DesktopTab) -> bool {
         match tab {
-            DesktopTab::Diff => {
-                self.inspector_open = true;
-                self.inspector_tab = InspectorTab::Diff;
-                self.select_tab(DesktopTab::Editor);
-                true
-            }
             DesktopTab::Approvals => {
                 self.inspector_open = true;
                 self.inspector_tab = InspectorTab::Approvals;
-                self.select_tab(DesktopTab::Editor);
+                self.return_to_workbench();
                 true
             }
             DesktopTab::Proposals | DesktopTab::Roadmap => {
                 self.inspector_open = true;
                 self.inspector_tab = InspectorTab::Plan;
-                self.select_tab(DesktopTab::Editor);
+                self.return_to_workbench();
                 true
             }
             DesktopTab::Settings => {
                 self.open_settings_section(SettingsSection::Appearance);
-                self.select_tab(DesktopTab::Editor);
+                self.return_to_workbench();
                 true
             }
             DesktopTab::Pairing => {
                 self.open_settings_section(SettingsSection::Pairing);
-                self.select_tab(DesktopTab::Editor);
+                self.return_to_workbench();
                 true
             }
             DesktopTab::Report => {
                 self.open_settings_section(SettingsSection::Report);
-                self.select_tab(DesktopTab::Editor);
+                self.return_to_workbench();
                 true
             }
             _ => false,
@@ -1776,7 +1756,7 @@ impl SharbhDesktopView {
     pub fn active_pacing_tier(&self) -> PacingTier {
         let dormant =
             self.window_dormant || !self.streaming_enabled || !self.shell.live_state().connected;
-        let terminal_visible = self.active_tab == DesktopTab::Sessions || self.terminal_drawer_open;
+        let terminal_visible = self.terminal_drawer_open;
         let interactive =
             !self.shell.is_kiosk_tv() && terminal_visible && self.selected_session.is_some();
         let background_stream = self.streaming_enabled
@@ -2071,7 +2051,7 @@ impl SharbhDesktopView {
             (prov.turn_id, prov.prompt_title.clone())
         };
         self.oc.selected_turn_id = Some(turn_id);
-        self.active_tab = DesktopTab::Editor;
+        self.active_tab = None;
         if !self.shell.is_kiosk_tv() {
             self.set_workspace_mode(WorkspaceMode::ThreadFirst);
         }
@@ -3278,7 +3258,10 @@ impl SharbhDesktopView {
         self.last_rejected_patches.clear();
         self.selected_hunk_index = 0;
         self.status_message = format!("Selected worktree {worktree_id}.");
-        if self.active_tab == DesktopTab::Diff && self.shell.daemon_state_dir().is_some() {
+        if self.inspector_open
+            && self.inspector_tab == InspectorTab::Diff
+            && self.shell.daemon_state_dir().is_some()
+        {
             let _ = self.load_selected_worktree_diff();
         }
     }
@@ -3583,10 +3566,12 @@ impl SharbhDesktopView {
             return;
         }
         self.terminal_drawer_open = false;
+        self.terminal_maximized = false;
+        self.terminal_split_axis = srx_kit::PaneSplitAxis::Horizontal;
+        self.workspace.splits.bottom_dock.open = false;
         self.sidebar_collapsed = true;
         self.inspector_open = false;
-        self.center_split = CenterSplitMode::CodeOnly;
-        self.active_tab = DesktopTab::Chat;
+        self.active_tab = None;
         self.active_input = InputTarget::ChatComposer;
         self.status_message = "Ready. Use / for commands or @ for context.".to_owned();
     }
@@ -3606,10 +3591,12 @@ impl SharbhDesktopView {
             self.status_message = "Read-only TV kiosk blocks terminal spawn.".to_owned();
             return;
         }
-        if self.center_split == CenterSplitMode::CodeOnly {
-            self.center_split = CenterSplitMode::SideBySide;
+        if !self.terminal_drawer_open {
+            self.terminal_split_axis = srx_kit::PaneSplitAxis::Horizontal;
+            self.terminal_maximized = false;
         }
         self.terminal_drawer_open = true;
+        self.workspace.splits.bottom_dock.open = true;
         let res = self.spawn_shell_session();
         self.apply_action_status(res);
         if self.selected_session.is_some() {
@@ -3656,11 +3643,14 @@ impl SharbhDesktopView {
             InspectorTab::Browser => "browser",
             InspectorTab::Media => "media",
         };
-        let center_split = match self.center_split {
-            CenterSplitMode::SideBySide => "side_by_side",
-            CenterSplitMode::Stacked => "stacked",
-            CenterSplitMode::TerminalOnly => "terminal_only",
-            CenterSplitMode::CodeOnly => "code_only",
+        let center_split = if !self.terminal_drawer_open {
+            "code_only"
+        } else if self.terminal_maximized {
+            "terminal_only"
+        } else if self.terminal_split_axis == srx_kit::PaneSplitAxis::Vertical {
+            "stacked"
+        } else {
+            "side_by_side"
         };
         let bottom_drawer_tab = match self.bottom_drawer_tab {
             BottomDrawerTab::Terminal => "terminal",
@@ -4001,7 +3991,7 @@ impl SharbhDesktopView {
                 self.resize_start_val = self.inspector_width_px;
             }
             ResizeHandle::CenterSplit => {
-                if self.center_split == CenterSplitMode::Stacked {
+                if self.terminal_split_axis == srx_kit::PaneSplitAxis::Vertical {
                     self.resize_origin_px = f32::from(pos.y);
                 } else {
                     self.resize_origin_px = f32::from(pos.x);
@@ -4028,7 +4018,8 @@ impl SharbhDesktopView {
                     .clamp(MIN_INSPECTOR_WIDTH_PX, MAX_INSPECTOR_WIDTH_PX);
             }
             ResizeHandle::CenterSplit => {
-                let (delta, span) = if self.center_split == CenterSplitMode::Stacked {
+                let (delta, span) = if self.terminal_split_axis == srx_kit::PaneSplitAxis::Vertical
+                {
                     (
                         f32::from(pos.y) - self.resize_origin_px,
                         self.center_stage_size_px.1.max(200.0),
@@ -4101,17 +4092,28 @@ impl SharbhDesktopView {
         self.show_boilerplate_hunks
     }
 
-    /// Cycles the center stage split mode (`SideBySide -> Stacked -> TerminalOnly -> CodeOnly`).
-    pub fn cycle_center_split(&mut self) -> CenterSplitMode {
-        self.center_split = match self.center_split {
-            CenterSplitMode::SideBySide => CenterSplitMode::Stacked,
-            CenterSplitMode::Stacked => CenterSplitMode::TerminalOnly,
-            CenterSplitMode::TerminalOnly => CenterSplitMode::CodeOnly,
-            CenterSplitMode::CodeOnly => CenterSplitMode::SideBySide,
+    /// Cycles the center split state (`code_only -> side_by_side -> stacked -> terminal_only -> code_only`).
+    pub fn cycle_center_split(&mut self) -> &'static str {
+        let next = if !self.terminal_drawer_open {
+            self.terminal_drawer_open = true;
+            self.terminal_maximized = false;
+            self.terminal_split_axis = srx_kit::PaneSplitAxis::Horizontal;
+            "side_by_side"
+        } else if self.terminal_maximized {
+            self.terminal_drawer_open = false;
+            self.terminal_maximized = false;
+            self.terminal_split_axis = srx_kit::PaneSplitAxis::Horizontal;
+            "code_only"
+        } else if self.terminal_split_axis == srx_kit::PaneSplitAxis::Horizontal {
+            self.terminal_split_axis = srx_kit::PaneSplitAxis::Vertical;
+            "stacked"
+        } else {
+            self.terminal_maximized = true;
+            "terminal_only"
         };
-        self.terminal_drawer_open = self.center_split != CenterSplitMode::CodeOnly;
+        self.workspace.splits.bottom_dock.open = self.terminal_drawer_open;
         self.persist_workbench_layout();
-        self.center_split
+        next
     }
 
     /// Returns `true` when the progressive 1-line Editor buffer strip should be visible (`design/workbench.md` Wave 3).
@@ -4294,7 +4296,7 @@ impl SharbhDesktopView {
         let prev_drawer_tool = self.active_drawer_tool;
         match tool {
             srx_kit::ToolId::OpenFile => {
-                self.active_tab = DesktopTab::Editor;
+                self.active_tab = None;
                 self.active_input = InputTarget::QuickOpen;
                 self.status_message =
                     "Jump Anywhere active. Type to filter, Enter to open.".to_owned();
@@ -4319,6 +4321,7 @@ impl SharbhDesktopView {
                 }
             }
             srx_kit::ToolId::Browser => {
+                self.active_tab = None;
                 self.active_drawer_tool = srx_kit::ToolId::Browser;
                 self.inspector_tab = InspectorTab::Browser;
                 self.preview_mode = crate::subsystems::PreviewSurfaceMode::Browser;
@@ -4336,6 +4339,7 @@ impl SharbhDesktopView {
                 self.persist_workbench_layout();
             }
             srx_kit::ToolId::Media => {
+                self.active_tab = None;
                 self.active_drawer_tool = srx_kit::ToolId::Media;
                 self.inspector_tab = InspectorTab::Media;
                 self.preview_mode = crate::subsystems::PreviewSurfaceMode::Media;
@@ -5225,7 +5229,7 @@ impl SharbhDesktopView {
                 return Ok(());
             }
         }
-        self.active_tab = DesktopTab::Editor;
+        self.active_tab = None;
         if let Some(doc) = self.workspace.active_doc.as_mut() {
             doc.push_soft_undo();
         }
@@ -10232,7 +10236,7 @@ impl SharbhDesktopView {
         let rel_path = hit.rel_path.clone();
         let line_1based = usize::try_from(hit.line).unwrap_or(1);
         self.open_workspace_file(&rel_path)?;
-        self.active_tab = DesktopTab::Editor;
+        self.active_tab = None;
         let target_line = line_1based.saturating_sub(1);
         self.select_editor_line(target_line)?;
         let max_start = self
@@ -11006,7 +11010,7 @@ impl SharbhDesktopView {
                         return true;
                     }
                     "p" if !shift => {
-                        self.active_tab = DesktopTab::Editor;
+                        self.active_tab = None;
                         self.active_input = InputTarget::QuickOpen;
                         return true;
                     }
@@ -11070,24 +11074,24 @@ impl SharbhDesktopView {
             return true;
         }
         if mod_primary && shift && lower_key == "f" {
-            self.active_tab = DesktopTab::Editor;
+            self.active_tab = None;
             self.active_input = InputTarget::WorkspaceSearch;
             self.status_message = "Workspace search active. Type query and press Enter.".to_owned();
             return true;
         }
         if mod_primary && !shift && lower_key == "f" {
-            self.active_tab = DesktopTab::Editor;
+            self.active_tab = None;
             self.active_input = InputTarget::EditorFind;
             self.status_message = "Find in file active. Type query and press Enter.".to_owned();
             return true;
         }
         if mod_primary && lower_key == "p" {
-            self.active_tab = DesktopTab::Editor;
+            self.active_tab = None;
             self.active_input = InputTarget::QuickOpen;
             self.status_message = "Jump Anywhere active. Type to filter, Enter to open.".to_owned();
             return true;
         }
-        if mod_primary && lower_key == "s" && self.active_tab == DesktopTab::Editor {
+        if mod_primary && lower_key == "s" && self.active_tab.is_none() {
             let res = self.save_active_document().map(|_| ());
             self.apply_action_status(res);
             return true;
@@ -11095,13 +11099,13 @@ impl SharbhDesktopView {
         if mod_primary
             && !shift
             && lower_key == "i"
-            && self.active_tab == DesktopTab::Editor
+            && self.active_tab.is_none()
             && self.active_input != InputTarget::TerminalLive
         {
             self.open_inline_command_prompt();
             return true;
         }
-        if self.active_tab == DesktopTab::Editor
+        if self.active_tab.is_none()
             && self.active_input != InputTarget::TerminalLive
             && self.ide_assist.ide_completion.is_active()
         {
@@ -11514,12 +11518,18 @@ impl SharbhDesktopView {
                     });
             }
         }
-        self.active_tab = match kind {
+        match kind {
             FilePreviewKind::Image | FilePreviewKind::Pdf | FilePreviewKind::Binary => {
-                DesktopTab::Preview
+                self.active_tab = None;
+                self.active_drawer_tool = srx_kit::ToolId::Media;
+                self.preview_mode = crate::subsystems::PreviewSurfaceMode::Media;
+                self.inspector_tab = InspectorTab::Media;
+                self.inspector_open = true;
             }
-            FilePreviewKind::Code | FilePreviewKind::Markdown => DesktopTab::Editor,
-        };
+            FilePreviewKind::Code | FilePreviewKind::Markdown => {
+                self.active_tab = None;
+            }
+        }
         let lower_rel = rel_path.to_ascii_lowercase();
         let needs_external_handoff = kind == FilePreviewKind::Pdf
             || lower_rel.ends_with(".svg")
@@ -11555,7 +11565,11 @@ impl SharbhDesktopView {
             ));
         };
         self.workspace.open_preview(&rel_path)?;
-        self.active_tab = DesktopTab::Preview;
+        self.active_tab = None;
+        self.active_drawer_tool = srx_kit::ToolId::Media;
+        self.preview_mode = crate::subsystems::PreviewSurfaceMode::Media;
+        self.inspector_tab = InspectorTab::Media;
+        self.inspector_open = true;
         self.status_message = format!("Previewing {rel_path}.");
         Ok(())
     }
@@ -11624,7 +11638,7 @@ impl SharbhDesktopView {
         }
     }
 
-    fn render_preview_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    pub(crate) fn render_preview_panel(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let chrome = self.shell.active_palette();
         let chrome = chrome.chrome();
         let Some(payload) = &self.workspace.active_preview else {
@@ -12869,421 +12883,6 @@ impl SharbhDesktopView {
             .child(edge_box)
             .child(events_box)
             .child(mermaid_box)
-    }
-
-    fn render_diff_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let palette = self.shell.active_palette();
-        let chrome = palette.chrome();
-        let diff_tokens = palette.diff();
-        let kiosk = self.shell.is_kiosk_tv();
-        let hunks = &self.shell.diff_review.hunks;
-        let selected_idx = self.selected_hunk_index;
-        let scope_label = match self.shell.diff_review.scope {
-            DiffScopeMode::LastTurnOnly => "Scope: Last Turn",
-            DiffScopeMode::CumulativeUnreviewed => "Scope: All Unreviewed",
-        };
-        let has_toast = self.shell.diff_review.active_toast.is_some();
-
-        let mut hunk_list = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .w(px(240.0))
-            .p_2()
-            .rounded_sm()
-            .bg(rgba8_to_gpui(chrome.bg_recessed))
-            .border_1()
-            .border_color(rgba8_to_gpui(chrome.border_subtle));
-        if hunks.is_empty() {
-            hunk_list = hunk_list.child(
-                div()
-                    .text_xs()
-                    .text_color(rgba8_to_gpui(chrome.fg_muted))
-                    .child("No diff hunks loaded."),
-            );
-        } else {
-            for (idx, hunk) in hunks.iter().enumerate() {
-                let is_sel = idx == selected_idx;
-                let bg = if is_sel {
-                    rgba8_to_gpui(chrome.bg_selection)
-                } else {
-                    rgba8_to_gpui(chrome.bg_elevated)
-                };
-                let badge = if hunk.is_human_edit {
-                    "[human]"
-                } else {
-                    "[agent]"
-                };
-                hunk_list = hunk_list.child(
-                    div()
-                        .id(SharedString::from(format!("hunk-{idx}")))
-                        .p_2()
-                        .rounded_sm()
-                        .bg(bg)
-                        .border_1()
-                        .border_color(rgba8_to_gpui(chrome.border_subtle))
-                        .text_xs()
-                        .text_color(rgba8_to_gpui(chrome.fg_primary))
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.selected_hunk_index = idx;
-                            cx.notify();
-                        }))
-                        .child(format!("{badge} {}", hunk.path)),
-                );
-            }
-        }
-
-        let mut viewer = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .p_3()
-            .rounded_sm()
-            .bg(rgba8_to_gpui(chrome.bg_recessed))
-            .border_1()
-            .border_color(rgba8_to_gpui(chrome.border_subtle))
-            .when(
-                self.shell.font_profile().effective != DesktopFontProfile::SystemNative,
-                |el| el.font_family(SharedString::from(self.shell.font_profile().mono_family)),
-            );
-        if let Some(hunk) = hunks.get(selected_idx) {
-            for line in hunk.text.lines() {
-                let (bg, fg) = if line.starts_with("@@") {
-                    (
-                        rgba8_to_gpui(diff_tokens.hunk_bg),
-                        rgba8_to_gpui(diff_tokens.hunk_fg),
-                    )
-                } else if line.starts_with('+') {
-                    (
-                        rgba8_to_gpui(diff_tokens.add_bg),
-                        rgba8_to_gpui(diff_tokens.add_fg),
-                    )
-                } else if line.starts_with('-') {
-                    (
-                        rgba8_to_gpui(diff_tokens.del_bg),
-                        rgba8_to_gpui(diff_tokens.del_fg),
-                    )
-                } else {
-                    (
-                        rgba8_to_gpui(chrome.bg_recessed),
-                        rgba8_to_gpui(chrome.fg_secondary),
-                    )
-                };
-                viewer = viewer.child(
-                    div()
-                        .px_2()
-                        .bg(bg)
-                        .text_xs()
-                        .text_color(fg)
-                        .child(line.to_owned()),
-                );
-            }
-        } else {
-            viewer = viewer.child(
-                div()
-                    .text_xs()
-                    .text_color(rgba8_to_gpui(chrome.fg_muted))
-                    .child("Load a worktree diff to inspect changes."),
-            );
-        }
-
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .id("btn-load-diff")
-                            .px_3()
-                            .py_1()
-                            .rounded_sm()
-                            .bg(rgba8_to_gpui(chrome.accent_primary))
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.accent_on_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this.load_selected_worktree_diff().map(|_| ());
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                            .child("Load Worktree Diff"),
-                    )
-                    .child(
-                        div()
-                            .id("btn-daemon-diff")
-                            .px_3()
-                            .py_1()
-                            .rounded_sm()
-                            .bg(rgba8_to_gpui(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8_to_gpui(chrome.border_subtle))
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this
-                                    .load_selected_worktree_diff_via_daemon(false)
-                                    .map(|_| ());
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                            .child("Daemon Diff"),
-                    )
-                    .child(
-                        div()
-                            .id("btn-daemon-diff-cached")
-                            .px_3()
-                            .py_1()
-                            .rounded_sm()
-                            .bg(rgba8_to_gpui(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8_to_gpui(chrome.border_subtle))
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this
-                                    .load_selected_worktree_diff_via_daemon(true)
-                                    .map(|_| ());
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                            .child("Staged Diff"),
-                    )
-                    .when(!kiosk, |el| {
-                        el.child(
-                            div()
-                                .id("btn-diff-scope")
-                                .px_3()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.bg_elevated))
-                                .border_1()
-                                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.toggle_diff_scope();
-                                    cx.notify();
-                                }))
-                                .child(scope_label),
-                        )
-                    })
-                    .child(
-                        div()
-                            .id("btn-oc-diff-mode")
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .bg(rgba8_to_gpui(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8_to_gpui(chrome.border_subtle))
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.oc.settings.diff_mode = this.oc.settings.diff_mode.toggle();
-                                this.oc_persist_opencode_settings();
-                                cx.notify();
-                            }))
-                            .child(format!("View: {}", self.oc.settings.diff_mode.label())),
-                    )
-                    .child(
-                        div()
-                            .id("btn-prev-hunk")
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .bg(rgba8_to_gpui(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8_to_gpui(chrome.border_subtle))
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.select_prev_hunk();
-                                cx.notify();
-                            }))
-                            .child("Prev"),
-                    )
-                    .child(
-                        div()
-                            .id("btn-next-hunk")
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .bg(rgba8_to_gpui(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8_to_gpui(chrome.border_subtle))
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.select_next_hunk();
-                                cx.notify();
-                            }))
-                            .child("Next"),
-                    )
-                    .when(!kiosk, |el| {
-                        el.child(
-                            div()
-                                .id("btn-accept-hunk")
-                                .px_3()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.status_pass))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_inverse))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this.accept_selected_hunk();
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Accept Hunk"),
-                        )
-                        .child(
-                            div()
-                                .id("btn-reject-hunk")
-                                .px_3()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.status_warn))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_inverse))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this.reject_selected_hunk();
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Reject Hunk"),
-                        )
-                        .child(
-                            div()
-                                .id("btn-reject-all")
-                                .px_3()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.status_fail))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_inverse))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this.reject_all_agent_hunks();
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Reject All Agent"),
-                        )
-                    })
-                    .when(!kiosk && has_toast, |el| {
-                        el.child(
-                            div()
-                                .id("btn-undo-reject")
-                                .px_3()
-                                .py_1()
-                                .rounded_sm()
-                                .bg(rgba8_to_gpui(chrome.status_warn))
-                                .text_xs()
-                                .text_color(rgba8_to_gpui(chrome.fg_inverse))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this.undo_reject_all();
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Undo Reject All"),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_1()
-                    .gap_3()
-                    .child(hunk_list)
-                    .child(viewer),
-            )
-            .when(!self.oc.diff_comments.is_empty(), |el| {
-                let mut panel = div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_2()
-                    .rounded_sm()
-                    .bg(rgba8_to_gpui(chrome.bg_elevated))
-                    .border_1()
-                    .border_color(rgba8_to_gpui(chrome.border_subtle))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8_to_gpui(chrome.fg_primary))
-                            .child(format!(
-                                "Hash-Anchored Diff Comments ({})",
-                                self.oc.diff_comments.len()
-                            )),
-                    );
-                for c in self.oc.diff_comments.iter().take(12) {
-                    let resolved = self.oc.resolved_comment_ids.contains(&c.annotation_id);
-                    let cid = c.annotation_id.clone();
-                    panel = panel.child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgba8_to_gpui(if resolved {
-                                        chrome.status_pass
-                                    } else {
-                                        chrome.fg_muted
-                                    }))
-                                    .child(format!(
-                                        "{}:{}-{} [{}]: {}{}",
-                                        c.file_path,
-                                        c.line_start,
-                                        c.line_end,
-                                        c.author,
-                                        c.body,
-                                        if resolved { " [resolved]" } else { "" }
-                                    )),
-                            )
-                            .when(!kiosk, |el| {
-                                el.child(
-                                    div()
-                                        .id(SharedString::from(format!("dc-res-{}", cid)))
-                                        .px_2()
-                                        .py_1()
-                                        .rounded_sm()
-                                        .bg(rgba8_to_gpui(chrome.bg_recessed))
-                                        .text_xs()
-                                        .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.oc_toggle_resolve_comment(cid.clone());
-                                            cx.notify();
-                                        }))
-                                        .child(if resolved { "Reopen" } else { "Resolve" }),
-                                )
-                            }),
-                    );
-                }
-                el.child(panel)
-            })
     }
 
     fn render_approvals_tab(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -14673,7 +14272,7 @@ impl Render for SharbhDesktopView {
         let chrome = chrome.chrome();
         let sash_line = crate::gpui::tokens::chrome_border_ref(theme_id, chrome);
         let center = match self.active_tab {
-            DesktopTab::Editor | DesktopTab::Sessions if self.outliner.active => div()
+            None if self.outliner.active => div()
                 .flex()
                 .flex_col()
                 .min_w_0()
@@ -14681,24 +14280,20 @@ impl Render for SharbhDesktopView {
                 .flex_1()
                 .child(crate::gpui::outliner::render_outliner_stage(self, cx))
                 .into_any_element(),
-            DesktopTab::Editor | DesktopTab::Sessions
-                if self.shell.layout.mode == WorkspaceMode::ThreadFirst =>
-            {
-                div()
-                    .flex()
-                    .flex_col()
-                    .min_w_0()
-                    .min_h_0()
-                    .flex_1()
-                    .p_3()
-                    .child(crate::gpui::thread::render_thread_stage(self, cx))
-                    .into_any_element()
-            }
-            DesktopTab::Editor | DesktopTab::Sessions => {
+            None if self.shell.layout.mode == WorkspaceMode::ThreadFirst => div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .min_h_0()
+                .flex_1()
+                .p_3()
+                .child(crate::gpui::thread::render_thread_stage(self, cx))
+                .into_any_element(),
+            None => {
                 use crate::gpui::splits::{
                     ResizeHandle, render_horizontal_sash, render_vertical_sash,
                 };
-                let split_axis = self.center_split == CenterSplitMode::Stacked;
+                let stacked = self.terminal_split_axis == srx_kit::PaneSplitAxis::Vertical;
                 let ratio = self.split_ratio.clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO);
                 let entity = cx.entity().downgrade();
                 let size_observer = canvas(
@@ -14716,45 +14311,19 @@ impl Render for SharbhDesktopView {
                 .absolute()
                 .inset_0();
                 let mut stage = div().relative().flex().min_w_0().min_h_0().flex_1().p_2();
-                stage = if split_axis {
+                stage = if stacked {
                     stage.flex_col()
                 } else {
                     stage.flex_row()
                 };
                 stage = stage.child(size_observer);
                 let active_split = self.active_resize == Some(ResizeHandle::CenterSplit);
-                match self.center_split {
-                    CenterSplitMode::SideBySide => stage
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .flex_basis(relative(ratio))
-                                .flex_shrink_0()
-                                .min_w_0()
-                                .min_h_0()
-                                .pr_1()
-                                .child(crate::gpui::code::render_code_pane(self, cx)),
-                        )
-                        .child(render_vertical_sash(
-                            "sash-center-split",
-                            ResizeHandle::CenterSplit,
-                            active_split,
-                            chrome.accent_primary,
-                            sash_line,
-                            cx,
-                        ))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_w_0()
-                                .min_h_0()
-                                .pl_1()
-                                .child(crate::gpui::pty::render_terminal_pane(self, cx)),
-                        ),
-                    CenterSplitMode::Stacked => stage
+                if !self.terminal_drawer_open {
+                    stage.child(crate::gpui::code::render_code_pane(self, cx))
+                } else if self.terminal_maximized {
+                    stage.child(crate::gpui::pty::render_terminal_pane(self, cx))
+                } else if stacked {
+                    stage
                         .child(
                             div()
                                 .flex()
@@ -14783,22 +14352,44 @@ impl Render for SharbhDesktopView {
                                 .min_h_0()
                                 .pt_1()
                                 .child(crate::gpui::pty::render_terminal_pane(self, cx)),
-                        ),
-                    CenterSplitMode::CodeOnly => {
-                        stage.child(crate::gpui::code::render_code_pane(self, cx))
-                    }
-                    CenterSplitMode::TerminalOnly => {
-                        stage.child(crate::gpui::pty::render_terminal_pane(self, cx))
-                    }
+                        )
+                } else {
+                    stage
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_basis(relative(ratio))
+                                .flex_shrink_0()
+                                .min_w_0()
+                                .min_h_0()
+                                .pr_1()
+                                .child(crate::gpui::code::render_code_pane(self, cx)),
+                        )
+                        .child(render_vertical_sash(
+                            "sash-center-split",
+                            ResizeHandle::CenterSplit,
+                            active_split,
+                            chrome.accent_primary,
+                            sash_line,
+                            cx,
+                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .min_h_0()
+                                .pl_1()
+                                .child(crate::gpui::pty::render_terminal_pane(self, cx)),
+                        )
                 }
                 .into_any_element()
             }
-            other => {
+            Some(other) => {
                 let secondary = match other {
                     DesktopTab::Board => self.render_board_tab(cx).into_any_element(),
-                    DesktopTab::Chat => self.render_chat_tab(cx).into_any_element(),
-                    DesktopTab::Preview => self.render_preview_tab(cx).into_any_element(),
-                    DesktopTab::Diff => self.render_diff_tab(cx).into_any_element(),
                     DesktopTab::Roadmap => self.render_roadmap_tab(cx).into_any_element(),
                     DesktopTab::Proposals => self.render_proposals_tab(cx).into_any_element(),
                     DesktopTab::Approvals => self.render_approvals_tab(cx).into_any_element(),
@@ -14806,16 +14397,14 @@ impl Render for SharbhDesktopView {
                     DesktopTab::Report => self.render_report_tab(cx).into_any_element(),
                     DesktopTab::Schedules => self.render_schedules_tab(cx).into_any_element(),
                     DesktopTab::Plugins => self.render_plugins_tab(cx).into_any_element(),
-                    DesktopTab::Browser => self.render_browser_tab(cx).into_any_element(),
+                    DesktopTab::Browser => self.render_browser_panel(cx).into_any_element(),
                     DesktopTab::Eval => self.render_eval_tab(cx).into_any_element(),
                     DesktopTab::Settings => self.render_settings_tab(cx).into_any_element(),
-                    DesktopTab::Editor | DesktopTab::Sessions => div().into_any_element(),
                 };
                 let dock_label = match other {
-                    DesktopTab::Diff
-                    | DesktopTab::Approvals
-                    | DesktopTab::Proposals
-                    | DesktopTab::Roadmap => Some("Dock in Inspector"),
+                    DesktopTab::Approvals | DesktopTab::Proposals | DesktopTab::Roadmap => {
+                        Some("Dock in Inspector")
+                    }
                     DesktopTab::Settings | DesktopTab::Pairing | DesktopTab::Report => {
                         Some("Open in Settings Overlay")
                     }
@@ -14862,7 +14451,7 @@ impl Render for SharbhDesktopView {
                                             .text_color(rgba8_to_gpui(chrome.accent_primary))
                                             .cursor_pointer()
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                this.select_tab(DesktopTab::Editor);
+                                                this.return_to_workbench();
                                                 cx.notify();
                                             }))
                                             .child(crate::gpui::assets::icon(

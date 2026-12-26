@@ -6,10 +6,7 @@ use crate::gpui::tokens::{
     morph_chip_radius_px, morph_chrome_bg_palette, morph_control_radius_px, rgba8,
     tv_capsule_palette, zone1_accent_border_ref,
 };
-use crate::gpui_app::{
-    CenterSplitMode, DesktopTab, InspectorTab, SettingsSection, SharbhDesktopView,
-    native_backend_label,
-};
+use crate::gpui_app::{InspectorTab, SettingsSection, SharbhDesktopView, native_backend_label};
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, WindowControlArea, div, prelude::FluentBuilder, px,
@@ -66,9 +63,13 @@ pub fn render_titlebar(
     } else {
         12.0
     };
-    let split_icon = match view.center_split {
-        CenterSplitMode::Stacked => "split-v",
-        _ => "split-h",
+    let split_icon = if view.terminal_drawer_open
+        && !view.terminal_maximized
+        && view.terminal_split_axis == srx_kit::PaneSplitAxis::Vertical
+    {
+        "split-v"
+    } else {
+        "split-h"
     };
 
     div()
@@ -275,33 +276,35 @@ pub fn render_titlebar(
                                 .child(canvas_tool_btn(
                                     "btn-tool-terminal",
                                     "Terminal",
-                                    view.active_tab == DesktopTab::Sessions,
+                                    view.terminal_drawer_open && view.active_tab.is_none(),
                                     chip_r,
                                     chrome,
                                     cx.listener(|this, _, _, cx| {
-                                        this.select_tab(DesktopTab::Sessions);
+                                        this.toggle_terminal_drawer_pill();
                                         cx.notify();
                                     }),
                                 ))
                                 .child(canvas_tool_btn(
                                     "btn-tool-review",
                                     "Review",
-                                    view.active_tab == DesktopTab::Diff,
+                                    view.inspector_open && view.inspector_tab == InspectorTab::Diff,
                                     chip_r,
                                     chrome,
                                     cx.listener(|this, _, _, cx| {
-                                        this.select_tab(DesktopTab::Diff);
+                                        let _ = this.open_tool(srx_kit::ToolId::Review);
                                         cx.notify();
                                     }),
                                 ))
                                 .child(canvas_tool_btn(
                                     "btn-tool-files",
                                     "Files",
-                                    view.active_tab == DesktopTab::Editor,
+                                    view.active_tab.is_none()
+                                        && view.shell.layout.mode == WorkspaceMode::IdeFull,
                                     chip_r,
                                     chrome,
                                     cx.listener(|this, _, _, cx| {
-                                        this.select_tab(DesktopTab::Editor);
+                                        this.set_workspace_mode(WorkspaceMode::IdeFull);
+                                        this.return_to_workbench();
                                         cx.notify();
                                     }),
                                 )),
@@ -570,7 +573,7 @@ pub fn render_titlebar(
                 .child(icon_btn(
                     "btn-split-cycle",
                     split_icon,
-                    view.center_split != CenterSplitMode::CodeOnly,
+                    view.terminal_drawer_open,
                     pill_r,
                     chrome,
                     cx.listener(|this, _, _, cx| {

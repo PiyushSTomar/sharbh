@@ -1493,13 +1493,13 @@ mod unix_desktop_tests {
     #[cfg(feature = "gpui-native")]
     #[test]
     fn gpui_view_streams_incremental_pty_output_and_clears_without_replay() {
-        use srx_ui::gpui_app::{DesktopTab, SharbhDesktopView};
+        use srx_ui::gpui_app::SharbhDesktopView;
 
         let dir = temp_dir("gs");
         spawn_mock_daemon(dir.clone());
 
         let mut view = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
-        view.select_tab(DesktopTab::Sessions);
+        view.terminal_drawer_open = true;
         assert!(view.spawn_shell_session().is_ok());
         assert_eq!(view.selected_session.as_deref(), Some("sess-1"));
         assert_eq!(view.stream_interval_ms(), Some(50));
@@ -1688,7 +1688,7 @@ mod unix_desktop_tests {
         );
 
         // Switch back to real Git worktree and test live stage + single hunk reject.
-        view.select_tab(DesktopTab::Diff);
+        let _ = view.open_tool(srx_kit::ToolId::Review);
         view.select_worktree("wt-1".to_owned());
         let mut lines = base_lines.clone();
         lines[1] = "line-02-staged".to_owned();
@@ -1851,7 +1851,7 @@ mod unix_desktop_tests {
         spawn_mock_daemon(dir.clone());
 
         let mut view = SharbhDesktopView::new(Some(dir.clone()), false, ThemeId::SharbhDark, false);
-        view.select_tab(DesktopTab::Diff);
+        let _ = view.open_tool(srx_kit::ToolId::Review);
 
         let unstaged = view
             .load_selected_worktree_diff_via_daemon(false)

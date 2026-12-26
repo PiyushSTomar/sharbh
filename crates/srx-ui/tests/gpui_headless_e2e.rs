@@ -13,7 +13,7 @@ use srx_kit::WorkspaceMode;
 use srx_ui::gpui::input::{
     TextInputImeState, byte_to_utf16_offset, utf16_len, utf16_to_byte_offset,
 };
-use srx_ui::gpui_app::{DesktopTab, InputTarget, InspectorTab, SharbhDesktopView};
+use srx_ui::gpui_app::{InputTarget, InspectorTab, SharbhDesktopView};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -156,7 +156,7 @@ fn code_tab_close_click_does_not_reopen_tab() {
         assert!(v.open_workspace_file("a.rs").is_ok(), "open a.rs");
         assert!(v.open_workspace_file("b.rs").is_ok(), "open b.rs");
         v.set_workspace_mode(WorkspaceMode::IdeFull);
-        v.select_tab(DesktopTab::Editor);
+        v.return_to_workbench();
         cx.notify();
     });
     vcx.run_until_parked();
@@ -294,7 +294,7 @@ fn ime_input_reaches_window_and_all_input_targets() {
         v.palette_open = false;
         assert!(v.open_workspace_file("a.rs").is_ok(), "open a.rs");
         v.set_workspace_mode(WorkspaceMode::IdeFull);
-        v.select_tab(DesktopTab::Editor);
+        v.return_to_workbench();
         assert!(
             v.focus_input(InputTarget::EditorCanvas).is_ok(),
             "focus EditorCanvas"
@@ -994,7 +994,7 @@ fn wave3_tools_pill_and_progressive_editor_tab_strip_headless_e2e() {
         v.close_overlays();
         v.set_workspace_mode(WorkspaceMode::ThreadFirst);
         assert!(v.open_workspace_file("a.rs").is_ok(), "open a.rs");
-        v.select_tab(DesktopTab::Editor);
+        v.return_to_workbench();
         cx.notify();
     });
     vcx.run_until_parked();
