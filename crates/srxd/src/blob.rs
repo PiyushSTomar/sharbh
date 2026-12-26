@@ -4029,24 +4029,38 @@ impl BlobRuntime {
                     "verified bundle dir must be a regular non-symlink directory".to_owned(),
                 ));
             }
-            fs::remove_dir_all(&bundle_dir)
-                .map_err(|e| BlobError::Io(format!("clear stale verified bundle dir: {e}")))?;
+            if let Err(e) = fs::remove_dir_all(&bundle_dir) {
+                cleanup_verified(&verified);
+                return Err(BlobError::Io(format!(
+                    "clear stale verified bundle dir: {e}"
+                )));
+            }
         }
-        ensure_non_symlink_dir(&bundle_dir, "verified bundle dir")?;
+        if let Err(e) = ensure_non_symlink_dir(&bundle_dir, "verified bundle dir") {
+            cleanup_verified(&verified);
+            return Err(e);
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&bundle_dir, fs::Permissions::from_mode(0o700))
-                .map_err(|e| BlobError::Io(format!("chmod verified bundle dir: {e}")))?;
+            if let Err(e) = fs::set_permissions(&bundle_dir, fs::Permissions::from_mode(0o700)) {
+                let _ = fs::remove_dir_all(&bundle_dir);
+                cleanup_verified(&verified);
+                return Err(BlobError::Io(format!("chmod verified bundle dir: {e}")));
+            }
         }
 
         let mut checkout_files = Vec::with_capacity(verified.len());
         for v in &verified {
-            move_verified_slot_to_dest(
+            if let Err(e) = move_verified_slot_to_dest(
                 &v.slot_path,
                 &bundle_dir.join(&v.leaf_name),
                 "staged model bundle file",
-            )?;
+            ) {
+                let _ = fs::remove_dir_all(&bundle_dir);
+                cleanup_verified(&verified);
+                return Err(e);
+            }
             checkout_files.push(BlobCheckoutFile {
                 rel_path: v.clean_rel.clone(),
                 cas_digest: v.file_b3_hex.clone(),
@@ -4061,7 +4075,14 @@ impl BlobRuntime {
             "bundle_files": verified.len(),
             "egress_enforcement": report.audit.egress_enforcement,
         });
-        let ext_jcs = to_jcs(&ext_val).map_err(|e| BlobError::Io(format!("ext_jcs: {e}")))?;
+        let ext_jcs = match to_jcs(&ext_val) {
+            Ok(j) => j,
+            Err(e) => {
+                let _ = fs::remove_dir_all(&bundle_dir);
+                cleanup_verified(&verified);
+                return Err(BlobError::Io(format!("ext_jcs: {e}")));
+            }
+        };
         let entry = AuditOutboxEntry {
             outbox_seq: OutboxSeq(1),
             event_id: Uuid::now_v7(),
@@ -4070,9 +4091,11 @@ impl BlobRuntime {
             payload_jcs: ext_jcs,
             created_ns: now_ns,
         };
-        audit
-            .append_idempotent(&entry)
-            .map_err(|e| BlobError::Io(format!("append blob audit: {e}")))?;
+        if let Err(e) = audit.append_idempotent(&entry) {
+            let _ = fs::remove_dir_all(&bundle_dir);
+            cleanup_verified(&verified);
+            return Err(BlobError::Io(format!("append blob audit: {e}")));
+        }
         Ok((bundle_dir, checkout_files))
     }
 

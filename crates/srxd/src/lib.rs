@@ -1252,9 +1252,11 @@ fn has_editor_forbidden_chars(s: &str) -> bool {
                 c,
                 '\u{061C}'
                     | '\u{200B}'..='\u{200F}'
+                    | '\u{2028}'..='\u{2029}'
                     | '\u{202A}'..='\u{202E}'
-                    | '\u{2066}'..='\u{2069}'
+                    | '\u{2060}'..='\u{2069}'
                     | '\u{FEFF}'
+                    | '\u{E0000}'..='\u{E007F}'
             )
     })
 }
@@ -7429,7 +7431,13 @@ impl DaemonRuntime {
         }
         if req.file_path.is_empty()
             || req.file_path.len() > MAX_EDITOR_OPEN_PATH_BYTES
+            || req.file_path.trim() != req.file_path
+            || req.file_path.starts_with('/')
+            || req.file_path.contains('\\')
             || has_editor_forbidden_chars(&req.file_path)
+            || !Path::new(&req.file_path)
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
         {
             return Err(DaemonError::BadRequest(
                 "invalid inline edit file path".to_owned(),
@@ -10920,6 +10928,24 @@ mod inline_edit_tests {
         let denied = rt.handle_inline_edit_start(SocketPlane::Client, &blob_agent)?;
         assert!(!denied.accepted);
         assert!(denied.deny_reason.is_some());
+
+        for bad_path in [
+            "../escape.rs",
+            "/etc/passwd",
+            "src\\lib.rs",
+            "src/lib.rs ",
+            "src/foo/../../.srx/blobs/pointer.toml",
+            "src/\u{E0041}lib.rs",
+        ] {
+            let bad = start_req(bad_path, "doc", "fn a() {}");
+            assert!(
+                matches!(
+                    rt.handle_inline_edit_start(SocketPlane::Client, &bad),
+                    Err(DaemonError::BadRequest(_))
+                ),
+                "expected BadRequest for file_path {bad_path:?}"
+            );
+        }
 
         let _ = std::fs::remove_dir_all(&root);
         Ok(())

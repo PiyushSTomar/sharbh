@@ -3537,5 +3537,42 @@ fn verify_staged_to_model_stages_multifile_safetensors_bundle_with_bep52_checks(
         ));
     }
 
+    // Mid-bundle error removes all staged slots instead of leaving partials behind.
+    let mid_err_specs: Vec<(&str, Vec<u8>)> = vec![
+        ("qwen/model-00001-of-00002.safetensors", vec![0x33u8; 2048]),
+        ("qwen/model-00002-of-00002.safetensors", vec![0x44u8; 1024]),
+        (
+            "qwen/model.safetensors.index.json",
+            br#"{"weight_map":{"a":"model-00001-of-00002.safetensors","b":"model-00002-of-00002.safetensors"}}"#.to_vec(),
+        ),
+        ("qwen/config.json", br#"{"model_type":"qwen2"}"#.to_vec()),
+    ];
+    let (bad_second_report, bad_second_bep52) = make_report(&mid_err_specs);
+    let slot_0 = PathBuf::from(&bad_second_report.files[0].staging_slot);
+    let slot_1 = PathBuf::from(&bad_second_report.files[1].staging_slot);
+    let mut bad_second_bytes = mid_err_specs[1].1.clone();
+    bad_second_bytes[0] ^= 0xFF;
+    assert!(fs::write(&slot_1, &bad_second_bytes).is_ok());
+    assert!(matches!(
+        rt.verify_staged_to_model_path(
+            &bad_second_report,
+            Some(&bad_second_bep52),
+            true,
+            &audit,
+            now_ns + 4
+        ),
+        Err(BlobError::PointerEquivocation)
+    ));
+    assert!(!slot_0.exists());
+    assert!(!slot_1.exists());
+    assert!(
+        !rt.staging_root()
+            .join(format!(
+                "verified-bundle-{}",
+                bad_second_report.manifest.digests.iroh_blake3
+            ))
+            .exists()
+    );
+
     let _ = fs::remove_dir_all(&dir);
 }
