@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra
 * **Version:** `0.0.1`
-* **Status:** Implemented
+* **Status:** Implemented (v0.1.0); Draft (v0.4.0 Extension)
 * **Date:** 2026-12-26
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Workbench RFC](./workbench.md) | [Sublime Parity](./sublime.md) | [T3 Code Parity](./t3code.md) | [OpenCode Surfaces](./opencode.md) | [Release Roadmap](./roadmap.md) | [Feature Freeze](../features/freeze.md) | [Editor Spec](../features/editor.md) | [Plan Spec](../features/plan.md) | [Kernel Spec](../specs/kernel.md) | [Protocol Spec](../specs/proto.md) | [Surfaces Spec](../specs/surfaces.md) | [Buffer ADR](../adr/0004-buffer.md) | [WASM ADR](../adr/0007-sandbox.md) | [Plugin ADR](../adr/0015-plugin.md) | [License ADR](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
@@ -247,7 +247,8 @@ CREATE TABLE IF NOT EXISTS graph_props (
 | `0x0815` | `CMD_GRAPH_QUERY` | Flat `{{query ...}}` (`<= 2` joins, `<= 1,000` rows, `graph_rev`) |
 | `0x0816` | `CMD_GRAPH_NEIGHBORS` | 1–2 hop neighbor tree nodes and edges (`graph_rev` cursor) |
 | `0x0817` | `CMD_OUTLINER_PATCH_FILE` | `expected_blake3`-guarded `TextEdit` patch write (routed by `srxd`) |
-| `0x0818..=0x082F` | Reserved | Future `v0.2.0` outliner, Datalog, and SRS extensions |
+| `0x0818..=0x081F` | `v0.4.0` Extension | Stratified Datalog, SRS cards, Graph View, Whiteboards, and PDF ink (see below) |
+| `0x0820..=0x082F` | Reserved | Future outliner and knowledge-graph protocol extensions |
 
 * **DTO rules:** Every request and response struct uses `#[serde(deny_unknown_fields)]` and fixed-width integers (`u32`, `u64`, `i64`). Paginated replies carry `graph_rev: u64`, `cursor: Option<String>`, `next_cursor: Option<String>`, `has_more: bool`, and `cas_overflow_digest: Option<[u8; 32]>` for Web or Mobile clients without `SHM_REF`.
 * **Unified patch write path:** Local Desktop and TUI apply minimal `TextEdit` patches via `srx_sys::NativeFs` with advisory file lock (`flock` / `LockFileEx`) and `expected_blake3` CAS. Remote Web (`<= 64 KiB` body) and Mobile send `CMD_OUTLINER_PATCH_FILE` (`0x0817`) to `srxd`, which checks `srx-policy`, validates `expected_blake3`, applies raw UTF-8 byte ranges (zero `srx-editor` linkage in `srxd`), suppresses watcher self-write loops, notifies open UI buffers, and triggers `CMD_GRAPH_REINDEX_PATH`.
@@ -448,6 +449,116 @@ Delivery runs across four waves inside the `38` `v0.1.0` runtime crates (`44` to
   * `cargo llvm-cov --branch -p srx-editor -p srx-index -p srx-kit` (pass target: `>= 75%` branch coverage on new modules)
 * **End-to-End Drive Gates:**
   * `cargo run -p srx-drive -- workloads --workload ver-surf-85 --json` through `ver-surf-92`
+
+---
+
+## v0.4.0 Advanced Parity Extension (`FF-233`–`FF-236`)
+
+This section specifies the `v0.4.0` advanced Logseq parity features as a draft extension to the shipped `v0.1.0` core. Every `v0.4.0` feature preserves the `44`-crate ceiling, `Apache-2.0` clean-room posture, `#![forbid(unsafe_code)]`, and all existing surface isolation walls.
+
+### 1. Scope and Feature Partition Table (`FF-233`–`FF-236`)
+
+| ID | Scope | Owner Crates | Milestone |
+| :--- | :--- | :--- | :--- |
+| `FF-233` | Stratified `#+BEGIN_QUERY` Datalog (`0x0818`) and lossless `OrgOutliner` parser for `.org` files | `srx-proto`, `srx-editor`, `srx-index`, `srxd`, `srx` | `v0.4.0` |
+| `FF-234` | Deterministic integer `SM-2` SRS (`#card`) scheduler, `graph_srs_cards` table, and six-surface review | `srx-proto`, `srx-index`, `srxd`, `srx-kit`, `srx-ui`, `srx-tui`, `srx-web`, `srx-mobile`, `srx` | `v0.4.0` |
+| `FF-235` | Deterministic force Graph View (`0x081B`), YAML Whiteboards (`0x081C..=0x081D`), and PDF ink sidecars (`0x081E..=0x081F`) | `srx-proto`, `srx-index`, `srxd`, `srx-kit`, `srx-ui`, `srx-tui`, `srx-web`, `srx-mobile`, `srx` | `v0.4.0` |
+| `FF-236` | Opt-in Cedar-gated live PTY/Agent embeds, `WASI 0.3` `outliner-extension` WIT world, and `VER-SURF-93`–`96` | `srx-wit`, `srx-wasm`, `srx-policy`, `srx-ui`, `srx-drive`, `srx-site` | `v0.4.0` |
+
+* **`FF-233` — Stratified Datalog and Org-Mode Grammar:**
+  * Compile `#+BEGIN_QUERY` expressions into stratified recursive SQLite CTEs with at most `6` joins, `3` strata, recursive depth `8`, `4 KiB` input, and `1,000` rows.
+  * Execute every query on a read-only SQLite connection with `PRAGMA query_only = ON`, `sqlite3_set_authorizer`, and `sqlite3_progress_handler` step caps.
+  * Reject executable Clojure `:view` lambdas permanently with `VIEW_LAMBDA_FORBIDDEN`. Offer a closed declarative `:result-preset` enum (`Table`, `List`, `Compact`, `Count`).
+  * Add `DocumentGrammar::OrgOutliner = 2` in `srx-editor::outliner` for `.org` files inside marked vaults only. Enforce the `600 KiB` `raw_fallback` cap and keep non-vault `.org` files unmodified.
+  * Parse `*` headings, `TODO`/`DONE`, `:PROPERTIES:` drawers, `[[file:]]` links, and `#+BEGIN_SRC` fences passively without execution.
+* **`FF-234` — Spaced Repetition (`#card`) Engine:**
+  * Implement a deterministic integer `SM-2` scheduler with `ease_bp` in `1300..=3500`, `interval_days` in `0..=36500`, and four ratings (`Again`, `Hard`, `Good`, `Easy`).
+  * Persist card state in `vault_id`-partitioned `STRICT` table `graph_srs_cards` (`INDEX_SCHEMA_VERSION = 3`). Never mutate Markdown note bodies with scheduler counters.
+  * Expose `srx notes srs`, Desktop card review, TUI `/srs`, `0 B JS` SSR Web `/srs`, tail-only Mobile `postcard` frames, and read-only TV due-count KPI tiles.
+* **`FF-235` — Physics Graph View, YAML Whiteboards, and PDF Ink Sidecars:**
+  * Compute deterministic Fruchterman-Reingold coordinates in `srx-index` with at most `500` nodes, `2,000` edges, and `120` iterations. Output integer `x_bp` and `y_bp` in `0..=10_000`.
+  * Render Graph View as native vector lines on Desktop, neighbor summaries on TUI, and `0 B JS` static SVG on Web.
+  * Store Whiteboards as pure-Rust YAML files under `whiteboards/<slug>.srx-board.yaml` with `2 MiB` size cap, `2,000` shape cap, and `expected_blake3` CAS writes. Import Logseq `.edn` boards passively and strip executable script nodes.
+  * Store PDF highlights and ink strokes in sidecar files under `assets/<stem>.pdf.annot.yaml` with `1 MiB` size cap, `1,000` annotation cap, and `expected_blake3` CAS plus `LinearSecretMatcher`. Keep source PDF bytes strictly immutable.
+* **`FF-236` — Live Embeds and `WASI 0.3` Outliner Plugin Hooks:**
+  * Keep static click-to-focus embed cards as the default on every surface. Upgrade `{{embed-terminal}}` and `{{embed-thread}}` only under explicit `UserGlobal` opt-in and `Cedar` approval.
+  * Cap active live embeds at `2` per workspace on Desktop and TUI. Keep Web, Mobile, and `TvKiosk` permanently static.
+  * Define `interface outliner-host` and `world outliner-extension` inside `crates/srx-wit/wit/sharbh-core-v2.wit`. Give plugins zero direct filesystem access; route every write proposal through `policy-gate`, `LinearSecretMatcher`, and `expected_blake3` CAS.
+
+### 2. Architecture Diagram (`v0.4.0` Data Flow)
+
+```mermaid
+flowchart LR
+    Vault["Marked Vault (.md, .org, .yaml, .pdf)"] --> Srxd["srxd Router (0x0818 to 0x081F, CAS, Secrets)"]
+    Srxd --> Index["srx-index serve (Datalog, SM-2, Graph Layout)"]
+    Srxd --> Wasm["srx-wasm (WASI 0.3 outliner-extension)"]
+    Wasm --> Policy["policy-gate (Cedar and LinearSecretMatcher)"]
+    Policy --> Srxd
+    Index --> Clients["Desktop, TUI, Web (0 B JS), Mobile, CLI, TV"]
+    Srxd --> Clients
+```
+
+### 3. Wire Protocol Reservation (`CapFlags::OUTLINER_V4_EXT = 1 << 35`)
+
+`CapFlags::OUTLINER_V4_EXT = 1 << 35` gates all `v0.4.0` RPCs inside `INDEX_RANGE_START` (`0x0800..=0x08FF`). Opcodes `0x0820..=0x082F` remain reserved. Every DTO sets `#[serde(deny_unknown_fields)]` and uses fixed-width integers.
+
+| Opcode | Constant | Purpose |
+| :--- | :--- | :--- |
+| `0x0818` | `CMD_GRAPH_DATALOG_QUERY` | Run stratified `#+BEGIN_QUERY` (`<= 6` joins, `<= 3` strata, depth `<= 8`, `<= 1,000` rows) |
+| `0x0819` | `CMD_SRS_DUE_LIST` | Return paginated due `#card` items and counts for a `vault_id` |
+| `0x081A` | `CMD_SRS_RECORD_REVIEW` | Apply one `Again\|Hard\|Good\|Easy` `SM-2` transition inside `graph_srs_cards` |
+| `0x081B` | `CMD_GRAPH_FORCE_LAYOUT` | Return deterministic integer `x_bp`/`y_bp` graph layout (`<= 500` nodes, `<= 2,000` edges) |
+| `0x081C` | `CMD_WHITEBOARD_LOAD` | Load validated `whiteboards/<slug>.srx-board.yaml` with current BLAKE3 digest |
+| `0x081D` | `CMD_WHITEBOARD_PATCH` | Write whiteboard YAML via `expected_blake3` CAS and `LinearSecretMatcher` |
+| `0x081E` | `CMD_PDF_ANNOTATION_LIST` | Read sidecar `assets/<stem>.pdf.annot.yaml` annotations for one PDF stem |
+| `0x081F` | `CMD_PDF_ANNOTATION_UPSERT` | Patch sidecar PDF annotations via `expected_blake3` CAS (PDF binary untouched) |
+
+* **Mobile C-ABI preservation:** Keep the exact eight exported symbols in `srx_mobile.h` (`SRX_MOBILE_ABI_VERSION = 1`). Append `postcard` variants strictly at the tail of `MobileRequest`, `MobileResponse`, and `MobileEvent` with zero `skip_serializing_if` attributes.
+
+### 4. SQLite Schema Extension (`INDEX_SCHEMA_VERSION = 3`)
+
+Bump `INDEX_SCHEMA_VERSION` in `crates/srx-index/src/types.rs` from `2` to `3` and add one `vault_id`-partitioned `STRICT` table:
+
+```sql
+CREATE TABLE IF NOT EXISTS graph_srs_cards (
+    vault_id       BLOB NOT NULL CHECK (length(vault_id) = 32),
+    block_id       INTEGER NOT NULL REFERENCES graph_blocks(block_id) ON DELETE CASCADE,
+    ease_bp        INTEGER NOT NULL CHECK (ease_bp BETWEEN 1300 AND 3500),
+    interval_days  INTEGER NOT NULL CHECK (interval_days BETWEEN 0 AND 36500),
+    repetitions    INTEGER NOT NULL CHECK (repetitions >= 0),
+    lapses         INTEGER NOT NULL CHECK (lapses >= 0),
+    due_epoch_s    INTEGER NOT NULL,
+    last_rating    TEXT CHECK (last_rating IN ('again','hard','good','easy')),
+    PRIMARY KEY (vault_id, block_id)
+) STRICT;
+```
+
+### 5. Security Invariants (STRIDE and FMEA Summary)
+
+| Threat or Failure Mode | Risk | Guardrail |
+| :--- | :--- | :--- |
+| Recursive Datalog DoS or SQL injection | High | Cap strata (`3`), joins (`6`), depth (`8`), input (`4 KiB`), rows (`1,000`); parameterized SQL, read-only authorizer, progress guard |
+| Executable `:view` lambda or Babel `#+BEGIN_SRC` | High | Reject `:view` with `VIEW_LAMBDA_FORBIDDEN`; treat `#+BEGIN_SRC` strictly as passive text with zero exec |
+| Whiteboard or PDF path traversal and bomb | High | Enforce `is_safe_vault_rel_path`, regular non-symlink files, `2 MiB` board cap, `1 MiB` PDF sidecar cap, reject SVG payloads |
+| Source PDF corruption or secret leak | High | Keep PDF binary read-only; run `expected_blake3` CAS and `LinearSecretMatcher` before every sidecar or board write |
+| Unbounded live PTY or Agent embed spawn | High | Default to static cards; require `UserGlobal` opt-in plus `Cedar` permit; cap at `2` embeds; keep Web, Mobile, and `TvKiosk` static |
+| WASI plugin disk escape or untrusted write | High | Remove direct filesystem imports from `outliner-extension`; route `propose-patch` through `policy-gate`, secret scan, and CAS |
+
+### 6. Planned Wave 5A–5D Rollout and Verification Gates (`VER-SURF-93`–`96`)
+
+* **Wave 5A (`srx-proto`, `srx-editor`, `srx-index`, `srxd`, `srx`):** Implement `CapFlags::OUTLINER_V4_EXT`, `0x0818`, stratified `#+BEGIN_QUERY` compiler and executor, declarative `:result-preset`, and `DocumentGrammar::OrgOutliner`.
+* **Wave 5B (`srx-index`, `srxd`, `srx-kit`, `srx`):** Add `INDEX_SCHEMA_VERSION = 3`, `graph_srs_cards`, integer `SM-2` scheduler (`0x0819..=0x081A`), and deterministic Fruchterman-Reingold layout (`0x081B`).
+* **Wave 5C (`srx-kit`, `srxd`, `srx-wit`, `srx-wasm`, `srx-policy`):** Add YAML whiteboard and PDF sidecar codecs (`0x081C..=0x081F`), passive `.edn` board import, opt-in live embed policy gate, and `outliner-extension` WIT world.
+* **Wave 5D (`srx-ui`, `srx-tui`, `srx-web`, `srx-mobile`, `srx-site`, `srx-drive`, docs):** Wire six-surface UIs, `0 B JS` `/srs` and Graph SVG web routes, `srx-drive` gates `VER-SURF-93`–`96`, and reconcile `features/freeze.md`, `specs/proto.md`, and `specs/surfaces.md`.
+
+| Gate | Target Crates | Pass Criterion |
+| :--- | :--- | :--- |
+| `VER-SURF-93` | `srx-index`, `srx-editor`, `srx-drive` | Stratified Datalog terminates within caps; `:view` returns `VIEW_LAMBDA_FORBIDDEN`; `OrgOutliner` round-trips cleanly with zero Babel exec |
+| `VER-SURF-94` | `srx-index`, `srx-kit`, `srx-web`, `srx-drive` | `SM-2` integer transitions stay in bounds; `graph_srs_cards` partitions by `vault_id`; force layout output stays deterministic in `0..=10_000` |
+| `VER-SURF-95` | `srx-kit`, `srxd`, `srx-policy`, `srx-drive` | Board and PDF sidecars enforce caps, path checks, `expected_blake3` CAS, and `LinearSecretMatcher`; source PDF SHA-256 stays unchanged |
+| `VER-SURF-96` | `srx-wit`, `srx-wasm`, `srx-ui`, `srx-mobile`, `srx-drive` | Live embeds stay off by default and capped at `2`; `outliner-extension` cannot bypass `policy-gate`; `srx-web` keeps `0 B` storage; `srx_mobile.h` keeps `8` symbols |
+
+* **Hard boundaries preserved:** `44` crates (`38` runtime), zero `tree-sitter` in `srx-index`, zero `srx-editor` in `srxd` or `srx-mobile`, zero `rusqlite` or WebKit in `srx-ui`, zero browser storage in `srx-web`, and `#![forbid(unsafe_code)]`.
 
 ---
 
