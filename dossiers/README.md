@@ -777,6 +777,14 @@
 | HashiCorp Boundary | [boundary](./boundary/README.md) | Source-available, **`BSL-1.1`** | **Disqualified** |
 | Nebula | [nebula](./nebula/README.md) | Open-source, **MIT** | **Interop** |
 | Ory Oathkeeper | [oathkeeper](./oathkeeper/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Nix | [nix](./nix/README.md) | Copyleft, **`LGPL-2.1`** | **Disqualified** |
+| Pants Build System | [pants](./pants/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| ko | [ko](./ko/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| apko | [apko](./apko/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| melange | [melange](./melange/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Cloud Native Buildpacks pack | [pack](./pack/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Devbox | [devbox](./devbox/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| devenv | [devenv](./devenv/README.md) | Open-source, **Apache-2.0** | **Interop** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 

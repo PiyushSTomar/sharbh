@@ -242,6 +242,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `caos/zitadel` | [zitadel](./zitadel/README.md) | Transferred to `zitadel/zitadel` (verified 2026-12-26) |
 | `wiretrustee/wiretrustee` | [netbird](./netbird/README.md) | Renamed and transferred to `netbirdio/netbird` (verified 2026-12-26) |
 | `markphelps/flipt` | [flipt](./flipt/README.md) | Transferred to `flipt-io/flipt` (verified 2026-12-26) |
+| `google/ko` | [ko](./ko/README.md) | Transferred to `ko-build/ko` (verified 2026-12-26) |
+| `jetpack-io/devbox` | [devbox](./devbox/README.md) | Transferred to `jetify-com/devbox` (verified 2026-12-26) |
 
 ---
 

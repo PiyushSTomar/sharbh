@@ -492,6 +492,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: apko
+    name: apko
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/apko/README.md
+    local_checkout: null
+    upstream_repo: chainguard-dev/apko
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: apple-containerization
     name: Apple Containerization
     track: "Section 5. Cloud ADEs, Sandboxes & Local OS Isolation Primitives"
@@ -2541,6 +2553,30 @@ sources:
     local_checkout: null
     upstream_repo: null
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: devbox
+    name: Devbox
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/devbox/README.md
+    local_checkout: null
+    upstream_repo: jetify-com/devbox
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: devenv
+    name: devenv
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/devenv/README.md
+    local_checkout: null
+    upstream_repo: cachix/devenv
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -4824,6 +4860,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: ko
+    name: ko
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/ko/README.md
+    local_checkout: null
+    upstream_repo: ko-build/ko
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: kode-cli
     name: Kode CLI
     track: Section 4. Terminal & Headless Coding Agents & Model-Vendor CLIs
@@ -5700,6 +5748,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: melange
+    name: melange
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/melange/README.md
+    local_checkout: null
+    upstream_repo: chainguard-dev/melange
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: meltano
     name: Meltano
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -6309,6 +6369,18 @@ sources:
     local_checkout: null
     upstream_repo: nimbalyst/nimbalyst
     poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: nix
+    name: Nix
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Disqualified
+    license: "Copyleft, LGPL-2.1 (COPYING)"
+    dossier_path: dossiers/nix/README.md
+    local_checkout: null
+    upstream_repo: NixOS/nix
+    poll_tier: none
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -7128,6 +7200,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: pack
+    name: Cloud Native Buildpacks pack
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/pack/README.md
+    local_checkout: null
+    upstream_repo: buildpacks/pack
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: packer
     name: Packer
     track: "Section 12. CI/CD, Build, Monorepo & Release Automation (Domain D)"
@@ -7137,6 +7221,18 @@ sources:
     local_checkout: null
     upstream_repo: hashicorp/packer
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: pants
+    name: Pants Build System
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/pants/README.md
+    local_checkout: null
+    upstream_repo: pantsbuild/pants
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -23541,6 +23637,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 62b3850a4e40e52a
+  - id: FEAT-APKO-001
+    kind: feature
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Dockerfile-less APK-to-OCI builder (pkg/, internal/)"
+    summary: "Assembles minimal, reproducible OCI container layers directly from signed APK packages without running shell scripts."
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5a8af3a718e0a507
+  - id: FEAT-APKO-002
+    kind: feature
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Declarative config schemas (config/, examples/)"
+    summary: "Defines repositories, packages, accounts, entrypoints, and architectures in YAML files."
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e6f70f5e10f3a9df
+  - id: FEAT-APKO-003
+    kind: feature
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: CLI entrypoint (main.go)
+    summary: "Invokes image building, locking, and publishing operations without requiring a Docker daemon."
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8450769f6dadeb8d
+  - id: FEAT-APKO-004
+    kind: feature
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: APK design notes (apk.md)
+    summary: "Documents APK repository resolution, signatures, and layer layout semantics."
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a4e245fe6a323500
+  - id: FEAT-APKO-005
+    kind: feature
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Package metadata headers (header.tmpl)
+    summary: Templates license and source header conventions consistently.
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 98108da14da4cd37
+  - id: FEAT-APKO-006
+    kind: feature
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Chainguard build hygiene (.chainguard/, .go-version, .golangci.yml)"
+    summary: Pins Go toolchains and repository CI checks.
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5e402bf0f31d6d2f
+  - id: FEAT-APKO-007
+    kind: feature
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Multi-path publishing (.ko.yaml, .goreleaser.yaml, Makefile)"
+    summary: Releases apko both as Go binaries and OCI images.
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d72dce684e3837ca
+  - id: FEAT-APKO-008
+    kind: feature
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Release notes and history (NEWS.md, release.md)"
+    summary: Tracks rapid daily patch progression (v1.5.24 -> v1.5.26).
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 501d25214a22edb1
+  - id: FEAT-APKO-009
+    kind: feature
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Automation helpers (hack/)
+    summary: Supports repo tests and developer workflows.
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bb40bf0f498118e7
+  - id: FEAT-APKO-010
+    kind: feature
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Companion pipeline (melange)
+    summary: Consumes signed APK packages compiled from source by chainguard-dev/melange cleanly.
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d20c35712e222ddd
+  - id: FEAT-APKO-011
+    kind: feature
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps internal packaging pure Rust (srx-xtask). It interops optionally with Apache-2.0 apko when downstream pipelines build minimal, reproducible APK-based OCI images (AD..."
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 720603fe4caa1b7a
+  - id: FEAT-APKO-012
+    kind: feature
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Builds minimal, reproducible, shell-free OCI images from signed APK packages (1,724 sta..."
+    summary: "Builds minimal, reproducible, shell-free OCI images from signed APK packages (1,724 stars, v1.5.26, 44 issues) under Apache-2.0."
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L198
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aa193df0df0a4cc4
   - id: FEAT-APPLE-CONTAINERIZATION-001
     kind: feature
     source_slug: apple-containerization
@@ -79881,6 +80217,486 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 3c2d2d166d9bda48
+  - id: FEAT-DEVBOX-001
+    kind: feature
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Declarative dev-shell manifest (devbox.json, devbox.lock, .schema/)"
+    summary: "Pins packages, scripts, and init hooks reproducibly per repository with schema validation."
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b32ebc5f0fe4e069
+  - id: FEAT-DEVBOX-002
+    kind: feature
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Go CLI and library (devbox.go, cmd/, pkg/, internal/)"
+    summary: "Orchestrates shell entry, script execution, lockfile updates, and service management."
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6877ad2c2e4ddb50
+  - id: FEAT-DEVBOX-003
+    kind: feature
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "External Nix bridge (nix/, flake.nix, flake.lock)"
+    summary: Translates JSON manifests into Nix evaluations externally without embedding Nix C++ libraries.
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eb97ac013ab10f85
+  - id: FEAT-DEVBOX-004
+    kind: feature
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Plugin catalog (plugins/)
+    summary: "Supplies curated setup recipes for databases, runtimes, and language toolchains."
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e8f063dbea13b719
+  - id: FEAT-DEVBOX-005
+    kind: feature
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: VS Code integration (vscode-extension/)
+    summary: Syncs isolated Devbox environments directly into editor terminals and tasks.
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e56733cd29ef8494
+  - id: FEAT-DEVBOX-006
+    kind: feature
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Nushell & direnv support (NUSHELL.md, .envrc)"
+    summary: Extends shell activation beyond POSIX/Bash/Zsh cleanly.
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 764415745d939463
+  - id: FEAT-DEVBOX-007
+    kind: feature
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Package search API docs (SEARCH_API.md)
+    summary: Documents external package-version search integration.
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 05f7d3df2b6a1109
+  - id: FEAT-DEVBOX-008
+    kind: feature
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Specs and examples (specs/, examples/, devbox.md)"
+    summary: Captures design specs and working starter projects.
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bed2caf250dd2aa5
+  - id: FEAT-DEVBOX-009
+    kind: feature
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Testscript suite (testscripts/)
+    summary: Validates CLI shell workflows and lockfile determinism end to end.
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bb0b3c9d2c148e6e
+  - id: FEAT-DEVBOX-010
+    kind: feature
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Agent config metadata (.agents/, .claude/, .greptile/, .goreleaser.yaml, typos.toml)"
+    summary: Supports multi-OS release packaging and AI contributor guidance.
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 323d3bd171a9bb0e
+  - id: FEAT-DEVBOX-011
+    kind: feature
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh isolates agent and workspace execution natively in pure Rust (srx-sandbox). It interops optionally with Apache-2.0 Devbox when user repositories ship devbox.json + devbox...
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d308b6881e7615d
+  - id: FEAT-DEVBOX-012
+    kind: feature
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Makes reproducible dev shells accessible (12,547 stars, 0.23.2) through devbox.json, de..."
+    summary: "Makes reproducible dev shells accessible (12,547 stars, 0.23.2) through devbox.json, devbox.lock, .schema/, plugins/, and vscode-extension/ under Apache-2.0."
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L199
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 70dd0e0d4e2dd85d
+  - id: FEAT-DEVENV-001
+    kind: feature
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Core Rust orchestrator (devenv/, devenv-core/, Cargo.toml, Cargo.lock)"
+    summary: "Coordinates declarative environment activation, caching, and CLI subcommands."
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 227543085a6390a2
+  - id: FEAT-DEVENV-002
+    kind: feature
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Interactive TUI crate (devenv-tui/, devenv-activity/, devenv-mailbox/)"
+    summary: "Streams live evaluation, task, and process progress into a terminal interface."
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 599ab5ca5702dc6b
+  - id: FEAT-DEVENV-003
+    kind: feature
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Task and process runners (devenv-tasks/, devenv-processes/, tokio-shutdown/)"
+    summary: "Orchestrates DAG tasks, background services, and graceful shutdown signals."
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1852a3a79452f29a
+  - id: FEAT-DEVENV-004
+    kind: feature
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Shell and reload loop (devenv-shell/, devenv-reload/, devenv-event-sources/)"
+    summary: Manages isolated shells and file-triggered environment reloads.
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: daf04b7eea61a5fa
+  - id: FEAT-DEVENV-005
+    kind: feature
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Evaluation cache (devenv-eval-cache/, devenv-cache-core/)"
+    summary: Persists cached evaluation outputs to cut repeated shell startup latency.
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a0eb70eb699f632a
+  - id: FEAT-DEVENV-006
+    kind: feature
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Nix backend adapter (devenv-nix-backend/, nix-conf-parser/, nix/, flake-module.nix)"
+    summary: Parses Nix configs and shells out cleanly to external Nix evaluators.
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6f9641b72ab4672d
+  - id: FEAT-DEVENV-007
+    kind: feature
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Proxy and container builders (devenv-proxy/, containers/)"
+    summary: Exposes local proxy helpers and declarative container packaging paths.
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b2be0f565747fe7f
+  - id: FEAT-DEVENV-008
+    kind: feature
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Verification crate (devenv-run-tests/, tests/)"
+    summary: Executes automated integration and environment test suites.
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d26ebe71a89d0c06
+  - id: FEAT-DEVENV-009
+    kind: feature
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Pure-Rust automation (xtask/)
+    summary: "Mirrors Sharbh's own cargo xtask automation pattern inside a Rust workspace."
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 204dd57e9dd83bb1
+  - id: FEAT-DEVENV-010
+    kind: feature
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Declarative config files (devenv.nix, devenv.yaml, devenv.lock, templates/, examples/)"
+    summary: "Defines pinned inputs, services, and reusable project starters."
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5efa3ed7d342dc43
+  - id: FEAT-DEVENV-011
+    kind: feature
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh owns native ADE shells, TUI, task DAGs, and sandboxing inside srx (srx-sandbox, srx-xtask). It interops optionally with Apache-2.0 devenv for user repos using devenv.yaml..."
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e4820339956c8ae3
+  - id: FEAT-DEVENV-012
+    kind: feature
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Combines a modular pure-Rust workspace (7,912 stars, v2.4.0, xtask/) with devenv-tui/, ..."
+    summary: "Combines a modular pure-Rust workspace (7,912 stars, v2.4.0, xtask/) with devenv-tui/, devenv-tasks/, devenv-processes/, and devenv-eval-cache/ under Apache-2.0."
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L199
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 204aa876fe8533c2
   - id: FEAT-DEVIN-001
     kind: feature
     source_slug: devin
@@ -137501,6 +138317,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f5a134edb4afb09f
+  - id: FEAT-KO-001
+    kind: feature
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Dockerfile-less Go OCI builder (pkg/, internal/)"
+    summary: Compiles Go binaries and assembles OCI image layers directly without invoking a Docker daemon.
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e50fbfc702465d91
+  - id: FEAT-KO-002
+    kind: feature
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "CLI command surface (cmd/, main.go)"
+    summary: "Exposes build, resolve, apply, and publish workflows for Kubernetes and container registries."
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9b31e7e0bae7c088
+  - id: FEAT-KO-003
+    kind: feature
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Declarative config (.ko.yaml)
+    summary: "Configures base images, build flags, and per-import overrides declaratively inside repositories."
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 94a2736ec4174e58
+  - id: FEAT-KO-004
+    kind: feature
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Test and integration suites (test/, integration_test.sh)"
+    summary: "Validates image publishing, reproducibility, and CLI behavior."
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e8adf6155ecd3052
+  - id: FEAT-KO-005
+    kind: feature
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Release automation (.goreleaser.yml, .golangci.yaml)"
+    summary: Ships cross-platform Go binaries under strict lint checks.
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cb8ec307a82ecf09
+  - id: FEAT-KO-006
+    kind: feature
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Governance docs (ROADMAP.md, MAINTAINERS.md, code-of-conduct.md, CONTRIBUTING.md)"
+    summary: Tracks community ownership and release direction.
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b18ecebaf286e8ed
+  - id: FEAT-KO-007
+    kind: feature
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Documentation site (docs/, mkdocs.yml, CNAME)"
+    summary: Publishes guides hosted at ko.build.
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3b04b61e657b2a5c
+  - id: FEAT-KO-008
+    kind: feature
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Maintenance scripts (hack/)
+    summary: Supports repository verification and CI checks.
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b2533686de8caf87
+  - id: FEAT-KO-009
+    kind: feature
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Woke lint config (.wokeignore)
+    summary: Manages inclusive-language CI exceptions.
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 00b7be3ba29a220c
+  - id: FEAT-KO-010
+    kind: feature
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Ecosystem adoption
+    summary: Used directly inside peer supply-chain repositories (chainguard-dev/apko and chainguard-dev/melange both ship .ko.yaml).
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 208ab301dfa4cc7f
+  - id: FEAT-KO-011
+    kind: feature
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh packages pure-Rust binaries via cargo xtask (srx-xtask). It interops optionally with Apache-2.0 ko when external Go services build and publish OCI images without Dockerfi...
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 06d1317d49555033
+  - id: FEAT-KO-012
+    kind: feature
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Delivers a focused Apache-2.0 daemonless Go OCI builder (8,613 stars, v0.19.2, 35 issue..."
+    summary: "Delivers a focused Apache-2.0 daemonless Go OCI builder (8,613 stars, v0.19.2, 35 issues) trusted across modern supply-chain repos (apko, melange)."
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L198
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 861b3f47d6ddd602
   - id: FEAT-KODE-CLI-001
     kind: feature
     source_slug: kode-cli
@@ -158721,6 +159777,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 86bf081d3d46eacc
+  - id: FEAT-MELANGE-001
+    kind: feature
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Declarative APK pipeline (pkg/, internal/)"
+    summary: "Compiles source archives into reproducible, signed APK packages from structured YAML definitions."
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 364b6f5f2e21cdbb
+  - id: FEAT-MELANGE-002
+    kind: feature
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: CLI entrypoint (main.go)
+    summary: "Exposes keygen, build, compile, index, and signing subcommands for supply-chain pipelines."
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 94e9bc406dcae0d1
+  - id: FEAT-MELANGE-003
+    kind: feature
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Self-describing recipe (melange.yaml)
+    summary: Demonstrates declarative package definitions directly inside the repository root.
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 317692e66666f276
+  - id: FEAT-MELANGE-004
+    kind: feature
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: End-to-end verification (e2e-tests/)
+    summary: "Tests full APK build, signing, and packaging workflows cleanly."
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: be44d88ad11dfe3d
+  - id: FEAT-MELANGE-005
+    kind: feature
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Example recipes (examples/)
+    summary: Provides reference YAML pipelines for packaging diverse upstream languages.
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6ff01727626d18ac
+  - id: FEAT-MELANGE-006
+    kind: feature
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Chainguard CI hygiene (.chainguard/, .actionlint.yaml, .yam.yaml, .pre-commit-config.yaml)"
+    summary: "Checks workflows, YAML style, and Go lints."
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 459dbbda46d8153c
+  - id: FEAT-MELANGE-007
+    kind: feature
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Multi-format publishing (.ko.yaml, .goreleaser.yaml, Makefile)"
+    summary: Ships melange both as standalone binaries and ko-built OCI images.
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fca5b3d9f36e2806
+  - id: FEAT-MELANGE-008
+    kind: feature
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Release history (NEWS.md, RELEASE.md)"
+    summary: Documents rapid 0.66.x -> 0.67.0 evolution and maintainer procedures.
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7dbb822a8afe961d
+  - id: FEAT-MELANGE-009
+    kind: feature
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Maintenance scripts (hack/)
+    summary: Supports build automation and verification helpers.
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fc46fc34111b9f40
+  - id: FEAT-MELANGE-010
+    kind: feature
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Upstream feed to apko
+    summary: Produces signed APK packages consumed directly by chainguard-dev/apko to assemble distroless OCI images.
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4e7b9c25550a9b1f
+  - id: FEAT-MELANGE-011
+    kind: feature
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh builds pure-Rust binaries and packages via cargo xtask (srx-xtask). It interops optionally with Apache-2.0 melange when downstream teams compile source trees into signed ...
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: def2632dcf07055e
+  - id: FEAT-MELANGE-012
+    kind: feature
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Provides an Apache-2.0 declarative source-to-APK pipeline (636 stars, v0.67.0) that pai..."
+    summary: "Provides an Apache-2.0 declarative source-to-APK pipeline (636 stars, v0.67.0) that pairs cleanly with apko and ko."
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L199
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c1645bae383aceef
   - id: FEAT-MELTANO-001
     kind: feature
     source_slug: meltano
@@ -174541,6 +175837,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 652cfd6312166f9a
+  - id: FEAT-NIX-001
+    kind: feature
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Copyleft license gate (COPYING)
+    summary: "LGPL-2.1 bars linking NixOS/nix C++ libraries or copying evaluator/store code into Sharbh's Apache-2.0 workspace."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5d033c7f6ebb75df
+  - id: FEAT-NIX-002
+    kind: feature
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Core C++ source tree (src/)
+    summary: "Implements the functional evaluator, content-addressed store, derivation builder, and daemon protocol."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: db8c4195b20b49d5
+  - id: FEAT-NIX-003
+    kind: feature
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Meson build graph (meson.build, meson.options, meson.format, nix-meson-build-support/)"
+    summary: "Compiles Nix libraries, binaries, and tests cleanly across platforms."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d4295072e23a8271
+  - id: FEAT-NIX-004
+    kind: feature
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Flakes and expressions (flake.nix, flake.lock, default.nix, shell.nix, docker.nix)"
+    summary: "Pins self-hosting build inputs, developer shells, and container outputs."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d6548d45a09a7a5e
+  - id: FEAT-NIX-005
+    kind: feature
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Verification suite (tests/)
+    summary: "Runs functional, CLI, store, and regression tests for package evaluation and builds."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8eb03aadbbdf8688
+  - id: FEAT-NIX-006
+    kind: feature
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Documentation and citations (doc/, HACKING.md, CONTRIBUTING.md, CITATION.cff)"
+    summary: "Publishes manual sources, contributor rules, and academic citation metadata."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f02b688f731269b2
+  - id: FEAT-NIX-007
+    kind: feature
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Packaging and CI (packaging/, ci/, scripts/, .version)"
+    summary: "Automates distro packages, release tarballs, and cross-platform checks."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 115d1d3a2588c961
+  - id: FEAT-NIX-008
+    kind: feature
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Community contributions (contrib/, maintainers/, misc/)"
+    summary: "Holds maintainer metadata, editor helpers, and supplementary utilities."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ab7b7a6179d74df2
+  - id: FEAT-NIX-009
+    kind: feature
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Static hygiene (.clang-format, .clang-tidy, .shellcheckrc, .typos.toml)"
+    summary: "Enforces C++ formatting, linting, and spelling checks."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d021afcb9fc2be0e
+  - id: FEAT-NIX-010
+    kind: feature
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: External wrapper ecosystem
+    summary: "Downstream Apache-2.0 orchestrators (Devbox, devenv) invoke external Nix binaries without embedding LGPL-2.1 libraries into Rust cores."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8c93da23575e2b0e
+  - id: FEAT-NIX-011
+    kind: feature
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Security and Sandboxing
+    title: Why Sharbh marks it Disqualified
+    summary: "LGPL-2.1 is strictly excluded by AGENTS.md Section 1; Sharbh keeps its core workspace pure Rust Apache-2.0 (srx-sandbox, srx-verify, srx-xtask) and allows optional external Inte..."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4188e2b6f7768905
+  - id: FEAT-NIX-012
+    kind: feature
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Pioneered purely functional, content-addressed reproducible builds (18,239 stars, tag 2..."
+    summary: "Pioneered purely functional, content-addressed reproducible builds (18,239 stars, tag 2.36.1) with strong community adoption and academic rigor (CITATION.cff)."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L197
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2c088fe7048a62ca
   - id: FEAT-NODE-EXPORTER-001
     kind: feature
     source_slug: node-exporter
@@ -197681,6 +199217,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c1be68eed6dd84e4
+  - id: FEAT-PACK-001
+    kind: feature
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "CLI command layer (cmd/, main.go)"
+    summary: "Exposes build, builder, buildpack, extension, registry, and stack operations cleanly."
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1adb18f23750ed29
+  - id: FEAT-PACK-002
+    kind: feature
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Core Go API (pkg/, internal/)"
+    summary: "Implements lifecycle orchestration, image loading, caching, and daemon/registry publishing."
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 074453f3d63cf60c
+  - id: FEAT-PACK-003
+    kind: feature
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Builder specs (builder/)
+    summary: "Packages buildpacks, lifecycle binaries, and run images into reusable builder OCI images."
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e714cb83b1900d4e
+  - id: FEAT-PACK-004
+    kind: feature
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Buildpackage tooling (buildpackage/)
+    summary: Bundles individual or composite buildpacks into portable distributable packages.
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a43a46ca5d7c7054
+  - id: FEAT-PACK-005
+    kind: feature
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Buildpack registry client (registry/)
+    summary: Resolves and indexes published buildpack references from remote registries.
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: "0b3bf265b2289b9c"
+  - id: FEAT-PACK-006
+    kind: feature
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Project descriptor (project.toml)
+    summary: "Declares buildpacks, env variables, include/exclude paths, and build metadata per app repo."
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 562eead520230b3b
+  - id: FEAT-PACK-007
+    kind: feature
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Acceptance test suite (acceptance/)
+    summary: Verifies end-to-end buildpacks lifecycle execution against real containers and registries.
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b45d2a67018fb1e2
+  - id: FEAT-PACK-008
+    kind: feature
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Benchmark harness (benchmarks/)
+    summary: Tracks build performance regressions inside the repository.
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 07b738a629f9b13b
+  - id: FEAT-PACK-009
+    kind: feature
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Test fixtures and helpers (testdata/, testhelpers/, resources/, tools/)"
+    summary: "Supplies mock registries, sample apps, and repo utilities."
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bb8b731372b0767f
+  - id: FEAT-PACK-010
+    kind: feature
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Code quality configs (golangci.yaml, codecov.yml, Makefile, DEVELOPMENT.md, RELEASE.md)"
+    summary: "Guides linting, coverage, and release automation."
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: efb03fcaf418ee93
+  - id: FEAT-PACK-011
+    kind: feature
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps internal packaging pure Rust (srx-xtask). It interops optionally with Apache-2.0 pack when enterprise apps ship via Cloud Native Buildpacks (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4cfce8bc1c4fe7e4
+  - id: FEAT-PACK-012
+    kind: feature
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Offers a mature Apache-2.0 CNCF CLI (3,036 stars, v0.41.0) with builder/, buildpackage/..."
+    summary: "Offers a mature Apache-2.0 CNCF CLI (3,036 stars, v0.41.0) with builder/, buildpackage/, registry/, acceptance/, and benchmarks/."
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L199
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d26c91e00f9079b5
   - id: FEAT-PACKER-001
     kind: feature
     source_slug: packer
@@ -197901,6 +199677,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 25663dc161a123d6
+  - id: FEAT-PANTS-001
+    kind: feature
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Rust execution engine (cargo/)
+    summary: "Runs fine-grained DAG scheduling, local/remote caching, and sandboxed process execution natively."
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0d952751d6ffc9d1
+  - id: FEAT-PANTS-002
+    kind: feature
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Python rule and target layer (src/, pants-plugins/)"
+    summary: "Exposes typed plugin rules, dependency inference, and polyglot language backends."
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 701e0c903707902a
+  - id: FEAT-PANTS-003
+    kind: feature
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Config hierarchy (pants.toml, pants.ci.toml, pants.remote-execution.toml)"
+    summary: "Separates local dev, CI, and remote execution settings declaratively."
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a8670a3fe74a260a
+  - id: FEAT-PANTS-004
+    kind: feature
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Build root markers (BUILD, BUILD_ROOT, pants)"
+    summary: Anchors monorepo target resolution and bootstrap launcher execution.
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ebce1aa7c82704fc
+  - id: FEAT-PANTS-005
+    kind: feature
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Dependency management (3rdparty/, pyproject.toml, extract_lockfile_metadata.py)"
+    summary: Tracks lockfiles and third-party dependency metadata across languages.
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fde1f93bb1a05fee
+  - id: FEAT-PANTS-006
+    kind: feature
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Internal build support (build-support/)
+    summary: "Houses CI helpers, release automation, and repository checks."
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d1271c12a37d15e4
+  - id: FEAT-PANTS-007
+    kind: feature
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Test fixtures (testprojects/)
+    summary: "Validates polyglot build rules, caching, and plugin behavior end to end."
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5dc72bbdf7add4bd
+  - id: FEAT-PANTS-008
+    kind: feature
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Nix dev shell (shell.nix)
+    summary: Provides reproducible contributor environments for working on Pants itself.
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d0fe3911f8058da8
+  - id: FEAT-PANTS-009
+    kind: feature
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Multi-language formatting (.taplo.toml, .scalafmt.conf, .scalafix.conf)"
+    summary: Enforces TOML and Scala style conventions across backend fixtures.
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 03a99036403f0475
+  - id: FEAT-PANTS-010
+    kind: feature
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Agent config metadata (AGENTS.md, CLAUDE.md, MAINTAINERS.md)"
+    summary: Documents repository governance and AI-assisted development guidance.
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5749f856bb4a69d3
+  - id: FEAT-PANTS-011
+    kind: feature
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh runs its own pure-Rust build automation via cargo xtask (srx-xtask). It interops optionally with external Apache-2.0 pants build runners when user monorepos define pants....
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 307017d8be053929
+  - id: FEAT-PANTS-012
+    kind: feature
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Combines a Rust execution engine (cargo/) with approachable Python plugins (pants-plugi...
+    summary: "Combines a Rust execution engine (cargo/) with approachable Python plugins (pants-plugins/), pants.remote-execution.toml, and active release_2.34.0 releases under Apache-2.0."
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L199
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d4f7e3165dbdbd2d
   - id: FEAT-PARAKEET-TDT-0-6B-ONNX-001
     kind: feature
     source_slug: parakeet-tdt-0-6b-onnx
@@ -281921,6 +283937,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c14db2ca07a4f9f3
+  - id: PAIN-APKO-001
+    kind: pain-point
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Reproducible distroless APK assembly vs. APK ecosystem lock
+    summary: "Eliminating arbitrary Dockerfile shell commands hardens supply chains sharply, yet narrows input packages to APK repositories."
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L106
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c7fc561f7b7ebdc7
+  - id: PAIN-APKO-002
+    kind: pain-point
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External Go CLI vs. pure-Rust packaging
+    summary: Sharbh keeps internal packaging in srx-xtask and treats apko strictly as an Interop tool.
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L107
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6a8b54f519734b94
+  - id: PAIN-APKO-003
+    kind: pain-point
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring APK package repositories as the sole image-assembly format.
+    summary: Requiring APK package repositories as the sole image-assembly format.
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L208
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 01d814568d76f0fb
+  - id: PAIN-APKO-004
+    kind: pain-point
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Accepting rapid patch churn without pinned version constraints in CI.
+    summary: Accepting rapid patch churn without pinned version constraints in CI.
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3afae81ae09c780e
+  - id: PAIN-APKO-005
+    kind: pain-point
+    source_slug: apko
+    source_name: apko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Delegating core local workspace packaging to an external Go CLI.
+    summary: Delegating core local workspace packaging to an external Go CLI.
+    origin: dossier
+    origin_ref: dossiers/apko/README.md#L210
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d2284016b4f55332
   - id: PAIN-APPLE-CONTAINERIZATION-001
     kind: pain-point
     source_slug: apple-containerization
@@ -313601,6 +315717,206 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: bf1fdc9db0778f04
+  - id: PAIN-DEVBOX-001
+    kind: pain-point
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Approachable JSON UX over Nix vs. external Nix runtime
+    summary: "Hiding Nix syntax behind devbox.json improves onboarding drastically, yet still requires Nix installed externally on disk."
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L107
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 21e0da3bc0a7b45b
+  - id: PAIN-DEVBOX-002
+    kind: pain-point
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: External Go CLI vs. pure-Rust ADE sandboxes
+    summary: "Sharbh keeps workspace isolation zero-Nix and pure Rust (srx-sandbox), invoking Devbox strictly as an Interop target."
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L108
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 41f1ff2bbf35ca85
+  - id: PAIN-DEVBOX-003
+    kind: pain-point
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Auto-executing untrusted init_hook scripts on directory entry.
+    summary: Auto-executing untrusted init_hook scripts on directory entry.
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 55ba6669239a732c
+  - id: PAIN-DEVBOX-004
+    kind: pain-point
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Depending on an external LGPL-2.1 package daemon and /nix/store disk footprint.
+    summary: Depending on an external LGPL-2.1 package daemon and /nix/store disk footprint.
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L210
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 54b9124115b3db06
+  - id: PAIN-DEVBOX-005
+    kind: pain-point
+    source_slug: devbox
+    source_name: Devbox
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Relying on remote search APIs for offline/air-gapped developer setups.
+    summary: Relying on remote search APIs for offline/air-gapped developer setups.
+    origin: dossier
+    origin_ref: dossiers/devbox/README.md#L211
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8963927b2fc5dd1b
+  - id: PAIN-DEVENV-001
+    kind: pain-point
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Expressive Rust + Nix power vs. dual learning curve
+    summary: "devenv-tui/, devenv-tasks/, and devenv-eval-cache/ deliver great ergonomics, yet users still maintain Nix expressions and external Nix installs."
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L107
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a55a2934731c9d5a
+  - id: PAIN-DEVENV-002
+    kind: pain-point
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: External orchestrator vs. native Sharbh ADE
+    summary: "Sharbh owns its own TUI, tasks, and sandboxes natively in srx and interops cleanly with Apache-2.0 devenv."
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L108
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9b8fdbe284743a97
+  - id: PAIN-DEVENV-003
+    kind: pain-point
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Depending on an external LGPL-2.1 Nix installation and /nix/store disk footprint.
+    summary: Depending on an external LGPL-2.1 Nix installation and /nix/store disk footprint.
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 15a4f60469fe6383
+  - id: PAIN-DEVENV-004
+    kind: pain-point
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring Nix expression literacy for basic developer environment setup.
+    summary: Requiring Nix expression literacy for basic developer environment setup.
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L210
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f6197119b63a2b6b
+  - id: PAIN-DEVENV-005
+    kind: pain-point
+    source_slug: devenv
+    source_name: devenv
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Auto-executing untrusted repository task hooks on shell entry.
+    summary: Auto-executing untrusted repository task hooks on shell entry.
+    origin: dossier
+    origin_ref: dossiers/devenv/README.md#L211
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2f488ddb778ff877
   - id: PAIN-DEVIN-001
     kind: pain-point
     source_slug: devin
@@ -344481,6 +346797,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c1603b1aefce3753
+  - id: PAIN-KO-001
+    kind: pain-point
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Daemonless Go simplicity vs. single-language scope
+    summary: "Eliminating Dockerfiles makes Go image builds fast and clean, yet covers Go only."
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L106
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3c2cec503925fb73
+  - id: PAIN-KO-002
+    kind: pain-point
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External Go CLI vs. pure-Rust packaging
+    summary: Sharbh keeps internal packaging in srx-xtask and treats ko strictly as an Interop target.
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L107
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8d01ff41101386bf
+  - id: PAIN-KO-003
+    kind: pain-point
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Single-language Go-only packaging scope for polyglot ADE workspaces.
+    summary: Single-language Go-only packaging scope for polyglot ADE workspaces.
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L208
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d11a199917317b02
+  - id: PAIN-KO-004
+    kind: pain-point
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Accepting mutable unpinned base image tags without digest checks.
+    summary: Accepting mutable unpinned base image tags without digest checks.
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 02f6621745ab0733
+  - id: PAIN-KO-005
+    kind: pain-point
+    source_slug: ko
+    source_name: ko
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Exposing registry credentials inside unisolated build shells.
+    summary: Exposing registry credentials inside unisolated build shells.
+    origin: dossier
+    origin_ref: dossiers/ko/README.md#L210
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 756415a0acc2c447
   - id: PAIN-KODE-CLI-001
     kind: pain-point
     source_slug: kode-cli
@@ -356081,6 +358497,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 95f3cae91d2e680f
+  - id: PAIN-MELANGE-001
+    kind: pain-point
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Declarative supply-chain APK pipelines vs. pre-1.0 churn
+    summary: "Pairing melange with apko produces clean signed packages, yet requires tracking fast 0.x releases and APK tooling."
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L107
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 11a113282e2a0ea1
+  - id: PAIN-MELANGE-002
+    kind: pain-point
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External Go CLI vs. pure-Rust packaging
+    summary: Sharbh keeps internal packaging in srx-xtask and treats melange strictly as an Interop tool.
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L108
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 161aff421171097a
+  - id: PAIN-MELANGE-003
+    kind: pain-point
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Pre-1.0 rapid release churn breaking recipe schemas unexpectedly.
+    summary: Pre-1.0 rapid release churn breaking recipe schemas unexpectedly.
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6392289c5380021b
+  - id: PAIN-MELANGE-004
+    kind: pain-point
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Executing untrusted build pipelines outside a fail-closed OS sandbox.
+    summary: Executing untrusted build pipelines outside a fail-closed OS sandbox.
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L210
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3d46e977956c7d4f
+  - id: PAIN-MELANGE-005
+    kind: pain-point
+    source_slug: melange
+    source_name: melange
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Limiting package output strictly to APK feeds for multi-OS ADE releases.
+    summary: Limiting package output strictly to APK feeds for multi-OS ADE releases.
+    origin: dossier
+    origin_ref: dossiers/melange/README.md#L211
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 100f9a7882771f5f
   - id: PAIN-MELTANO-001
     kind: pain-point
     source_slug: meltano
@@ -363981,6 +366497,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 426a35ccda955ccc
+  - id: PAIN-NIX-001
+    kind: pain-point
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Content-addressed reproducibility vs. LGPL-2.1 + complexity
+    summary: "Functional derivations deliver strong build reproducibility, yet C++ complexity, privileged daemon ops, and LGPL-2.1 exclude direct embedding in Sharbh."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L105
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5b39ae1efd37a27e
+  - id: PAIN-NIX-002
+    kind: pain-point
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Clean-room separation
+    summary: "Sharbh keeps zero code, library, or parser lineage from NixOS/nix."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L106
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 844027b42dca90bd
+  - id: PAIN-NIX-003
+    kind: pain-point
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "LGPL-2.1 copyleft licensing incompatible with Sharbh's strict permissive allowlist."
+    summary: "LGPL-2.1 copyleft licensing incompatible with Sharbh's strict permissive allowlist."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L207
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 30e838b1666b417c
+  - id: PAIN-NIX-004
+    kind: pain-point
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: Privileged multi-user C++ daemon requirements and world-readable store secret pitfalls.
+    summary: Privileged multi-user C++ daemon requirements and world-readable store secret pitfalls.
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L208
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2b176482a90a05d6
+  - id: PAIN-NIX-005
+    kind: pain-point
+    source_slug: nix
+    source_name: Nix
+    verdict: Disqualified
+    domain: Database and Telemetry
+    title: "Steep expression-language UX burden and 2,467 open-issue maintenance load."
+    summary: "Steep expression-language UX burden and 2,467 open-issue maintenance load."
+    origin: dossier
+    origin_ref: dossiers/nix/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e0b136a8e0e3aae9
   - id: PAIN-NODE-EXPORTER-001
     kind: pain-point
     source_slug: node-exporter
@@ -377201,6 +379817,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 4b69bbd62fc7b131
+  - id: PAIN-PACK-001
+    kind: pain-point
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Polyglot zero-Dockerfile convenience vs. daemon/builder weight
+    summary: "Standardizing builds across languages eases enterprise governance, yet adds builder maintenance and container-daemon coupling."
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L107
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 89d12d58a7ae026a
+  - id: PAIN-PACK-002
+    kind: pain-point
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External Go CLI vs. pure-Rust packaging
+    summary: Sharbh keeps internal packaging in srx-xtask and treats pack strictly as an Interop tool.
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L108
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d7436401f90bf22a
+  - id: PAIN-PACK-003
+    kind: pain-point
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring a privileged Docker daemon socket for typical local image builds.
+    summary: Requiring a privileged Docker daemon socket for typical local image builds.
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e3149cd50f947bd4
+  - id: PAIN-PACK-004
+    kind: pain-point
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Opaque multi-layer lifecycle builders compared to minimal deterministic specs.
+    summary: Opaque multi-layer lifecycle builders compared to minimal deterministic specs.
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L210
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d767c5b4e69d4855
+  - id: PAIN-PACK-005
+    kind: pain-point
+    source_slug: pack
+    source_name: Cloud Native Buildpacks pack
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Mixing external build secrets into container build-time environment variables.
+    summary: Mixing external build secrets into container build-time environment variables.
+    origin: dossier
+    origin_ref: dossiers/pack/README.md#L211
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d89278b28627bc59
   - id: PAIN-PACKER-001
     kind: pain-point
     source_slug: packer
@@ -377321,6 +380037,106 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: eeae001b99d9cb2b
+  - id: PAIN-PANTS-001
+    kind: pain-point
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Rust engine + Python plugins vs. pure-Rust simplicity
+    summary: "Combining Rust execution with Python ergonomics attracts Python/polyglot teams, yet requires maintaining both runtimes."
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L107
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 79f5b088bd2901ca
+  - id: PAIN-PANTS-002
+    kind: pain-point
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: External build runner vs. cargo xtask
+    summary: Sharbh keeps internal automation zero-Python pure Rust (srx-xtask) and invokes pants strictly as an Interop tool.
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L108
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a69cd6e19ea6f623
+  - id: PAIN-PANTS-003
+    kind: pain-point
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: Requiring Python plugin evaluation inside core workspace build tooling.
+    summary: Requiring Python plugin evaluation inside core workspace build tooling.
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a61ec308c20709a1
+  - id: PAIN-PANTS-004
+    kind: pain-point
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Trusting arbitrary repository plugins outside a fail-closed OS sandbox.
+    summary: Trusting arbitrary repository plugins outside a fail-closed OS sandbox.
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L210
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 05eb0eb8f3611309
+  - id: PAIN-PANTS-005
+    kind: pain-point
+    source_slug: pants
+    source_name: Pants Build System
+    verdict: Interop
+    domain: Database and Telemetry
+    title: "Heavy 1,006 open-issue maintenance burden from sprawling polyglot backends."
+    summary: "Heavy 1,006 open-issue maintenance burden from sprawling polyglot backends."
+    origin: dossier
+    origin_ref: dossiers/pants/README.md#L211
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 13fa882082c73c3e
   - id: PAIN-PARAKEET-TDT-0-6B-ONNX-001
     kind: pain-point
     source_slug: parakeet-tdt-0-6b-onnx

@@ -734,6 +734,14 @@
 | **HashiCorp Boundary** (`boundary`) | Source-available, **`BSL-1.1`** | Go access controller | `api/`, `sdk/`, `plugins/`, `enos/` (`v0.21.3`, `4,059` stars). | **Disqualified** | Excluded by `BSL-1.1`; `srx-policy` + `iroh` native (see [boundary](../dossiers/boundary/README.md)). |
 | **Nebula** (`nebula`) | Open-source, **MIT** | Go Noise overlay | `cert/`, `lighthouse.go`, hybrid KEM (`v1.12.0`, `18,677` stars). | **Interop** | Preferred `MIT` self-hosted overlay; `iroh` native (see [nebula](../dossiers/nebula/README.md)). |
 | **Ory Oathkeeper** (`oathkeeper`) | Open-source, **Apache-2.0** | Go BeyondCorp IAP | `pipeline/`, `rule/`, `.schemas/` (`v26.2.0`, `3,617` stars). | **Interop** | Completes Ory suite; `cedar-policy` local (see [oathkeeper](../dossiers/oathkeeper/README.md)). |
+| **Nix** (`nix`) | Copyleft, **`LGPL-2.1`** | C++ (Meson) package mgr | Functional store + flakes (`2.36.1`, `18,239` stars). | **Disqualified** | Excluded by `LGPL-2.1`; wrap externally via `Devbox`/`devenv` (see [nix](../dossiers/nix/README.md)). |
+| **Pants Build System** (`pants`) | Open-source, **Apache-2.0** | Rust + Python build | `cargo/`, `pants-plugins/`, REAPI (`release_2.34.0`, `3,870` stars). | **Interop** | External monorepo runner; `srx-xtask` native (see [pants](../dossiers/pants/README.md)). |
+| **ko** (`ko`) | Open-source, **Apache-2.0** | Go OCI image builder | Dockerfile-less Go images (`.ko.yaml`, `v0.19.2`, `8,613` stars). | **Interop** | Digest-pinned Go OCI interop (see [ko](../dossiers/ko/README.md)). |
+| **apko** (`apko`) | Open-source, **Apache-2.0** | Go APK-to-OCI builder | Shell-free distroless OCI (`v1.5.26`, `1,724` stars). | **Interop** | Hardened APK/OCI interop (see [apko](../dossiers/apko/README.md)). |
+| **melange** (`melange`) | Open-source, **Apache-2.0** | Go source-to-APK builder | `melange.yaml` signed APKs (`v0.67.0`, `636` stars). | **Interop** | Feeds `apko`; vault signing keys (see [melange](../dossiers/melange/README.md)). |
+| **Cloud Native Buildpacks pack** (`pack`) | Open-source, **Apache-2.0** | Go Buildpacks CLI | `builder/`, `project.toml`, `registry/` (`v0.41.0`, `3,036` stars). | **Interop** | Polyglot OCI interop; no agent Docker socket (see [pack](../dossiers/pack/README.md)). |
+| **Devbox** (`devbox`) | Open-source, **Apache-2.0** | Go dev-shell wrapper | `devbox.json`, `plugins/`, VS Code ext (`0.23.2`, `12,547` stars). | **Interop** | Quarantine `init_hook` in `srx-sandbox` (see [devbox](../dossiers/devbox/README.md)). |
+| **devenv** (`devenv`) | Open-source, **Apache-2.0** | Rust dev-env orchestrator | `devenv-tui/`, `devenv-tasks/`, `xtask/` (`v2.4.0`, `7,912` stars). | **Interop** | Quarantine tasks in `srx-sandbox` (see [devenv](../dossiers/devenv/README.md)). |
 
 ---
 
