@@ -6,7 +6,8 @@
 
 use crate::broker::is_bidi_or_invisible_control;
 use crate::proxy_server::{
-    build_rustls_client_config, connect_pinned_tls_to_addr, dial_pinned_outbound_tls,
+    build_pqc_required_rustls_client_config, build_rustls_client_config,
+    connect_pinned_tls_to_addr, dial_pinned_outbound_tls,
 };
 use crate::ssrf::split_authority_host_port;
 use crate::{
@@ -48,6 +49,7 @@ const MIRROR_IO_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct HubDownloadPolicy {
     pub egress_tier: EgressTier,
     pub allow_lan_rfc1918: bool,
+    pub pqc_strict_tls: bool,
     pub allowlist: Vec<PinnedAllowRule>,
     /// Additional host rules allowed ONLY on unauthenticated cross-origin redirects.
     pub redirect_host_allowlist: Vec<PinnedAllowRule>,
@@ -63,6 +65,7 @@ impl Default for HubDownloadPolicy {
         Self {
             egress_tier: EgressTier::AirgapLocal,
             allow_lan_rfc1918: false,
+            pqc_strict_tls: false,
             allowlist: Vec::new(),
             redirect_host_allowlist: Vec::new(),
             max_redirects: MAX_MIRROR_REDIRECTS,
@@ -564,6 +567,16 @@ fn validate_target(
     Ok((total_chunks, total_chunks_u64))
 }
 
+fn resolve_hub_tls_config(
+    policy: &HubDownloadPolicy,
+) -> Result<Arc<rustls::ClientConfig>, SandboxError> {
+    match &policy.tls_config {
+        Some(cfg) => Ok(Arc::clone(cfg)),
+        None if policy.pqc_strict_tls => Ok(Arc::new(build_pqc_required_rustls_client_config()?)),
+        None => Ok(Arc::new(build_rustls_client_config()?)),
+    }
+}
+
 /// Streams a model weight over HTTPS `Range` requests with per-chunk and whole-file SHA-256 verification.
 pub async fn download_verified_weight(
     target: &HubDownloadTarget,
@@ -655,10 +668,7 @@ async fn download_verified_inner(
         ));
     }
 
-    let tls_cfg = match &policy.tls_config {
-        Some(cfg) => Arc::clone(cfg),
-        None => Arc::new(build_rustls_client_config()?),
-    };
+    let tls_cfg = resolve_hub_tls_config(policy)?;
     let max_redirects = policy.max_redirects.min(MAX_MIRROR_REDIRECTS);
     let (mut part_file, start_chunk, mut bytes_written, mut full_hasher) =
         prepare_part_file(&part_path, target, bep52_piece_mode)?;
@@ -1019,10 +1029,7 @@ pub async fn download_hub_artifact(
         ));
     }
 
-    let tls_cfg = match &policy.tls_config {
-        Some(cfg) => Arc::clone(cfg),
-        None => Arc::new(build_rustls_client_config()?),
-    };
+    let tls_cfg = resolve_hub_tls_config(policy)?;
     let max_redirects = policy.max_redirects.min(MAX_MIRROR_REDIRECTS);
     let user_agent = format!("sharbh-srx/{}", env!("CARGO_PKG_VERSION"));
     let mut cur_url = target.url.clone();
@@ -1249,4 +1256,21 @@ pub async fn download_hub_artifact(
         redirects_followed,
         final_origin,
     })
+}
+
+#[cfg(all(test, not(feature = "pqc-tls")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_hub_tls_config_fails_closed_without_pqc_tls_feature() {
+        let policy = HubDownloadPolicy {
+            pqc_strict_tls: true,
+            ..HubDownloadPolicy::default()
+        };
+        assert!(matches!(
+            resolve_hub_tls_config(&policy),
+            Err(SandboxError::PolicyDenied(_))
+        ));
+    }
 }

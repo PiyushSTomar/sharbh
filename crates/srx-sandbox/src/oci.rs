@@ -6,7 +6,8 @@
 
 use crate::broker::is_bidi_or_invisible_control;
 use crate::proxy_server::{
-    build_rustls_client_config, connect_pinned_tls_to_addr, dial_pinned_outbound_tls,
+    build_pqc_required_rustls_client_config, build_rustls_client_config,
+    connect_pinned_tls_to_addr, dial_pinned_outbound_tls,
 };
 use crate::ssrf::split_authority_host_port;
 use crate::{SandboxError, parse_and_check_host_ip};
@@ -53,6 +54,7 @@ pub struct OciPinnedReference {
 pub struct OciFetchPolicy {
     pub egress_tier: EgressTier,
     pub allow_lan_rfc1918: bool,
+    pub pqc_strict_tls: bool,
     pub max_artifact_bytes: u64,
     pub allowed_registries: Vec<String>,
     /// Additional HTTPS CDN hosts allowed exclusively for OCI blob redirects.
@@ -477,6 +479,7 @@ pub async fn pull_verified_oci_blob(
     ensure_ring_rustls_provider();
     let tls_cfg = match policy.tls_config.clone() {
         Some(cfg) => cfg,
+        None if policy.pqc_strict_tls => Arc::new(build_pqc_required_rustls_client_config()?),
         None => Arc::new(build_rustls_client_config()?),
     };
 
@@ -719,6 +722,7 @@ mod tests {
         let airgap = OciFetchPolicy {
             egress_tier: EgressTier::AirgapLocal,
             allow_lan_rfc1918: false,
+            pqc_strict_tls: false,
             max_artifact_bytes: 1024 * 1024,
             allowed_registries: vec!["ghcr.io".to_owned()],
             allowed_redirect_hosts: Vec::new(),
@@ -733,6 +737,7 @@ mod tests {
         let unlisted = OciFetchPolicy {
             egress_tier: EgressTier::InternetRelay,
             allow_lan_rfc1918: false,
+            pqc_strict_tls: false,
             max_artifact_bytes: 1024 * 1024,
             allowed_registries: vec!["mirror.corp.example".to_owned()],
             allowed_redirect_hosts: Vec::new(),
@@ -784,6 +789,7 @@ mod tests {
             let policy = OciFetchPolicy {
                 egress_tier: EgressTier::InternetRelay,
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
                 max_artifact_bytes: 1024 * 1024,
                 allowed_registries: vec!["ghcr.io".to_owned()],
                 allowed_redirect_hosts: Vec::new(),
@@ -953,6 +959,7 @@ mod tests {
             let ok_policy = OciFetchPolicy {
                 egress_tier: EgressTier::InternetRelay,
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
                 max_artifact_bytes: 1024 * 1024,
                 allowed_registries: vec!["ghcr.io".to_owned()],
                 allowed_redirect_hosts: vec!["cdn.ghcr.test".to_owned()],
@@ -993,5 +1000,30 @@ mod tests {
             let _ = srv3.await;
             assert!(matches!(downgrade_err, Err(SandboxError::RedirectBlocked { .. })));
         });
+    }
+
+    #[cfg(not(feature = "pqc-tls"))]
+    #[test]
+    fn pull_verified_oci_blob_pqc_strict_tls_fails_closed_without_pqc_tls_feature() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap_or_else(|e| panic!("tokio runtime build failed: {e}"));
+        let digest = "ab".repeat(32);
+        let uri = format!("oci://ghcr.io/sharbhdev/plugins/lint@sha256:{digest}");
+        let policy = OciFetchPolicy {
+            egress_tier: EgressTier::InternetRelay,
+            allow_lan_rfc1918: false,
+            pqc_strict_tls: true,
+            max_artifact_bytes: 1024 * 1024,
+            allowed_registries: vec!["ghcr.io".to_owned()],
+            allowed_redirect_hosts: Vec::new(),
+            max_redirects: MAX_OCI_REDIRECTS,
+            timeout_secs: 5,
+            tls_config: None,
+            tls_addr_override: None,
+        };
+        let err = rt.block_on(pull_verified_oci_blob(&uri, &policy));
+        assert!(matches!(err, Err(SandboxError::PolicyDenied(_))));
     }
 }

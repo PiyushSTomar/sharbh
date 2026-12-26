@@ -264,6 +264,7 @@ async fn webseed_live_tls_multi_piece_bep52_merkle_and_atomic_0400() {
     let policy = HubDownloadPolicy {
         egress_tier: EgressTier::InternetRelay,
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
         allowlist: vec![make_rule("cdn.example", "/models/")],
         redirect_host_allowlist: Vec::new(),
         max_redirects: 5,
@@ -326,6 +327,7 @@ async fn webseed_live_tls_resumes_valid_part_and_skips_completed_pieces() {
     let policy = HubDownloadPolicy {
         egress_tier: EgressTier::InternetRelay,
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
         allowlist: vec![make_rule("cdn.example", "/models/")],
         redirect_host_allowlist: Vec::new(),
         max_redirects: 5,
@@ -380,6 +382,7 @@ async fn webseed_live_tls_rejects_corrupted_piece_before_commit() {
     let policy = HubDownloadPolicy {
         egress_tier: EgressTier::InternetRelay,
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
         allowlist: vec![make_rule("cdn.example", "/models/")],
         redirect_host_allowlist: Vec::new(),
         max_redirects: 5,
@@ -426,6 +429,7 @@ async fn webseed_live_tls_strips_auth_on_cross_origin_redirect_and_blocks_airgap
     let policy = HubDownloadPolicy {
         egress_tier: EgressTier::InternetRelay,
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
         allowlist: vec![make_rule("hub.example", "/weights.bin")],
         redirect_host_allowlist: vec![make_rule("cdn.example", "/weights.bin")],
         max_redirects: 5,

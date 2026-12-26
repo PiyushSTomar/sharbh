@@ -492,7 +492,8 @@ fn run_hub_fetch(spec_path: &str, cli_pqc_strict_tls: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let tls_config = if spec.pqc_strict_tls || cli_pqc_strict_tls {
+    let pqc_strict_tls = spec.pqc_strict_tls || cli_pqc_strict_tls;
+    let tls_config = if pqc_strict_tls {
         match srx_sandbox::proxy_server::build_pqc_required_rustls_client_config() {
             Ok(cfg) => Some(Arc::new(cfg)),
             Err(err) => {
@@ -506,6 +507,7 @@ fn run_hub_fetch(spec_path: &str, cli_pqc_strict_tls: bool) -> ExitCode {
     let policy = HubDownloadPolicy {
         egress_tier: spec.egress_tier.into(),
         allow_lan_rfc1918: spec.allow_lan_rfc1918,
+        pqc_strict_tls,
         allowlist: spec.allowlist,
         redirect_host_allowlist: spec.redirect_host_allowlist,
         max_redirects: spec.max_redirects.min(MAX_MIRROR_REDIRECTS),
@@ -1016,7 +1018,8 @@ fn run_oci_pull(spec_path: &str, cli_pqc_strict_tls: bool) -> ExitCode {
         eprintln!("ERROR: dest_path must have a valid UTF-8 filename");
         return ExitCode::FAILURE;
     }
-    let tls_config = if spec.pqc_strict_tls || cli_pqc_strict_tls {
+    let pqc_strict_tls = spec.pqc_strict_tls || cli_pqc_strict_tls;
+    let tls_config = if pqc_strict_tls {
         match srx_sandbox::proxy_server::build_pqc_required_rustls_client_config() {
             Ok(cfg) => Some(Arc::new(cfg)),
             Err(err) => {
@@ -1030,6 +1033,7 @@ fn run_oci_pull(spec_path: &str, cli_pqc_strict_tls: bool) -> ExitCode {
     let policy = srx_sandbox::OciFetchPolicy {
         egress_tier: spec.egress_tier,
         allow_lan_rfc1918: spec.allow_lan_rfc1918,
+        pqc_strict_tls,
         max_artifact_bytes: spec.max_artifact_bytes,
         allowed_registries: spec.allowed_registries,
         allowed_redirect_hosts: spec.allowed_redirect_hosts,

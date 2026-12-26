@@ -616,3 +616,280 @@ async fn live_scoped_reverse_proxy_negotiates_x25519mlkem768_and_rejects_tls12_u
     up12_task.abort();
     Ok(())
 }
+
+#[tokio::test]
+async fn live_hub_download_negotiates_x25519mlkem768_and_fails_closed_when_unlinked()
+-> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    use srx_proto::EgressTier;
+    use srx_sandbox::{
+        HubDownloadPolicy, HubFetchTarget, PinnedAllowRule, SandboxError, download_hub_artifact,
+    };
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use tokio::sync::oneshot;
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| format!("clock: {e}"))?
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("srx-pqc-hub-{}-{nonce}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create temp dir: {e}"))?;
+    let dest = dir.join("artifact.bin");
+    let allowlist = vec![PinnedAllowRule {
+        scheme: "https".to_owned(),
+        host: "hub.pqc.invalid".to_owned(),
+        path_prefix: "/v1/".to_owned(),
+        credential_slot: String::new(),
+        account_handle_header: None,
+        require_cedar_permit: false,
+        max_redirects: 0,
+    }];
+    let target = HubFetchTarget {
+        url: "https://hub.pqc.invalid/v1/artifact.bin".to_owned(),
+        max_bytes: 1024,
+        expected_sha256: None,
+    };
+
+    if !srx_sandbox_sys::pqc::is_pqc_archive_linked() {
+        let policy = HubDownloadPolicy {
+            egress_tier: EgressTier::InternetRelay,
+            allow_lan_rfc1918: false,
+            pqc_strict_tls: true,
+            allowlist,
+            redirect_host_allowlist: Vec::new(),
+            max_redirects: 0,
+            auth_bearer: None,
+            tls_config: None,
+            tls_addr_override: None,
+        };
+        let err = download_hub_artifact(&target, &dest, &policy).await;
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(matches!(err, Err(SandboxError::PolicyDenied(_))));
+        return Ok(());
+    }
+
+    let payload = b"sharbh-pqc-hub-payload";
+    let mut expected_hex = String::with_capacity(64);
+    for b in Sha256::digest(payload) {
+        expected_hex.push_str(&format!("{b:02x}"));
+    }
+
+    let (srv_cert, srv_key, roots) = make_cert_material_for("hub.pqc.invalid")?;
+    let client_cfg = Arc::new(
+        build_pqc_tls13_client_config(roots)
+            .map_err(|e| format!("build_pqc_tls13_client_config: {e}"))?,
+    );
+    let pqc_server_cfg = ServerConfig::builder_with_provider(Arc::new(pqc_ring_provider()))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| format!("pqc srv versions: {e}"))?
+        .with_no_client_auth()
+        .with_single_cert(vec![srv_cert], srv_key)
+        .map_err(|e| format!("pqc srv cert: {e}"))?;
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(pqc_server_cfg));
+    let up_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("bind hub upstream: {e}"))?;
+    let up_addr = up_listener
+        .local_addr()
+        .map_err(|e| format!("hub upstream addr: {e}"))?;
+
+    let (neg_tx, neg_rx) = oneshot::channel();
+    let up_task = tokio::spawn(async move {
+        let (tcp, _) = up_listener
+            .accept()
+            .await
+            .map_err(|e| format!("accept: {e}"))?;
+        let mut tls = acceptor
+            .accept(tcp)
+            .await
+            .map_err(|e| format!("tls accept: {e}"))?;
+        let (_, conn) = tls.get_ref();
+        let proto = conn.protocol_version();
+        let group = conn.negotiated_key_exchange_group().map(|g| g.name());
+        let _ = neg_tx.send((proto, group));
+        let mut buf = [0u8; 4096];
+        let _ = tls.read(&mut buf).await;
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            payload.len()
+        );
+        tls.write_all(head.as_bytes())
+            .await
+            .map_err(|e| format!("write head: {e}"))?;
+        tls.write_all(payload)
+            .await
+            .map_err(|e| format!("write body: {e}"))?;
+        let _ = tls.shutdown().await;
+        Ok::<(), String>(())
+    });
+
+    let policy = HubDownloadPolicy {
+        egress_tier: EgressTier::InternetRelay,
+        allow_lan_rfc1918: false,
+        pqc_strict_tls: true,
+        allowlist,
+        redirect_host_allowlist: Vec::new(),
+        max_redirects: 0,
+        auth_bearer: None,
+        tls_config: Some(client_cfg),
+        tls_addr_override: Some(up_addr),
+    };
+    let fetched = download_hub_artifact(&target, &dest, &policy)
+        .await
+        .map_err(|e| format!("download_hub_artifact: {e}"))?;
+    up_task.await.map_err(|e| format!("up join: {e}"))??;
+
+    let bytes = std::fs::read(&dest).map_err(|e| format!("read dest: {e}"))?;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(bytes, payload);
+    assert_eq!(fetched.sha256, expected_hex);
+
+    let (proto, group) = neg_rx.await.map_err(|e| format!("neg rx: {e}"))?;
+    assert_eq!(proto, Some(ProtocolVersion::TLSv1_3));
+    assert_eq!(group, Some(NamedGroup::X25519MLKEM768));
+    Ok(())
+}
+
+#[cfg(feature = "oci-fetch")]
+#[tokio::test]
+async fn live_oci_pull_negotiates_x25519mlkem768_and_fails_closed_when_unlinked()
+-> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    use srx_proto::EgressTier;
+    use srx_sandbox::{MAX_OCI_REDIRECTS, OciFetchPolicy, SandboxError, pull_verified_oci_blob};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let blob = b"sharbh-pqc-oci-wasm-v1".to_vec();
+    let mut blob_sha = String::with_capacity(64);
+    for b in Sha256::digest(&blob) {
+        blob_sha.push_str(&format!("{b:02x}"));
+    }
+    let media_type = "application/vnd.wasm.content.layer.v1+wasm";
+    let manifest_bytes = format!(
+        r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","layers":[{{"mediaType":"{media_type}","digest":"sha256:{blob_sha}","size":{}}}]}}"#,
+        blob.len()
+    )
+    .into_bytes();
+    let mut manifest_sha = String::with_capacity(64);
+    for b in Sha256::digest(&manifest_bytes) {
+        manifest_sha.push_str(&format!("{b:02x}"));
+    }
+    let manifest_path = format!("/v2/sharbhdev/plugins/pqc/manifests/sha256:{manifest_sha}");
+    let blob_path = format!("/v2/sharbhdev/plugins/pqc/blobs/sha256:{blob_sha}");
+    let uri = format!("oci://ghcr.io/sharbhdev/plugins/pqc@sha256:{manifest_sha}");
+
+    if !srx_sandbox_sys::pqc::is_pqc_archive_linked() {
+        let policy = OciFetchPolicy {
+            egress_tier: EgressTier::InternetRelay,
+            allow_lan_rfc1918: false,
+            pqc_strict_tls: true,
+            max_artifact_bytes: 1024 * 1024,
+            allowed_registries: vec!["ghcr.io".to_owned()],
+            allowed_redirect_hosts: Vec::new(),
+            max_redirects: MAX_OCI_REDIRECTS,
+            timeout_secs: 5,
+            tls_config: None,
+            tls_addr_override: None,
+        };
+        let err = pull_verified_oci_blob(&uri, &policy).await;
+        assert!(matches!(err, Err(SandboxError::PolicyDenied(_))));
+        return Ok(());
+    }
+
+    let (srv_cert, srv_key, roots) = make_cert_material_for("ghcr.io")?;
+    let client_cfg = Arc::new(
+        build_pqc_tls13_client_config(roots)
+            .map_err(|e| format!("build_pqc_tls13_client_config: {e}"))?,
+    );
+    let pqc_server_cfg = ServerConfig::builder_with_provider(Arc::new(pqc_ring_provider()))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| format!("pqc srv versions: {e}"))?
+        .with_no_client_auth()
+        .with_single_cert(vec![srv_cert], srv_key)
+        .map_err(|e| format!("pqc srv cert: {e}"))?;
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(pqc_server_cfg));
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("bind oci upstream: {e}"))?;
+    let addr = listener
+        .local_addr()
+        .map_err(|e| format!("oci upstream addr: {e}"))?;
+
+    let blob_for_srv = blob.clone();
+    let srv_task = tokio::spawn(async move {
+        let mut negotiated = Vec::with_capacity(2);
+        for _ in 0..2 {
+            let (tcp, _) = listener
+                .accept()
+                .await
+                .map_err(|e| format!("accept: {e}"))?;
+            let mut tls = acceptor
+                .accept(tcp)
+                .await
+                .map_err(|e| format!("tls accept: {e}"))?;
+            let (_, conn) = tls.get_ref();
+            negotiated.push((
+                conn.protocol_version(),
+                conn.negotiated_key_exchange_group().map(|g| g.name()),
+            ));
+            let mut buf = vec![0u8; 4096];
+            let n = tls
+                .read(&mut buf)
+                .await
+                .map_err(|e| format!("tls read: {e}"))?;
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let first_line = req.lines().next().unwrap_or("");
+            let path = first_line.split_whitespace().nth(1).unwrap_or("");
+            let (ctype, body) = if path == manifest_path {
+                (
+                    "application/vnd.oci.image.manifest.v1+json",
+                    manifest_bytes.as_slice(),
+                )
+            } else if path == blob_path {
+                (media_type, blob_for_srv.as_slice())
+            } else {
+                return Err(format!("unexpected OCI request path: {path}"));
+            };
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            tls.write_all(head.as_bytes())
+                .await
+                .map_err(|e| format!("write head: {e}"))?;
+            tls.write_all(body)
+                .await
+                .map_err(|e| format!("write body: {e}"))?;
+            let _ = tls.shutdown().await;
+        }
+        Ok::<_, String>(negotiated)
+    });
+
+    let policy = OciFetchPolicy {
+        egress_tier: EgressTier::InternetRelay,
+        allow_lan_rfc1918: false,
+        pqc_strict_tls: true,
+        max_artifact_bytes: 1024 * 1024,
+        allowed_registries: vec!["ghcr.io".to_owned()],
+        allowed_redirect_hosts: Vec::new(),
+        max_redirects: MAX_OCI_REDIRECTS,
+        timeout_secs: 5,
+        tls_config: Some(client_cfg),
+        tls_addr_override: Some(addr),
+    };
+    let pulled = pull_verified_oci_blob(&uri, &policy)
+        .await
+        .map_err(|e| format!("pull_verified_oci_blob: {e}"))?;
+    let negotiated = srv_task.await.map_err(|e| format!("srv join: {e}"))??;
+
+    assert_eq!(pulled.bytes, blob);
+    assert_eq!(negotiated.len(), 2);
+    for (proto, group) in negotiated {
+        assert_eq!(proto, Some(ProtocolVersion::TLSv1_3));
+        assert_eq!(group, Some(NamedGroup::X25519MLKEM768));
+    }
+    Ok(())
+}

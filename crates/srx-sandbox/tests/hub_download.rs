@@ -205,6 +205,7 @@ async fn hub_download_multichunk_resume_and_cross_origin_auth_strip() {
     let policy = HubDownloadPolicy {
         egress_tier: EgressTier::InternetRelay,
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
         allowlist: vec![rule("mirror-a.example", "/"), rule("cdn-b.example", "/")],
         redirect_host_allowlist: Vec::new(),
         max_redirects: 5,
@@ -360,6 +361,7 @@ async fn hub_download_rejects_airgap_hop_cap_tamper_and_oversized_body() {
     let loop_policy = HubDownloadPolicy {
         egress_tier: EgressTier::InternetRelay,
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
         allowlist: vec![rule("mirror-a.example", "/")],
         redirect_host_allowlist: Vec::new(),
         max_redirects: 5,
@@ -443,6 +445,7 @@ async fn hub_download_hardening_bounds_headers_paths_and_aggregator_checks() {
     let base_policy = HubDownloadPolicy {
         egress_tier: EgressTier::InternetRelay,
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
         allowlist: vec![rule("mirror-a.example", "/")],
         redirect_host_allowlist: Vec::new(),
         max_redirects: 5,
@@ -688,6 +691,7 @@ async fn download_hub_artifact_and_redirect_host_allowlist() {
     let policy_ok = HubDownloadPolicy {
         egress_tier: EgressTier::InternetRelay,
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
         allowlist: vec![rule("hub.example", "/marketplace/")],
         redirect_host_allowlist: vec![rule("cdn.example", "/shards/")],
         max_redirects: 5,
@@ -740,6 +744,7 @@ async fn download_hub_artifact_and_redirect_host_allowlist() {
     let pol_block = HubDownloadPolicy {
         egress_tier: EgressTier::InternetRelay,
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
         allowlist: vec![rule("hub.example", "/marketplace/")],
         redirect_host_allowlist: vec![rule("cdn.example", "/shards/")],
         max_redirects: 5,
@@ -781,6 +786,7 @@ async fn download_hub_artifact_and_redirect_host_allowlist() {
     let pol3 = HubDownloadPolicy {
         egress_tier: EgressTier::InternetRelay,
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
         allowlist: vec![rule("hub.example", "/marketplace/")],
         redirect_host_allowlist: vec![],
         max_redirects: 5,
@@ -1081,6 +1087,7 @@ async fn hub_download_rejects_duplicate_content_range_and_non_identity_content_e
     let base_policy = HubDownloadPolicy {
         egress_tier: EgressTier::InternetRelay,
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
         allowlist: vec![rule("hub.example", "/")],
         redirect_host_allowlist: Vec::new(),
         max_redirects: 0,

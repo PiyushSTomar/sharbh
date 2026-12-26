@@ -778,12 +778,10 @@ fn run_linked_e2e(repo_root: &Path) -> Result<(), String> {
             "-p",
             "srx-sandbox",
             "--features",
-            "pqc-tls",
+            "pqc-tls,oci-fetch",
             "--test",
             "pqc_tls",
-            "live_archive_x25519mlkem768_tls13_handshake_and_downgrade_rejection",
             "--",
-            "--exact",
             "--nocapture",
         ],
     )?;
@@ -791,7 +789,12 @@ fn run_linked_e2e(repo_root: &Path) -> Result<(), String> {
         "srx-sandbox live X25519MLKEM768 TLS 1.3 suite",
         &tls_out,
         &tls_err,
-        &["live_archive_x25519mlkem768_tls13_handshake_and_downgrade_rejection ... ok"],
+        &[
+            "live_archive_x25519mlkem768_tls13_handshake_and_downgrade_rejection ... ok",
+            "live_scoped_reverse_proxy_negotiates_x25519mlkem768_and_rejects_tls12_upstream ... ok",
+            "live_hub_download_negotiates_x25519mlkem768_and_fails_closed_when_unlinked ... ok",
+            "live_oci_pull_negotiates_x25519mlkem768_and_fails_closed_when_unlinked ... ok",
+        ],
         &["skipping live"],
     )?;
 
