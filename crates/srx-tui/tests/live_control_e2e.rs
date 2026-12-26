@@ -1230,7 +1230,7 @@ done\n",
         );
         let after_shards = app.chat_lines.join("\n");
         assert!(
-            after_shards.contains("[marketplace] snapshot=v4 rev_epoch=7 shards=1")
+            after_shards.contains("[marketplace] tap=hub snapshot=v4 rev_epoch=7 shards=1")
                 && after_shards.contains("[shard] skills-p0"),
             "after_shards={after_shards}"
         );
@@ -1245,7 +1245,7 @@ done\n",
         );
         let after_snap = app.chat_lines.join("\n");
         assert!(
-            after_snap.contains("[marketplace] source=verified_snapshot")
+            after_snap.contains("[marketplace] tap=hub source=verified_snapshot")
                 && after_snap.contains("skills/alpha-lint"),
             "after_snap={after_snap}"
         );
