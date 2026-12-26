@@ -979,12 +979,14 @@ Desktop v1 hosts the persistent `srx-mesh` worker binary inside `crates/srx-coll
 | :--- | :--- | :--- | :--- |
 | `CLB-12` | `srx-collab` (`compute-mesh`) | Run `mesh_iroh_mux` (`SRXM`/`SRXT` frame caps, `SpecDraftVerify` `64 KiB`, 3-ALPN mux, heartbeat TTL, relay UTC-day cap) and `--release` `mesh_bench` | Oversized frames, unpaired tensor peers, and relay floods fail closed; `mesh_bench` holds idle RSS `< 40 MiB`, CPU `< 5%`, and probe `p99 < 20 ms`. |
 
-### 6.8 Sharbh Identity Core and Blind Mailbox ([ADR-0025](../adr/0025-identity.md))
+### 6.8 Sharbh Identity Core and Blind Mailbox ([ADR-0025](../adr/0025-identity.md), [ADR-0027](../adr/0027-vaults.md), [ADR-0031](../adr/0031-federation.md))
 
 * **Pure-Rust X25519 and snapshots:** `srx_collab::x25519` shares constant-time RFC 7748 math with `dtn.rs`. `LocalCrdtStore` adds `export_shallow_snapshot_frame` and `import_shallow_snapshot` under `CLB-10` caps without shadowing `CrdtStore::export_shallow_snapshot`.
 * **DAG `IdLog` and Recovery Kit (`srx_collab::identity`):** Derives `SrxId` (`BLAKE3`), encodes `SRX-RK1-` Base32+CRC32C seeds, merges causal `IdLog` DAGs (`DeviceRevoke` dominates concurrent `DeviceAdd`; conflicting `RecoveryKeySet` emits `KeyEquivocationDetected`), and rejects `TvKiosk` Vault `0` writer signatures (`TvWriteRejected`).
-* **Optional envelope feature:** `--features identity-sync` enables `ring`-backed `O(N)` `ChaCha20-Poly1305` multi-recipient wrapping (`MAX_RECIPIENT_STANZAS = 17`). Default `srx-collab` keeps zero `ring` dependency (`K-INV-15`).
-* **Blind mailbox padding (`srx-relay`):** `BlindMailboxEnvelope::new_padded` pads payloads to `4 KiB` or `64 KiB` buckets. `seal_identity_sync_push_box` hides `vault_id` and `vault_epoch` inside `EncryptedPushBox` ciphertext (`<= 2,600 B`).
+* **Optional envelope features:** `--features identity-sync` enables `ring`-backed `O(N)` `ChaCha20-Poly1305` multi-recipient wrapping (`MAX_RECIPIENT_STANZAS = 17`). `--features identity-pqc` adds `srx-sandbox-sys/pqc-compsig` for hybrid `X-Wing` (`envelope_ver = 2`), fails closed when `is_pqc_archive_linked()` is false, and enforces `enforce_min_envelope_ver`. Default `srx-collab` keeps `default = []` (`K-INV-15`).
+* **Sensitive vaults (`v0.3.0`):** Vault `2` (`SecurityPolicy`) requires a verified `Ed25519` `ApprovalReceipt` (`srx.bio.v1`). Vault `3` (`Secrets`) accepts static BYOK entries only with `<= 300 s` JIT unwrap and a `RecoveryKeySet` rotation checklist. Vault `4` (`HistoryMemory`) uses Merkle chunks, opt-in `vault-history-scrub` (`StreamingSecretScrubber`), and signed `VaultPurgeChunk` tombstones.
+* **Stateless federation (`v0.4.0`):** Implements pure-Rust `did:web` checks, `RFC 8628` device-flow checks, and stateless `OIDC/JWKS` (`EdDSA` / `OKP` `Ed25519`) JWT verification with zero new crates. Rejects `alg: none`, IP or loopback `did:web` hosts, expired tokens, and claim mismatches.
+* **Blind mailbox and relay routes (`srx-relay`):** `BlindMailboxEnvelope::new_padded` pads payloads to `4 KiB` or `64 KiB` buckets. `seal_identity_sync_push_box` hides `vault_id` and `vault_epoch` inside `EncryptedPushBox` ciphertext (`<= 2,600 B`). Live HTTP routes serve `/api/v1/identity/mailbox/{deposit,drain,status}`, `/api/v1/identity/{recovery/rotate,vault/purge,policy/apply}`, `/api/v1/identity/federation/{bind,list,revoke}`, and `/api/v1/identity/profiles`.
 
 ---
 

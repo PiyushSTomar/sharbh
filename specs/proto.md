@@ -2075,12 +2075,14 @@ CI executes every gate below before any commit lands on `main`.
 6. **Socket claim-lock probe:** On APFS, ext4, tmpfs, and Windows, verify sibling `<sock>.claim.lock` `flock(LOCK_EX)` serializes dead-socket claims with zero TOCTOU race and zero `ENOTSUP` errors.
 7. **Slow-reader ring pressure:** Stall a client consumer while `srx-pty` fills a `4 MiB` `SCM_RIGHTS` ring. Verify producers never overwrite unread slots and `srxd` RSS stays under `50 MiB`.
 
-### 5.2 Sharbh Identity Wire Contracts ([ADR-0025](../adr/0025-identity.md), `FF-217`–`FF-222`)
+### 5.2 Sharbh Identity Wire Contracts ([ADR-0025](../adr/0025-identity.md), [ADR-0027](../adr/0027-vaults.md), [ADR-0031](../adr/0031-federation.md), `FF-217`–`FF-228`)
 
 * **Capability and TLV:** `CapFlags::IDENTITY_V1 = 1 << 26`; `EXT_TAG_IDENTITY_CTX = 0x0006` (`40 B` LE: `srx_id[32] || vault_epoch u64`).
 * **Telemetry and push:** `SpanBucket::IdentitySync = 9` and `PushEventKind::IdentitySync = 6`.
-* **RPC opcodes:** `CMD_ID_INIT` (`0x0D70`) through `CMD_ID_VAULT_SYNC` (`0x0D78`); `0x0D79..=0x0D8F` stay reserved.
-* **Module (`srx_proto::identity`):** Defines `#![no_std]` DTOs (`VaultId`, `IdLogKind`, `SignerRole`, `IdentityFailureCode`, `DeviceCert`, `BindIntent`, `IdLogEntry`, `RecipientStanza`, `VaultEpochHeader`, `IdentityCtxTlv`, and RPC request/response structs). Every struct sets `#[serde(deny_unknown_fields)]`.
+* **RPC opcodes (`0x0D70..=0x0D7F`):** `CMD_ID_INIT` (`0x0D70`) through `CMD_ID_VAULT_SYNC` (`0x0D78`) cover `v0.2.0`. `CMD_ID_RECOVERY_ROTATE` (`0x0D79`), `CMD_ID_VAULT_PURGE_CHUNK` (`0x0D7A`), and `CMD_ID_POLICY_APPLY` (`0x0D7B`) cover `v0.3.0`. `CMD_ID_FEDERATION_BIND` (`0x0D7C`), `CMD_ID_FEDERATION_LIST` (`0x0D7D`), `CMD_ID_FEDERATION_REVOKE` (`0x0D7E`), and `CMD_ID_PROFILE_LIST` (`0x0D7F`) cover `v0.4.0`. Range `0x0D80..=0x0D8F` stays reserved.
+* **Module (`srx_proto::identity`):** Defines `#![no_std]` DTOs (`VaultId`, `IdLogKind`, `SignerRole`, `IdentityFailureCode`, `DeviceCert`, `BindIntent`, `IdLogEntry`, `RecipientStanza`, `VaultEpochHeader`, `IdentityCtxTlv`, and RPC structs). Every struct sets `#[serde(deny_unknown_fields)]`.
+* **Sensitive vaults (`v0.3.0`):** Adds `VAULT_MASK_SECURITY_POLICY`, `VAULT_MASK_SECRETS`, `VAULT_MASK_HISTORY_MEMORY`, `MAX_SECRETS_JIT_LEASE_SECS = 300`, and `IdentityFailureCode` values `7..=9` (`AttestationRequired`, `SecretLeakBlocked`, `PurgedChunkRejected`). Defines `PolicyVaultApplyReq`/`Resp`, `ByokSecretKind`, `ByokSecretEntry`, `DeviceAttestationTier`, `SecretsVaultUnwrapPolicy`, `IdRecoveryRotateReq`/`Resp`, `MemoryFactQuarantineState`, `HistoryMemoryChunk`, `VaultPurgeChunk`, and `IdVaultPurgeChunkReq`/`Resp`.
+* **Post-quantum and federation (`v0.4.0`):** Adds `IDENTITY_ENVELOPE_VER_V2_XWING = 2`, `XWING_PUBLIC_KEY_BYTES = 1216`, `XWING_CIPHERTEXT_BYTES = 1120`, and `IdentityFailureCode` values `10..=12` (`EnvelopeDowngradeRejected`, `FederationTokenInvalid`, `ProfileIsolationViolation`). Defines `FederationKind` (`OidcJwks = 1`, `DidWeb = 2`, `SigstoreFulcio = 3`), `OidcDeviceAuthStart`, `FederatedAttestationRecord`, `IdFederationBindReq`/`Resp`, `IdFederationListResp`, `IdFederationRevokeReq`/`Resp`, `IdentityProfileSummary`, and `IdProfileListResp`.
 
 ### 5.3 Subscription Quota and Credential Pool Wire Contracts ([ADR-0030](../adr/0030-quota.md))
 

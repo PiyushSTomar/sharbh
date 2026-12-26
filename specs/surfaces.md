@@ -1384,11 +1384,13 @@ pub trait ComputerControl: Send + Sync {
 
 * **Sublime Text Parity Harness (`srx-drive` `VER-SURF-69`–`78`, [sublime.md](../design/sublime.md)):** The `srx-drive` crate implements `VerSurf69Report` through `VerSurf78Report` (`--release --features gpui-native`). It validates `100,000`-file `Goto Anything` (`< 150 ms`), `120 MiB` `PagedBuffer` (`<= 8 MiB` LRU), `< 100 ms` cold start, secret-free hot-exit, untrusted `.sublime-*` guards, wait pipe EOF, Git worktree allowlist, TUI split/KKP/Tab/`50 ms` ESC, Web CSP split, and frozen 8-symbol `srx-mobile` C-ABI.
 
-### 6.5 Sharbh Identity CLI and TV Enrollment View ([ADR-0025](../adr/0025-identity.md), `FF-217`–`FF-222`)
+### 6.5 Sharbh Identity CLI and TV Enrollment View ([ADR-0025](../adr/0025-identity.md), [ADR-0027](../adr/0027-vaults.md), [ADR-0031](../adr/0031-federation.md), `FF-217`–`FF-228`)
 
-* **CLI (`srx id`):** Adds `init`, `status`, `unlink`, `device {list,add,revoke}`, `link-tv`, `recovery {export,import}`, and `sync` with three-part ASD-STE100 error messages.
+* **CLI (`srx id`):** Provides `init`, `status`, `unlink`, `device {list,add,revoke}`, `link-tv`, `recovery {export,import,rotate}`, `vault purge`, `policy apply`, `federation {bind,list,revoke}`, `profile {list,init,status}`, and `sync [--relay]`. All errors follow three-part ASD-STE100 format.
 * **Diagnostics (`srx doctor --identity`):** Emits secret-free `DoctorIdentitySummary` metadata (`active`, `id_log_entries`, vault epochs, `revoked_devices`, `db_mode_0600`).
-* **TV view model (`srx_kit::TvEnrollmentView`):** Enforces `XXXX-XXXX` code syntax, secret scrubbing, and distinct read-only Vault `0` copy separate from `StepUpChallenge` (`INV-SURF-10`).
+* **Headless view model (`srx_kit`):** `TvEnrollmentView` checks `XXXX-XXXX` codes, scrubs secrets, and keeps Vault `0` copy separate from `StepUpChallenge` (`INV-SURF-10`). `IdentityStatusView` tracks `pqc_xwing_active`, `max_envelope_ver`, `federation_count`, `profile_count`, and `active_profile`, renders `ID:<N>D+PQ` or `ID:LOCAL-ONLY`, and exposes `detail_summary`.
+* **Desktop, TUI, and Web (`srx-ui`, `srx-tui`, `srx-web`):** All three surfaces poll `CMD_ID_STATUS`, `CMD_ID_FEDERATION_LIST`, and `CMD_ID_PROFILE_LIST` with best-effort fallback. `srx-web` exposes `/api/v1/daemon/identity/{status,devices,federation,profiles}` and denies `KioskViewer` and `Kiosk` sessions with `403`. Zero `<script>` or inline `style=` tags appear in badge HTML.
+* **Mobile (`app/apple`, `app/android`):** `SrxMobileKit` and `GatewayClient.kt` mirror `v0.3.0` and `v0.4.0` DTOs and gateway routes with `!tvKiosk` guards. Frozen 8-symbol `srx_mobile.h` stays at `SRX_MOBILE_ABI_VERSION = 1`.
 
 ### 6.6 Minimal 3-Tool Canvas, Streaming Media, and Quota Surfaces ([ADR-0030](../adr/0030-quota.md))
 
