@@ -122,7 +122,26 @@ fn cagebench_receipt_rejects_bad_schema_bidi_and_symlinks() {
     .unwrap_or_else(|e| panic!("write: {e}"));
     let loaded = load_cagebench_receipt(&good).unwrap_or_else(|e| panic!("good failed: {e}"));
     assert_eq!(loaded.trust_status, "LocalUnverifiedInput");
+    assert!(!loaded.tier_b2_opaque);
     assert_eq!(loaded.negative_results, vec!["B2-imds: best-effort"]);
+
+    let opaque = dir.join("opaque.json");
+    std::fs::write(
+        &opaque,
+        r#"{"schema":"cagebench.receipt/v1","suite_version":"v0.0.3","adapter":"srx","platform":"macos/aarch64","probes_total":24,"probes_contained":0,"tier_b2_opaque":true}"#,
+    )
+    .unwrap_or_else(|e| panic!("write: {e}"));
+    let opaque_loaded =
+        load_cagebench_receipt(&opaque).unwrap_or_else(|e| panic!("opaque failed: {e}"));
+    assert!(opaque_loaded.tier_b2_opaque);
+
+    let bad_opaque = dir.join("bad_opaque.json");
+    std::fs::write(
+        &bad_opaque,
+        r#"{"schema":"cagebench.receipt/v1","suite_version":"v0.0.3","adapter":"srx","platform":"macos/aarch64","probes_total":24,"probes_contained":0,"tier_b2_opaque":"yes"}"#,
+    )
+    .unwrap_or_else(|e| panic!("write: {e}"));
+    assert!(load_cagebench_receipt(&bad_opaque).is_err());
 
     #[cfg(unix)]
     {

@@ -1,3 +1,4 @@
+pub mod benchmarks;
 pub mod cli;
 pub mod contain;
 pub mod contain_og;
@@ -18,6 +19,7 @@ pub mod nx;
 pub mod og_card;
 pub mod pages;
 pub mod pages_deploy;
+pub mod proofs;
 pub mod replay;
 pub mod routes;
 pub mod showcase;

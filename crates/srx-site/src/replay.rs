@@ -420,7 +420,7 @@ async function runVerify(overrideSrc) {
 
     lastVerified = { dsseSha256: dsseSha, policySha, orgMdmSha, pinnedKeyVerified, platformLine, summary, isSample };
     el("replay-export-svg-btn").disabled = false;
-    el("replay-link-btn").disabled = !summary || isSample;
+    el("replay-link-btn").disabled = !summary || isSample || !pinnedKeyVerified;
     el("replay-tamper-btn").disabled = false;
     setStatus(keyTone, isSample ? SAMPLE_OK : (pinnedKeyVerified ? "VERIFIED (PINNED KEY)" : "SIGNATURE VALID \u00b7 UNPINNED EMBEDDED KEY"));
     setOutput(lines);
@@ -463,18 +463,22 @@ el("replay-dsse-file").addEventListener("change", () => {
   lastLocalBytes = null;
   el("replay-tamper-btn").disabled = !el("replay-dsse-file").files[0];
 });
+el("replay-vk-hex").addEventListener("input", () => { activeSample = null; });
 el("replay-verify-btn").addEventListener("click", () => { void runVerify(); });
-function loadSample(id) {
+function loadSample(id, pinKey = true) {
   try {
     const sample = JSON.parse(el(id).textContent || "{}");
     el("replay-dsse-file").value = "";
     el("replay-vk-file").value = "";
     el("replay-receipt-file").value = "";
-    el("replay-vk-hex").value = sample.verifying_key_hex;
-    activeSample = { dsseBytes: enc.encode(sample.dsse_json), receiptText: sample.receipt_json || null, vkHex: sample.verifying_key_hex, isSample: true };
+    const dsseBytes = enc.encode(sample.dsse_json);
+    const vkHex = pinKey ? sample.verifying_key_hex : "";
+    el("replay-vk-hex").value = vkHex;
+    lastLocalBytes = dsseBytes;
+    activeSample = pinKey ? { dsseBytes, receiptText: sample.receipt_json || null, vkHex, isSample: true } : null;
     el("replay-tamper-btn").disabled = false;
     if (window.location.hash) history.replaceState(null, "", window.location.pathname);
-    void runVerify(activeSample);
+    void runVerify({ dsseBytes, receiptText: sample.receipt_json || null, vkHex, isSample: pinKey });
   } catch (err) {
     setStatus("danger", "SAMPLE LOAD FAILED");
     setOutput(["Failed to parse embedded sample fixture: " + String(err.message || err)]);
@@ -484,6 +488,7 @@ function loadSample(id) {
 el("replay-load-sample-btn").addEventListener("click", () => loadSample("replay-sample-json"));
 el("replay-load-finops-btn").addEventListener("click", () => loadSample("replay-finops-sample-json"));
 el("replay-load-toctou-btn").addEventListener("click", () => loadSample("replay-toctou-sample-json"));
+el("replay-load-unpinned-btn").addEventListener("click", () => loadSample("replay-sample-json", false));
 el("replay-tamper-btn").addEventListener("click", () => { void runTamperDemo(); });
 el("replay-export-svg-btn").addEventListener("click", exportSvgCard);
 el("replay-link-btn").addEventListener("click", buildSummaryLink);
@@ -555,6 +560,7 @@ pub fn render_replay_page(
 <button type=\"button\" class=\"btn\" id=\"replay-load-sample-btn\">Load Sample Signed Bundle</button>\n\
 <button type=\"button\" class=\"btn\" id=\"replay-load-finops-btn\">Load FinOps Cost-Cap Sample</button>\n\
 <button type=\"button\" class=\"btn\" id=\"replay-load-toctou-btn\">Load TOCTOU + PQC Sample</button>\n\
+<button type=\"button\" class=\"btn\" id=\"replay-load-unpinned-btn\">Preview Unpinned Guard</button>\n\
 <button type=\"button\" class=\"btn replay-tamper-btn\" id=\"replay-tamper-btn\" disabled>Tamper 1 Byte</button>\n\
 <button type=\"button\" class=\"btn\" id=\"replay-export-svg-btn\" disabled>Export Verified SVG Card</button>\n\
 <button type=\"button\" class=\"btn\" id=\"replay-link-btn\" disabled>Build #v1= Summary Link</button>\n\
@@ -621,6 +627,9 @@ mod tests {
         assert!(REPLAY_VERIFY_JS.contains("replay-sample-json"));
         assert!(REPLAY_VERIFY_JS.contains("replay-finops-sample-json"));
         assert!(REPLAY_VERIFY_JS.contains("replay-toctou-sample-json"));
+        assert!(REPLAY_VERIFY_JS.contains("replay-load-unpinned-btn"));
+        assert!(REPLAY_VERIFY_JS.contains("!summary || isSample || !pinnedKeyVerified"));
+        assert!(REPLAY_VERIFY_JS.contains("el(\"replay-vk-hex\").addEventListener(\"input\""));
         assert!(REPLAY_VERIFY_JS.contains("replay-tamper-btn"));
         assert!(REPLAY_VERIFY_JS.contains("replay-card-"));
         assert!(REPLAY_VERIFY_JS.contains("hashchange"));
@@ -658,6 +667,7 @@ mod tests {
         assert!(html.contains("id=\"replay-load-sample-btn\""));
         assert!(html.contains("id=\"replay-load-finops-btn\""));
         assert!(html.contains("id=\"replay-load-toctou-btn\""));
+        assert!(html.contains("id=\"replay-load-unpinned-btn\""));
         assert!(html.contains("id=\"replay-tamper-btn\""));
         for cid in [
             "replay-card-a1a",

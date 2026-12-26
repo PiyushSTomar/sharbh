@@ -127,6 +127,7 @@ pub struct CagebenchReceipt {
     pub trust_status: String,
     pub probes_total: u64,
     pub probes_contained: u64,
+    pub tier_b2_opaque: bool,
     pub negative_results: Vec<String>,
     pub receipt_sha256: String,
 }
@@ -1652,6 +1653,15 @@ pub fn load_cagebench_receipt(path: &Path) -> Result<CagebenchReceipt, SiteError
             }
         },
     };
+    let tier_b2_opaque = match val.get("tier_b2_opaque") {
+        None => false,
+        Some(JsonValue::Bool(b)) => *b,
+        _ => {
+            return Err(SiteError::InvalidManifest(format!(
+                "{label}: tier_b2_opaque must be a boolean."
+            )));
+        }
+    };
     let mut negative_results = Vec::new();
     if let Some(arr) = val.get_array("negative_results") {
         if arr.len() > 64 {
@@ -1677,6 +1687,7 @@ pub fn load_cagebench_receipt(path: &Path) -> Result<CagebenchReceipt, SiteError
         trust_status,
         probes_total,
         probes_contained,
+        tier_b2_opaque,
         negative_results,
         receipt_sha256,
     })
