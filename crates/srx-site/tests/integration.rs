@@ -3239,10 +3239,14 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         .unwrap_or_else(|e| panic!("read docs: {e}"));
     for html in [&web_home, &web_docs] {
         assert!(html.contains("name=\"srx-morph\""));
+        assert!(html.contains("id=\"morph-f5\""));
+        assert!(html.contains("id=\"morph-f2\" checked"));
+        assert!(html.contains("class=\"morph-auto-row\""));
         assert!(html.contains("class=\"morph-slider\""));
         assert!(html.contains("id=\"morph-popover\""));
         assert!(html.contains("class=\"morph-trigger\""));
         assert!(html.contains("popovertarget=\"morph-popover\""));
+        assert!(html.contains("F5 Optical"));
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(
                 std::path::Path::new("index.html"),
@@ -3256,6 +3260,7 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
     assert!(web_css.contains("border: 1px dashed var(--srx-border-strong)"));
     assert!(web_css.contains("--srx-r-sm: 2px"));
     assert!(web_css.contains("color-mix(in srgb, var(--srx-panel) 84%, transparent)"));
+    assert!(web_css.contains("#morph-f5:checked"));
     assert!(web_css.contains("animation: orbit-beam 280ms ease-out 1"));
     assert!(!web_css.contains("orbit-beam 5.5s linear infinite"));
     assert!(!web_home.contains("role=\"radiogroup\""));
@@ -3266,6 +3271,8 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         "540 Hz",
         "zone-0-demo",
         "morph-pop-link",
+        "morph-auto-row",
+        "F5 Optical",
         "role=\"group\"",
     ] {
         assert!(web_showcase.contains(needle), "missing {needle}");
@@ -3310,10 +3317,13 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         .unwrap_or_else(|e| panic!("read gh docs: {e}"));
     for html in [&gh_home, &gh_docs] {
         assert!(html.contains("name=\"srx-morph\""));
+        assert!(html.contains("id=\"morph-f5\""));
+        assert!(html.contains("class=\"morph-auto-row\""));
         assert!(html.contains("class=\"morph-slider\""));
         assert!(html.contains("id=\"morph-popover\""));
         assert!(html.contains("class=\"morph-trigger\""));
         assert!(html.contains("popovertarget=\"morph-popover\""));
+        assert!(html.contains("F5 Optical"));
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(
                 std::path::Path::new("index.html"),
@@ -3329,6 +3339,8 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         "540 Hz",
         "zone-0-demo",
         "morph-pop-link",
+        "morph-auto-row",
+        "F5 Optical",
     ] {
         assert!(gh_showcase.contains(needle), "missing {needle}");
     }

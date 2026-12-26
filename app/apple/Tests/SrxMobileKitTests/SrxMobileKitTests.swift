@@ -806,36 +806,57 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertEqual(autoHigh.profile, .f4)
         XCTAssertEqual(autoHigh.targetRefreshHz, 240)
         XCTAssertTrue(autoHigh.glassBlurEnabled)
-        XCTAssertTrue(autoHigh.specularGlowEnabled)
+        XCTAssertFalse(autoHigh.specularGlowEnabled)
         XCTAssertTrue(autoHigh.zone0OpaqueLocked)
+
+        for hz in [120, 144, 240, 360, 480, 540] {
+            let autoVrr = SrxMorphPolicy.evaluate(mode: .auto, telemetry: SrxMorphTelemetry(refreshHz: hz))
+            XCTAssertEqual(autoVrr.profile, .f4)
+            XCTAssertEqual(autoVrr.targetRefreshHz, hz)
+        }
+
+        let opticalIntent = SrxMorphPolicy.evaluate(mode: .fixed(.f5), telemetry: highRefresh)
+        XCTAssertEqual(opticalIntent.profile, .f5)
+        XCTAssertEqual(opticalIntent.targetRefreshHz, 240)
+        XCTAssertTrue(opticalIntent.glassBlurEnabled)
+        XCTAssertTrue(opticalIntent.specularGlowEnabled)
+        XCTAssertTrue(opticalIntent.zone0OpaqueLocked)
 
         let auto60 = SrxMorphPolicy.evaluate(mode: .auto, telemetry: SrxMorphTelemetry(refreshHz: 60))
         XCTAssertEqual(auto60.profile, .f3)
         XCTAssertEqual(auto60.targetRefreshHz, 60)
 
         let lowPower = SrxMorphTelemetry(refreshHz: 144, lowPowerMode: true)
-        let clampedLowPower = SrxMorphPolicy.evaluate(mode: .fixed(.f4), telemetry: lowPower)
+        let clampedLowPower = SrxMorphPolicy.evaluate(mode: .fixed(.f5), telemetry: lowPower)
         XCTAssertEqual(clampedLowPower.profile, .f2)
         XCTAssertFalse(clampedLowPower.glassBlurEnabled)
+        XCTAssertFalse(clampedLowPower.specularGlowEnabled)
         XCTAssertLessThanOrEqual(clampedLowPower.targetRefreshHz, 60)
 
         let serious = SrxMorphTelemetry(refreshHz: 240, thermal: .serious)
-        let clampedSerious = SrxMorphPolicy.evaluate(mode: .fixed(.f4), telemetry: serious)
+        let clampedSerious = SrxMorphPolicy.evaluate(mode: .fixed(.f5), telemetry: serious)
         XCTAssertEqual(clampedSerious.profile, .f2)
 
         let critical = SrxMorphTelemetry(refreshHz: 240, thermal: .critical)
-        let clampedCritical = SrxMorphPolicy.evaluate(mode: .fixed(.f4), telemetry: critical)
+        let clampedCritical = SrxMorphPolicy.evaluate(mode: .fixed(.f5), telemetry: critical)
         XCTAssertLessThanOrEqual(clampedCritical.targetRefreshHz, 30)
 
+        let fair = SrxMorphTelemetry(refreshHz: 240, thermal: .fair)
+        let clampedFair = SrxMorphPolicy.evaluate(mode: .fixed(.f5), telemetry: fair)
+        XCTAssertEqual(clampedFair.profile, .f3)
+
         let reduced = SrxMorphTelemetry(refreshHz: 240, reduceMotion: true)
-        let reducedIntent = SrxMorphPolicy.evaluate(mode: .auto, telemetry: reduced)
+        let reducedIntent = SrxMorphPolicy.evaluate(mode: .fixed(.f5), telemetry: reduced)
+        XCTAssertEqual(reducedIntent.profile, .f5)
         XCTAssertFalse(reducedIntent.animationsEnabled)
+        XCTAssertFalse(reducedIntent.glassBlurEnabled)
         XCTAssertFalse(reducedIntent.specularGlowEnabled)
+        XCTAssertEqual(reducedIntent.cardShadowRadius, 6)
         XCTAssertTrue(reducedIntent.zone0OpaqueLocked)
 
         let kioskStore = SharbhStore(tvKiosk: true)
         XCTAssertEqual(kioskStore.activeMorphIntent.profile, .f2)
-        kioskStore.setMorphMode(.fixed(.f4))
+        kioskStore.setMorphMode(.fixed(.f5))
         XCTAssertEqual(kioskStore.morphMode, .auto)
         XCTAssertEqual(kioskStore.activeMorphIntent.profile, .f2)
 
@@ -846,14 +867,39 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertEqual(store.activeMorphIntent.profile, .f0)
     }
 
-    func testMorphVisualTokensScaleAcrossAllFiveProfilesAndLockZoneZero() {
+    func testMorphVisualTokensScaleAcrossAllSixProfilesAndWireHelpers() {
+        XCTAssertEqual(SrxMorphSliderMode.allSteps.count, 7)
+        XCTAssertEqual(SrxMorphSliderMode.fixedSteps.count, 6)
+        XCTAssertEqual(SrxMorphSliderMode.fixed(.f0).levelPct, 0)
+        XCTAssertEqual(SrxMorphSliderMode.fixed(.f1).levelPct, 20)
+        XCTAssertEqual(SrxMorphSliderMode.fixed(.f2).levelPct, 40)
+        XCTAssertEqual(SrxMorphSliderMode.fixed(.f3).levelPct, 60)
+        XCTAssertEqual(SrxMorphSliderMode.fixed(.f4).levelPct, 80)
+        XCTAssertEqual(SrxMorphSliderMode.fixed(.f5).levelPct, 100)
+
+        for byte: UInt8 in 0...5 {
+            XCTAssertEqual(SrxMorphProfile.fromWireByte(byte)?.rank, Int(byte))
+        }
+        XCTAssertNil(SrxMorphProfile.fromWireByte(6))
+        XCTAssertEqual(SrxMorphProfile.fromWireName("plain"), .f0)
+        XCTAssertEqual(SrxMorphProfile.fromWireName("terminal"), .f0)
+        XCTAssertEqual(SrxMorphProfile.fromWireName("solid"), .f1)
+        XCTAssertEqual(SrxMorphProfile.fromWireName("embedded"), .f1)
+        XCTAssertEqual(SrxMorphProfile.fromWireName("flat"), .f2)
+        XCTAssertEqual(SrxMorphProfile.fromWireName("balanced"), .f3)
+        XCTAssertEqual(SrxMorphProfile.fromWireName("layered"), .f4)
+        XCTAssertEqual(SrxMorphProfile.fromWireName("full"), .f4)
+        XCTAssertEqual(SrxMorphProfile.fromWireName("OPTICAL"), .f5)
+        XCTAssertNil(SrxMorphProfile.fromWireName("ultra"))
+
         let telemetry = SrxMorphTelemetry(refreshHz: 240, thermal: .nominal)
         let expected: [(SrxMorphProfile, Double, Double, Bool, Bool, Bool)] = [
             (.f0, 0, 0, false, false, false),
-            (.f1, 6, 0, false, false, false),
-            (.f2, 10, 0, false, false, true),
-            (.f3, 14, 6, true, false, true),
-            (.f4, 18, 16, true, true, true),
+            (.f1, 4, 0, false, false, false),
+            (.f2, 8, 0, false, false, true),
+            (.f3, 12, 6, false, false, true),
+            (.f4, 16, 12, true, false, true),
+            (.f5, 20, 18, true, true, true),
         ]
         for (profile, radius, shadow, glass, glow, anim) in expected {
             let intent = SrxMorphPolicy.evaluate(mode: .fixed(profile), telemetry: telemetry)

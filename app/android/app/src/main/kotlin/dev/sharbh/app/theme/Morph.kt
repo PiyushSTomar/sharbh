@@ -1,20 +1,44 @@
 package dev.sharbh.app.theme
 
-/** Canonical `F0`–`F4` adaptive fidelity profiles for Android companion surfaces. */
+/** Canonical `F0`–`F5` pure-visual adaptive fidelity profiles for Android companion surfaces. */
 enum class SrxMorphProfile(
     val wireName: String,
     val rank: Int,
     val shortLabel: String,
     val displayName: String,
 ) {
-    F0("terminal", 0, "F0", "F0 Terminal"),
-    F1("embedded", 1, "F1", "F1 Embedded"),
+    F0("plain", 0, "F0", "F0 Plain"),
+    F1("solid", 1, "F1", "F1 Solid"),
     F2("flat", 2, "F2", "F2 Flat"),
     F3("balanced", 3, "F3", "F3 Balanced"),
-    F4("full", 4, "F4", "F4 Full"),
+    F4("layered", 4, "F4", "F4 Layered"),
+    F5("optical", 5, "F5", "F5 Optical"),
+    ;
+
+    companion object {
+        fun fromWireByte(byte: Int): SrxMorphProfile? = when (byte) {
+            0 -> F0
+            1 -> F1
+            2 -> F2
+            3 -> F3
+            4 -> F4
+            5 -> F5
+            else -> null
+        }
+
+        fun fromWireName(raw: String): SrxMorphProfile? = when (raw.trim().lowercase()) {
+            "plain", "f0", "terminal" -> F0
+            "solid", "f1", "embedded" -> F1
+            "flat", "f2" -> F2
+            "balanced", "f3" -> F3
+            "layered", "f4", "full" -> F4
+            "optical", "f5" -> F5
+            else -> null
+        }
+    }
 }
 
-/** Stepped Morph Level Slider selection (`Auto`, `F0`–`F4`). */
+/** Stepped Morph Level Slider selection (`Auto`, `F0`–`F5`). */
 sealed class SrxMorphSliderMode(
     val id: String,
     val label: String,
@@ -32,11 +56,14 @@ sealed class SrxMorphSliderMode(
             SrxMorphProfile.F1 -> 20
             SrxMorphProfile.F2 -> 40
             SrxMorphProfile.F3 -> 60
-            SrxMorphProfile.F4 -> 100
+            SrxMorphProfile.F4 -> 80
+            SrxMorphProfile.F5 -> 100
         },
     )
 
     companion object {
+        val fixedSteps: List<SrxMorphProfile> = SrxMorphProfile.entries
+
         val allSteps: List<SrxMorphSliderMode> = listOf(
             Auto,
             Fixed(SrxMorphProfile.F0),
@@ -44,6 +71,7 @@ sealed class SrxMorphSliderMode(
             Fixed(SrxMorphProfile.F2),
             Fixed(SrxMorphProfile.F3),
             Fixed(SrxMorphProfile.F4),
+            Fixed(SrxMorphProfile.F5),
         )
     }
 }
@@ -105,7 +133,7 @@ object SrxMorphPolicy {
                 specularGlowEnabled = false,
                 animationsEnabled = false,
                 zone0OpaqueLocked = true,
-                cardCornerRadiusDp = 10,
+                cardCornerRadiusDp = 8,
                 cardElevationDp = 0,
             )
         }
@@ -126,7 +154,7 @@ object SrxMorphPolicy {
                 maxRefreshHz = hz
             }
             else -> {
-                ceiling = SrxMorphProfile.F4
+                ceiling = SrxMorphProfile.F5
                 maxRefreshHz = hz
             }
         }
@@ -137,24 +165,26 @@ object SrxMorphPolicy {
         }
 
         val profile = if (requested.rank <= ceiling.rank) requested else ceiling
-        val glass = profile.rank >= SrxMorphProfile.F3.rank &&
+        val glass = profile.rank >= SrxMorphProfile.F4.rank &&
             !telemetry.lowPowerMode &&
             !telemetry.reduceMotion
-        val glow = profile.rank >= SrxMorphProfile.F4.rank &&
+        val glow = profile.rank >= SrxMorphProfile.F5.rank &&
             !telemetry.lowPowerMode &&
             !telemetry.reduceMotion
         val anim = profile.rank >= SrxMorphProfile.F2.rank && !telemetry.reduceMotion
 
         val cornerRadiusDp = when (profile) {
             SrxMorphProfile.F0 -> 0
-            SrxMorphProfile.F1 -> 6
-            SrxMorphProfile.F2 -> 10
-            SrxMorphProfile.F3 -> 14
-            SrxMorphProfile.F4 -> 18
+            SrxMorphProfile.F1 -> 4
+            SrxMorphProfile.F2 -> 8
+            SrxMorphProfile.F3 -> 12
+            SrxMorphProfile.F4 -> 16
+            SrxMorphProfile.F5 -> 20
         }
 
         val elevationDp = when {
-            profile.rank >= SrxMorphProfile.F4.rank && !telemetry.reduceMotion -> 10
+            profile.rank >= SrxMorphProfile.F5.rank && !telemetry.reduceMotion -> 12
+            profile.rank >= SrxMorphProfile.F4.rank && !telemetry.reduceMotion -> 8
             profile.rank >= SrxMorphProfile.F3.rank -> 4
             else -> 0
         }

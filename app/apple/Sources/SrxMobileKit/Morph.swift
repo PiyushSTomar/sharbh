@@ -1,12 +1,13 @@
 import Foundation
 
-/// Canonical `F0`–`F4` adaptive fidelity profiles for Apple companion surfaces.
+/// Canonical `F0`–`F5` pure-visual adaptive fidelity profiles for Apple companion surfaces.
 public enum SrxMorphProfile: String, CaseIterable, Identifiable, Comparable, Sendable {
-    case f0 = "terminal"
-    case f1 = "embedded"
+    case f0 = "plain"
+    case f1 = "solid"
     case f2 = "flat"
     case f3 = "balanced"
-    case f4 = "full"
+    case f4 = "layered"
+    case f5 = "optical"
 
     public var id: String { rawValue }
 
@@ -17,6 +18,7 @@ public enum SrxMorphProfile: String, CaseIterable, Identifiable, Comparable, Sen
         case .f2: return 2
         case .f3: return 3
         case .f4: return 4
+        case .f5: return 5
         }
     }
 
@@ -27,16 +29,42 @@ public enum SrxMorphProfile: String, CaseIterable, Identifiable, Comparable, Sen
         case .f2: return "F2"
         case .f3: return "F3"
         case .f4: return "F4"
+        case .f5: return "F5"
         }
     }
 
     public var displayName: String {
         switch self {
-        case .f0: return "F0 Terminal"
-        case .f1: return "F1 Embedded"
+        case .f0: return "F0 Plain"
+        case .f1: return "F1 Solid"
         case .f2: return "F2 Flat"
         case .f3: return "F3 Balanced"
-        case .f4: return "F4 Full"
+        case .f4: return "F4 Layered"
+        case .f5: return "F5 Optical"
+        }
+    }
+
+    public static func fromWireByte(_ byte: UInt8) -> Self? {
+        switch byte {
+        case 0: return .f0
+        case 1: return .f1
+        case 2: return .f2
+        case 3: return .f3
+        case 4: return .f4
+        case 5: return .f5
+        default: return nil
+        }
+    }
+
+    public static func fromWireName(_ raw: String) -> Self? {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "plain", "f0", "terminal": return .f0
+        case "solid", "f1", "embedded": return .f1
+        case "flat", "f2": return .f2
+        case "balanced", "f3": return .f3
+        case "layered", "f4", "full": return .f4
+        case "optical", "f5": return .f5
+        default: return nil
         }
     }
 
@@ -45,10 +73,12 @@ public enum SrxMorphProfile: String, CaseIterable, Identifiable, Comparable, Sen
     }
 }
 
-/// Stepped Morph Level Slider selection (`Auto`, `F0`–`F4`).
+/// Stepped Morph Level Slider selection (`Auto`, `F0`–`F5`).
 public enum SrxMorphSliderMode: Equatable, Hashable, Identifiable, Sendable {
     case auto
     case fixed(SrxMorphProfile)
+
+    public static let fixedSteps: [SrxMorphProfile] = SrxMorphProfile.allCases
 
     public static let allSteps: [SrxMorphSliderMode] = [
         .auto,
@@ -57,6 +87,7 @@ public enum SrxMorphSliderMode: Equatable, Hashable, Identifiable, Sendable {
         .fixed(.f2),
         .fixed(.f3),
         .fixed(.f4),
+        .fixed(.f5),
     ]
 
     public var id: String {
@@ -87,7 +118,8 @@ public enum SrxMorphSliderMode: Equatable, Hashable, Identifiable, Sendable {
         case .fixed(.f1): return 20
         case .fixed(.f2): return 40
         case .fixed(.f3): return 60
-        case .fixed(.f4): return 100
+        case .fixed(.f4): return 80
+        case .fixed(.f5): return 100
         }
     }
 }
@@ -199,7 +231,7 @@ public enum SrxMorphPolicy {
                 specularGlowEnabled: false,
                 animationsEnabled: false,
                 zone0OpaqueLocked: true,
-                cardCornerRadius: 10,
+                cardCornerRadius: 8,
                 cardShadowRadius: 0
             )
         }
@@ -216,7 +248,7 @@ public enum SrxMorphPolicy {
             ceiling = .f3
             maxRefreshHz = hz
         } else {
-            ceiling = .f4
+            ceiling = .f5
             maxRefreshHz = hz
         }
 
@@ -229,22 +261,25 @@ public enum SrxMorphPolicy {
         }
 
         let profile = min(requested, ceiling)
-        let glass = profile >= .f3 && !telemetry.lowPowerMode && !telemetry.reduceMotion
-        let glow = profile >= .f4 && !telemetry.lowPowerMode && !telemetry.reduceMotion
+        let glass = profile >= .f4 && !telemetry.lowPowerMode && !telemetry.reduceMotion
+        let glow = profile >= .f5 && !telemetry.lowPowerMode && !telemetry.reduceMotion
         let anim = profile >= .f2 && !telemetry.reduceMotion
 
         let cornerRadius: Double
         switch profile {
         case .f0: cornerRadius = 0
-        case .f1: cornerRadius = 6
-        case .f2: cornerRadius = 10
-        case .f3: cornerRadius = 14
-        case .f4: cornerRadius = 18
+        case .f1: cornerRadius = 4
+        case .f2: cornerRadius = 8
+        case .f3: cornerRadius = 12
+        case .f4: cornerRadius = 16
+        case .f5: cornerRadius = 20
         }
 
         let shadowRadius: Double
-        if profile >= .f4 && !telemetry.reduceMotion {
-            shadowRadius = 16
+        if profile >= .f5 && !telemetry.reduceMotion {
+            shadowRadius = 18
+        } else if profile >= .f4 && !telemetry.reduceMotion {
+            shadowRadius = 12
         } else if profile >= .f3 {
             shadowRadius = 6
         } else {

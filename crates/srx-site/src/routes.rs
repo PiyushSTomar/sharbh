@@ -622,7 +622,8 @@ fn page_shell_with_meta(
 <input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f1\">\
 <input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f2\">\
 <input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f3\">\
-<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f4\">\n\
+<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f4\">\
+<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f5\">\n\
 <input class=\"density-radio\" type=\"radio\" name=\"srx-density\" id=\"density-compact\">\
 <input class=\"density-radio\" type=\"radio\" name=\"srx-density\" id=\"density-normal\" checked>\
 <input class=\"density-radio\" type=\"radio\" name=\"srx-density\" id=\"density-comfortable\">\n";
@@ -844,22 +845,27 @@ fn page_shell_with_meta(
 {mobile_nav}\
 <div id=\"morph-popover\" class=\"morph-popover\" popover=\"auto\" aria-label=\"Morph fidelity level\">\n\
 <div class=\"pop-head\"><strong>Morph Fidelity</strong><button type=\"button\" class=\"pop-close\" popovertarget=\"morph-popover\" popovertargetaction=\"hide\">Esc</button></div>\n\
+<div class=\"morph-auto-row\">\n\
+<label class=\"morph-auto-pill\" for=\"morph-auto\" title=\"Auto adaptive fidelity\">Auto</label>\n\
+<span class=\"morph-auto-meta\">Active: <strong class=\"morph-trigger-val\"></strong></span>\n\
+</div>\n\
 <div class=\"morph-slider\" role=\"group\" aria-label=\"Morph fidelity level\">\n\
 <span class=\"morph-thumb\" aria-hidden=\"true\"></span>\n\
-<label class=\"morph-opt\" for=\"morph-auto\" title=\"Auto adaptive fidelity\">Auto</label>\n\
-<label class=\"morph-opt\" for=\"morph-f0\" title=\"F0 Terminal\">F0</label>\n\
-<label class=\"morph-opt\" for=\"morph-f1\" title=\"F1 Embedded\">F1</label>\n\
+<label class=\"morph-opt\" for=\"morph-f0\" title=\"F0 Plain\">F0</label>\n\
+<label class=\"morph-opt\" for=\"morph-f1\" title=\"F1 Solid\">F1</label>\n\
 <label class=\"morph-opt\" for=\"morph-f2\" title=\"F2 Flat\">F2</label>\n\
 <label class=\"morph-opt\" for=\"morph-f3\" title=\"F3 Balanced\">F3</label>\n\
-<label class=\"morph-opt\" for=\"morph-f4\" title=\"F4 Full\">F4</label>\n\
+<label class=\"morph-opt\" for=\"morph-f4\" title=\"F4 Layered\">F4</label>\n\
+<label class=\"morph-opt\" for=\"morph-f5\" title=\"F5 Optical\">F5</label>\n\
 </div>\n\
 <p class=\"morph-caption\">\n\
-<span class=\"morph-cap morph-cap--auto\">Auto applies F3 Balanced polish and clamps motion, blur, and contrast to system settings.</span>\n\
-<span class=\"morph-cap morph-cap--f0\">F0 Terminal switches to monospace wireframe with 0 px corners, dashed borders, and zero motion.</span>\n\
-<span class=\"morph-cap morph-cap--f1\">F1 Embedded keeps static flat panels for low-power devices.</span>\n\
+<span class=\"morph-cap morph-cap--auto\">Auto follows system motion, contrast, and display capabilities.</span>\n\
+<span class=\"morph-cap morph-cap--f0\">F0 Plain uses monospace wireframe with 0 px corners, dashed borders, and zero motion.</span>\n\
+<span class=\"morph-cap morph-cap--f1\">F1 Solid uses static flat recessed panels with zero backdrop blur.</span>\n\
 <span class=\"morph-cap morph-cap--f2\">F2 Flat uses calm solid surfaces, 1 px hairlines, zero blur, and zero shadows.</span>\n\
-<span class=\"morph-cap morph-cap--f3\">F3 Balanced combines OpenCode restraint with soft elevation, frosted header, and tactile controls.</span>\n\
-<span class=\"morph-cap morph-cap--f4\">F4 Full unlocks frosted glass cards, specular highlights, radiant auras, and a finite 280 ms settle pass.</span>\n\
+<span class=\"morph-cap morph-cap--f3\">F3 Balanced adds subtle depth and light header frosting with static borders.</span>\n\
+<span class=\"morph-cap morph-cap--f4\">F4 Layered enables Display-P3 border tint, frosted glass cards, and layered elevation.</span>\n\
+<span class=\"morph-cap morph-cap--f5\">F5 Optical unlocks deep frosted glass, specular rim highlights, radiant auras, and a finite 280 ms settle pass.</span>\n\
 </p>\n\
 <div class=\"theme-divider\"><div class=\"theme-section-lbl\">Density</div>\
 <div class=\"density-slider\" role=\"group\" aria-label=\"UI density mode\">\

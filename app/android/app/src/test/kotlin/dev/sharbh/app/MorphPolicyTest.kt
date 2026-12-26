@@ -7,6 +7,7 @@ import dev.sharbh.app.theme.SrxMorphTelemetry
 import dev.sharbh.app.theme.SrxMorphThermalLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,10 +22,21 @@ class MorphPolicyTest {
             assertEquals(SrxMorphProfile.F4, intent.profile)
             assertEquals(hz, intent.targetRefreshHz)
             assertTrue(intent.glassBlurEnabled)
-            assertTrue(intent.specularGlowEnabled)
+            assertFalse(intent.specularGlowEnabled)
             assertTrue(intent.animationsEnabled)
             assertTrue(intent.zone0OpaqueLocked)
         }
+
+        val optical = SrxMorphPolicy.evaluate(
+            mode = SrxMorphSliderMode.Fixed(SrxMorphProfile.F5),
+            telemetry = SrxMorphTelemetry(refreshHz = 240),
+        )
+        assertEquals(SrxMorphProfile.F5, optical.profile)
+        assertEquals(240, optical.targetRefreshHz)
+        assertTrue(optical.glassBlurEnabled)
+        assertTrue(optical.specularGlowEnabled)
+        assertTrue(optical.animationsEnabled)
+        assertTrue(optical.zone0OpaqueLocked)
 
         val fallback = SrxMorphPolicy.evaluate(
             mode = SrxMorphSliderMode.Auto,
@@ -32,7 +44,7 @@ class MorphPolicyTest {
         )
         assertEquals(SrxMorphProfile.F3, fallback.profile)
         assertEquals(60, fallback.targetRefreshHz)
-        assertTrue(fallback.glassBlurEnabled)
+        assertFalse(fallback.glassBlurEnabled)
         assertFalse(fallback.specularGlowEnabled)
         assertTrue(fallback.zone0OpaqueLocked)
     }
@@ -40,7 +52,7 @@ class MorphPolicyTest {
     @Test
     fun batterySaverAndThermalClampDownToF2() {
         val battery = SrxMorphPolicy.evaluate(
-            mode = SrxMorphSliderMode.Fixed(SrxMorphProfile.F4),
+            mode = SrxMorphSliderMode.Fixed(SrxMorphProfile.F5),
             telemetry = SrxMorphTelemetry(refreshHz = 240, lowPowerMode = true),
         )
         assertEquals(SrxMorphProfile.F2, battery.profile)
@@ -50,21 +62,21 @@ class MorphPolicyTest {
         assertTrue(battery.zone0OpaqueLocked)
 
         val serious = SrxMorphPolicy.evaluate(
-            mode = SrxMorphSliderMode.Auto,
+            mode = SrxMorphSliderMode.Fixed(SrxMorphProfile.F5),
             telemetry = SrxMorphTelemetry(refreshHz = 240, thermal = SrxMorphThermalLevel.SERIOUS),
         )
         assertEquals(SrxMorphProfile.F2, serious.profile)
         assertEquals(60, serious.targetRefreshHz)
 
         val critical = SrxMorphPolicy.evaluate(
-            mode = SrxMorphSliderMode.Auto,
+            mode = SrxMorphSliderMode.Fixed(SrxMorphProfile.F5),
             telemetry = SrxMorphTelemetry(refreshHz = 240, thermal = SrxMorphThermalLevel.CRITICAL),
         )
         assertEquals(SrxMorphProfile.F2, critical.profile)
         assertEquals(30, critical.targetRefreshHz)
 
         val fair = SrxMorphPolicy.evaluate(
-            mode = SrxMorphSliderMode.Auto,
+            mode = SrxMorphSliderMode.Fixed(SrxMorphProfile.F5),
             telemetry = SrxMorphTelemetry(refreshHz = 240, thermal = SrxMorphThermalLevel.FAIR),
         )
         assertEquals(SrxMorphProfile.F3, fair.profile)
@@ -82,10 +94,10 @@ class MorphPolicyTest {
     @Test
     fun reduceMotionDisablesAnimationsGlassAndGlow() {
         val intent = SrxMorphPolicy.evaluate(
-            mode = SrxMorphSliderMode.Fixed(SrxMorphProfile.F4),
+            mode = SrxMorphSliderMode.Fixed(SrxMorphProfile.F5),
             telemetry = SrxMorphTelemetry(refreshHz = 240, reduceMotion = true),
         )
-        assertEquals(SrxMorphProfile.F4, intent.profile)
+        assertEquals(SrxMorphProfile.F5, intent.profile)
         assertEquals(240, intent.targetRefreshHz)
         assertFalse(intent.animationsEnabled)
         assertFalse(intent.glassBlurEnabled)
@@ -97,7 +109,7 @@ class MorphPolicyTest {
     @Test
     fun tvKioskLocksToReadOnlyF2AndZone0Opaque() {
         val intent = SrxMorphPolicy.evaluate(
-            mode = SrxMorphSliderMode.Fixed(SrxMorphProfile.F4),
+            mode = SrxMorphSliderMode.Fixed(SrxMorphProfile.F5),
             telemetry = SrxMorphTelemetry(refreshHz = 120, tvKiosk = true),
         )
         assertEquals(SrxMorphProfile.F2, intent.profile)
@@ -105,21 +117,44 @@ class MorphPolicyTest {
         assertFalse(intent.glassBlurEnabled)
         assertFalse(intent.specularGlowEnabled)
         assertFalse(intent.animationsEnabled)
-        assertEquals(10, intent.cardCornerRadiusDp)
+        assertEquals(8, intent.cardCornerRadiusDp)
         assertEquals(0, intent.cardElevationDp)
         assertTrue(intent.zone0OpaqueLocked)
     }
 
     @Test
-    fun visualTokensScaleAcrossAllFiveProfilesAndLockZoneZero() {
+    fun visualTokensScaleAcrossAllSixProfilesAndWireHelpers() {
         val expected = listOf(
             Triple(SrxMorphProfile.F0, 0, 0),
-            Triple(SrxMorphProfile.F1, 6, 0),
-            Triple(SrxMorphProfile.F2, 10, 0),
-            Triple(SrxMorphProfile.F3, 14, 4),
-            Triple(SrxMorphProfile.F4, 18, 10),
+            Triple(SrxMorphProfile.F1, 4, 0),
+            Triple(SrxMorphProfile.F2, 8, 0),
+            Triple(SrxMorphProfile.F3, 12, 4),
+            Triple(SrxMorphProfile.F4, 16, 8),
+            Triple(SrxMorphProfile.F5, 20, 12),
         )
-        assertEquals(6, SrxMorphSliderMode.allSteps.size)
+        assertEquals(7, SrxMorphSliderMode.allSteps.size)
+        assertEquals(6, SrxMorphSliderMode.fixedSteps.size)
+        assertEquals(0, SrxMorphSliderMode.Fixed(SrxMorphProfile.F0).levelPct)
+        assertEquals(20, SrxMorphSliderMode.Fixed(SrxMorphProfile.F1).levelPct)
+        assertEquals(40, SrxMorphSliderMode.Fixed(SrxMorphProfile.F2).levelPct)
+        assertEquals(60, SrxMorphSliderMode.Fixed(SrxMorphProfile.F3).levelPct)
+        assertEquals(80, SrxMorphSliderMode.Fixed(SrxMorphProfile.F4).levelPct)
+        assertEquals(100, SrxMorphSliderMode.Fixed(SrxMorphProfile.F5).levelPct)
+        for (byte in 0..5) {
+            assertEquals(byte, SrxMorphProfile.fromWireByte(byte)?.rank)
+        }
+        assertNull(SrxMorphProfile.fromWireByte(6))
+        assertEquals(SrxMorphProfile.F0, SrxMorphProfile.fromWireName("plain"))
+        assertEquals(SrxMorphProfile.F0, SrxMorphProfile.fromWireName("terminal"))
+        assertEquals(SrxMorphProfile.F1, SrxMorphProfile.fromWireName("solid"))
+        assertEquals(SrxMorphProfile.F1, SrxMorphProfile.fromWireName("embedded"))
+        assertEquals(SrxMorphProfile.F2, SrxMorphProfile.fromWireName("flat"))
+        assertEquals(SrxMorphProfile.F3, SrxMorphProfile.fromWireName("balanced"))
+        assertEquals(SrxMorphProfile.F4, SrxMorphProfile.fromWireName("layered"))
+        assertEquals(SrxMorphProfile.F4, SrxMorphProfile.fromWireName("full"))
+        assertEquals(SrxMorphProfile.F5, SrxMorphProfile.fromWireName("OPTICAL"))
+        assertNull(SrxMorphProfile.fromWireName("ultra"))
+
         for ((profile, radiusDp, elevationDp) in expected) {
             val intent = SrxMorphPolicy.evaluate(
                 mode = SrxMorphSliderMode.Fixed(profile),

@@ -16,21 +16,23 @@ struct SrxMorphSurfaceModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: intent.cardCornerRadius)
+        let strokeOpacity: Double = intent.specularGlowEnabled ? 0.62 : (intent.glassBlurEnabled ? 0.36 : 0.18)
+        let strokeWidth: CGFloat = intent.specularGlowEnabled ? 1.75 : (intent.glassBlurEnabled ? 1.25 : 1.0)
         content
             .background(Color(srxHex: palette.surfaceHex))
             .clipShape(shape)
             .overlay(
                 shape.stroke(
-                    Color(srxHex: palette.primaryHex).opacity(intent.specularGlowEnabled ? 0.55 : 0.18),
+                    Color(srxHex: palette.primaryHex).opacity(strokeOpacity),
                     style: StrokeStyle(
-                        lineWidth: intent.specularGlowEnabled ? 1.5 : 1.0,
+                        lineWidth: strokeWidth,
                         dash: intent.profile == .f0 ? [4, 3] : []
                     )
                 )
             )
             .shadow(
                 color: intent.cardShadowRadius > 0
-                    ? Color(srxHex: palette.primaryHex).opacity(intent.specularGlowEnabled ? 0.28 : 0.14)
+                    ? Color(srxHex: palette.primaryHex).opacity(intent.specularGlowEnabled ? 0.32 : (intent.glassBlurEnabled ? 0.2 : 0.14))
                     : .clear,
                 radius: intent.cardShadowRadius,
                 y: intent.cardShadowRadius > 0 ? 4 : 0
@@ -1654,20 +1656,45 @@ struct SettingsScreen: View {
                         Text("Unified").tag("unified")
                         Text("Split").tag("split")
                     }
-                    if !store.client.tvKiosk {
+                    if store.client.tvKiosk {
+                        Text("FX: \(store.activeMorphIntent.profile.shortLabel)")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    } else {
                         let intent = store.activeMorphIntent
-                        Picker(
-                            "Morph Level",
-                            selection: Binding(
-                                get: { store.morphMode },
-                                set: { store.setMorphMode($0) }
-                            )
-                        ) {
-                            ForEach(SrxMorphSliderMode.allSteps) { step in
-                                Text(step.label).tag(step)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Button {
+                                    store.setMorphMode(.auto)
+                                } label: {
+                                    Text("Auto")
+                                        .font(.caption.bold())
+                                        .padding(.horizontal, 12)
+                                        .frame(minHeight: minTarget)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(store.morphMode == .auto ? Color(srxHex: palette.primaryHex) : Color(srxHex: palette.surfaceHex))
+                                Spacer()
+                                Text("Active: \(intent.profile.displayName) · \(intent.targetRefreshHz) Hz")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                            HStack(spacing: 4) {
+                                ForEach(SrxMorphSliderMode.fixedSteps) { profile in
+                                    let selected = store.morphMode == .fixed(profile)
+                                    Button {
+                                        store.setMorphMode(.fixed(profile))
+                                    } label: {
+                                        Text(profile.shortLabel)
+                                            .font(.caption2.monospaced().bold())
+                                            .frame(maxWidth: .infinity, minHeight: minTarget)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .tint(selected ? Color(srxHex: palette.primaryHex) : .secondary)
+                                }
                             }
                         }
-                        Text("Active: \(intent.profile.displayName) · \(intent.targetRefreshHz) Hz · Glass \(intent.glassBlurEnabled ? "On" : "Off") · Zone-0 Opaque")
+                        Text("Glass \(intent.glassBlurEnabled ? "On" : "Off") · Glow \(intent.specularGlowEnabled ? "On" : "Off") · Zone-0 Opaque")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         VStack(alignment: .leading, spacing: 4) {

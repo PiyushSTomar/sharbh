@@ -65,11 +65,13 @@
   gap: 0.5rem;
 }
 
-:root:has(#morph-f4:checked) .pitch-hero-band {
+:root:has(#morph-f4:checked) .pitch-hero-band,
+:root:has(#morph-f5:checked) .pitch-hero-band {
   box-shadow: 0 24px 64px -28px color-mix(in srgb, var(--srx-accent, #EA580C) 38%, transparent);
 }
 
-:root:has(#morph-f4:checked) .pitch-slide:hover {
+:root:has(#morph-f4:checked) .pitch-slide:hover,
+:root:has(#morph-f5:checked) .pitch-slide:hover {
   box-shadow: 0 18px 46px -22px color-mix(in srgb, var(--srx-accent, #EA580C) 32%, transparent);
 }
 
@@ -586,7 +588,8 @@ img.pitch-visual.svg-light {
   border-color: var(--srx-accent, #EA580C);
 }
 
-:root:has(#morph-f4:checked) .pitch-surface-card:hover {
+:root:has(#morph-f4:checked) .pitch-surface-card:hover,
+:root:has(#morph-f5:checked) .pitch-surface-card:hover {
   box-shadow: 0 14px 36px -22px color-mix(in srgb, var(--srx-accent, #EA580C) 34%, transparent);
 }
 

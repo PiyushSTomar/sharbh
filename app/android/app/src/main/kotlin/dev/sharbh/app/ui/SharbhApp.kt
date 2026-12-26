@@ -2919,7 +2919,8 @@ private fun SettingsScreen(
         }
         item {
             val morphBorder = when (morphIntent.profile) {
-                SrxMorphProfile.F4 -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                SrxMorphProfile.F5 -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                SrxMorphProfile.F4 -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
                 SrxMorphProfile.F0 -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 else -> null
             }
@@ -2940,18 +2941,47 @@ private fun SettingsScreen(
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    if (!client.tvKiosk) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(SrxMorphSliderMode.allSteps) { step ->
-                                if (step == morphMode) {
-                                    Button(onClick = { onMorphModeChange(step) }) {
-                                        Text(step.shortLabel)
-                                    }
-                                } else {
-                                    OutlinedButton(onClick = { onMorphModeChange(step) }) {
-                                        Text(step.shortLabel)
-                                    }
-                                }
+                    if (client.tvKiosk) {
+                        Text(
+                            "FX: ${morphIntent.profile.shortLabel} (Read-only kiosk)",
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FilterChip(
+                                selected = morphMode == SrxMorphSliderMode.Auto,
+                                onClick = { onMorphModeChange(SrxMorphSliderMode.Auto) },
+                                modifier = Modifier
+                                    .heightIn(min = minTouchDp.dp)
+                                    .minimumInteractiveComponentSize(),
+                                label = { Text("Auto") },
+                            )
+                            Text(
+                                morphIntent.profile.displayName,
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            SrxMorphSliderMode.fixedSteps.forEach { profile ->
+                                val step = SrxMorphSliderMode.Fixed(profile)
+                                FilterChip(
+                                    selected = morphMode == step,
+                                    onClick = { onMorphModeChange(step) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = minTouchDp.dp)
+                                        .minimumInteractiveComponentSize(),
+                                    label = { Text(profile.shortLabel) },
+                                )
                             }
                         }
                     }
