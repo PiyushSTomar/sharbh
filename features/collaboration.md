@@ -6,7 +6,7 @@
 * **Status:** Active Specification
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Owners:** `srx-collab`, `srx-voice`, `srx-vcs`, `srx-index`
-* **ADRs:** [ADR-0002](../adr/0002-crdt.md), [ADR-0003](../adr/0003-search.md)
+* **ADRs:** [ADR-0002](../adr/0002-crdt.md), [ADR-0003](../adr/0003-search.md), [ADR-0016](../adr/0016-blobs.md)
 * **References:** [Feature Matrix](./matrix.md) | [Surfaces](./surfaces.md) | [Radicle](../dossiers/radicle/README.md) | [rqbit / mtorrent](../dossiers/rqbit-mtorrent/README.md) | [git-bug](../dossiers/git-bug/README.md) | [git-appraise](../dossiers/git-appraise/README.md) | [OpenTunnel](../dossiers/opentunnel/README.md) | [Iconography](../brand/ICONOGRAPHY.md)
 
 Sharbh replaces paid tools such as Notion, Linear, Jira, Confluence, Slack, Discord, Zoom, Git LFS, and Drive. It uses Git, `loro` CRDTs, `iroh` QUIC, and BitTorrent v2 (`BEP 52`).
@@ -21,8 +21,8 @@ flowchart TD
     CRDT --> GitRefs["Git 3.0 Refs (docs, issues, boards, reviews)"]
     CRDT --> Iroh["iroh QUIC E2EE P2P Mesh + Offline Mailboxes"]
     GitRefs --> Index["srx-index.db (FTS5 Tables, Views, Backlinks)"]
-    GitRefs --> Ptr["Tiny BEP 52 .torrent Pointers in .srx/blobs/"]
-    Ptr --> Swarm["BlobSwarm (iroh-blobs 0.105 + librqbit 9.1, BEP 27 private=1)"]
+    GitRefs --> Ptr["Tiny .srx/blobs TOML Pointers (up to 4 KiB)"]
+    Ptr --> Swarm["BlobSwarm (iroh-blobs 0.105 + WebSeed + opt-in blob-bt BEP 52)"]
     Iroh --> Av["Built-in Text, Audio, and Video (webrtc-rs / LiveKit)"]
 ```
 
@@ -36,7 +36,7 @@ flowchart TD
 | **Linear / Jira** | `plan/` ([plan.md](./plan.md); subsumes `refs/sharbh/{issues,boards}/*` in `v0.3.0`) | `plan/tasks/*.md` + sharded `loro` CRDT (`1` index doc + `<= 8` hot prose docs) | Epics, Kanban tables, Mermaid DAGs, `ChangeId` and `plan_exec_links` bindings. |
 | **GitHub PR Review** | `srx-reviews` (`refs/sharbh/reviews/*`) | Rebase-stable `ChangeId` review threads (`git-appraise` pattern) | Inline diff comments, `SSHSIG` approvals, EGM and `VerificationEnvelope` badges. |
 | **Slack / Discord / Zoom** | `srx-collab` rooms | `iroh 1.7` QUIC + audio-first `webrtc`/`str0m` (opt `srx-av-livekit` `v0.4.0`) | Threaded chat, `<15 s` QR + SAS, `ViewOnly` terminal share (`Esc` Co-Drive revoke). |
-| **Git LFS / S3 / Drive** | Shared Artifacts (`srx-blob://`) | `iroh-blobs 0.105` (private) + `librqbit 9.1` (`rust-tls`, `BEP 52`) | `<2 KB` Git pointers swarm models, datasets, videos, and build caches P2P. |
+| **Git LFS / S3 / Drive** | Shared Artifacts (`srx-blob://`) | `iroh-blobs 0.105` (private), `BEP 19` WebSeeds (`srx-proxy`), and opt-in clean-room `blob-bt` (`BEP 52`) | `<= 4 KiB` `.srx/blobs/<name>.toml` Git pointers swarm models, datasets, videos, and build caches P2P. |
 
 ---
 
@@ -44,9 +44,9 @@ flowchart TD
 
 * **Single CRDT engine:** Standardize on `loro 1.20.0` (`MIT`), based on `Eg-walker` ([2409.14252v1](https://arxiv.org/abs/2409.14252v1)), behind `CrdtStore` (per [ADR-0002](../adr/0002-crdt.md)).
 * **Single-writer per-peer refs:** Store COBs under `refs/sharbh/peers/<node_id>/cob` with pure-Rust `ssh-key 0.6.7`. Keep `Auto-Wiki` under `refs/sharbh/wiki/<branch-slug>`.
-* **Small Git objects:** Store only text, Markdown, CRDT ops, and `<2 KB` `BEP 52` `SHA-256` Merkle-tree `.torrent` pointer manifests inside Git. Never bloat `.git/objects` with gigabyte media or model weights.
-* **Verified chunk swarming:** `BlobSwarm` verifies every block against its `SHA-256` Merkle root before writing to local `CAS`. Drop `mtorrent` (v1-only).
-* **Strict `BEP 27` private-swarm lock:** Set `private=1` on every private team manifest. Disable public DHT (`BEP 5`), PEX (`BEP 11`), LSD (`BEP 14`), UPnP, and WebSeeds (`BEP 19`) at the engine level.
+* **Small Git objects:** Store only text, Markdown, CRDT ops, and `<= 4 KiB` `.srx/blobs/<name>.toml` pointer manifests inside Git. Pointer manifests carry `iroh` `BLAKE3` roots, `BEP 52` `SHA-256` Merkle roots, optional `SSHSIG` signatures, and allowlisted `BEP 19` WebSeeds.
+* **Verified chunk swarming:** `BlobSwarm` verifies `BLAKE3` (`iroh-blobs`) and `BEP 52` `SHA-256` Merkle roots before staging or local `CAS` promotion. Sharbh excludes `librqbit 9.1.0` (`deny.toml` ban) and drops `mtorrent` (v1-only) per [ADR-0016](../adr/0016-blobs.md).
+* **Strict `BEP 27` private-swarm lock:** Private `iroh-private` swarms use authenticated `iroh-blobs` only, with zero BitTorrent DHT, PEX, or LSD traffic. Private `.torrent` exports always set `private=1`.
 * **`Egress Tier` alignment:** Restrict `BlobSwarm` to loopback only under `AirgapLocal` (`BEP 14` hard-disabled). Allow authenticated `iroh-blobs` or WireGuard under `LanVpnMesh`. Allow explicit public swarms under `InternetRelay`.
 
 ---
@@ -69,7 +69,7 @@ See [voice.md](./voice.md) for full `srx-voice` (`v0.4.0`) contracts. Default ac
 ## 6. Verification Targets
 
 * Run `turmoil` partition tests proving deterministic `loro` convergence across offline edits to docs, issues, and boards.
-* Confirm `BlobSwarm` rejects any private manifest missing `private=1` and emits zero public DHT packets under `Airgap-Local`.
+* Confirm `BlobSwarm` enforces `private=1` on private exports, rejects untrusted WebSeeds, emits zero public DHT packets under `AirgapLocal`, and keeps `librqbit` absent from `cargo tree`.
 * Verify `srx-voice` stays under `15 MB` RSS while idle on VAD and blocks unconfirmed `Non-Reversible` actions.
 
 ---

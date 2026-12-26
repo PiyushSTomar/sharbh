@@ -154,7 +154,7 @@ flowchart TD
     Wasm["srx-wasm (v0.4.0 WASI 0.3 AOT)"]
     Pty["srx-pty, srx-pty-sys, srx-oracle (OS Peers)"]
     Vcs["srx-vcs (gix 0.90/0.91 default-features=false + Git 3.0)"]
-    Collab["srx-collab (iroh 1.7, loro 1.20 MIT, librqbit 9.1)"]
+    Collab["srx-collab (iroh 1.7, iroh-blobs 0.105, loro 1.20 MIT, opt-in blob-bt)"]
     Relay["srx-relay (iroh-relay 1.4.2, v0.4.0 blind mailboxes)"]
     Voice["srx-voice (v0.4.0 srx-vad + disposable srx-speech)"]
     Mcp["srx-mcp (rmcp 3.15.x)"]
@@ -465,7 +465,7 @@ All items in Sections 2–9 are `(Create)` unless marked `(Existing)` or `(Modif
 #### 8. VCS, Collaboration, Relay, Voice, Verification, and Lint ([specs/collab.md](../specs/collab.md), [specs/verify.md](../specs/verify.md))
 
 * `crates/srx-vcs/Cargo.toml` and `src/{lib,reader,writer,worktree,bootstrap,ghost,refinery,blame,taste}.rs` — Git 3.0 (`gix` + `git`/`jj`), `ChangeId`, CoW worktrees, `.worktreeinclude` (`W-01`), `ghost_commits`, `Refinery`, `ai_blame_spans`, `TasteDiffFeed`.
-* `crates/srx-collab/Cargo.toml` and `src/{main,lib,crdt,cobs,swarm,mesh,sync_replay,av}.rs` — `loro`, `SSHSIG` `COBs`, `librqbit` (`BEP 52`/`27`), `iroh`, `TransferManifest`, `sync_queue`, `webrtc-rs` (default-off `collab-livekit`).
+* `crates/srx-collab/Cargo.toml` and `src/{main,lib,crdt,cobs,swarm,mesh,sync_replay,av}.rs` — `loro`, `SSHSIG` `COBs`, `iroh-blobs 0.105`, clean-room `BEP 52` codec + default-off `blob-bt` (`bencode`, `bep52`, `bt`, `srx-blob` binary, zero `librqbit` per [ADR-0016](../adr/0016-blobs.md)), `iroh`, `TransferManifest`, `sync_queue`, `webrtc-rs` (default-off `collab-livekit`).
 * `crates/srx-relay/Cargo.toml` and `src/main.rs` — Self-hostable `iroh` / blind-TLS port-443 relay.
 * `crates/srx-voice/Cargo.toml` and `src/{main,lib,vad,stt,tts,g2p,vocab,confirm}.rs` — `Silero VAD`, `Parakeet INT8`, `Kokoro-82M` via `srx-onnx` + permissive G2P (zero `espeak-ng`), `VoiceVocab`.
 * `crates/srx-verify/Cargo.toml` and `src/{main,lib,lanes,scope,ast_guard,mutation,migration,cache,proofs,bench,liveness,sbom}.rs` — `VerifyLane 0/1/2`, optional `z3` (`gh-release` forbidden), `srx-verify.db` cache, `two-halves`, `sigstore`.

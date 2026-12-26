@@ -8055,12 +8055,12 @@ sources:
   - slug: rqbit-mtorrent
     name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
     track: "Section 16A. Collaboration, Native VCS/Git 3.0, Indexing & Open Protocols"
-    verdict: Foundation
+    verdict: Disqualified
     license: "Open-source, Apache-2.0 (rqbit GitHub API reports NOASSERTION due to license-file formatting; librqbit crates declare..."
     dossier_path: dossiers/rqbit-mtorrent/README.md
     local_checkout: null
     upstream_repo: ikatson/rqbit
-    poll_tier: tier3-foundation
+    poll_tier: none
     last_checked_ref: null
     last_release_tag: v9.1.0
     last_polled_at: 2026-12-20
@@ -221417,7 +221417,7 @@ items:
     kind: feature
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: Rust 2024 Edition (rqbit v9.1.0)
     summary: "Upgraded workspace targeting modern stable Rust with modular reusable crates (librqbit, librqbit-core, librqbit-dht)."
@@ -221437,7 +221437,7 @@ items:
     kind: feature
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: Embeddable librqbit engine
     summary: "Implements bencode parsing, peer wire protocol, Kademlia DHT, async disk I/O, and streaming file reads inside pure Rust."
@@ -221457,7 +221457,7 @@ items:
     kind: feature
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: uTP transport support
     summary: v9.x adds toggleable Micro Transport Protocol (uTP) support alongside TCP peer connections.
@@ -221477,7 +221477,7 @@ items:
     kind: feature
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: Selective and sequential downloads
     summary: Downloads individual files via regex filters and supports sequential piece fetching for streaming media or early model reads.
@@ -221497,7 +221497,7 @@ items:
     kind: feature
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: Local discovery and UPnP
     summary: "Includes Local Service Discovery (LSD), UPnP port forwarding (--upnp-port-forward), and mDNS advertising for the HTTP API."
@@ -221517,7 +221517,7 @@ items:
     kind: feature
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: Built-in HTTP API and CLI
     summary: "Exposes programmatic torrent creation, pause/resume, file deletion, and streaming endpoints over HTTP plus a terminal CLI."
@@ -221537,7 +221537,7 @@ items:
     kind: feature
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: Chunk-level integrity
     summary: "Verifies downloaded pieces cryptographically before committing blobs into Sharbh's local content-addressed store (CAS)."
@@ -221557,7 +221557,7 @@ items:
     kind: feature
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: Privacy flag (BEP 27)
     summary: "Requires setting private=1 on internal team manifests to forbid leaking info-hashes to public DHT (BEP 5), PEX (BEP 11), or LSD (BEP 14)."
@@ -221577,7 +221577,7 @@ items:
     kind: feature
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: mtorrent v1 scope correction
     summary: "mtorrent focuses on BitTorrent v1 (DHT, PEX, uTP, protocol encryption, HTTP/UDP trackers); BEP 52 (BitTorrent v2) remains unchecked on its roadmap."
@@ -221597,10 +221597,10 @@ items:
     kind: feature
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: Private-swarm pairing (iroh-blobs)
-    summary: Sharbh drops mtorrent and pairs iroh-blobs (private authenticated team swarms) with librqbit (rust-tls) behind a single BlobSwarm trait.
+    summary: "Sharbh excludes librqbit 9.1.0 (ADR-0016, banned in deny.toml) and drops mtorrent (v1-only). BlobSwarm pairs iroh-blobs 0.105.0 with allowlisted BEP 19 WebSeeds and default-off ..."
     origin: dossier
     origin_ref: dossiers/rqbit-mtorrent/README.md#L28
     sharbh_owner: srx-collab
@@ -221617,12 +221617,12 @@ items:
     kind: feature
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: Replaces paid Git LFS quotas and S3 egress bills with content-verified pure-Rust P2P sw...
     summary: Replaces paid Git LFS quotas and S3 egress bills with content-verified pure-Rust P2P swarming.
     origin: dossier
-    origin_ref: dossiers/rqbit-mtorrent/README.md#L206
+    origin_ref: dossiers/rqbit-mtorrent/README.md#L208
     sharbh_owner: srx-collab
     sharbh_spec: specs/collab.md
     status: approved
@@ -221637,12 +221637,12 @@ items:
     kind: feature
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: "Modern Rust 2024 librqbit (v9.1.0) provides clean library boundaries, selective file do..."
     summary: "Modern Rust 2024 librqbit (v9.1.0) provides clean library boundaries, selective file downloads, and rust-tls support."
     origin: dossier
-    origin_ref: dossiers/rqbit-mtorrent/README.md#L207
+    origin_ref: dossiers/rqbit-mtorrent/README.md#L209
     sharbh_owner: srx-collab
     sharbh_spec: specs/collab.md
     status: approved
@@ -221657,12 +221657,12 @@ items:
     kind: feature
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: Eliminates C++ libtorrent FFI maintenance and cross-compilation pain.
     summary: Eliminates C++ libtorrent FFI maintenance and cross-compilation pain.
     origin: dossier
-    origin_ref: dossiers/rqbit-mtorrent/README.md#L208
+    origin_ref: dossiers/rqbit-mtorrent/README.md#L210
     sharbh_owner: srx-collab
     sharbh_spec: specs/collab.md
     status: approved
@@ -393297,12 +393297,12 @@ items:
     kind: pain-point
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Terminal and Multiplexer
     title: Public DHT leak hazard
     summary: "Default BitTorrent configurations broadcast info-hashes to public DHT (BEP 5), risking metadata leaks for private team repositories if BEP 27 guards fail."
     origin: dossier
-    origin_ref: dossiers/rqbit-mtorrent/README.md#L111
+    origin_ref: dossiers/rqbit-mtorrent/README.md#L113
     sharbh_owner: srx-collab
     sharbh_spec: ""
     status: approved
@@ -393397,12 +393397,12 @@ items:
     kind: pain-point
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: Corporate firewall NAT issues
     summary: Raw BitTorrent TCP/uTP ports are routinely blocked on enterprise networks unless routed over iroh QUIC relays or WireGuard meshes.
     origin: dossier
-    origin_ref: dossiers/rqbit-mtorrent/README.md#L112
+    origin_ref: dossiers/rqbit-mtorrent/README.md#L114
     sharbh_owner: srx-collab
     sharbh_spec: specs/collab.md
     status: approved
@@ -393417,12 +393417,12 @@ items:
     kind: pain-point
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: mtorrent BEP 52 gap
     summary: "Older notes confused mtorrent's roadmap for shipped support; BEP 52 (BitTorrent v2) remains unimplemented in mtorrent, making it unsuitable for SHA-256 v2-only pointers."
     origin: dossier
-    origin_ref: dossiers/rqbit-mtorrent/README.md#L113
+    origin_ref: dossiers/rqbit-mtorrent/README.md#L115
     sharbh_owner: srx-collab
     sharbh_spec: specs/collab.md
     status: approved
@@ -393437,12 +393437,12 @@ items:
     kind: pain-point
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: SPDX metadata discrepancy
     summary: NOASSERTION on GitHub API requires explicit LICENSE review during automated compliance audits rather than blind allowlisting.
     origin: dossier
-    origin_ref: dossiers/rqbit-mtorrent/README.md#L114
+    origin_ref: dossiers/rqbit-mtorrent/README.md#L116
     sharbh_owner: srx-collab
     sharbh_spec: specs/collab.md
     status: approved
@@ -393457,12 +393457,12 @@ items:
     kind: pain-point
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: Tauri/Web UI unnecessary inside ADE
     summary: "Sharbh consumes only the headless librqbit library crate, never the standalone desktop or Web UI."
     origin: dossier
-    origin_ref: dossiers/rqbit-mtorrent/README.md#L115
+    origin_ref: dossiers/rqbit-mtorrent/README.md#L117
     sharbh_owner: srx-collab
     sharbh_spec: specs/collab.md
     status: approved
@@ -393477,12 +393477,12 @@ items:
     kind: pain-point
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: No public DHT broadcast of private repository info-hashes or metadata.
     summary: No public DHT broadcast of private repository info-hashes or metadata.
     origin: dossier
-    origin_ref: dossiers/rqbit-mtorrent/README.md#L216
+    origin_ref: dossiers/rqbit-mtorrent/README.md#L218
     sharbh_owner: srx-collab
     sharbh_spec: specs/collab.md
     status: approved
@@ -393497,12 +393497,12 @@ items:
     kind: pain-point
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: "No multi-gigabyte binary weights, videos, or datasets committed directly into Git history."
     summary: "No multi-gigabyte binary weights, videos, or datasets committed directly into Git history."
     origin: dossier
-    origin_ref: dossiers/rqbit-mtorrent/README.md#L217
+    origin_ref: dossiers/rqbit-mtorrent/README.md#L219
     sharbh_owner: srx-collab
     sharbh_spec: specs/collab.md
     status: approved
@@ -393517,12 +393517,12 @@ items:
     kind: pain-point
     source_slug: rqbit-mtorrent
     source_name: rqbit (librqbit) and mtorrent — Pure-Rust BitTorrent Engines
-    verdict: Foundation
+    verdict: Disqualified
     domain: Collaboration and CRDT
     title: "No unverified mtorrent BEP 52 assumptions inside Sharbh's pointer validator."
     summary: "No unverified mtorrent BEP 52 assumptions inside Sharbh's pointer validator."
     origin: dossier
-    origin_ref: dossiers/rqbit-mtorrent/README.md#L218
+    origin_ref: dossiers/rqbit-mtorrent/README.md#L220
     sharbh_owner: srx-collab
     sharbh_spec: specs/collab.md
     status: approved

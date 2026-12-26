@@ -25,7 +25,7 @@ This folder holds ten normative specifications (nine Track A pure-Rust crate spe
 | [pty.md](./pty.md) | `srx-pty`, `srx-pty-sys`, `srx-oracle` | `ADR-0005`, `ADR-0007` | Persistent mux, clean-room `srx-pty-sys`, `VtBackendFactory`, hardened `OSC`, two-stage `srx-oracle`. |
 | [compute.md](./compute.md) | `srx-remote`, `srx-cluster`, `srx-telemetry`, `srx-mcp` | `ADR-0006`, `ADR-0007` | `russh` SSH pools, TTL VMs, slim `K8sJobTarget`, pure-Rust Two-Class telemetry, `srx-mcp` (`rmcp`, zero `DbIntrospect`). |
 | [agent.md](./agent.md) | `srx-agent`, `srx-llm`, `srx-index`, `srx-index-sys`, `srx-onnx`, `srx-dream`, `srx-debug`, `srx-bots` (`v0.2.0`) | `ADR-0003`, `ADR-0006`, `ADR-0007` | Agent loop, 3-tier BYO CLI interop, `FencedSessionPivot`, two-tier `srx-proxy`, pure CQRS `srx-index.db`, `srx-onnx` (`ort = "=2.0.0-rc.15"`), staged `/taste`, opt-in `/debug`, pure-Rust `srx-bots`. |
-| [collab.md](./collab.md) | `srx-vcs`, `srx-collab`, `srx-voice` (`v0.4.0`), `srx-relay` (`v0.1.0` `0E`) | `ADR-0001`, `ADR-0002`, `ADR-0003` | Git 3.0 (`gix 0.90/0.91` `default-features = false`), Windows ReFS CoW, lazy `srx-relay bridge` + push, `loro 1.20` (`MIT`), per-peer COBs, `iroh 1.7` + `librqbit 9.1`, `srx-vad`/`srx-speech`, `loqui-g2p`. |
+| [collab.md](./collab.md) | `srx-vcs`, `srx-collab`, `srx-voice` (`v0.4.0`), `srx-relay` (`v0.1.0` `0E`) | `ADR-0001`, `ADR-0002`, `ADR-0003`, `ADR-0016` | Git 3.0 (`gix 0.90/0.91` `default-features = false`), Windows ReFS CoW, lazy `srx-relay bridge` + push, `loro 1.20` (`MIT`), per-peer COBs, `iroh 1.7` + `iroh-blobs 0.105` + opt-in `blob-bt` (`BEP 52`), `srx-vad`/`srx-speech`, `loqui-g2p`. |
 | [surfaces.md](./surfaces.md) | `srx`, `srx-tui`, `srx-ui`, `srx-kit`, `srx-drive`, `srx-editor`, `srx-mobile` (`v0.1.0` `0E`), `srx-webview` (`v0.2.0`), `srx-design` (`v0.2.0`), `srx-web` (`v0.3.0`), `srx-computer` (`v0.4.0`), `srx-icons` | `ADR-0001`, `ADR-0002`, `ADR-0004`, `ADR-0005`, `ADR-0007` | Six surfaces via unified `srx-mobile` + `srx-kit::{breakpoints,tv}`, `v0.1.0` 3-OS Desktop + Mobile GA, audited RSCode `Apache-2.0` ports, lazy `srx-webview`, `srx-computer` AX/UIAutomation/AT-SPI, DOM+Canvas2D `srx-web`, `gpui`, `Ratatui`, `Apache-2.0` vector IR (`srx-icons`). |
 | [verify.md](./verify.md) | `srx-verify`, `srx-lint`, CI gates | `ADR-0003`, `ADR-0004`, `ADR-0007` | `VerifyLane 0/1/2`, `Bucket D`/`N`, `AssuranceRank`, `harper-core` STE-100 lint, `DEFERRED.md`, SBOM, `sigstore`. |
 | [sn.md](./sn.md) | `srx-sn` (excluded Track B) | `ADR-0009` | Wave 0 `.sn` grammar subset, typed SSA IR, strict ISO C11 lowering, `ModuleSeam`, harness-side `edit-CAS` YAML/JSONL, CLI contract, and `OQ-1`–`OQ-4` resolutions. |
@@ -45,7 +45,7 @@ flowchart TD
     Wasm["srx-wasm (v0.4.0 WASI 0.3 AOT)"]
     Pty["srx-pty, srx-pty-sys, srx-oracle (OS Peers)"]
     Vcs["srx-vcs (gix 0.90/0.91 default-features=false + Git 3.0)"]
-    Collab["srx-collab (iroh 1.7, loro 1.20 MIT, librqbit 9.1)"]
+    Collab["srx-collab (iroh 1.7, iroh-blobs 0.105, loro 1.20 MIT, opt-in blob-bt)"]
     Relay["srx-relay (iroh-relay 1.4.2, v0.4.0 blind mailboxes)"]
     Voice["srx-voice (v0.4.0 srx-vad + disposable srx-speech)"]
     Mcp["srx-mcp (rmcp 3.15.x)"]

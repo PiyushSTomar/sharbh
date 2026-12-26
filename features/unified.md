@@ -33,14 +33,14 @@ The tables below summarize tracked sources, verdict tiers, and item lifecycle st
 | Total `dossiers/` entries | 856 |
 | Sources with GitHub `owner/repo` | 777 |
 | Verdict `Supersede` | 266 |
-| Verdict `Foundation` | 65 |
+| Verdict `Foundation` | 64 |
 | Verdict `Interop` | 407 |
-| Verdict `Disqualified` | 118 |
+| Verdict `Disqualified` | 119 |
 | Poll tier `tier1-submodule` | 0 |
 | Poll tier `tier2-supersede` | 234 |
-| Poll tier `tier3-foundation` | 59 |
+| Poll tier `tier3-foundation` | 58 |
 | Poll tier `tier4-interop` | 367 |
-| Poll tier `none` | 196 |
+| Poll tier `none` | 197 |
 
 ### 1.2 Tracked Items by Kind and Status
 
@@ -18976,19 +18976,19 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-RIPGREP-005` | [ripgrep](../dossiers/ripgrep/README.md) | Minimal CLI parser | `Foundation` | `pending-approval` | `srx-collab` |
 | `FEAT-RIPGREP-006` | [ripgrep](../dossiers/ripgrep/README.md) | Why Sharbh uses it as Foundation | `Foundation` | `pending-approval` | `srx-collab` |
 | `FEAT-RIPGREP-007` | [ripgrep](../dossiers/ripgrep/README.md) | Sets the universal standard for fast recursive regex search (71,286 stars, Unlicense OR... | `Foundation` | `pending-approval` | `srx-collab` |
-| `FEAT-RQBIT-MTORRENT-012` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Rust 2024 Edition (rqbit v9.1.0) | `Foundation` | `approved` | `srx-collab` |
-| `FEAT-RQBIT-MTORRENT-013` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Embeddable librqbit engine | `Foundation` | `approved` | `srx-collab` |
-| `FEAT-RQBIT-MTORRENT-014` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | uTP transport support | `Foundation` | `approved` | `srx-collab` |
-| `FEAT-RQBIT-MTORRENT-015` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Selective and sequential downloads | `Foundation` | `approved` | `srx-collab` |
-| `FEAT-RQBIT-MTORRENT-016` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Local discovery and UPnP | `Foundation` | `approved` | `srx-collab` |
-| `FEAT-RQBIT-MTORRENT-017` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Built-in HTTP API and CLI | `Foundation` | `approved` | `srx-collab` |
-| `FEAT-RQBIT-MTORRENT-018` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Chunk-level integrity | `Foundation` | `approved` | `srx-collab` |
-| `FEAT-RQBIT-MTORRENT-019` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Privacy flag (BEP 27) | `Foundation` | `approved` | `srx-collab` |
-| `FEAT-RQBIT-MTORRENT-020` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | mtorrent v1 scope correction | `Foundation` | `approved` | `srx-collab` |
-| `FEAT-RQBIT-MTORRENT-021` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Private-swarm pairing (iroh-blobs) | `Foundation` | `approved` | `srx-collab` |
-| `FEAT-RQBIT-MTORRENT-022` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Replaces paid Git LFS quotas and S3 egress bills with content-verified pure-Rust P2P sw... | `Foundation` | `approved` | `srx-collab` |
-| `FEAT-RQBIT-MTORRENT-023` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Modern Rust 2024 librqbit (v9.1.0) provides clean library boundaries, selective file do... | `Foundation` | `approved` | `srx-collab` |
-| `FEAT-RQBIT-MTORRENT-024` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Eliminates C++ libtorrent FFI maintenance and cross-compilation pain. | `Foundation` | `approved` | `srx-collab` |
+| `FEAT-RQBIT-MTORRENT-012` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Rust 2024 Edition (rqbit v9.1.0) | `Disqualified` | `approved` | `srx-collab` |
+| `FEAT-RQBIT-MTORRENT-013` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Embeddable librqbit engine | `Disqualified` | `approved` | `srx-collab` |
+| `FEAT-RQBIT-MTORRENT-014` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | uTP transport support | `Disqualified` | `approved` | `srx-collab` |
+| `FEAT-RQBIT-MTORRENT-015` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Selective and sequential downloads | `Disqualified` | `approved` | `srx-collab` |
+| `FEAT-RQBIT-MTORRENT-016` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Local discovery and UPnP | `Disqualified` | `approved` | `srx-collab` |
+| `FEAT-RQBIT-MTORRENT-017` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Built-in HTTP API and CLI | `Disqualified` | `approved` | `srx-collab` |
+| `FEAT-RQBIT-MTORRENT-018` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Chunk-level integrity | `Disqualified` | `approved` | `srx-collab` |
+| `FEAT-RQBIT-MTORRENT-019` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Privacy flag (BEP 27) | `Disqualified` | `approved` | `srx-collab` |
+| `FEAT-RQBIT-MTORRENT-020` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | mtorrent v1 scope correction | `Disqualified` | `approved` | `srx-collab` |
+| `FEAT-RQBIT-MTORRENT-021` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Private-swarm pairing (iroh-blobs) | `Disqualified` | `approved` | `srx-collab` |
+| `FEAT-RQBIT-MTORRENT-022` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Replaces paid Git LFS quotas and S3 egress bills with content-verified pure-Rust P2P sw... | `Disqualified` | `approved` | `srx-collab` |
+| `FEAT-RQBIT-MTORRENT-023` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Modern Rust 2024 librqbit (v9.1.0) provides clean library boundaries, selective file do... | `Disqualified` | `approved` | `srx-collab` |
+| `FEAT-RQBIT-MTORRENT-024` | [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | Eliminates C++ libtorrent FFI maintenance and cross-compilation pain. | `Disqualified` | `approved` | `srx-collab` |
 | `FEAT-SCIP-001` | [scip](../dossiers/scip/README.md) | ~8x smaller than LSIF | `Foundation` | `approved` | `srx-index` |
 | `FEAT-SCIP-002` | [scip](../dossiers/scip/README.md) | Independent open governance | `Foundation` | `approved` | `srx-index` |
 | `FEAT-SCIP-003` | [scip](../dossiers/scip/README.md) | Deterministic cross-file dependency graph | `Foundation` | `approved` | `srx-index` |
@@ -32413,7 +32413,7 @@ Every analyzed dossier in `dossiers/` has one row below with live counts from `f
 | [rmcp](../dossiers/rmcp/README.md) | `Foundation` | [modelcontextprotocol/rust-sdk](https://github.com/modelcontextprotocol/rust-sdk) | `tier3-foundation` | 23 | 9 | 0 | 16 | 11 |
 | [roo-code](../dossiers/roo-code/README.md) | `Supersede` | [RooCodeInc/Roo-Code](https://github.com/RooCodeInc/Roo-Code) | `tier2-supersede` | 19 | 9 | 2 | 10 | 17 |
 | [rook](../dossiers/rook/README.md) | `Interop` | [rook/rook](https://github.com/rook/rook) | `tier4-interop` | 11 | 5 | 0 | 16 | 0 |
-| [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | `Foundation` | [ikatson/rqbit](https://github.com/ikatson/rqbit) | `tier3-foundation` | 24 | 12 | 0 | 0 | 31 |
+| [rqbit-mtorrent](../dossiers/rqbit-mtorrent/README.md) | `Disqualified` | [ikatson/rqbit](https://github.com/ikatson/rqbit) | `none` | 24 | 12 | 0 | 0 | 31 |
 | [rscode](../dossiers/rscode/README.md) | `Supersede` | [rokartur/rscode](https://github.com/rokartur/rscode) | `tier2-supersede` | 28 | 15 | 0 | 0 | 29 |
 | [rtk](../dossiers/rtk/README.md) | `Supersede` | [rtk-ai/rtk](https://github.com/rtk-ai/rtk) | `tier2-supersede` | 18 | 15 | 5 | 14 | 17 |
 | [ruff](../dossiers/ruff/README.md) | `Interop` | [astral-sh/ruff](https://github.com/astral-sh/ruff) | `tier4-interop` | 19 | 3 | 0 | 22 | 0 |

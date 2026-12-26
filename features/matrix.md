@@ -334,7 +334,7 @@ Dossiers: [Sublime Text](../dossiers/sublime-text/README.md) | [Neovim](../dossi
 | `srx-llm` | `<50 MB` manager + VRAM lease | `opencode-ai` (38 providers), `sticky-cache` auth pool, local LLMs, `llguidance` | `Tier 0` + `tear-pbt` |
 | `srx-verify` | `<40 MB` idle | `srx-lint`, `ast-grep-core`, `Z3`, DST, `sigstore`, proof bridges | `Tier 0`–`Tier 2` |
 | `srx-voice` | `10–15 MB` VAD (`1.5–2 GB` active) | `Silero VAD`, on-demand `Parakeet INT8`, `Non-Reversible` confirm gate | `Tier 0` + latency bench |
-| `srx-collab` | `<40 MB` idle | `iroh 1.7` QUIC, `loro 1.20` (`MIT`), `iroh-blobs` + `librqbit 9.1`, `webrtc`/`str0m` | `Tier 1` (`turmoil`) |
+| `srx-collab` | `<40 MB` idle | `iroh 1.7` QUIC, `loro 1.20` (`MIT`), `iroh-blobs 0.105` + opt-in `blob-bt` (`BEP 52`), `webrtc`/`str0m` | `Tier 1` (`turmoil`) |
 | `srx-wasm` | `<25 MB` idle (`v0.4.0`) | `WASI 0.3` (`wasmtime >= 48.0.12` AOT `.cwasm`; `psychoscript` cut) | `Tier 1` + sandbox test |
 | `srx-webview` | Lazy (`0 MB` idle, `v0.2.0`) | Out-of-process browser, visual PDF, and `srx-design` host | Zero `libwebkit` in `srx-ui` |
 | `srx-bots` | `<30 MB` idle (`v0.2.0`) | Pure-Rust self-hosted webhooks, `SOUL.md`/`MEMORY.md`, Slack/Linear/GitHub bridges | `TrustRank` + `Cedar` tests |
