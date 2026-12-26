@@ -3039,6 +3039,18 @@ pub fn dispatch_submitted_line(
                                 q.quarantined_accounts,
                                 q.draining_accounts
                             ));
+                            let sys_now_ns = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .ok()
+                                .and_then(|d| i64::try_from(d.as_nanos()).ok())
+                                .unwrap_or(0);
+                            let latest_updated_ns = q
+                                .windows
+                                .iter()
+                                .map(|w| w.updated_ns)
+                                .max()
+                                .unwrap_or(0);
+                            let now_ns = sys_now_ns.max(latest_updated_ns);
                             for w in q.windows {
                                 let prov = match w.source.as_str() {
                                     "official_header" => "Measured",
@@ -3046,8 +3058,13 @@ pub fn dispatch_submitted_line(
                                     "reconciled" => "Reconciled",
                                     _ => "Estimated",
                                 };
+                                let reset_suffix = w
+                                    .reset_at_ns
+                                    .and_then(|t| format_quota_eta(t, now_ns))
+                                    .map(|eta| format!(" resets_in={eta}"))
+                                    .unwrap_or_default();
                                 app.push_chat_line(&format!(
-                                    "[quota] {}/{} {} rem_tok={:?} rem_req={:?} {} age={}ms",
+                                    "[quota] {}/{} {} rem_tok={:?} rem_req={:?} {} age={}ms{reset_suffix}",
                                     w.provider,
                                     w.handle_label,
                                     w.window_kind,
@@ -3072,20 +3089,47 @@ pub fn dispatch_submitted_line(
                     if parts.is_empty() {
                         match b.pool_status() {
                             Ok(p) => {
+                                let sys_now_ns = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .ok()
+                                    .and_then(|d| i64::try_from(d.as_nanos()).ok())
+                                    .unwrap_or(0);
+                                let latest_updated_ns = p
+                                    .accounts
+                                    .iter()
+                                    .map(|a| a.updated_ns)
+                                    .max()
+                                    .unwrap_or(0);
+                                let now_ns = sys_now_ns.max(latest_updated_ns);
                                 app.push_chat_line(&format!(
                                     "[accounts] rev={} count={}",
                                     p.quota_revision,
                                     p.accounts.len()
                                 ));
+                                if let Some(msg) = format_pool_exhaustion_line(&p, None, now_ns) {
+                                    app.push_chat_line(&format!("[accounts] EXHAUSTED: {msg}"));
+                                }
                                 for a in p.accounts {
+                                    let reason_suffix = a
+                                        .reason_code
+                                        .as_deref()
+                                        .filter(|r| !r.is_empty())
+                                        .map(|r| format!(" reason={r}"))
+                                        .unwrap_or_default();
+                                    let cd_suffix = a
+                                        .cooldown_until_ns
+                                        .and_then(|cd| format_quota_eta(cd, now_ns))
+                                        .map(|eta| format!(" cooldown={eta}"))
+                                        .unwrap_or_default();
                                     app.push_chat_line(&format!(
-                                        "[accounts] {} / {} ({}) ring={} status={} draining={}",
+                                        "[accounts] {} / {} ({}) ring={} status={} draining={} faults={}/3{reason_suffix}{cd_suffix}",
                                         a.provider,
                                         a.handle_label,
                                         a.account_fp,
                                         a.trust_ring,
                                         a.status,
-                                        a.draining
+                                        a.draining,
+                                        a.consecutive_faults
                                     ));
                                 }
                             }
@@ -4223,6 +4267,113 @@ pub(crate) fn parse_marketplace_slash_arg(arg: &str) -> MarketplaceSlashAction {
     MarketplaceSlashAction::Search(req)
 }
 
+fn format_quota_eta(target_ns: i64, now_ns: i64) -> Option<String> {
+    let delta_ns = target_ns.checked_sub(now_ns)?;
+    if delta_ns <= 0 {
+        return None;
+    }
+    let total_secs = (delta_ns / 1_000_000_000).max(1);
+    let days = total_secs / 86_400;
+    let hours = (total_secs % 86_400) / 3_600;
+    let mins = (total_secs % 3_600) / 60;
+    let secs = total_secs % 60;
+    if days > 0 {
+        Some(format!("{days}d {hours}h"))
+    } else if hours > 0 {
+        Some(format!("{hours}h {mins}m"))
+    } else if mins > 0 {
+        Some(format!("{mins}m {secs}s"))
+    } else {
+        Some(format!("{secs}s"))
+    }
+}
+
+fn format_pool_exhaustion_line(
+    pool: &srx_proto::PoolStatusResp,
+    summary: Option<&srx_proto::QuotaSummaryResp>,
+    now_ns: i64,
+) -> Option<String> {
+    if pool.accounts.is_empty() {
+        return None;
+    }
+    let mut quarantined = 0usize;
+    let mut cooldown = 0usize;
+    let mut reauth = 0usize;
+    let mut draining = 0usize;
+    let mut exhausted = 0usize;
+    let mut earliest_ns: Option<i64> = None;
+
+    for acct in &pool.accounts {
+        let acct_windows: Vec<_> = summary
+            .map(|s| {
+                s.windows
+                    .iter()
+                    .filter(|w| w.account_fp == acct.account_fp)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let all_windows_empty = !acct_windows.is_empty()
+            && acct_windows.iter().all(|w| {
+                let req_empty = matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0);
+                let tok_empty = matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0);
+                req_empty || tok_empty
+            });
+
+        if acct.status == "active" && !acct.draining && !all_windows_empty {
+            return None;
+        }
+        match acct.status.as_str() {
+            "quarantined" => quarantined += 1,
+            "cooldown" => cooldown += 1,
+            "reauth_required" => reauth += 1,
+            _ if acct.draining => draining += 1,
+            _ => exhausted += 1,
+        }
+        if let Some(cd) = acct.cooldown_until_ns
+            && cd > now_ns
+        {
+            earliest_ns = Some(earliest_ns.map_or(cd, |cur| cur.min(cd)));
+        }
+        for w in acct_windows {
+            if let Some(reset) = w.reset_at_ns
+                && reset > now_ns
+            {
+                earliest_ns = Some(earliest_ns.map_or(reset, |cur| cur.min(reset)));
+            }
+        }
+    }
+
+    let mut parts = Vec::new();
+    if cooldown > 0 {
+        parts.push(format!("{cooldown} cooldown"));
+    }
+    if quarantined > 0 {
+        parts.push(format!("{quarantined} quarantined"));
+    }
+    if reauth > 0 {
+        parts.push(format!("{reauth} re-auth"));
+    }
+    if draining > 0 {
+        parts.push(format!("{draining} draining"));
+    }
+    if exhausted > 0 {
+        parts.push(format!("{exhausted} exhausted"));
+    }
+    let breakdown = if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", parts.join(", "))
+    };
+    let eta_suffix = earliest_ns
+        .and_then(|t| format_quota_eta(t, now_ns))
+        .map(|eta| format!(" · earliest reset in {eta}"))
+        .unwrap_or_default();
+    Some(format!(
+        "All {} accounts unavailable{breakdown}{eta_suffix}",
+        pool.accounts.len()
+    ))
+}
+
 #[cfg(test)]
 mod sublime_runtime_tests {
     use super::*;
@@ -4340,5 +4491,77 @@ mod sublime_runtime_tests {
         );
         let _ = dispatch_submitted_line(&mut app, "/edit-accept", &ctx, None, None);
         assert!(app.editor.text().contains("/// Doc."));
+    }
+
+    #[test]
+    fn quota_eta_and_pool_exhaustion_formatting() {
+        assert_eq!(format_quota_eta(100, 100), None);
+        assert_eq!(format_quota_eta(46_000_000_000, 1_000_000_000).as_deref(), Some("45s"));
+        assert_eq!(format_quota_eta(253_000_000_000, 1_000_000_000).as_deref(), Some("4m 12s"));
+        assert_eq!(format_quota_eta(8_101_000_000_000, 1_000_000_000).as_deref(), Some("2h 15m"));
+        assert_eq!(format_quota_eta(273_601_000_000_000, 1_000_000_000).as_deref(), Some("3d 4h"));
+
+        let now_ns = 1_000_000_000i64;
+        let healthy = srx_proto::PoolStatusResp {
+            quota_revision: 1,
+            accounts: vec![srx_proto::PoolAccountStatusDto {
+                account_fp: "fp1111111111".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "work".to_owned(),
+                auth_kind: "oauth".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                status: "active".to_owned(),
+                draining: false,
+                reason_code: None,
+                consecutive_faults: 0,
+                weight: 100,
+                token_epoch: 1,
+                cooldown_until_ns: None,
+                updated_ns: now_ns,
+            }],
+        };
+        assert_eq!(format_pool_exhaustion_line(&healthy, None, now_ns), None);
+
+        let exhausted = srx_proto::PoolStatusResp {
+            quota_revision: 2,
+            accounts: vec![
+                srx_proto::PoolAccountStatusDto {
+                    account_fp: "fp1111111111".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "work".to_owned(),
+                    auth_kind: "oauth".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    status: "cooldown".to_owned(),
+                    draining: false,
+                    reason_code: Some("429_rate_limit".to_owned()),
+                    consecutive_faults: 2,
+                    weight: 100,
+                    token_epoch: 1,
+                    cooldown_until_ns: Some(now_ns + 840_000_000_000),
+                    updated_ns: now_ns,
+                },
+                srx_proto::PoolAccountStatusDto {
+                    account_fp: "fp2222222222".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "team".to_owned(),
+                    auth_kind: "oauth".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    status: "reauth_required".to_owned(),
+                    draining: false,
+                    reason_code: Some("401_expired".to_owned()),
+                    consecutive_faults: 3,
+                    weight: 100,
+                    token_epoch: 1,
+                    cooldown_until_ns: None,
+                    updated_ns: now_ns,
+                },
+            ],
+        };
+        let line = format_pool_exhaustion_line(&exhausted, None, now_ns)
+            .unwrap_or_else(|| panic!("expected exhaustion line"));
+        assert!(line.contains("All 2 accounts unavailable"));
+        assert!(line.contains("1 cooldown"));
+        assert!(line.contains("1 re-auth"));
+        assert!(line.contains("14m 0s"));
     }
 }

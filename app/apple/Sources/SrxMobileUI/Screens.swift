@@ -2703,17 +2703,30 @@ struct QuotaScreen: View {
 
     var body: some View {
         let minTarget = CGFloat(max(44, Int(store.appearance.touchTargetIosPt)))
+        let nowNs = QuotaFormatting.currentNowNs(pool: store.poolStatus, summary: store.quotaSummary)
         List {
             Section("Subscription Quota") {
                 if let q = store.quotaSummary {
                     Text("rev \(q.quotaRevision) · draining \(q.drainingAccounts) · quarantined \(q.quarantinedAccounts)")
                         .font(.caption.monospaced())
                     ForEach(Array(q.windows.enumerated()), id: \.offset) { _, w in
+                        let pctTxt: String = {
+                            if let rem = w.remainingRequests, let lim = w.limitRequests, lim > 0 {
+                                return "\((rem &* 100) / lim)% (\(rem)/\(lim))"
+                            }
+                            if let rem = w.remainingTokens, let lim = w.limitTokens, lim > 0 {
+                                return "\((rem &* 100) / lim)% tok"
+                            }
+                            return "tracking"
+                        }()
+                        let resetSuffix = w.resetAtNs
+                            .flatMap { QuotaFormatting.formatDurationRemaining(targetNs: $0, nowNs: nowNs) }
+                            .map { " · resets in \($0)" } ?? ""
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(w.provider) · \(w.handleLabel) (\(w.accountFp))")
+                            Text("\(w.provider) · \(w.handleLabel) (\(w.accountFp)) · \(pctTxt)")
                                 .font(.subheadline.bold())
                             let src = w.source == "official_header" ? "Measured" : (w.source == "reconciled" ? "Reconciled" : "Estimated")
-                            Text("\(w.windowKind) · \(src) · ring \(w.trustRing)")
+                            Text("\(w.windowKind) · \(src) · \(w.stalenessMs)ms · ring \(w.trustRing)\(resetSuffix)")
                                 .font(.caption.monospaced())
                                 .foregroundStyle(w.draining ? Color(srxHex: palette.errorHex) : .secondary)
                         }
@@ -2728,20 +2741,33 @@ struct QuotaScreen: View {
 
             Section("Account Pool") {
                 if let pool = store.poolStatus {
+                    if let exhausted = QuotaFormatting.poolExhaustionSummary(
+                        pool: pool,
+                        summary: store.quotaSummary,
+                        nowNs: nowNs
+                    ) {
+                        Text(exhausted)
+                            .font(.caption.bold())
+                            .foregroundStyle(Color(srxHex: palette.errorHex))
+                            .frame(minHeight: minTarget, alignment: .leading)
+                    }
                     ForEach(pool.accounts, id: \.accountFp) { acct in
+                        let drainLabel = acct.draining ? "Undrain" : "Drain"
+                        let drainAction = acct.draining ? "undrain" : "drain"
+                        let resetLabel = (acct.status != "active" || acct.consecutiveFaults > 0) ? "Test & Restore" : "Reset"
                         VStack(alignment: .leading, spacing: 6) {
                             Text("\(acct.provider) · \(acct.handleLabel) (\(acct.accountFp))")
                                 .font(.subheadline.bold())
-                            Text("ring \(acct.trustRing) · \(acct.status) · faults \(acct.consecutiveFaults)")
+                            Text("\(acct.status) · \(QuotaFormatting.accountFaultSummary(acct, nowNs: nowNs))")
                                 .font(.caption.monospaced())
                             if !store.client.tvKiosk {
                                 HStack(spacing: 8) {
-                                    Button("Drain") {
-                                        Task { await store.runPoolAction(action: "drain", provider: acct.provider, accountFp: acct.accountFp) }
+                                    Button(drainLabel) {
+                                        Task { await store.runPoolAction(action: drainAction, provider: acct.provider, accountFp: acct.accountFp) }
                                     }
                                     .buttonStyle(.bordered)
                                     .frame(minHeight: minTarget)
-                                    Button("Reset") {
+                                    Button(resetLabel) {
                                         Task { await store.runPoolAction(action: "reset", provider: acct.provider, accountFp: acct.accountFp) }
                                     }
                                     .buttonStyle(.bordered)

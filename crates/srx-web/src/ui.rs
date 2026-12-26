@@ -7219,6 +7219,115 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(!svg_html.contains("<svg>"));
         assert!(!svg_html.contains("style=\""));
     }
+
+    #[test]
+    fn quota_pool_card_shows_exhaustion_banner_fault_reason_cooldown_undrain_and_test_restore() {
+        let now_ns = 1_000_000_000_000i64;
+        let sess = sample_session();
+        let board = WorkspacePlanBoard::default();
+        let probe = PolicyProbeInput::default();
+        let daemon = DaemonSnapshot {
+            quota_summary: Some(srx_proto::QuotaSummaryResp {
+                quota_revision: 9,
+                active_provider: Some("openai".to_owned()),
+                active_account_fp: Some("a1b2c3d4e5f6".to_owned()),
+                quarantined_accounts: 1,
+                draining_accounts: 1,
+                windows: vec![srx_proto::QuotaWindowStatusDto {
+                    account_fp: "a1b2c3d4e5f6".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "work-seat".to_owned(),
+                    window_kind: "rolling_5h".to_owned(),
+                    billing_class: "quota_pack".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    source: "official_header".to_owned(),
+                    draining: true,
+                    limit_requests: Some(100),
+                    remaining_requests: Some(0),
+                    limit_tokens: Some(100_000),
+                    remaining_tokens: Some(0),
+                    reset_at_ns: Some(now_ns + 900_000_000_000),
+                    staleness_ms: 42,
+                    updated_ns: now_ns,
+                }],
+            }),
+            pool_status: Some(srx_proto::PoolStatusResp {
+                quota_revision: 9,
+                accounts: vec![
+                    srx_proto::PoolAccountStatusDto {
+                        account_fp: "a1b2c3d4e5f6".to_owned(),
+                        provider: "openai".to_owned(),
+                        handle_label: "work-seat".to_owned(),
+                        auth_kind: "oauth".to_owned(),
+                        trust_ring: "org_zdr".to_owned(),
+                        status: "cooldown".to_owned(),
+                        draining: true,
+                        reason_code: Some("429_<script>alert(1)</script>".to_owned()),
+                        consecutive_faults: 2,
+                        weight: 100,
+                        token_epoch: 3,
+                        cooldown_until_ns: Some(now_ns + 600_000_000_000),
+                        updated_ns: now_ns,
+                    },
+                    srx_proto::PoolAccountStatusDto {
+                        account_fp: "b2c3d4e5f601".to_owned(),
+                        provider: "openai".to_owned(),
+                        handle_label: "team-seat".to_owned(),
+                        auth_kind: "oauth".to_owned(),
+                        trust_ring: "org_zdr".to_owned(),
+                        status: "quarantined".to_owned(),
+                        draining: false,
+                        reason_code: Some("403_revoked".to_owned()),
+                        consecutive_faults: 3,
+                        weight: 100,
+                        token_epoch: 1,
+                        cooldown_until_ns: None,
+                        updated_ns: now_ns,
+                    },
+                ],
+            }),
+            ..DaemonSnapshot::default()
+        };
+        let html = render_quota_pool_card(&daemon, "tok123", "", true);
+        assert!(html.contains("data-quota-exhausted=\"true\""));
+        assert!(html.contains("All 2 accounts unavailable"));
+        assert!(html.contains("429_&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(html.contains("value=\"undrain\""));
+        assert!(html.contains("Undrain"));
+        assert!(html.contains("Test &amp; Restore"));
+        assert!(html.contains("data-quota-window=\"true\""));
+        assert!(html.contains("Faults: 2/3"));
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("style=\""));
+
+        // Verify page-level render also omits raw script tags and inline styles.
+        let page = render_workspace_page(&WorkspaceView {
+            egress: EgressTier::LanVpnMesh,
+            session: &sess,
+            active_sessions: 1,
+            workspace_label: "sharbh",
+            current_dir: "",
+            entries: &[],
+            open_file: None,
+            highlight_line: None,
+            diff_view: None,
+            search_query: "",
+            search_scope_dir: false,
+            search_hits: &[],
+            plan_board: &board,
+            daemon: &daemon,
+            active_session_output: None,
+            worktree_diff: None,
+            audit_events: &[],
+            probe_form: &probe,
+            decision: None,
+            minted_invite: None,
+            notice: None,
+        });
+        assert!(page.contains("data-quota-exhausted=\"true\""));
+        assert!(!page.contains("<script"));
+        assert!(!page.contains("style=\""));
+    }
 }
 
 fn binary_file_preview_notice(rel_path: &str, size_bytes: u64) -> String {
@@ -7240,6 +7349,113 @@ fn binary_file_preview_notice(rel_path: &str, size_bytes: u64) -> String {
     }
 }
 
+fn format_duration_remaining(target_ns: i64, now_ns: i64) -> Option<String> {
+    let delta_ns = target_ns.checked_sub(now_ns)?;
+    if delta_ns <= 0 {
+        return None;
+    }
+    let total_secs = (delta_ns / 1_000_000_000).max(1);
+    let days = total_secs / 86_400;
+    let hours = (total_secs % 86_400) / 3_600;
+    let mins = (total_secs % 3_600) / 60;
+    let secs = total_secs % 60;
+    if days > 0 {
+        Some(format!("{days}d {hours}h"))
+    } else if hours > 0 {
+        Some(format!("{hours}h {mins}m"))
+    } else if mins > 0 {
+        Some(format!("{mins}m {secs}s"))
+    } else {
+        Some(format!("{secs}s"))
+    }
+}
+
+fn pool_exhaustion_summary(
+    pool: &srx_proto::PoolStatusResp,
+    summary: Option<&srx_proto::QuotaSummaryResp>,
+    now_ns: i64,
+) -> Option<String> {
+    if pool.accounts.is_empty() {
+        return None;
+    }
+    let mut quarantined = 0usize;
+    let mut cooldown = 0usize;
+    let mut reauth = 0usize;
+    let mut draining = 0usize;
+    let mut exhausted = 0usize;
+    let mut earliest_ns: Option<i64> = None;
+
+    for acct in &pool.accounts {
+        let acct_windows: Vec<_> = summary
+            .map(|s| {
+                s.windows
+                    .iter()
+                    .filter(|w| w.account_fp == acct.account_fp)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let all_windows_empty = !acct_windows.is_empty()
+            && acct_windows.iter().all(|w| {
+                let req_empty = matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0);
+                let tok_empty = matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0);
+                req_empty || tok_empty
+            });
+
+        if acct.status == "active" && !acct.draining && !all_windows_empty {
+            return None;
+        }
+        match acct.status.as_str() {
+            "quarantined" => quarantined += 1,
+            "cooldown" => cooldown += 1,
+            "reauth_required" => reauth += 1,
+            _ if acct.draining => draining += 1,
+            _ => exhausted += 1,
+        }
+        if let Some(cd) = acct.cooldown_until_ns
+            && cd > now_ns
+        {
+            earliest_ns = Some(earliest_ns.map_or(cd, |cur| cur.min(cd)));
+        }
+        for w in acct_windows {
+            if let Some(reset) = w.reset_at_ns
+                && reset > now_ns
+            {
+                earliest_ns = Some(earliest_ns.map_or(reset, |cur| cur.min(reset)));
+            }
+        }
+    }
+
+    let mut parts = Vec::new();
+    if cooldown > 0 {
+        parts.push(format!("{cooldown} cooldown"));
+    }
+    if quarantined > 0 {
+        parts.push(format!("{quarantined} quarantined"));
+    }
+    if reauth > 0 {
+        parts.push(format!("{reauth} re-auth"));
+    }
+    if draining > 0 {
+        parts.push(format!("{draining} draining"));
+    }
+    if exhausted > 0 {
+        parts.push(format!("{exhausted} exhausted"));
+    }
+    let breakdown = if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", parts.join(", "))
+    };
+    let eta_suffix = earliest_ns
+        .and_then(|t| format_duration_remaining(t, now_ns))
+        .map(|eta| format!(" · earliest reset in {eta}"))
+        .unwrap_or_default();
+    Some(format!(
+        "All {} accounts unavailable{breakdown}{eta_suffix}",
+        pool.accounts.len()
+    ))
+}
+
 fn render_quota_pool_card(
     daemon: &DaemonSnapshot,
     tok: &str,
@@ -7249,7 +7465,70 @@ fn render_quota_pool_card(
     let Some(pool) = daemon.pool_status.as_ref() else {
         return String::new();
     };
+    let sys_now_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_nanos()).ok())
+        .unwrap_or(0);
+    let latest_updated_ns = daemon
+        .quota_summary
+        .as_ref()
+        .into_iter()
+        .flat_map(|q| q.windows.iter().map(|w| w.updated_ns))
+        .chain(pool.accounts.iter().map(|a| a.updated_ns))
+        .max()
+        .unwrap_or(0);
+    let now_ns = sys_now_ns.max(latest_updated_ns);
+
     let mut rows = String::new();
+    if let Some(msg) = pool_exhaustion_summary(pool, daemon.quota_summary.as_ref(), now_ns) {
+        let msg_esc = html_escape(&msg);
+        rows.push_str(&format!(
+            "<div class=\"audit-row\" data-quota-exhausted=\"true\"><span class=\"badge badge-bad\">{msg_esc}</span></div>"
+        ));
+    }
+    if let Some(q) = daemon.quota_summary.as_ref() {
+        for w in q.windows.iter().take(6) {
+            let prov = html_escape(&w.provider);
+            let label = html_escape(&w.handle_label);
+            let fp = html_escape(&w.account_fp);
+            let kind = html_escape(&w.window_kind);
+            let src = match w.source.as_str() {
+                "official_header" => "Measured",
+                "reconciled" => "Reconciled",
+                _ => "Estimated",
+            };
+            let pct_txt = match (w.remaining_requests, w.limit_requests) {
+                (Some(rem), Some(lim)) if lim > 0 => {
+                    let pct = (rem.saturating_mul(100)) / lim;
+                    format!("{pct}% ({rem}/{lim})")
+                }
+                _ => match (w.remaining_tokens, w.limit_tokens) {
+                    (Some(rem), Some(lim)) if lim > 0 => {
+                        let pct = (rem.saturating_mul(100)) / lim;
+                        format!("{pct}% tok")
+                    }
+                    _ => "tracking".to_owned(),
+                },
+            };
+            let reset_badge = w
+                .reset_at_ns
+                .and_then(|t| format_duration_remaining(t, now_ns))
+                .map(|eta| format!("<span class=\"badge\">resets in {}</span>", html_escape(&eta)))
+                .unwrap_or_default();
+            rows.push_str(&format!(
+                "<div class=\"audit-row\" data-quota-window=\"true\">\
+<span class=\"badge\">{prov}</span>\
+<span class=\"badge\">{label} ({fp})</span>\
+<span class=\"badge\">{kind}</span>\
+<span class=\"badge\">{pct_txt}</span>\
+<span class=\"badge\">{src} · {}ms</span>\
+{reset_badge}\
+</div>",
+                w.staleness_ms
+            ));
+        }
+    }
     for acct in &pool.accounts {
         let prov = html_escape(&acct.provider);
         let label = html_escape(&acct.handle_label);
@@ -7263,6 +7542,27 @@ fn render_quota_pool_card(
             _ if acct.draining => "badge badge-warn",
             _ => "badge badge-ok",
         };
+        let reason_badge = acct
+            .reason_code
+            .as_deref()
+            .filter(|r| !r.is_empty())
+            .map(|r| format!("<span class=\"badge badge-warn\">{}</span>", html_escape(r)))
+            .unwrap_or_default();
+        let cooldown_badge = acct
+            .cooldown_until_ns
+            .and_then(|cd| format_duration_remaining(cd, now_ns))
+            .map(|eta| format!("<span class=\"badge badge-warn\">Cooldown: {}</span>", html_escape(&eta)))
+            .unwrap_or_default();
+        let (drain_val, drain_btn_lbl) = if acct.draining {
+            ("undrain", "Undrain")
+        } else {
+            ("drain", "Drain")
+        };
+        let reset_btn_lbl = if acct.status != "active" || acct.consecutive_faults > 0 {
+            "Test &amp; Restore"
+        } else {
+            "Reset"
+        };
         let actions = if is_operator {
             format!(
                 "<form class=\"btn-row\" method=\"post\" action=\"/workspace/daemon/pool/action\">\
@@ -7270,8 +7570,8 @@ fn render_quota_pool_card(
 <input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
 <input type=\"hidden\" name=\"provider\" value=\"{prov}\">\
 <input type=\"hidden\" name=\"account_fp\" value=\"{fp}\">\
-<button class=\"btn\" type=\"submit\" name=\"action\" value=\"drain\">Drain</button>\
-<button class=\"btn\" type=\"submit\" name=\"action\" value=\"reset\">Reset</button>\
+<button class=\"btn\" type=\"submit\" name=\"action\" value=\"{drain_val}\">{drain_btn_lbl}</button>\
+<button class=\"btn\" type=\"submit\" name=\"action\" value=\"reset\">{reset_btn_lbl}</button>\
 <button class=\"btn\" type=\"submit\" name=\"action\" value=\"switch\">Switch</button>\
 </form>"
             )
@@ -7284,7 +7584,9 @@ fn render_quota_pool_card(
 <span class=\"badge\">{label} ({fp})</span>\
 <span class=\"badge\">Ring: {ring}</span>\
 <span class=\"{status_cls}\">{status} / {drain_lbl}</span>\
-<span class=\"badge\">Faults: {}</span>\
+<span class=\"badge\">Faults: {}/3</span>\
+{reason_badge}\
+{cooldown_badge}\
 {actions}\
 </div>",
             acct.consecutive_faults

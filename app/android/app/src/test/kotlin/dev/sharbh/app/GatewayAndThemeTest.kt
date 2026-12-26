@@ -998,6 +998,25 @@ class GatewayAndThemeTest {
         assertEquals(4L, q.quotaRevision)
         assertEquals("official_header", q.windows.first().source)
 
+        val nowNs = 1_000_000_000L
+        assertEquals(null, dev.sharbh.app.net.QuotaFormatting.formatDurationRemaining(nowNs, nowNs))
+        assertEquals(
+            "14m 0s",
+            dev.sharbh.app.net.QuotaFormatting.formatDurationRemaining(nowNs + 840_000_000_000L, nowNs),
+        )
+        val pool = dev.sharbh.app.net.PoolStatusDto.fromJson(
+            JSONObject(
+                """{"quota_revision":4,"accounts":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"cooldown","draining":true,"reason_code":"429_rate_limit","consecutive_faults":2,"weight":100,"token_epoch":1,"cooldown_until_ns":841000000000,"updated_ns":1000000000}]}""",
+            ),
+        )
+        val fault = dev.sharbh.app.net.QuotaFormatting.accountFaultSummary(pool.accounts.first(), nowNs)
+        assertTrue(fault.contains("faults 2/3"))
+        assertTrue(fault.contains("429_rate_limit"))
+        assertTrue(fault.contains("cooldown 14m 0s"))
+        val exhausted = dev.sharbh.app.net.QuotaFormatting.poolExhaustionSummary(pool, q, nowNs)
+        assertTrue(exhausted?.contains("All 1 accounts unavailable") == true)
+        assertTrue(exhausted?.contains("1 cooldown") == true)
+
         val kiosk = GatewayClient(baseUrl = "http://127.0.0.1:7840", token = "tok", tvKiosk = true)
         assertThrows(IllegalStateException::class.java) {
             kiosk.runPoolAction("drain", "openai", "a1b2c3d4e5f6")

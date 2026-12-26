@@ -1172,6 +1172,21 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertEqual(q.quotaRevision, 4)
         XCTAssertEqual(q.windows.first?.source, "official_header")
 
+        let nowNs: Int64 = 1_000_000_000
+        XCTAssertNil(QuotaFormatting.formatDurationRemaining(targetNs: nowNs, nowNs: nowNs))
+        XCTAssertEqual(QuotaFormatting.formatDurationRemaining(targetNs: nowNs + 840_000_000_000, nowNs: nowNs), "14m 0s")
+        let poolJson = """
+        {"quota_revision":4,"accounts":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"cooldown","draining":true,"reason_code":"429_rate_limit","consecutive_faults":2,"weight":100,"token_epoch":1,"cooldown_until_ns":841000000000,"updated_ns":1000000000}]}
+        """.data(using: .utf8)!
+        let pool = try JSONDecoder().decode(PoolStatusDto.self, from: poolJson)
+        let fault = QuotaFormatting.accountFaultSummary(pool.accounts[0], nowNs: nowNs)
+        XCTAssertTrue(fault.contains("faults 2/3"))
+        XCTAssertTrue(fault.contains("429_rate_limit"))
+        XCTAssertTrue(fault.contains("cooldown 14m 0s"))
+        let exhausted = QuotaFormatting.poolExhaustionSummary(pool: pool, summary: q, nowNs: nowNs)
+        XCTAssertTrue(exhausted?.contains("All 1 accounts unavailable") == true)
+        XCTAssertTrue(exhausted?.contains("1 cooldown") == true)
+
         let kiosk = GatewayClient(baseUrl: "http://127.0.0.1:7840", token: "tok", tvKiosk: true)
         do {
             _ = try await kiosk.runPoolAction(action: "drain", provider: "openai", accountFp: "a1b2c3d4e5f6")

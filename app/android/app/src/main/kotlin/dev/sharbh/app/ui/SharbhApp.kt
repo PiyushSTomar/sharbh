@@ -4541,6 +4541,7 @@ private fun QuotaScreen(
         quotaSummary = runCatching { client.fetchQuotaSummary() }.getOrNull()
         poolStatus = runCatching { client.fetchPoolStatus() }.getOrNull()
     }
+    val nowNs = dev.sharbh.app.net.QuotaFormatting.currentNowNs(poolStatus, quotaSummary)
     LazyColumn(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Text("Subscription Quota", style = MaterialTheme.typography.titleLarge) }
         val q = quotaSummary
@@ -4564,10 +4565,24 @@ private fun QuotaScreen(
                     "reconciled" -> "Reconciled"
                     else -> "Estimated"
                 }
+                val pctTxt = when {
+                    w.remainingRequests != null && w.limitRequests != null && w.limitRequests > 0L ->
+                        "${(w.remainingRequests * 100L) / w.limitRequests}% (${w.remainingRequests}/${w.limitRequests})"
+                    w.remainingTokens != null && w.limitTokens != null && w.limitTokens > 0L ->
+                        "${(w.remainingTokens * 100L) / w.limitTokens}% tok"
+                    else -> "tracking"
+                }
+                val resetSuffix = w.resetAtNs
+                    ?.let { dev.sharbh.app.net.QuotaFormatting.formatDurationRemaining(it, nowNs) }
+                    ?.let { " · resets in $it" }
+                    ?: ""
                 Card(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Column(modifier = Modifier.padding(12.dp)) {
-                        Text("${w.provider} · ${w.handleLabel} (${w.accountFp})")
-                        Text("${w.windowKind} · $src · ring ${w.trustRing}", fontFamily = FontFamily.Monospace)
+                        Text("${w.provider} · ${w.handleLabel} (${w.accountFp}) · $pctTxt")
+                        Text(
+                            "${w.windowKind} · $src · ${w.stalenessMs}ms · ring ${w.trustRing}$resetSuffix",
+                            fontFamily = FontFamily.Monospace,
+                        )
                     }
                 }
             }
@@ -4577,12 +4592,29 @@ private fun QuotaScreen(
         if (pool == null) {
             item { Text("No pool accounts synced.", style = MaterialTheme.typography.bodySmall) }
         } else {
+            val exhausted = dev.sharbh.app.net.QuotaFormatting.poolExhaustionSummary(pool, q, nowNs)
+            if (exhausted != null) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                exhausted,
+                                color = MaterialTheme.colorScheme.error,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                    }
+                }
+            }
             items(pool.accounts) { acct ->
+                val drainLabel = if (acct.draining) "Undrain" else "Drain"
+                val drainAction = if (acct.draining) "undrain" else "drain"
+                val resetLabel = if (acct.status != "active" || acct.consecutiveFaults > 0) "Test & Restore" else "Reset"
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("${acct.provider} · ${acct.handleLabel} (${acct.accountFp})")
                         Text(
-                            "ring ${acct.trustRing} · ${acct.status} · faults ${acct.consecutiveFaults}",
+                            "${acct.status} · ${dev.sharbh.app.net.QuotaFormatting.accountFaultSummary(acct, nowNs)}",
                             fontFamily = FontFamily.Monospace,
                         )
                         if (!client.tvKiosk) {
@@ -4590,17 +4622,17 @@ private fun QuotaScreen(
                                 OutlinedButton(
                                     modifier = Modifier.minimumInteractiveComponentSize(),
                                     onClick = {
-                                        runCatching { client.runPoolAction("drain", acct.provider, acct.accountFp) }
+                                        runCatching { client.runPoolAction(drainAction, acct.provider, acct.accountFp) }
                                         reloadTick += 1
                                     },
-                                ) { Text("Drain") }
+                                ) { Text(drainLabel) }
                                 OutlinedButton(
                                     modifier = Modifier.minimumInteractiveComponentSize(),
                                     onClick = {
                                         runCatching { client.runPoolAction("reset", acct.provider, acct.accountFp) }
                                         reloadTick += 1
                                     },
-                                ) { Text("Reset") }
+                                ) { Text(resetLabel) }
                                 Button(
                                     modifier = Modifier.minimumInteractiveComponentSize(),
                                     onClick = {

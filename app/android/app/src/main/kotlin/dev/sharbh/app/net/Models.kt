@@ -2401,6 +2401,104 @@ data class PoolActionResp(
     }
 }
 
+object QuotaFormatting {
+    fun currentNowNs(pool: PoolStatusDto?, summary: QuotaSummaryDto?): Long {
+        val sysNowNs = System.currentTimeMillis().coerceAtLeast(0L) * 1_000_000L
+        val maxWindow = summary?.windows?.maxOfOrNull { it.updatedNs } ?: 0L
+        val maxAcct = pool?.accounts?.maxOfOrNull { it.updatedNs } ?: 0L
+        return maxOf(sysNowNs, maxWindow, maxAcct)
+    }
+
+    fun formatDurationRemaining(targetNs: Long, nowNs: Long): String? {
+        val deltaNs = targetNs - nowNs
+        if (deltaNs <= 0L) return null
+        val totalSecs = (deltaNs / 1_000_000_000L).coerceAtLeast(1L)
+        val days = totalSecs / 86_400L
+        val hours = (totalSecs % 86_400L) / 3_600L
+        val mins = (totalSecs % 3_600L) / 60L
+        val secs = totalSecs % 60L
+        return when {
+            days > 0L -> "${days}d ${hours}h"
+            hours > 0L -> "${hours}h ${mins}m"
+            mins > 0L -> "${mins}m ${secs}s"
+            else -> "${secs}s"
+        }
+    }
+
+    fun accountFaultSummary(acct: PoolAccountDto, nowNs: Long): String {
+        val parts = mutableListOf("ring ${acct.trustRing}", "faults ${acct.consecutiveFaults}/3")
+        if (!acct.reasonCode.isNullOrEmpty()) {
+            parts.add(acct.reasonCode)
+        }
+        if (acct.draining) {
+            parts.add("draining")
+        }
+        val cd = acct.cooldownUntilNs
+        if (cd != null) {
+            val eta = formatDurationRemaining(cd, nowNs)
+            if (eta != null) {
+                parts.add("cooldown $eta")
+            }
+        }
+        return parts.joinToString(" · ")
+    }
+
+    fun poolExhaustionSummary(
+        pool: PoolStatusDto,
+        summary: QuotaSummaryDto?,
+        nowNs: Long,
+    ): String? {
+        if (pool.accounts.isEmpty()) return null
+        var quarantined = 0
+        var cooldown = 0
+        var reauth = 0
+        var draining = 0
+        var exhausted = 0
+        var earliestNs: Long? = null
+
+        for (acct in pool.accounts) {
+            val acctWindows = summary?.windows?.filter { it.accountFp == acct.accountFp } ?: emptyList()
+            val allEmpty = acctWindows.isNotEmpty() && acctWindows.all { w ->
+                val reqEmpty = w.remainingRequests == 0L && (w.limitRequests ?: 0L) > 0L
+                val tokEmpty = w.remainingTokens == 0L && (w.limitTokens ?: 0L) > 0L
+                reqEmpty || tokEmpty
+            }
+            if (acct.status == "active" && !acct.draining && !allEmpty) {
+                return null
+            }
+            when (acct.status) {
+                "quarantined" -> quarantined += 1
+                "cooldown" -> cooldown += 1
+                "reauth_required" -> reauth += 1
+                else -> if (acct.draining) draining += 1 else exhausted += 1
+            }
+            val cd = acct.cooldownUntilNs
+            if (cd != null && cd > nowNs) {
+                earliestNs = if (earliestNs == null) cd else minOf(earliestNs, cd)
+            }
+            for (w in acctWindows) {
+                val reset = w.resetAtNs
+                if (reset != null && reset > nowNs) {
+                    earliestNs = if (earliestNs == null) reset else minOf(earliestNs, reset)
+                }
+            }
+        }
+
+        val parts = mutableListOf<String>()
+        if (cooldown > 0) parts.add("$cooldown cooldown")
+        if (quarantined > 0) parts.add("$quarantined quarantined")
+        if (reauth > 0) parts.add("$reauth re-auth")
+        if (draining > 0) parts.add("$draining draining")
+        if (exhausted > 0) parts.add("$exhausted exhausted")
+        val breakdown = if (parts.isEmpty()) "" else " (${parts.joinToString(", ")})"
+        val etaSuffix = earliestNs
+            ?.let { formatDurationRemaining(it, nowNs) }
+            ?.let { " · earliest reset in $it" }
+            ?: ""
+        return "All ${pool.accounts.size} accounts unavailable$breakdown$etaSuffix"
+    }
+}
+
 data class WorkspaceFileListItemDto(
     val name: String,
     val isDir: Boolean,

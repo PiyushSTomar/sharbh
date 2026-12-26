@@ -2629,6 +2629,110 @@ public struct PoolActionResp: Codable, Equatable, Sendable {
     }
 }
 
+/// Shared non-PII formatting helpers for quota ETAs, fault classes, and exhaustion banners.
+public enum QuotaFormatting {
+    public static func currentNowNs(pool: PoolStatusDto?, summary: QuotaSummaryDto?) -> Int64 {
+        let sysNowNs = Int64(max(0, Date().timeIntervalSince1970 * 1_000_000_000.0))
+        let maxWindow = summary?.windows.map(\.updatedNs).max() ?? 0
+        let maxAcct = pool?.accounts.map(\.updatedNs).max() ?? 0
+        return max(sysNowNs, max(maxWindow, maxAcct))
+    }
+
+    public static func formatDurationRemaining(targetNs: Int64, nowNs: Int64) -> String? {
+        let deltaNs = targetNs &- nowNs
+        if deltaNs <= 0 {
+            return nil
+        }
+        let totalSecs = max(1, deltaNs / 1_000_000_000)
+        let days = totalSecs / 86_400
+        let hours = (totalSecs % 86_400) / 3_600
+        let mins = (totalSecs % 3_600) / 60
+        let secs = totalSecs % 60
+        if days > 0 {
+            return "\(days)d \(hours)h"
+        } else if hours > 0 {
+            return "\(hours)h \(mins)m"
+        } else if mins > 0 {
+            return "\(mins)m \(secs)s"
+        } else {
+            return "\(secs)s"
+        }
+    }
+
+    public static func accountFaultSummary(_ acct: PoolAccountDto, nowNs: Int64) -> String {
+        var parts = ["ring \(acct.trustRing)", "faults \(acct.consecutiveFaults)/3"]
+        if let reason = acct.reasonCode, !reason.isEmpty {
+            parts.append(reason)
+        }
+        if acct.draining {
+            parts.append("draining")
+        }
+        if let cd = acct.cooldownUntilNs, let eta = formatDurationRemaining(targetNs: cd, nowNs: nowNs) {
+            parts.append("cooldown \(eta)")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    public static func poolExhaustionSummary(
+        pool: PoolStatusDto,
+        summary: QuotaSummaryDto?,
+        nowNs: Int64
+    ) -> String? {
+        if pool.accounts.isEmpty {
+            return nil
+        }
+        var quarantined = 0
+        var cooldown = 0
+        var reauth = 0
+        var draining = 0
+        var exhausted = 0
+        var earliestNs: Int64?
+
+        for acct in pool.accounts {
+            let acctWindows = summary?.windows.filter { $0.accountFp == acct.accountFp } ?? []
+            let allEmpty = !acctWindows.isEmpty && acctWindows.allSatisfy { w in
+                let reqEmpty = (w.remainingRequests == 0 && (w.limitRequests ?? 0) > 0)
+                let tokEmpty = (w.remainingTokens == 0 && (w.limitTokens ?? 0) > 0)
+                return reqEmpty || tokEmpty
+            }
+            if acct.status == "active" && !acct.draining && !allEmpty {
+                return nil
+            }
+            switch acct.status {
+            case "quarantined": quarantined += 1
+            case "cooldown": cooldown += 1
+            case "reauth_required": reauth += 1
+            default:
+                if acct.draining {
+                    draining += 1
+                } else {
+                    exhausted += 1
+                }
+            }
+            if let cd = acct.cooldownUntilNs, cd > nowNs {
+                earliestNs = min(earliestNs ?? cd, cd)
+            }
+            for w in acctWindows {
+                if let reset = w.resetAtNs, reset > nowNs {
+                    earliestNs = min(earliestNs ?? reset, reset)
+                }
+            }
+        }
+
+        var parts: [String] = []
+        if cooldown > 0 { parts.append("\(cooldown) cooldown") }
+        if quarantined > 0 { parts.append("\(quarantined) quarantined") }
+        if reauth > 0 { parts.append("\(reauth) re-auth") }
+        if draining > 0 { parts.append("\(draining) draining") }
+        if exhausted > 0 { parts.append("\(exhausted) exhausted") }
+        let breakdown = parts.isEmpty ? "" : " (\(parts.joined(separator: ", ")))"
+        let etaSuffix = earliestNs
+            .flatMap { formatDurationRemaining(targetNs: $0, nowNs: nowNs) }
+            .map { " · earliest reset in \($0)" } ?? ""
+        return "All \(pool.accounts.count) accounts unavailable\(breakdown)\(etaSuffix)"
+    }
+}
+
 /// Worktree file entry returned by `GET /api/v1/files` or `POST /api/v1/files/list`.
 public struct WorkspaceFileListItemDto: Codable, Equatable, Sendable {
     public let name: String
