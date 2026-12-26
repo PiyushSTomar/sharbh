@@ -204,6 +204,74 @@ fn demo_lab_org_mdm_and_optical_run_offline_without_sibling_bins() {
 }
 
 #[test]
+fn demo_pack_writes_offline_zero_js_bundle_and_rejects_conflicts() {
+    let pack_dir = empty_temp_dir("compliance-pack");
+    let conflict = Command::new(SRX_BIN)
+        .args(["demo", "--pack"])
+        .arg(&pack_dir)
+        .args(["--lab", "finops"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx demo --pack conflict failed: {e}"));
+    assert!(!conflict.status.success());
+
+    let out = Command::new(SRX_BIN)
+        .args(["demo", "--pack"])
+        .arg(&pack_dir)
+        .arg("--json")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx demo --pack failed: {e}"));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("\"schema\": \"sharbh.compliance-pack/v1\""));
+    assert!(stdout.contains("\"provenance\": \"Local Demo Pack · Ephemeral Key\""));
+
+    let expected = [
+        "finops.dsse.json",
+        "approval-toctou.dsse.json",
+        "vault-scrub.json",
+        "pqc-status.json",
+        "verifying-key.hex",
+        "pack-manifest.json",
+        "index.html",
+    ];
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let dir_mode = std::fs::metadata(&pack_dir)
+            .unwrap_or_else(|e| panic!("stat pack_dir: {e}"))
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700, "pack dir must be 0700");
+    }
+    for name in expected {
+        let p = pack_dir.join(name);
+        assert!(p.is_file(), "missing pack file: {name}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let f_mode = std::fs::metadata(&p)
+                .unwrap_or_else(|e| panic!("stat {name}: {e}"))
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(f_mode, 0o600, "{name} must be 0600");
+        }
+    }
+    let html = std::fs::read_to_string(pack_dir.join("index.html"))
+        .unwrap_or_else(|e| panic!("read index.html: {e}"));
+    let lower = html.to_ascii_lowercase();
+    assert!(lower.contains("<meta http-equiv=\"content-security-policy\""));
+    assert!(!lower.contains("<script"));
+    assert!(html.contains("Local Demo Pack · Ephemeral Key"));
+    let _ = std::fs::remove_dir_all(&pack_dir);
+}
+
+#[test]
 fn demo_rejects_unsupported_card_extension_and_traversal() {
     for bad_path in ["/tmp/proof.jpg", "../proof.png"] {
         let out = Command::new(SRX_BIN)

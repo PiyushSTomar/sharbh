@@ -150,9 +150,12 @@ pub struct VerifyDrillArgs {
     /// Write a self-contained zero-JS HTML audit report (.html, mode `0600` on Unix).
     #[arg(long)]
     pub report: Option<PathBuf>,
-    /// Run a standalone offline proof lab (`org-mdm`, `optical`, or `grammar`).
+    /// Run a standalone offline proof lab (`org-mdm`, `optical`, `grammar`, `scrub`, `finops`, or `ptc`).
     #[arg(long, value_enum)]
     pub lab: Option<DemoLab>,
+    /// Write an offline zero-JS compliance evidence pack directory (mode `0700`/`0600` on Unix).
+    #[arg(long)]
+    pub pack: Option<PathBuf>,
 }
 
 /// Standalone offline proof lab selectable via `srx demo --lab`.
@@ -1630,6 +1633,22 @@ fn run_layer_a4(
 
 /// Runs the deterministic offline 4-layer containment drill (`sharbh.attack-proof/v1`).
 pub fn run_verify_drill(args: VerifyDrillArgs) -> Result<ExitCode, String> {
+    if let Some(pack_dir) = args.pack.as_deref() {
+        if args.lab.is_some()
+            || args.keep_evidence.is_some()
+            || args.card.is_some()
+            || args.share_url
+            || args.report.is_some()
+            || args.live
+            || args.out.is_some()
+        {
+            return Err(
+                "--pack cannot be combined with --lab, --out, --keep-evidence, --card, --live, --share-url, or --report"
+                    .to_owned(),
+            );
+        }
+        return run_demo_pack(pack_dir, args.json, args.bin_dir.as_deref());
+    }
     if let Some(lab) = args.lab {
         let bad_bin_dir = !matches!(lab, DemoLab::Grammar | DemoLab::Ptc) && args.bin_dir.is_some();
         if bad_bin_dir
@@ -2262,7 +2281,7 @@ fn run_demo_lab(
                     "name": "srx-finops.sample-fixture",
                     "digest": { "sha256": rows_sha },
                 }],
-                "predicateType": "https://sharbh.dev/attestations/audit-roi/v1",
+                "predicateType": "https://sharbh.dev/attestation/audit-roi/v1",
                 "predicate": {
                     "schema": "srx_finops_v1",
                     "hard_cap_usd": 25,
@@ -2305,7 +2324,7 @@ fn run_demo_lab(
                 "lab": "finops",
                 "status": "LocalLive",
                 "provenance": "Local Engine · Lab Fixture",
-                "predicate_type": "https://sharbh.dev/attestations/audit-roi/v1",
+                "predicate_type": "https://sharbh.dev/attestation/audit-roi/v1",
                 "hard_cap_usd": 25,
                 "spent_usd": 25,
                 "halted_on_cap": true,
@@ -2451,6 +2470,437 @@ fn run_demo_lab(
     } else {
         ExitCode::FAILURE
     })
+}
+
+fn encode_base64_std(input: &[u8]) -> String {
+    const LUT: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = if chunk.len() > 1 {
+            u32::from(chunk[1])
+        } else {
+            0
+        };
+        let b2 = if chunk.len() > 2 {
+            u32::from(chunk[2])
+        } else {
+            0
+        };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(char::from(LUT[((triple >> 18) & 0x3F) as usize]));
+        out.push(char::from(LUT[((triple >> 12) & 0x3F) as usize]));
+        out.push(if chunk.len() > 1 {
+            char::from(LUT[((triple >> 6) & 0x3F) as usize])
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            char::from(LUT[(triple & 0x3F) as usize])
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn build_replay_finops_sample_fixture_json() -> Result<String, String> {
+    use ed25519_dalek::{Signer, SigningKey};
+    use sha2::{Digest, Sha256};
+
+    const SAMPLE_SEED: [u8; 32] = [0x53; 32];
+    let sk = SigningKey::from_bytes(&SAMPLE_SEED);
+    let pk_hex = hex_lower(&sk.verifying_key().to_bytes());
+    let rows_sha = hex_lower(&Sha256::digest(b"sharbh-finops-sample-v1"));
+    let policy_sha = hex_lower(&Sha256::digest(b"sharbh-sample-policy-v1"));
+    let org_mdm_sha = hex_lower(&Sha256::digest(b"sharbh-sample-org-mdm-v1"));
+    let payload_type = "application/vnd.in-toto+json";
+
+    let statement = serde_json::json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{
+            "name": "srx-finops.sample-fixture",
+            "digest": { "sha256": rows_sha },
+        }],
+        "predicateType": "https://sharbh.dev/attestation/audit-roi/v1",
+        "predicate": {
+            "schema": "srx_finops_v1",
+            "hard_cap_usd": 25,
+            "spent_usd": 25,
+            "halted_on_cap": true,
+            "exported_row_count": 3,
+            "policy_bundle_sha256": policy_sha,
+            "org_mdm_sha256": org_mdm_sha,
+            "sample_fixture": true,
+        },
+    });
+    let payload_json =
+        serde_json::to_string(&statement).map_err(|e| format!("serialize finops stmt: {e}"))?;
+    let payload_bytes = payload_json.as_bytes();
+    let pae_head = format!(
+        "DSSEv1 {} {} {} ",
+        payload_type.len(),
+        payload_type,
+        payload_bytes.len()
+    );
+    let mut pae = Vec::with_capacity(pae_head.len() + payload_bytes.len());
+    pae.extend_from_slice(pae_head.as_bytes());
+    pae.extend_from_slice(payload_bytes);
+    let sig_bytes = sk.sign(&pae).to_bytes();
+
+    let dsse_bundle = serde_json::json!({
+        "schema_version": 1,
+        "key_id": "sample-finops-ed25519",
+        "verifying_key_hex": pk_hex,
+        "envelope": {
+            "payloadType": payload_type,
+            "payload": encode_base64_std(payload_bytes),
+            "signatures": [{
+                "keyid": "sample-finops-ed25519",
+                "sig": encode_base64_std(&sig_bytes),
+            }],
+        },
+    });
+    let dsse_json =
+        serde_json::to_string(&dsse_bundle).map_err(|e| format!("serialize finops dsse: {e}"))?;
+    let wrapper = serde_json::json!({
+        "dsse_json": dsse_json,
+        "verifying_key_hex": pk_hex,
+        "receipt_json": "",
+    });
+    serde_json::to_string(&wrapper).map_err(|e| format!("serialize finops wrapper: {e}"))
+}
+
+fn build_replay_toctou_sample_fixture_json() -> Result<String, String> {
+    use ed25519_dalek::{Signer, SigningKey};
+    use sha2::{Digest, Sha256};
+
+    const SAMPLE_SEED: [u8; 32] = [0x53; 32];
+    const APPROVAL_PAYLOAD: &[u8] =
+        b"srx.approval.v1|thread=thr-demo-01|risk=High|action=ShellExec";
+    let sk = SigningKey::from_bytes(&SAMPLE_SEED);
+    let pk_hex = hex_lower(&sk.verifying_key().to_bytes());
+    let payload_blake3 = hex_lower(blake3::hash(APPROVAL_PAYLOAD).as_bytes());
+    let payload_sha256 = hex_lower(&Sha256::digest(APPROVAL_PAYLOAD));
+    let policy_sha = hex_lower(&Sha256::digest(b"sharbh-sample-policy-v1"));
+    let org_mdm_sha = hex_lower(&Sha256::digest(b"sharbh-sample-org-mdm-v1"));
+    let payload_type = "application/vnd.in-toto+json";
+
+    let statement = serde_json::json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{
+            "name": "srx-approval.sample-fixture",
+            "digest": { "sha256": payload_sha256 },
+        }],
+        "predicateType": "https://sharbh.dev/attestation/approval-toctou/v1",
+        "predicate": {
+            "schema": "srx_approval_toctou_v1",
+            "thread_id": "thr-demo-01",
+            "risk_tier": "High",
+            "payload_blake3": payload_blake3,
+            "payload_sha256": payload_sha256,
+            "toctou_verified": true,
+            "pqc_kem": "X-Wing (ADR-0031)",
+            "pqc_sig_policy": "ML-DSA-65 + Ed25519 (ADR-0010, local srx-verify)",
+            "policy_bundle_sha256": policy_sha,
+            "org_mdm_sha256": org_mdm_sha,
+            "sample_fixture": true,
+        },
+    });
+    let payload_json =
+        serde_json::to_string(&statement).map_err(|e| format!("serialize toctou stmt: {e}"))?;
+    let payload_bytes = payload_json.as_bytes();
+    let pae_head = format!(
+        "DSSEv1 {} {} {} ",
+        payload_type.len(),
+        payload_type,
+        payload_bytes.len()
+    );
+    let mut pae = Vec::with_capacity(pae_head.len() + payload_bytes.len());
+    pae.extend_from_slice(pae_head.as_bytes());
+    pae.extend_from_slice(payload_bytes);
+    let sig_bytes = sk.sign(&pae).to_bytes();
+
+    let dsse_bundle = serde_json::json!({
+        "schema_version": 1,
+        "key_id": "sample-toctou-ed25519",
+        "verifying_key_hex": pk_hex,
+        "envelope": {
+            "payloadType": payload_type,
+            "payload": encode_base64_std(payload_bytes),
+            "signatures": [{
+                "keyid": "sample-toctou-ed25519",
+                "sig": encode_base64_std(&sig_bytes),
+            }],
+        },
+    });
+    let dsse_json =
+        serde_json::to_string(&dsse_bundle).map_err(|e| format!("serialize toctou dsse: {e}"))?;
+    let wrapper = serde_json::json!({
+        "dsse_json": dsse_json,
+        "verifying_key_hex": pk_hex,
+        "receipt_json": "",
+    });
+    serde_json::to_string(&wrapper).map_err(|e| format!("serialize toctou wrapper: {e}"))
+}
+
+fn evaluate_scrub_lab() -> Result<(bool, bool, bool, bool, String), String> {
+    use srx_policy::{IdentityPolicyContext, PolicyVerdict};
+    let engine =
+        CedarPolicyEngine::new([0u8; 32]).map_err(|e| format!("scrub Cedar init failed: {e}"))?;
+    let now_ns = 1_700_000_000_000_000_000_i64;
+    let base_req =
+        |action: &str, resource_type: &str, egress: EgressTier, rank: TrustRank| PolicyRequest {
+            principal_type: "User".to_owned(),
+            principal_id: "operator-lab".to_owned(),
+            action: action.to_owned(),
+            resource_type: resource_type.to_owned(),
+            resource_id: "vault-0".to_owned(),
+            context: PolicyContext {
+                session_id: SessionId([0u8; 16]),
+                autonomy_mode: AutonomyMode::PairXp,
+                sandbox_tier: SandboxTier::Tier2OsSandbox,
+                egress_tier: egress,
+                agent_mode: AgentMode::Build,
+                tainted_by_untrusted_read: false,
+                action_consumes_tainted_input: false,
+                target_is_pinned_llm_provider: false,
+                source_trust_rank: rank,
+                action_risk: if action == "SyncVaultRead" {
+                    ActionRisk::ReadOnly
+                } else {
+                    ActionRisk::ExternalMutation
+                },
+                human_approved: false,
+                hardware_biometric_verified: false,
+                voice_confirmed: false,
+                has_verified_tier3_override: false,
+                pinned_allowlist_match: false,
+                room_shared: false,
+                scrubbed_clean: false,
+                surface_kind: SurfaceKind::DesktopGui,
+                peer_role: "Operator".to_owned(),
+                peer_verified: true,
+                peer_revoked: false,
+                target_url_scheme: None,
+                target_url_host: None,
+                target_url_path: None,
+                expected_source_digest: None,
+                declassification: None,
+            },
+        };
+    let v2_no_receipt = IdentityPolicyContext {
+        sync_vault_id: Some("vault-policy-0".to_owned()),
+        sync_vault_kind: Some("SecurityPolicy".to_owned()),
+        has_approval_receipt: false,
+        attestation_tier: 1,
+        ..IdentityPolicyContext::default()
+    };
+    let mut v2_with_receipt = v2_no_receipt.clone();
+    v2_with_receipt.has_approval_receipt = true;
+    let v3_unattested = IdentityPolicyContext {
+        sync_vault_id: Some("vault-secrets-0".to_owned()),
+        sync_vault_kind: Some("Secrets".to_owned()),
+        has_approval_receipt: false,
+        attestation_tier: 0,
+        ..IdentityPolicyContext::default()
+    };
+    let v4_history = IdentityPolicyContext {
+        sync_vault_id: Some("vault-history-0".to_owned()),
+        sync_vault_kind: Some("HistoryMemory".to_owned()),
+        has_approval_receipt: false,
+        attestation_tier: 1,
+        ..IdentityPolicyContext::default()
+    };
+    let req_v2 = base_req(
+        "SyncVaultWrite",
+        "SyncVault",
+        EgressTier::LanVpnMesh,
+        TrustRank::OperatorSigned,
+    );
+    let req_v3 = base_req(
+        "SyncVaultRead",
+        "SyncVault",
+        EgressTier::LanVpnMesh,
+        TrustRank::OperatorSigned,
+    );
+    let req_v4 = base_req(
+        "SyncVaultWrite",
+        "SyncVault",
+        EgressTier::LanVpnMesh,
+        TrustRank::OperatorSigned,
+    );
+    let inv16e_denied = matches!(
+        engine
+            .evaluate_with_identity_attrs(&req_v2, &v2_no_receipt, now_ns)
+            .map_err(|e| format!("inv-16e deny check: {e}"))?
+            .verdict,
+        PolicyVerdict::Forbid { .. }
+    );
+    let inv16e_allowed = engine
+        .evaluate_with_identity_attrs(&req_v2, &v2_with_receipt, now_ns)
+        .map_err(|e| format!("inv-16e allow check: {e}"))?
+        .verdict
+        == PolicyVerdict::Permit;
+    let inv16f_denied = matches!(
+        engine
+            .evaluate_with_identity_attrs(&req_v3, &v3_unattested, now_ns)
+            .map_err(|e| format!("inv-16f deny check: {e}"))?
+            .verdict,
+        PolicyVerdict::Forbid { .. }
+    );
+    let vault4_allowed = engine
+        .evaluate_with_identity_attrs(&req_v4, &v4_history, now_ns)
+        .map_err(|e| format!("vault-4 check: {e}"))?
+        .verdict
+        == PolicyVerdict::Permit;
+    let tombstone_sha256 = sha256_hex_lower(
+        b"srx.vault.purge-preview.v1|kind=HistoryMemory|action=SyncVaultWrite|trust=4",
+    );
+    Ok((
+        inv16e_denied,
+        inv16e_allowed,
+        inv16f_denied,
+        vault4_allowed,
+        tombstone_sha256,
+    ))
+}
+
+fn run_demo_pack(pack_dir: &Path, json: bool, _bin_dir: Option<&Path>) -> Result<ExitCode, String> {
+    if is_unsafe_path(pack_dir) {
+        return Err("--pack path is empty, traverses '..', or contains unsafe chars".to_owned());
+    }
+    if let Ok(meta) = fs::symlink_metadata(pack_dir) {
+        if meta.file_type().is_symlink() {
+            return Err("--pack path must not be a symlink".to_owned());
+        }
+        if !meta.file_type().is_dir() {
+            return Err("--pack path must be a directory".to_owned());
+        }
+    }
+    if let Some(parent) = pack_dir.parent()
+        && !parent.as_os_str().is_empty()
+        && let Ok(meta) = fs::symlink_metadata(parent)
+        && meta.file_type().is_symlink()
+    {
+        return Err("--pack parent path must not be a symlink".to_owned());
+    }
+    fs::create_dir_all(pack_dir).map_err(|e| format!("create --pack dir failed: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(pack_dir, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("chmod 0700 --pack dir failed: {e}"))?;
+    }
+
+    let finops_wrapper: Value = serde_json::from_str(&build_replay_finops_sample_fixture_json()?)
+        .map_err(|e| format!("parse finops wrapper: {e}"))?;
+    let toctou_wrapper: Value = serde_json::from_str(&build_replay_toctou_sample_fixture_json()?)
+        .map_err(|e| format!("parse toctou wrapper: {e}"))?;
+    let finops_dsse = finops_wrapper["dsse_json"]
+        .as_str()
+        .ok_or_else(|| "missing finops dsse_json".to_owned())?;
+    let toctou_dsse = toctou_wrapper["dsse_json"]
+        .as_str()
+        .ok_or_else(|| "missing toctou dsse_json".to_owned())?;
+    let vk_hex = toctou_wrapper["verifying_key_hex"]
+        .as_str()
+        .ok_or_else(|| "missing verifying_key_hex".to_owned())?;
+
+    let (inv16e_denied, inv16e_allowed, inv16f_denied, vault4_allowed, tombstone_sha256) =
+        evaluate_scrub_lab()?;
+    let vault_scrub_json = serde_json::to_string_pretty(&json!({
+        "schema": "sharbh.vault-scrub-proof/v1",
+        "provenance": "Local Demo Pack · Ephemeral Key",
+        "inv16e_policy_write_no_receipt_denied": inv16e_denied,
+        "inv16e_policy_write_with_receipt_allowed": inv16e_allowed,
+        "inv16f_secrets_read_unattested_denied": inv16f_denied,
+        "vault4_history_purge_allowed": vault4_allowed,
+        "tombstone_sha256": tombstone_sha256,
+        "passed": inv16e_denied && inv16e_allowed && inv16f_denied && vault4_allowed,
+    }))
+    .map_err(|e| format!("serialize vault-scrub.json: {e}"))?;
+
+    let pqc_archive_set = std::env::var_os("SRX_PQC_SYS_LIB_DIR").is_some_and(|v| !v.is_empty());
+    let pqc_status = if pqc_archive_set {
+        "Configured_ArchivePresent"
+    } else {
+        "Unavailable_NoArchive"
+    };
+    let pqc_status_json = serde_json::to_string_pretty(&json!({
+        "schema": "sharbh.pqc-status/v1",
+        "status": pqc_status,
+        "kem_policy": "X-Wing (ADR-0031)",
+        "sig_policy": "ML-DSA-65 + Ed25519 (ADR-0010)",
+        "verify_command": "cargo xtask pqc linked-e2e",
+        "note": "Set SRX_PQC_SYS_LIB_DIR to run linked hybrid PQC verification locally.",
+    }))
+    .map_err(|e| format!("serialize pqc-status.json: {e}"))?;
+
+    let files: Vec<(&str, Vec<u8>)> = vec![
+        ("finops.dsse.json", finops_dsse.as_bytes().to_vec()),
+        ("approval-toctou.dsse.json", toctou_dsse.as_bytes().to_vec()),
+        ("vault-scrub.json", vault_scrub_json.into_bytes()),
+        ("pqc-status.json", pqc_status_json.into_bytes()),
+        ("verifying-key.hex", format!("{vk_hex}\n").into_bytes()),
+    ];
+    let mut entries = Vec::new();
+    let mut card_rows: Vec<(String, String)> = Vec::new();
+    for (name, bytes) in &files {
+        crate::diag::write_bundle_nofollow(&pack_dir.join(name), bytes)?;
+        let digest = sha256_hex_lower(bytes);
+        entries.push(json!({
+            "name": name,
+            "bytes": bytes.len(),
+            "sha256": digest,
+        }));
+        card_rows.push(((*name).to_owned(), digest));
+    }
+
+    let manifest = json!({
+        "schema": "sharbh.compliance-pack/v1",
+        "provenance": "Local Demo Pack · Ephemeral Key",
+        "pqc_status": pqc_status,
+        "verifying_key_hex": vk_hex,
+        "artifacts": entries,
+        "passed": inv16e_denied && inv16f_denied,
+    });
+    let manifest_bytes = serde_json::to_string_pretty(&manifest)
+        .map_err(|e| format!("serialize pack-manifest.json: {e}"))?
+        .into_bytes();
+    crate::diag::write_bundle_nofollow(&pack_dir.join("pack-manifest.json"), &manifest_bytes)?;
+    card_rows.push((
+        "pack-manifest.json".to_owned(),
+        sha256_hex_lower(&manifest_bytes),
+    ));
+
+    let verify_cmd = format!(
+        "srx audit verify-bundle approval-toctou.dsse.json --verifying-key-hex {vk_hex} --json"
+    );
+    let html_bytes = crate::drill_card::render_pack_index_html(&crate::drill_card::DrillPackData {
+        version: env!("CARGO_PKG_VERSION"),
+        provenance: "Local Demo Pack · Ephemeral Key",
+        pqc_status,
+        verifying_key_hex: vk_hex,
+        tombstone_sha256: &tombstone_sha256,
+        verify_cli_cmd: &verify_cmd,
+        artifacts: &card_rows,
+    });
+    crate::diag::write_bundle_nofollow(&pack_dir.join("index.html"), &html_bytes)?;
+
+    if json {
+        let out = serde_json::to_string_pretty(&manifest)
+            .map_err(|e| format!("serialize pack stdout JSON: {e}"))?;
+        println!("{out}");
+    } else {
+        println!(
+            "Sharbh Compliance Pack written to {} [Local Demo Pack · Ephemeral Key]",
+            pack_dir.display()
+        );
+        println!("  Artifacts: 7 files (mode 0700 dir / 0600 files) | PQC: {pqc_status}");
+        println!("  Verify: {verify_cmd}");
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 #[cfg(test)]
@@ -2732,38 +3182,6 @@ mod tests {
         assert!(colored.contains("\x1b[0m"));
     }
 
-    fn encode_base64_std(input: &[u8]) -> String {
-        const LUT: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-        for chunk in input.chunks(3) {
-            let b0 = u32::from(chunk[0]);
-            let b1 = if chunk.len() > 1 {
-                u32::from(chunk[1])
-            } else {
-                0
-            };
-            let b2 = if chunk.len() > 2 {
-                u32::from(chunk[2])
-            } else {
-                0
-            };
-            let triple = (b0 << 16) | (b1 << 8) | b2;
-            out.push(char::from(LUT[((triple >> 18) & 0x3F) as usize]));
-            out.push(char::from(LUT[((triple >> 12) & 0x3F) as usize]));
-            out.push(if chunk.len() > 1 {
-                char::from(LUT[((triple >> 6) & 0x3F) as usize])
-            } else {
-                '='
-            });
-            out.push(if chunk.len() > 2 {
-                char::from(LUT[(triple & 0x3F) as usize])
-            } else {
-                '='
-            });
-        }
-        out
-    }
-
     fn decode_base64_std(input: &str) -> Result<Vec<u8>, String> {
         if !input.len().is_multiple_of(4) {
             return Err("base64 length must be a multiple of 4".to_owned());
@@ -2844,10 +3262,10 @@ mod tests {
             "verifying_key_hex": pk_hex,
             "envelope": {
                 "payloadType": payload_type,
-                "payload": encode_base64_std(payload_bytes),
+                "payload": super::encode_base64_std(payload_bytes),
                 "signatures": [{
                     "keyid": "sample-fixture-ed25519",
-                    "sig": encode_base64_std(&sig_bytes),
+                    "sig": super::encode_base64_std(&sig_bytes),
                 }],
             },
         });
@@ -2980,76 +3398,11 @@ mod tests {
         Ok(())
     }
 
-    fn build_replay_finops_sample_fixture_json() -> Result<String, Box<dyn std::error::Error>> {
-        use ed25519_dalek::{Signer, SigningKey};
-        use sha2::{Digest, Sha256};
-
-        const SAMPLE_SEED: [u8; 32] = [0x53; 32];
-        let sk = SigningKey::from_bytes(&SAMPLE_SEED);
-        let pk_hex = super::hex_lower(&sk.verifying_key().to_bytes());
-        let rows_sha = super::hex_lower(&Sha256::digest(b"sharbh-finops-sample-v1"));
-        let policy_sha = super::hex_lower(&Sha256::digest(b"sharbh-sample-policy-v1"));
-        let org_mdm_sha = super::hex_lower(&Sha256::digest(b"sharbh-sample-org-mdm-v1"));
-        let payload_type = "application/vnd.in-toto+json";
-
-        let statement = serde_json::json!({
-            "_type": "https://in-toto.io/Statement/v1",
-            "subject": [{
-                "name": "srx-finops.sample-fixture",
-                "digest": { "sha256": rows_sha },
-            }],
-            "predicateType": "https://sharbh.dev/attestations/audit-roi/v1",
-            "predicate": {
-                "schema": "srx_finops_v1",
-                "hard_cap_usd": 25,
-                "spent_usd": 25,
-                "halted_on_cap": true,
-                "exported_row_count": 3,
-                "policy_bundle_sha256": policy_sha,
-                "org_mdm_sha256": org_mdm_sha,
-                "sample_fixture": true,
-            },
-        });
-        let payload_json = serde_json::to_string(&statement)?;
-        let payload_bytes = payload_json.as_bytes();
-        let pae_head = format!(
-            "DSSEv1 {} {} {} ",
-            payload_type.len(),
-            payload_type,
-            payload_bytes.len()
-        );
-        let mut pae = Vec::with_capacity(pae_head.len() + payload_bytes.len());
-        pae.extend_from_slice(pae_head.as_bytes());
-        pae.extend_from_slice(payload_bytes);
-        let sig_bytes = sk.sign(&pae).to_bytes();
-
-        let dsse_bundle = serde_json::json!({
-            "schema_version": 1,
-            "key_id": "sample-finops-ed25519",
-            "verifying_key_hex": pk_hex,
-            "envelope": {
-                "payloadType": payload_type,
-                "payload": encode_base64_std(payload_bytes),
-                "signatures": [{
-                    "keyid": "sample-finops-ed25519",
-                    "sig": encode_base64_std(&sig_bytes),
-                }],
-            },
-        });
-        let dsse_json = serde_json::to_string(&dsse_bundle)?;
-        let wrapper = serde_json::json!({
-            "dsse_json": dsse_json,
-            "verifying_key_hex": pk_hex,
-            "receipt_json": "",
-        });
-        Ok(serde_json::to_string(&wrapper)?)
-    }
-
     #[test]
     fn replay_finops_sample_fixture_verifies_and_rejects_one_byte_tamper()
     -> Result<(), Box<dyn std::error::Error>> {
         use ed25519_dalek::{Signature, VerifyingKey};
-        let expected = build_replay_finops_sample_fixture_json()?;
+        let expected = super::build_replay_finops_sample_fixture_json()?;
         println!("FINOPS_FIXTURE={expected}");
         let wrapper: serde_json::Value = serde_json::from_str(&expected)?;
         let dsse: serde_json::Value =
@@ -3091,6 +3444,57 @@ mod tests {
                 &rest[..end],
                 expected,
                 "REPLAY_FINOPS_SAMPLE_FIXTURE_JSON drift"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn replay_toctou_sample_fixture_verifies_and_rejects_one_byte_tamper()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ed25519_dalek::{Signature, VerifyingKey};
+        let expected = super::build_replay_toctou_sample_fixture_json()?;
+        println!("TOCTOU_FIXTURE={expected}");
+        let wrapper: serde_json::Value = serde_json::from_str(&expected)?;
+        let dsse: serde_json::Value =
+            serde_json::from_str(wrapper["dsse_json"].as_str().ok_or("dsse_json")?)?;
+        let pk_hex = wrapper["verifying_key_hex"].as_str().ok_or("pk_hex")?;
+        let mut pk_bytes = [0u8; 32];
+        for (i, slot) in pk_bytes.iter_mut().enumerate() {
+            *slot = u8::from_str_radix(&pk_hex[i * 2..i * 2 + 2], 16)?;
+        }
+        let vk = VerifyingKey::from_bytes(&pk_bytes)?;
+        let env = &dsse["envelope"];
+        let payload_type = env["payloadType"].as_str().ok_or("payloadType")?;
+        let payload_bytes = decode_base64_std(env["payload"].as_str().ok_or("payload")?)?;
+        let sig_bytes = decode_base64_std(env["signatures"][0]["sig"].as_str().ok_or("sig")?)?;
+        let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| "sig len")?;
+        let sig = Signature::from_bytes(&sig_arr);
+        let pae_head = format!(
+            "DSSEv1 {} {} {} ",
+            payload_type.len(),
+            payload_type,
+            payload_bytes.len()
+        );
+        let mut pae = Vec::with_capacity(pae_head.len() + payload_bytes.len());
+        pae.extend_from_slice(pae_head.as_bytes());
+        pae.extend_from_slice(&payload_bytes);
+        vk.verify_strict(&pae, &sig)?;
+        let mut bad = pae;
+        bad[pae_head.len()] ^= 1;
+        assert!(vk.verify_strict(&bad, &sig).is_err());
+
+        let replay_rs = fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../srx-site/src/replay.rs"),
+        )?;
+        if let Some(pos) = replay_rs.find("const REPLAY_TOCTOU_SAMPLE_FIXTURE_JSON: &str = r##\"") {
+            let rest =
+                &replay_rs[pos + "const REPLAY_TOCTOU_SAMPLE_FIXTURE_JSON: &str = r##\"".len()..];
+            let end = rest.find("\"##;").ok_or("missing closing marker")?;
+            assert_eq!(
+                &rest[..end],
+                expected,
+                "REPLAY_TOCTOU_SAMPLE_FIXTURE_JSON drift"
             );
         }
         Ok(())

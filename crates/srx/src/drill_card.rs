@@ -125,6 +125,57 @@ pub fn render_card_bytes(format: CardFormat, data: &DrillCardData<'_>) -> Vec<u8
     }
 }
 
+/// Inputs for the offline zero-JS compliance evidence pack `index.html`.
+pub struct DrillPackData<'a> {
+    pub version: &'a str,
+    pub provenance: &'a str,
+    pub pqc_status: &'a str,
+    pub verifying_key_hex: &'a str,
+    pub tombstone_sha256: &'a str,
+    pub verify_cli_cmd: &'a str,
+    pub artifacts: &'a [(String, String)],
+}
+
+/// Renders an offline zero-JS HTML5 index page for `srx demo --pack <dir>`.
+pub fn render_pack_index_html(data: &DrillPackData<'_>) -> Vec<u8> {
+    let version = xml_escape(data.version);
+    let prov = xml_escape(data.provenance);
+    let pqc = xml_escape(data.pqc_status);
+    let vk = xml_escape(data.verifying_key_hex);
+    let tomb = xml_escape(data.tombstone_sha256);
+    let cmd = xml_escape(data.verify_cli_cmd);
+    let mut rows = String::new();
+    for (name, sha) in data.artifacts {
+        rows.push_str(&format!(
+            "<tr><td><code>{}</code></td><td><code>{}</code></td></tr>\n",
+            xml_escape(name),
+            xml_escape(sha)
+        ));
+    }
+    format!(
+        "<!DOCTYPE html>\n\
+<html lang=\"en\">\n\
+<head>\n\
+<meta charset=\"utf-8\">\n\
+<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; script-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\">\n\
+<title>Sharbh Compliance Evidence Pack (v{version})</title>\n\
+<style>body{{background:#0d1117;color:#e6edf3;font-family:ui-monospace,monospace;padding:24px;line-height:1.5}}.warn{{display:inline-block;padding:4px 10px;border:1px solid #d29922;color:#f2cc60;border-radius:4px}}table{{width:100%;border-collapse:collapse;margin-top:16px}}th,td{{text-align:left;padding:8px;border-bottom:1px solid #30363d;word-break:break-all}}pre{{background:#161b22;padding:12px;border:1px solid #30363d;overflow-x:auto}}</style>\n\
+</head>\n\
+<body>\n\
+<h1>Sharbh Offline Compliance Evidence Pack</h1>\n\
+<p><span class=\"warn\">{prov}</span> &middot; Version <code>{version}</code> &middot; Zero JS &middot; Offline Only</p>\n\
+<p><strong>PQC Status:</strong> <code>{pqc}</code> &middot; <strong>Verifying Key:</strong> <code>{vk}</code></p>\n\
+<p><strong>Vault 4 Purge Tombstone SHA-256:</strong> <code>{tomb}</code></p>\n\
+<h2>Pack Artifacts (SHA-256)</h2>\n\
+<table><thead><tr><th>File</th><th>SHA-256</th></tr></thead><tbody>\n{rows}</tbody></table>\n\
+<h2>Verify Locally</h2>\n\
+<pre><code>{cmd}</code></pre>\n\
+</body>\n\
+</html>\n"
+    )
+    .into_bytes()
+}
+
 /// Renders a self-contained, zero-JS, zero-external-URL HTML5 audit report with embedded SVG card.
 pub fn render_report_html(data: &DrillReportData<'_>) -> Vec<u8> {
     let c = &data.card;
@@ -1469,5 +1520,34 @@ mod tests {
         assert!(!evil_html.to_ascii_lowercase().contains("<script"));
         assert!(evil_html.contains("&lt;script&gt;&amp;&quot;xy"));
         assert!(!evil_html.contains('\u{202E}'));
+    }
+
+    #[test]
+    fn render_pack_index_html_is_deterministic_csp_locked_and_escaped() {
+        let rows = vec![
+            ("finops.dsse.json".to_owned(), "aaa<script>".to_owned()),
+            ("approval-toctou.dsse.json".to_owned(), "bbb".to_owned()),
+        ];
+        let data = DrillPackData {
+            version: "0.0.1",
+            provenance: "Local Demo Pack · Ephemeral Key",
+            pqc_status: "Unavailable_NoArchive",
+            verifying_key_hex: "f80ccc",
+            tombstone_sha256: "8fa9e1",
+            verify_cli_cmd: "srx audit verify-bundle approval-toctou.dsse.json --json",
+            artifacts: &rows,
+        };
+        let a = render_pack_index_html(&data);
+        let b = render_pack_index_html(&data);
+        assert_eq!(a, b);
+        let html = String::from_utf8(a).unwrap_or_default();
+        let lower = html.to_ascii_lowercase();
+        assert!(lower.contains("<meta http-equiv=\"content-security-policy\""));
+        assert!(!lower.contains("<script"));
+        assert!(!lower.contains("http://"));
+        assert!(!lower.contains("https://"));
+        assert!(html.contains("Local Demo Pack · Ephemeral Key"));
+        assert!(html.contains("Unavailable_NoArchive"));
+        assert!(html.contains("aaa&lt;script&gt;"));
     }
 }
