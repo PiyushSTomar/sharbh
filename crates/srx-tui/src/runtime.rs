@@ -3980,6 +3980,7 @@ pub fn dispatch_submitted_line(
             | SlashCommandResult::AuxTabCycled(_)
             | SlashCommandResult::OpenedIdeWorkbench(_)
             | SlashCommandResult::OpenedEvalGate
+            | SlashCommandResult::OpenedIdentity
             | SlashCommandResult::OpenedTool(_)
             | SlashCommandResult::ZenModeToggled(_) => {}
             SlashCommandResult::BrowserCmd(arg) => {

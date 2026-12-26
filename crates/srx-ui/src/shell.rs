@@ -119,6 +119,7 @@ pub struct DesktopShell {
     pub proximity_view: srx_kit::ProximitySurfaceView,
     pub mesh_banner: srx_kit::MeshBannerState,
     pub identity_view: srx_kit::IdentityStatusView,
+    pub identity_detail: srx_kit::IdentityDetailView,
     pub blob_view: srx_kit::BlobSurfaceView,
     pub ptc_trace: Option<srx_kit::PtcTraceViewModel>,
     pub tv_enrollment: Option<srx_kit::TvEnrollmentView>,
@@ -232,6 +233,7 @@ impl DesktopShell {
             proximity_view: srx_kit::ProximitySurfaceView::disabled(),
             mesh_banner: srx_kit::MeshBannerState::disabled(),
             identity_view: srx_kit::IdentityStatusView::inactive(),
+            identity_detail: srx_kit::IdentityDetailView::inactive(),
             blob_view: srx_kit::BlobSurfaceView::for_airgap_override(),
             ptc_trace: None,
             tv_enrollment: None,
@@ -272,6 +274,7 @@ impl DesktopShell {
             self.proximity_view = srx_kit::ProximitySurfaceView::for_airgap_override();
             self.mesh_banner = srx_kit::MeshBannerState::for_airgap_override();
             self.identity_view = self.identity_view.with_airgap_override();
+            self.identity_detail = self.identity_detail.with_airgap_override();
             self.blob_view = srx_kit::BlobSurfaceView::for_airgap_override();
         } else {
             self.blob_view.egress_tier = egress_tier;
@@ -294,6 +297,29 @@ impl DesktopShell {
             self.identity_view = view.with_airgap_override();
         } else {
             self.identity_view = view;
+        }
+    }
+
+    /// Updates Sharbh Identity detail view while enforcing `AirgapLocal` and `TvKiosk` guards.
+    pub fn set_identity_detail(&mut self, detail: srx_kit::IdentityDetailView) {
+        let mut effective = if self.kiosk_tv {
+            detail.for_kiosk()
+        } else {
+            detail
+        };
+        if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
+            effective = effective.with_airgap_override();
+        }
+        self.identity_view = effective.status.clone();
+        self.identity_detail = effective;
+    }
+
+    /// Returns bounded, read-only Sharbh Identity detail lines (kiosk-filtered on TV kiosks).
+    pub fn identity_detail_lines(&self) -> Vec<String> {
+        if self.kiosk_tv {
+            self.identity_detail.for_kiosk().plain_lines()
+        } else {
+            self.identity_detail.plain_lines()
         }
     }
 
@@ -966,6 +992,7 @@ impl DesktopShell {
         proximity: srx_kit::ProximitySurfaceView,
         mesh_banner: srx_kit::MeshBannerState,
         identity_view: srx_kit::IdentityStatusView,
+        identity_detail: srx_kit::IdentityDetailView,
         blob_view: srx_kit::BlobSurfaceView,
     ) {
         self.set_airgap_posture(
@@ -974,7 +1001,12 @@ impl DesktopShell {
         );
         self.set_proximity_view(proximity);
         self.set_mesh_banner(mesh_banner);
-        self.set_identity_view(identity_view);
+        if identity_detail.status.active {
+            self.set_identity_detail(identity_detail);
+        } else {
+            self.set_identity_view(identity_view);
+            self.identity_detail = identity_detail;
+        }
         self.set_blob_view(blob_view);
     }
 
@@ -986,6 +1018,7 @@ impl DesktopShell {
             state.proximity_view.clone(),
             state.mesh_banner.clone(),
             state.identity_view.clone(),
+            state.identity_detail.clone(),
             state.blob_view.clone(),
         );
         self.daemon_snapshot = state.to_snapshot();
@@ -1025,6 +1058,7 @@ impl DesktopShell {
                 snapshot.proximity_view.clone(),
                 snapshot.mesh_banner.clone(),
                 snapshot.identity_view.clone(),
+                snapshot.identity_detail.clone(),
                 snapshot.blob_view.clone(),
             );
             self.daemon_snapshot = snapshot.to_snapshot();
@@ -1968,6 +2002,104 @@ mod mesh_tests {
             shell.set_tv_enrollment(Some(view));
             assert!(shell.tv_enrollment.is_some());
         }
+    }
+
+    #[test]
+    fn desktop_shell_identity_detail_lines_enforce_airgap_kiosk_and_scrubbing() {
+        let status = srx_proto::IdStatusResp {
+            active: true,
+            srx_id: Some("srx:id:1234567890abcdef".to_owned()),
+            egress_tier: EgressTier::LanVpnMesh,
+            device_count: 2,
+            revoked_count: 1,
+            vault_epochs: vec![
+                srx_proto::VaultEpochSummary {
+                    vault_id: srx_proto::VaultId::AppearanceWallboard,
+                    current_epoch: 1,
+                    envelope_ver: 1,
+                },
+                srx_proto::VaultEpochSummary {
+                    vault_id: srx_proto::VaultId::Secrets,
+                    current_epoch: 4,
+                    envelope_ver: 2,
+                },
+            ],
+        };
+        let devices = srx_proto::IdDeviceListResp {
+            srx_id: Some("srx:id:1234567890abcdef".to_owned()),
+            devices: vec![srx_proto::IdDeviceRecord {
+                node_id_hex: "aabbccddeeff0011".to_owned(),
+                device_label: "desktop-studio".to_owned(),
+                surface_kind: srx_proto::SurfaceKind::DesktopGui,
+                vault_mask: 0b1_1111,
+                role: srx_proto::SignerRole::DeviceAdmin,
+                revoked: false,
+            }],
+        };
+        let fed = srx_proto::IdFederationListResp {
+            bindings: vec![srx_proto::FederatedAttestationRecord {
+                attestation_id_hex: "0123456789abcdef".to_owned(),
+                kind: srx_proto::FederationKind::OidcJwks,
+                issuer: "https://idp.example.com".to_owned(),
+                subject: "SRX-RK1-SECRET".to_owned(),
+                audience: "sharbh".to_owned(),
+                jwks_kid: "kid-1".to_owned(),
+                did_web: None,
+                issued_ns: 1,
+                expires_ns: 2,
+                revoked: false,
+            }],
+        };
+        let profiles = srx_proto::IdProfileListResp {
+            profiles: vec![srx_proto::IdentityProfileSummary {
+                slug: "work-eu".to_owned(),
+                active: true,
+                is_default: false,
+            }],
+        };
+        let detail = srx_kit::IdentityDetailView::from_responses(
+            &status,
+            Some(EgressTier::LanVpnMesh),
+            Some(&devices),
+            Some(&fed),
+            Some(&profiles),
+        );
+
+        let mut shell = DesktopShell::new(
+            Box::new(crate::backend::HeadlessDesktopBackend::default()),
+            false,
+            ThemeId::ShunyaDark,
+        );
+        shell.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Partial);
+        shell.set_identity_detail(detail.clone());
+        let lines = shell.identity_detail_lines().join("\n");
+        assert!(lines.contains("Status: ID:2D+PQ"));
+        assert!(lines.contains("PQC X-Wing: Active (v2)"));
+        assert!(lines.contains("desktop-studio"));
+        assert!(lines.contains("https://idp.example.com"));
+        assert!(lines.contains("work-eu (active)"));
+        assert!(lines.contains("[REDACTED]"));
+        assert!(!lines.contains("SRX-RK1-"));
+
+        shell.set_airgap_posture(EgressTier::AirgapLocal, HostRadioAdvisory::Partial);
+        let airgap = shell.identity_detail_lines().join("\n");
+        assert!(airgap.contains("Status: ID:LOCAL-ONLY"));
+        assert!(airgap.contains("Sync Posture: Airgap Local-Only"));
+
+        let mut tv = DesktopShell::new(
+            Box::new(crate::backend::HeadlessDesktopBackend::default()),
+            true,
+            ThemeId::ShunyaDark,
+        );
+        tv.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Partial);
+        tv.set_identity_detail(detail);
+        let tv_lines = tv.identity_detail_lines().join("\n");
+        assert!(tv_lines.contains("V0 Appearance & Wallboard"));
+        assert!(tv_lines.contains("Kiosk mode: device, federation, and profile lists hidden."));
+        assert!(!tv_lines.contains("desktop-studio"));
+        assert!(!tv_lines.contains("idp.example.com"));
+        assert!(!tv_lines.contains("work-eu"));
+        assert!(!tv_lines.contains("Secrets"));
     }
 }
 

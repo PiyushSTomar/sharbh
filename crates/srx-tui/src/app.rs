@@ -316,6 +316,7 @@ pub enum SlashCommandResult {
     MediaPreviewCmd(String),
     OpenedIdeWorkbench(IdeOverlayTab),
     OpenedEvalGate,
+    OpenedIdentity,
     OpenedTool(srx_kit::ToolId),
     ZenModeToggled(bool),
     UsageCmd,
@@ -979,6 +980,7 @@ pub enum TuiOverlay {
     AskQuestion,
     IdeWorkbench(IdeOverlayTab),
     EvalGate,
+    Identity,
 }
 
 /// Complete state container for the `srx-tui` application.
@@ -1032,6 +1034,7 @@ pub struct TuiApp {
     pub proximity_view: srx_kit::ProximitySurfaceView,
     pub mesh_banner: srx_kit::MeshBannerState,
     pub identity_view: srx_kit::IdentityStatusView,
+    pub identity_detail: srx_kit::IdentityDetailView,
     pub blob_view: srx_kit::BlobSurfaceView,
     pub eval_gate: srx_kit::EvalGateView,
     pub ptc_trace: Option<srx_kit::PtcTraceViewModel>,
@@ -1318,6 +1321,7 @@ impl TuiApp {
             proximity_view: srx_kit::ProximitySurfaceView::disabled(),
             mesh_banner: srx_kit::MeshBannerState::disabled(),
             identity_view: srx_kit::IdentityStatusView::inactive(),
+            identity_detail: srx_kit::IdentityDetailView::inactive(),
             blob_view: srx_kit::BlobSurfaceView::for_airgap_override(),
             eval_gate: srx_kit::EvalGateView::default(),
             ptc_trace: None,
@@ -1482,6 +1486,7 @@ impl TuiApp {
             self.proximity_view = srx_kit::ProximitySurfaceView::for_airgap_override();
             self.mesh_banner = srx_kit::MeshBannerState::for_airgap_override();
             self.identity_view = self.identity_view.with_airgap_override();
+            self.identity_detail = self.identity_detail.with_airgap_override();
             self.blob_view = srx_kit::BlobSurfaceView::for_airgap_override();
         } else {
             self.blob_view.egress_tier = egress_tier;
@@ -1505,6 +1510,17 @@ impl TuiApp {
         } else {
             self.identity_view = view;
         }
+    }
+
+    /// Updates the displayed identity detail view and status badge while enforcing `AirgapLocal`.
+    pub fn set_identity_detail(&mut self, detail: srx_kit::IdentityDetailView) {
+        let effective = if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
+            detail.with_airgap_override()
+        } else {
+            detail
+        };
+        self.identity_view = effective.status.clone();
+        self.identity_detail = effective;
     }
 
     /// Updates the displayed proximity view while enforcing `AirgapLocal` precedence.
@@ -2114,6 +2130,11 @@ impl TuiApp {
                 self.overlay = TuiOverlay::EvalGate;
                 self.push_chat_line("[eval] Opened Structured Output & Eval Gate overlay.");
                 SlashCommandResult::OpenedEvalGate
+            }
+            "/id" | "/identity" => {
+                self.overlay = TuiOverlay::Identity;
+                self.push_chat_line("[id] Opened read-only Sharbh Identity overlay.");
+                SlashCommandResult::OpenedIdentity
             }
             "/usage" => SlashCommandResult::UsageCmd,
             "/quota" => SlashCommandResult::QuotaCmd,

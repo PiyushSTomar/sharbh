@@ -836,6 +836,7 @@ pub struct SharbhDesktopView {
     pub settings_open: bool,
     pub settings_section: SettingsSection,
     pub morph_popover_open: bool,
+    pub identity_popover_open: bool,
     pub settings_scope: srx_kit::SettingScope,
     pub settings_modified_only: bool,
     pub settings_raw_view: bool,
@@ -1230,6 +1231,7 @@ impl SharbhDesktopView {
             settings_open: false,
             settings_section: SettingsSection::Appearance,
             morph_popover_open: false,
+            identity_popover_open: false,
             settings_scope: srx_kit::SettingScope::UserGlobal,
             settings_modified_only: false,
             settings_raw_view: false,
@@ -4156,6 +4158,7 @@ impl SharbhDesktopView {
             && !self.settings_open
             && !self.morph_popover_open
             && !self.quota_panel.popover_open
+            && !self.identity_popover_open
         {
             self.prior_input = self.active_input;
             let region = if self.active_input == InputTarget::TerminalLive {
@@ -4173,6 +4176,7 @@ impl SharbhDesktopView {
         }
         self.settings_open = false;
         self.morph_popover_open = false;
+        self.identity_popover_open = false;
         if self.quota_panel.popover_open {
             self.quota_panel.popover_open = false;
             self.persist_quota_panel();
@@ -4193,6 +4197,7 @@ impl SharbhDesktopView {
             && !self.settings_open
             && !self.morph_popover_open
             && !self.quota_panel.popover_open
+            && !self.identity_popover_open
         {
             self.prior_input = self.active_input;
             let region = if self.active_input == InputTarget::TerminalLive {
@@ -4210,6 +4215,7 @@ impl SharbhDesktopView {
         }
         self.palette_open = false;
         self.morph_popover_open = false;
+        self.identity_popover_open = false;
         if self.quota_panel.popover_open {
             self.quota_panel.popover_open = false;
             self.persist_quota_panel();
@@ -4232,6 +4238,7 @@ impl SharbhDesktopView {
             && !self.settings_open
             && !self.morph_popover_open
             && !self.quota_panel.popover_open
+            && !self.identity_popover_open
         {
             self.prior_input = self.active_input;
         }
@@ -4242,6 +4249,7 @@ impl SharbhDesktopView {
         }
         self.palette_open = false;
         self.settings_open = false;
+        self.identity_popover_open = false;
         if self.quota_panel.popover_open {
             self.quota_panel.popover_open = false;
             self.persist_quota_panel();
@@ -4269,6 +4277,7 @@ impl SharbhDesktopView {
             && !self.settings_open
             && !self.morph_popover_open
             && !self.quota_panel.popover_open
+            && !self.identity_popover_open
         {
             self.prior_input = self.active_input;
         }
@@ -4278,6 +4287,7 @@ impl SharbhDesktopView {
         self.palette_open = false;
         self.settings_open = false;
         self.morph_popover_open = false;
+        self.identity_popover_open = false;
         self.quota_panel.popover_open = true;
         self.ime_state.clear();
         self.active_input = InputTarget::None;
@@ -4290,6 +4300,43 @@ impl SharbhDesktopView {
             self.close_overlays();
         } else {
             self.open_quota_popover();
+        }
+    }
+
+    /// Opens the read-only Sharbh Identity detail popover overlay.
+    pub fn open_identity_popover(&mut self) {
+        if self.approval_capsule_open || !self.shell.identity_view.active {
+            return;
+        }
+        if !self.palette_open
+            && !self.settings_open
+            && !self.morph_popover_open
+            && !self.quota_panel.popover_open
+            && !self.identity_popover_open
+        {
+            self.prior_input = self.active_input;
+        }
+        self.shell.overlays.dismiss(OverlayKind::Palette);
+        self.shell.overlays.dismiss(OverlayKind::Modal);
+        self.shell.overlays.dismiss(OverlayKind::MorphPopover);
+        self.palette_open = false;
+        self.settings_open = false;
+        self.morph_popover_open = false;
+        if self.quota_panel.popover_open {
+            self.quota_panel.popover_open = false;
+            self.persist_quota_panel();
+        }
+        self.identity_popover_open = true;
+        self.ime_state.clear();
+        self.active_input = InputTarget::None;
+    }
+
+    /// Toggles the read-only Sharbh Identity detail popover overlay.
+    pub fn toggle_identity_popover(&mut self) {
+        if self.identity_popover_open {
+            self.close_overlays();
+        } else {
+            self.open_identity_popover();
         }
     }
 
@@ -4461,6 +4508,7 @@ impl SharbhDesktopView {
             || self.settings_open
             || self.morph_popover_open
             || self.quota_panel.popover_open
+            || self.identity_popover_open
         {
             self.shell.overlays.dismiss(OverlayKind::Palette);
             self.shell.overlays.dismiss(OverlayKind::Modal);
@@ -4468,6 +4516,7 @@ impl SharbhDesktopView {
             self.palette_open = false;
             self.settings_open = false;
             self.morph_popover_open = false;
+            self.identity_popover_open = false;
             if self.quota_panel.popover_open {
                 self.quota_panel.popover_open = false;
                 self.persist_quota_panel();
@@ -4586,6 +4635,7 @@ impl SharbhDesktopView {
             && !self.settings_open
             && !self.morph_popover_open
             && !self.quota_panel.popover_open
+            && !self.identity_popover_open
             && !self.approval_capsule_open
         {
             self.prior_input = self.active_input;
@@ -4596,6 +4646,7 @@ impl SharbhDesktopView {
         self.palette_open = false;
         self.settings_open = false;
         self.morph_popover_open = false;
+        self.identity_popover_open = false;
         if self.quota_panel.popover_open {
             self.quota_panel.popover_open = false;
             self.persist_quota_panel();
@@ -13914,6 +13965,9 @@ impl Render for SharbhDesktopView {
             }
             None if self.quota_panel.popover_open && !self.approval_capsule_open => {
                 root = root.child(crate::gpui::palette::render_quota_popover(self, cx));
+            }
+            None if self.identity_popover_open && !self.approval_capsule_open => {
+                root = root.child(crate::gpui::palette::render_identity_popover(self, cx));
             }
             _ => {}
         }

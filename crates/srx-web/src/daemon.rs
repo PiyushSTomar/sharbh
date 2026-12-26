@@ -5,8 +5,8 @@
 use crate::error::WebError;
 use serde::Serialize;
 use srx_kit::{
-    AirgapSurfaceView, IdentityStatusView, MeshBannerState, MeshPeerBadge, MeshUiIntent,
-    ProximitySurfaceView,
+    AirgapSurfaceView, IdentityDetailView, IdentityStatusView, MeshBannerState, MeshPeerBadge,
+    MeshUiIntent, ProximitySurfaceView,
 };
 use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
@@ -424,6 +424,7 @@ pub struct DaemonSnapshot {
     pub proximity_view: ProximitySurfaceView,
     pub mesh_banner: MeshBannerState,
     pub identity_view: IdentityStatusView,
+    pub identity_detail: IdentityDetailView,
 }
 
 fn is_forbidden_web_glob(glob: &str) -> bool {
@@ -1475,13 +1476,19 @@ mod unix {
                 _ => super::MeshBannerState::disabled(),
             }
         };
-        let identity_view = call_json::<super::IdStatusResp>(&mut client, CMD_ID_STATUS, &[])
+        let identity_detail = call_json::<super::IdStatusResp>(&mut client, CMD_ID_STATUS, &[])
             .map(|status| {
-                let base =
-                    super::IdentityStatusView::from_status_resp(&status, Some(effective_egress));
                 if !status.active {
-                    return base;
+                    return super::IdentityDetailView::from_responses(
+                        &status,
+                        Some(effective_egress),
+                        None,
+                        None,
+                        None,
+                    );
                 }
+                let devices =
+                    call_json::<super::IdDeviceListResp>(&mut client, CMD_ID_DEVICE_LIST, &[]).ok();
                 let fed = call_json::<super::IdFederationListResp>(
                     &mut client,
                     CMD_ID_FEDERATION_LIST,
@@ -1491,9 +1498,16 @@ mod unix {
                 let prof =
                     call_json::<super::IdProfileListResp>(&mut client, CMD_ID_PROFILE_LIST, &[])
                         .ok();
-                base.with_v040_details(fed.as_ref(), prof.as_ref())
+                super::IdentityDetailView::from_responses(
+                    &status,
+                    Some(effective_egress),
+                    devices.as_ref(),
+                    fed.as_ref(),
+                    prof.as_ref(),
+                )
             })
-            .unwrap_or_else(|_| super::IdentityStatusView::inactive());
+            .unwrap_or_else(|_| super::IdentityDetailView::inactive());
+        let identity_view = identity_detail.status.clone();
         DaemonSnapshot {
             connected: true,
             status_message: "Connected to srxd (client.sock)".to_owned(),
@@ -1539,6 +1553,7 @@ mod unix {
             proximity_view,
             mesh_banner,
             identity_view,
+            identity_detail,
         }
     }
 

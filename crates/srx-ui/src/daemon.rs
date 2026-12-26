@@ -180,20 +180,23 @@ fn fetch_mesh_banner(
 }
 
 #[cfg(unix)]
-fn fetch_identity_status(
+fn fetch_identity_detail(
     client: &mut LocalRpcClient,
     egress_tier: Option<srx_proto::EgressTier>,
-) -> srx_kit::IdentityStatusView {
+) -> srx_kit::IdentityDetailView {
     let Ok(bytes) = client.call_raw(CMD_ID_STATUS, Vec::new()) else {
-        return srx_kit::IdentityStatusView::inactive();
+        return srx_kit::IdentityDetailView::inactive();
     };
     let Ok(status) = serde_json::from_slice::<srx_proto::IdStatusResp>(&bytes) else {
-        return srx_kit::IdentityStatusView::inactive();
+        return srx_kit::IdentityDetailView::inactive();
     };
-    let base = srx_kit::IdentityStatusView::from_status_resp(&status, egress_tier);
     if !status.active {
-        return base;
+        return srx_kit::IdentityDetailView::from_responses(&status, egress_tier, None, None, None);
     }
+    let devices = client
+        .call_raw(CMD_ID_DEVICE_LIST, Vec::new())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<srx_proto::IdDeviceListResp>(&b).ok());
     let fed = client
         .call_raw(CMD_ID_FEDERATION_LIST, Vec::new())
         .ok()
@@ -202,7 +205,13 @@ fn fetch_identity_status(
         .call_raw(CMD_ID_PROFILE_LIST, Vec::new())
         .ok()
         .and_then(|b| serde_json::from_slice::<srx_proto::IdProfileListResp>(&b).ok());
-    base.with_v040_details(fed.as_ref(), prof.as_ref())
+    srx_kit::IdentityDetailView::from_responses(
+        &status,
+        egress_tier,
+        devices.as_ref(),
+        fed.as_ref(),
+        prof.as_ref(),
+    )
 }
 
 fn validate_blob_filter(raw: &str) -> Result<String, SurfaceError> {
@@ -290,6 +299,7 @@ pub struct DaemonSnapshot {
     pub proximity_view: srx_kit::ProximitySurfaceView,
     pub mesh_banner: srx_kit::MeshBannerState,
     pub identity_view: srx_kit::IdentityStatusView,
+    pub identity_detail: srx_kit::IdentityDetailView,
     pub blob_view: srx_kit::BlobSurfaceView,
 }
 
@@ -434,7 +444,9 @@ impl UiDaemonBridge {
                 snapshot.proximity_view = srx_kit::ProximitySurfaceView::for_airgap_override();
             }
             snapshot.mesh_banner = fetch_mesh_banner(client, snapshot.egress_tier);
-            snapshot.identity_view = fetch_identity_status(client, snapshot.egress_tier);
+            let identity_detail = fetch_identity_detail(client, snapshot.egress_tier);
+            snapshot.identity_view = identity_detail.status.clone();
+            snapshot.identity_detail = identity_detail;
             snapshot.blob_view = fetch_blob_surface(client, snapshot.egress_tier, None);
             Ok(snapshot)
         }) else {
@@ -959,6 +971,8 @@ pub struct DesktopLiveState {
     #[serde(default)]
     pub identity_view: srx_kit::IdentityStatusView,
     #[serde(default)]
+    pub identity_detail: srx_kit::IdentityDetailView,
+    #[serde(default)]
     pub blob_view: srx_kit::BlobSurfaceView,
     #[serde(default)]
     pub plugins_safe_mode: bool,
@@ -992,6 +1006,7 @@ impl Default for DesktopLiveState {
             proximity_view: srx_kit::ProximitySurfaceView::disabled(),
             mesh_banner: srx_kit::MeshBannerState::disabled(),
             identity_view: srx_kit::IdentityStatusView::inactive(),
+            identity_detail: srx_kit::IdentityDetailView::inactive(),
             blob_view: srx_kit::BlobSurfaceView::for_airgap_override(),
             plugins_safe_mode: false,
             plugins: Vec::new(),
@@ -1017,6 +1032,7 @@ impl DesktopLiveState {
             proximity_view: self.proximity_view.clone(),
             mesh_banner: self.mesh_banner.clone(),
             identity_view: self.identity_view.clone(),
+            identity_detail: self.identity_detail.clone(),
             blob_view: self.blob_view.clone(),
         }
     }
@@ -2101,7 +2117,8 @@ fn refresh_on_client(client: &mut LocalRpcClient) -> Result<DesktopLiveState, Su
         Err(_) => srx_kit::ProximitySurfaceView::disabled(),
     };
     let mesh_banner = fetch_mesh_banner(client, egress_tier);
-    let identity_view = fetch_identity_status(client, egress_tier);
+    let identity_detail = fetch_identity_detail(client, egress_tier);
+    let identity_view = identity_detail.status.clone();
     let blob_view = fetch_blob_surface(client, egress_tier, None);
     let (plugins_safe_mode, plugins) = client
         .call_raw(rpc_kind::PLUGIN_LIST, Vec::new())
@@ -2138,6 +2155,7 @@ fn refresh_on_client(client: &mut LocalRpcClient) -> Result<DesktopLiveState, Su
         proximity_view,
         mesh_banner,
         identity_view,
+        identity_detail,
         blob_view,
         plugins_safe_mode,
         plugins,

@@ -973,7 +973,7 @@ pub fn render_status_bar(
                             }))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_settings_section(SettingsSection::Diagnostics);
+                                this.toggle_identity_popover();
                                 cx.notify();
                             }))
                             .child(icon(

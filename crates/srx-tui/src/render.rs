@@ -1251,7 +1251,11 @@ fn render_picker_modal(
 }
 
 fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
-    let popup = centered_rect(64, 52, area);
+    let popup = if app.overlay == crate::app::TuiOverlay::Identity {
+        centered_rect(72, 72, area)
+    } else {
+        centered_rect(64, 52, area)
+    };
     frame.render_widget(Clear, popup);
     let (title, body) = match app.overlay {
         crate::app::TuiOverlay::Agents => {
@@ -1434,6 +1438,10 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             }
             ("Structured Output & Eval Gate (Esc to close)", lines)
         }
+        crate::app::TuiOverlay::Identity => (
+            "Sharbh Identity (Read-Only, Esc to close)",
+            render_identity_detail_lines(app),
+        ),
         crate::app::TuiOverlay::None => return,
     };
     let widget = Paragraph::new(body)
@@ -1805,6 +1813,16 @@ pub fn render_plugin_approval_lines(
         .collect()
 }
 
+/// Renders bounded, scrubbed read-only Sharbh Identity detail lines for TUI overlays.
+#[must_use]
+pub fn render_identity_detail_lines(app: &TuiApp) -> Vec<Line<'static>> {
+    app.identity_detail
+        .plain_lines()
+        .into_iter()
+        .map(|line| Line::from(app.scrub_single_line(&line)))
+        .collect()
+}
+
 /// Renders compact PTC step tree, keyboard approval banner, and `UndoToast` lines.
 #[must_use]
 pub fn render_ptc_trace_lines(app: &TuiApp) -> Vec<Line<'static>> {
@@ -2155,6 +2173,114 @@ mod plugin_render_tests {
             Some(srx_proto::EgressTier::LanVpnMesh),
         ));
         assert!(render_text(&app).contains("[ID:2D+PQ]"));
+    }
+
+    #[test]
+    fn tui_identity_overlay_renders_detail_airgap_kiosk_and_scrubbing() {
+        let mut app = TuiApp::new();
+        let status = srx_proto::IdStatusResp {
+            active: true,
+            srx_id: Some("srx:id:1122334455667788".to_owned()),
+            egress_tier: srx_proto::EgressTier::LanVpnMesh,
+            device_count: 2,
+            revoked_count: 1,
+            vault_epochs: vec![
+                srx_proto::VaultEpochSummary {
+                    vault_id: srx_proto::VaultId::AppearanceWallboard,
+                    current_epoch: 1,
+                    envelope_ver: 1,
+                },
+                srx_proto::VaultEpochSummary {
+                    vault_id: srx_proto::VaultId::Secrets,
+                    current_epoch: 3,
+                    envelope_ver: 2,
+                },
+            ],
+        };
+        let devices = srx_proto::IdDeviceListResp {
+            srx_id: Some("srx:id:1122334455667788".to_owned()),
+            devices: vec![srx_proto::IdDeviceRecord {
+                node_id_hex: "aabbccddeeff0011".to_owned(),
+                device_label: "laptop-arm64".to_owned(),
+                surface_kind: srx_proto::SurfaceKind::DesktopGui,
+                vault_mask: 0b1_1111,
+                role: srx_proto::SignerRole::DeviceAdmin,
+                revoked: false,
+            }],
+        };
+        let fed = srx_proto::IdFederationListResp {
+            bindings: vec![srx_proto::FederatedAttestationRecord {
+                attestation_id_hex: "0123456789abcdef".to_owned(),
+                kind: srx_proto::FederationKind::DidWeb,
+                issuer: "did:web:example.com".to_owned(),
+                subject: "SRX-RK1-SECRET".to_owned(),
+                audience: "sharbh".to_owned(),
+                jwks_kid: "kid-1".to_owned(),
+                did_web: Some("did:web:example.com".to_owned()),
+                issued_ns: 1,
+                expires_ns: 2,
+                revoked: false,
+            }],
+        };
+        let profiles = srx_proto::IdProfileListResp {
+            profiles: vec![srx_proto::IdentityProfileSummary {
+                slug: "work-eu".to_owned(),
+                active: true,
+                is_default: false,
+            }],
+        };
+        let detail = srx_kit::IdentityDetailView::from_responses(
+            &status,
+            Some(srx_proto::EgressTier::LanVpnMesh),
+            Some(&devices),
+            Some(&fed),
+            Some(&profiles),
+        );
+        app.set_identity_detail(detail.clone());
+        let slash = app.handle_slash_command("/id", srx_kernel::PathRedactionContext::default());
+        assert_eq!(slash, crate::app::SlashCommandResult::OpenedIdentity);
+        assert_eq!(app.overlay, crate::app::TuiOverlay::Identity);
+
+        let draw = |state: &TuiApp| -> String {
+            let backend = TestBackend::new(140, 32);
+            let mut terminal = match Terminal::new(backend) {
+                Ok(t) => t,
+                Err(_) => return String::new(),
+            };
+            let _ = terminal.draw(|f| render_app(f, state));
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        let text = draw(&app);
+        assert!(text.contains("Sharbh Identity (Read-Only, Esc to close)"));
+        assert!(text.contains("PQC X-Wing: Active (v2)"));
+        assert!(text.contains("laptop-arm64"));
+        assert!(text.contains("did:web:example.com"));
+        assert!(text.contains("work-eu (active)"));
+        assert!(text.contains("[REDACTED]"));
+        assert!(!text.contains("SRX-RK1-"));
+
+        app.set_airgap_posture(
+            srx_proto::EgressTier::AirgapLocal,
+            srx_proto::HostRadioAdvisory::Partial,
+        );
+        let airgap_text = draw(&app);
+        assert!(airgap_text.contains("Sync Posture: Airgap Local-Only"));
+        assert!(airgap_text.contains("Status: ID:LOCAL-ONLY"));
+
+        app.set_identity_detail(detail.for_kiosk());
+        let kiosk_text = draw(&app);
+        assert!(kiosk_text.contains("Kiosk mode: device, federation, and profile lists hidden."));
+        assert!(!kiosk_text.contains("laptop-arm64"));
+        assert!(!kiosk_text.contains("did:web:example.com"));
+        assert!(!kiosk_text.contains("work-eu"));
     }
 
     #[test]

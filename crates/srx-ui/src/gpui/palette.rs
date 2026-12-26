@@ -3122,3 +3122,75 @@ pub fn render_quota_popover(
         .when_some(scope_row, |el, row| el.child(row))
         .child(accounts_col)
 }
+
+/// Renders the read-only Sovereign Identity detail popover anchored bottom-right.
+pub fn render_identity_popover(
+    view: &SharbhDesktopView,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> impl IntoElement {
+    let spec = view.shell.active_palette();
+    let spec = &spec;
+    let chrome = spec.chrome();
+    let theme_id = view.shell.theme_ref();
+    let intent = view.shell.active_effect_intent();
+    let chip_r = morph_chip_radius_px(intent);
+    let shadows_allowed = allows_elevation_shadow_for_intent_ref(theme_id, intent);
+    let border = zone1_accent_border_ref(theme_id, chrome, intent);
+    let lines = view.shell.identity_detail_lines();
+
+    let mut rows = div().flex().flex_col().gap_1();
+    for line in lines {
+        rows = rows.child(
+            div()
+                .text_xs()
+                .text_color(rgba8(chrome.fg_secondary))
+                .child(line),
+        );
+    }
+
+    div()
+        .id("identity-popover-overlay")
+        .debug_selector(|| "identity-popover-overlay".to_owned())
+        .absolute()
+        .bottom(px(34.0))
+        .right(px(12.0))
+        .w(px(380.0))
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p_3()
+        .rounded(px(morph_card_radius_px(intent)))
+        .bg(zone1_overlay_bg_palette(spec, intent))
+        .border_1()
+        .border_color(rgba8(border))
+        .when(shadows_allowed, |el| el.shadow_lg())
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child("Sharbh Identity (Read-Only)"),
+                )
+                .child(
+                    div()
+                        .id("btn-identity-popover-close")
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.close_overlays();
+                            cx.notify();
+                        }))
+                        .child(icon("x", 13.0, chrome.fg_muted)),
+                ),
+        )
+        .child(rows)
+}

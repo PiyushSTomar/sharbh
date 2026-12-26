@@ -1298,8 +1298,11 @@ impl DaemonBridge {
         if let Ok(bytes) = client.call_raw(CMD_ID_STATUS, Vec::new())
             && let Ok(status) = serde_json::from_slice::<srx_proto::IdStatusResp>(&bytes)
         {
-            let base = srx_kit::IdentityStatusView::from_status_resp(&status, polled_egress);
-            let enriched = if status.active {
+            let detail = if status.active {
+                let devices = client
+                    .call_raw(CMD_ID_DEVICE_LIST, Vec::new())
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<srx_proto::IdDeviceListResp>(&b).ok());
                 let fed = client
                     .call_raw(CMD_ID_FEDERATION_LIST, Vec::new())
                     .ok()
@@ -1310,11 +1313,23 @@ impl DaemonBridge {
                     .call_raw(CMD_ID_PROFILE_LIST, Vec::new())
                     .ok()
                     .and_then(|b| serde_json::from_slice::<srx_proto::IdProfileListResp>(&b).ok());
-                base.with_v040_details(fed.as_ref(), prof.as_ref())
+                srx_kit::IdentityDetailView::from_responses(
+                    &status,
+                    polled_egress,
+                    devices.as_ref(),
+                    fed.as_ref(),
+                    prof.as_ref(),
+                )
             } else {
-                base
+                srx_kit::IdentityDetailView::from_responses(
+                    &status,
+                    polled_egress,
+                    None,
+                    None,
+                    None,
+                )
             };
-            app.set_identity_view(enriched);
+            app.set_identity_detail(detail);
         }
         if let Ok(bytes) = client.call_raw(CMD_MCP_STATUS, Vec::new())
             && let Ok(mut mcp) = serde_json::from_slice::<McpStatusResp>(&bytes)

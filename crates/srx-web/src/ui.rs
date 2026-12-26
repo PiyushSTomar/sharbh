@@ -17,8 +17,9 @@ use srx_icons::theme::{Rgba8, ThemeFamily, ThemeId, ThemePolarity, spec_for};
 use srx_icons::{FileTint, OpticalSize, resolve_file_icon};
 use srx_kit::tv::{TV_OVERSCAN_PERCENT, TvFocusProfile, TvSanitizedView, canonical_wallboard_grid};
 use srx_kit::{
-    AirgapSurfaceView, DiffHunkRisk, IdentityStatusView, MeshBannerState, ProximitySurfaceView,
-    UiDensity, classify_hunk_risk, density_metrics, format_ambient_usage_badge,
+    AirgapSurfaceView, DiffHunkRisk, IdentityDetailView, IdentityStatusView, MeshBannerState,
+    ProximitySurfaceView, UiDensity, classify_hunk_risk, density_metrics,
+    format_ambient_usage_badge,
 };
 use srx_policy::PolicyDecision;
 use srx_proto::{
@@ -1451,6 +1452,139 @@ pub fn render_mesh_status_card_html(egress: EgressTier, banner: &MeshBannerState
         peer_count = banner.peers.len(),
         peers_list = peers_list,
         hold_text = html_escape(&hold_text),
+    )
+}
+
+/// Renders a strictly read-only Sharbh Identity detail card (zero `<script>`, `style=`, `<form>`, `<button>`).
+pub fn render_identity_detail_card_html(
+    egress: EgressTier,
+    is_kiosk: bool,
+    detail: &IdentityDetailView,
+) -> String {
+    if !detail.status.active {
+        return String::new();
+    }
+    let mut effective = if egress == EgressTier::AirgapLocal {
+        detail.with_airgap_override()
+    } else {
+        detail.clone()
+    };
+    if is_kiosk {
+        effective = effective.for_kiosk();
+    }
+    let badge = effective
+        .status
+        .badge_label()
+        .unwrap_or_else(|| "ID".to_owned());
+    let srx_id = effective
+        .status
+        .srx_id_short
+        .as_deref()
+        .unwrap_or("[REDACTED]");
+    let pqc_state = if effective.status.pqc_xwing_active {
+        "Active (v2)"
+    } else {
+        "Classical (v1)"
+    };
+    let sync_posture = if effective.status.is_airgap_paused() {
+        "Airgap Local-Only"
+    } else {
+        "Active"
+    };
+    let vaults_html = if effective.vault_epochs.is_empty() {
+        "none".to_owned()
+    } else {
+        effective
+            .vault_epochs
+            .iter()
+            .map(|v| {
+                let pq = if v.pqc_xwing { "v2 X-Wing" } else { "v1" };
+                html_escape(&format!(
+                    "V{} {} (epoch {}, {pq})",
+                    v.vault_id, v.vault_label, v.current_epoch
+                ))
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let body_rows = if effective.kiosk_filtered {
+        "<dt>kiosk_guard</dt><dd>Devices, federation, and profiles hidden in kiosk mode (Vault 0 only).</dd>".to_owned()
+    } else {
+        let devices_html = if effective.devices.is_empty() {
+            html_escape(&format!(
+                "{} active, {} revoked (list unavailable)",
+                effective.status.device_count, effective.status.revoked_count
+            ))
+        } else {
+            effective
+                .devices
+                .iter()
+                .map(|d| {
+                    let state = if d.revoked { "revoked" } else { "active" };
+                    html_escape(&format!(
+                        "{} [{} / {}] {} ({state})",
+                        d.device_label, d.surface_label, d.role_label, d.node_id_short
+                    ))
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let fed_html = if effective.federation.is_empty() {
+            "none".to_owned()
+        } else {
+            effective
+                .federation
+                .iter()
+                .map(|f| {
+                    let state = if f.revoked { "revoked" } else { "active" };
+                    html_escape(&format!(
+                        "{} {} -> {} ({state})",
+                        f.kind_label, f.issuer, f.subject
+                    ))
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let prof_html = if effective.profiles.is_empty() {
+            "none".to_owned()
+        } else {
+            effective
+                .profiles
+                .iter()
+                .map(|p| {
+                    let tag = match (p.active, p.is_default) {
+                        (true, true) => " (active, default)",
+                        (true, false) => " (active)",
+                        (false, true) => " (default)",
+                        (false, false) => "",
+                    };
+                    html_escape(&format!("{}{tag}", p.slug))
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        format!(
+            "<dt>devices</dt><dd>{devices_html}</dd>\
+<dt>federation</dt><dd>{fed_html}</dd>\
+<dt>profiles</dt><dd>{prof_html}</dd>\
+<dt>inspect</dt><dd><code>srx id status</code></dd>"
+        )
+    };
+    format!(
+        "<div class=\"card card-spacer\" id=\"srx-identity-detail\" data-readonly=\"true\">\
+<h2>Sharbh Identity ({badge})</h2>\
+<dl class=\"kv\">\
+<dt>srx_id</dt><dd>{srx_id}</dd>\
+<dt>pqc_xwing</dt><dd>{pqc_state}</dd>\
+<dt>sync_posture</dt><dd>{sync_posture}</dd>\
+<dt>vault_epochs</dt><dd>{vaults_html}</dd>\
+{body_rows}\
+</dl>\
+</div>\n",
+        badge = html_escape(&badge),
+        srx_id = html_escape(srx_id),
+        pqc_state = html_escape(pqc_state),
+        sync_posture = html_escape(sync_posture),
     )
 }
 
@@ -3788,6 +3922,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 </div>\n\
 {proximity_disclosure_html}\
 {mesh_status_html}\
+{identity_detail_html}\
 <div class=\"card-spacer\"><section class=\"card ide-workbench-card\" aria-label=\"Native IDE Workbench\">\
 <h3>IDE Workbench &amp; Trust Posture</h3>\
 <p class=\"muted\">Breadcrumbs: <code>{ws_label_esc}</code> &rsaquo; <code>{dir_esc}</code></p>\
@@ -3832,6 +3967,11 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
             &view.daemon.proximity_view,
         ),
         mesh_status_html = render_mesh_status_card_html(view.egress, &view.daemon.mesh_banner),
+        identity_detail_html = render_identity_detail_card_html(
+            view.egress,
+            view.session.role == "KioskViewer",
+            &view.daemon.identity_detail,
+        ),
     );
     let appearance = ShellAppearance {
         theme_family: &view.session.theme_family,
@@ -4060,9 +4200,13 @@ pub fn render_tv_wallboard(view: &TvWallboardView<'_>) -> String {
         view.egress,
         &view.daemon.mesh_banner,
     ));
+    let mut tv_identity_view = view.daemon.identity_view.clone();
+    tv_identity_view.federation_count = 0;
+    tv_identity_view.profile_count = 0;
+    tv_identity_view.active_profile = None;
     posture_badges.push_str(&render_identity_status_badge_html(
         view.egress,
-        &view.daemon.identity_view,
+        &tv_identity_view,
     ));
     let fams = family_radios("sharbh");
     format!(
@@ -7163,6 +7307,124 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(!tv_html.contains("<script"));
         assert!(!tv_html.contains("style=\""));
         assert!(!tv_html.contains("SRX-RK1-"));
+    }
+
+    #[test]
+    fn identity_detail_card_enforces_no_js_airgap_kiosk_and_tv_isolation() {
+        let inactive = render_identity_detail_card_html(
+            EgressTier::LanVpnMesh,
+            false,
+            &IdentityDetailView::inactive(),
+        );
+        assert!(inactive.is_empty());
+
+        let status = srx_proto::IdStatusResp {
+            active: true,
+            srx_id: Some("srx:id:1122334455667788".to_owned()),
+            egress_tier: EgressTier::LanVpnMesh,
+            device_count: 2,
+            revoked_count: 1,
+            vault_epochs: vec![
+                srx_proto::VaultEpochSummary {
+                    vault_id: srx_proto::VaultId::AppearanceWallboard,
+                    current_epoch: 2,
+                    envelope_ver: 1,
+                },
+                srx_proto::VaultEpochSummary {
+                    vault_id: srx_proto::VaultId::Secrets,
+                    current_epoch: 5,
+                    envelope_ver: 2,
+                },
+            ],
+        };
+        let devices = srx_proto::IdDeviceListResp {
+            srx_id: Some("srx:id:1122334455667788".to_owned()),
+            devices: vec![srx_proto::IdDeviceRecord {
+                node_id_hex: "aabbccddeeff0011".to_owned(),
+                device_label: "macbook-studio <tag>".to_owned(),
+                surface_kind: srx_proto::SurfaceKind::DesktopGui,
+                vault_mask: 0b1_1111,
+                role: srx_proto::SignerRole::DeviceAdmin,
+                revoked: false,
+            }],
+        };
+        let fed = srx_proto::IdFederationListResp {
+            bindings: vec![srx_proto::FederatedAttestationRecord {
+                attestation_id_hex: "0123456789abcdef".to_owned(),
+                kind: srx_proto::FederationKind::OidcJwks,
+                issuer: "https://idp.example.com".to_owned(),
+                subject: "SRX-RK1-NEVER-DISPLAY".to_owned(),
+                audience: "sharbh".to_owned(),
+                jwks_kid: "kid-1".to_owned(),
+                did_web: None,
+                issued_ns: 1,
+                expires_ns: 2,
+                revoked: false,
+            }],
+        };
+        let profiles = srx_proto::IdProfileListResp {
+            profiles: vec![srx_proto::IdentityProfileSummary {
+                slug: "work-eu".to_owned(),
+                active: true,
+                is_default: false,
+            }],
+        };
+        let detail = IdentityDetailView::from_responses(
+            &status,
+            Some(EgressTier::LanVpnMesh),
+            Some(&devices),
+            Some(&fed),
+            Some(&profiles),
+        );
+
+        let html = render_identity_detail_card_html(EgressTier::LanVpnMesh, false, &detail);
+        assert!(html.contains("id=\"srx-identity-detail\""));
+        assert!(html.contains("data-readonly=\"true\""));
+        assert!(html.contains("ID:2D+PQ"));
+        assert!(html.contains("Active (v2)"));
+        assert!(html.contains("macbook-studio &lt;tag&gt;"));
+        assert!(html.contains("https://idp.example.com"));
+        assert!(html.contains("work-eu (active)"));
+        assert!(html.contains("[REDACTED]"));
+        assert!(!html.contains("SRX-RK1-"));
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("style=\""));
+        assert!(!html.contains("<form"));
+        assert!(!html.contains("<button"));
+
+        let airgap_html = render_identity_detail_card_html(EgressTier::AirgapLocal, false, &detail);
+        assert!(airgap_html.contains("ID:LOCAL-ONLY"));
+        assert!(airgap_html.contains("Airgap Local-Only"));
+
+        let kiosk_html = render_identity_detail_card_html(EgressTier::LanVpnMesh, true, &detail);
+        assert!(kiosk_html.contains("V0 Appearance &amp; Wallboard"));
+        assert!(kiosk_html.contains("kiosk mode"));
+        assert!(!kiosk_html.contains("macbook-studio"));
+        assert!(!kiosk_html.contains("idp.example.com"));
+        assert!(!kiosk_html.contains("work-eu"));
+        assert!(!kiosk_html.contains("Secrets"));
+
+        let daemon = DaemonSnapshot {
+            identity_view: detail.status.clone(),
+            identity_detail: detail,
+            ..DaemonSnapshot::default()
+        };
+        let board = WorkspacePlanBoard::default();
+        let tv_html = render_tv_wallboard(&TvWallboardView {
+            egress: EgressTier::LanVpnMesh,
+            workspace_label: "tv-demo",
+            active_sessions: 1,
+            plan_board: &board,
+            daemon: &daemon,
+            disconnected_secs: 0,
+            refresh_secs: None,
+            focus_tile: 1,
+            oled_minute_tick: 0,
+        });
+        assert!(!tv_html.contains("macbook-studio"));
+        assert!(!tv_html.contains("idp.example.com"));
+        assert!(!tv_html.contains("work-eu"));
+        assert!(!tv_html.contains("srx-identity-detail"));
     }
 
     #[test]
