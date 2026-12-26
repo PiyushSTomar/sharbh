@@ -398,6 +398,58 @@ pub fn handle_key_event(
         }
         return TuiLoopAction::Continue;
     }
+    if app.outliner.active
+        && app.composer.buffer.is_empty()
+        && !app.leader_hud.active
+        && app.overlay == crate::app::TuiOverlay::None
+        && app.approval_modal.as_ref().is_none_or(|m| !m.is_open())
+        && !key.modifiers.contains(KeyModifiers::CONTROL)
+        && !key.modifiers.contains(KeyModifiers::ALT)
+    {
+        match key.code {
+            KeyCode::Down | KeyCode::Char('j') => {
+                app.outliner.move_focus_down();
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                app.outliner.move_focus_up();
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::Tab => {
+                let _ = app.outliner.indent_current();
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::BackTab => {
+                let _ = app.outliner.outdent_current();
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::Char(' ') => {
+                let _ = app.outliner.toggle_task_current();
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::Enter => {
+                app.outliner.toggle_collapse();
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::Char('r') => {
+                app.outliner.raw_mode = !app.outliner.raw_mode;
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::Char('b') => {
+                app.outliner.toggle_block_stack_modal();
+                return TuiLoopAction::Continue;
+            }
+            KeyCode::Esc => {
+                if app.outliner.block_stack_modal_open {
+                    app.outliner.block_stack_modal_open = false;
+                } else {
+                    app.outliner.active = false;
+                }
+                return TuiLoopAction::Continue;
+            }
+            _ => {}
+        }
+    }
     if app.active_pane == crate::app::TuiPane::DagPlan
         && app.composer.buffer.is_empty()
         && !key.modifiers.contains(KeyModifiers::CONTROL)
@@ -756,12 +808,26 @@ pub fn dispatch_submitted_line(
 
     match cmd {
         "/editor" => {
+            app.outliner.active = false;
             app.active_pane = crate::app::TuiPane::Editor;
             if rest == "split" {
                 app.editor.split_enabled = !app.editor.split_enabled;
                 app.push_chat_line(&format!("[editor] split={}", app.editor.split_enabled));
             } else {
                 app.push_chat_line(&format!("[editor] active={}", app.editor.rel_path));
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/journal" | "/outliner" => {
+            app.outliner.active = !app.outliner.active;
+            if app.outliner.active {
+                app.outliner.ensure_default_document();
+                app.push_chat_line(&format!(
+                    "[outliner] active={}",
+                    app.outliner.active_rel_path
+                ));
+            } else {
+                app.push_chat_line("[outliner] closed");
             }
             return TuiLoopAction::Continue;
         }

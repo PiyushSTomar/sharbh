@@ -8,6 +8,7 @@ pub mod app;
 pub mod daemon;
 pub mod editor;
 pub mod opencode;
+pub mod outliner;
 pub mod render;
 pub mod report;
 pub mod runtime;
@@ -19,6 +20,7 @@ pub use opencode::{
     BtwOverlay, MultilineComposer, PickerItem, PickerKind, PickerModal, QuestionDialog,
     ScrollableDiffState,
 };
+pub use outliner::{TUI_OUTLINER_SIDEBAR_MIN_COLS, TuiOutlinerState};
 
 pub use antigravity::{
     MentionCandidate, SLASH_COMMAND_CATALOG, SlashCommandSpec, mention_completions,

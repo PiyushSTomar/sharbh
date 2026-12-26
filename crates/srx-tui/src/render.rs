@@ -46,7 +46,9 @@ pub const fn tui_border_type_for_morph(
 pub fn render_app(frame: &mut Frame<'_>, app: &TuiApp) {
     let area = frame.area();
     if app.zen_mode {
-        if app.active_pane == TuiPane::Editor {
+        if app.outliner.active {
+            crate::outliner::render_outliner_pane(frame, area, app);
+        } else if app.active_pane == TuiPane::Editor {
             render_editor(frame, area, app);
         } else {
             render_chat(frame, area, app);
@@ -89,7 +91,9 @@ pub fn render_app(frame: &mut Frame<'_>, app: &TuiApp) {
             .split(vertical[1]);
 
         render_sessions(frame, middle[0], app);
-        if app.active_pane == TuiPane::Editor {
+        if app.outliner.active {
+            crate::outliner::render_outliner_pane(frame, middle[1], app);
+        } else if app.active_pane == TuiPane::Editor {
             render_editor(frame, middle[1], app);
         } else {
             render_chat(frame, middle[1], app);
@@ -512,13 +516,17 @@ fn render_minimal_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         width: col.width.saturating_sub(spacing.pad_x_cells * 2),
         height: col.height.saturating_sub(pad_y * 2),
     };
-    match app.active_pane {
-        TuiPane::Sessions => render_sessions(frame, chat_area, app),
-        TuiPane::ChatPty => render_chat(frame, chat_area, app),
-        TuiPane::DagPlan => render_dag(frame, chat_area, app),
-        TuiPane::DiffReview => render_diff(frame, chat_area, app),
-        TuiPane::McpApp => render_mcp_app(frame, chat_area, app),
-        TuiPane::Editor => render_editor(frame, chat_area, app),
+    if app.outliner.active {
+        crate::outliner::render_outliner_pane(frame, chat_area, app);
+    } else {
+        match app.active_pane {
+            TuiPane::Sessions => render_sessions(frame, chat_area, app),
+            TuiPane::ChatPty => render_chat(frame, chat_area, app),
+            TuiPane::DagPlan => render_dag(frame, chat_area, app),
+            TuiPane::DiffReview => render_diff(frame, chat_area, app),
+            TuiPane::McpApp => render_mcp_app(frame, chat_area, app),
+            TuiPane::Editor => render_editor(frame, chat_area, app),
+        }
     }
 
     let composer_col = centered_column(outer[3], max_col);
@@ -569,13 +577,17 @@ fn render_mini_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         render_clamp_notice(frame, vertical[1], app, &notice);
     }
 
-    match app.active_pane {
-        TuiPane::Sessions => render_sessions(frame, vertical[2], app),
-        TuiPane::ChatPty => render_chat(frame, vertical[2], app),
-        TuiPane::DagPlan => render_dag(frame, vertical[2], app),
-        TuiPane::DiffReview => render_diff(frame, vertical[2], app),
-        TuiPane::McpApp => render_mcp_app(frame, vertical[2], app),
-        TuiPane::Editor => render_editor(frame, vertical[2], app),
+    if app.outliner.active {
+        crate::outliner::render_outliner_pane(frame, vertical[2], app);
+    } else {
+        match app.active_pane {
+            TuiPane::Sessions => render_sessions(frame, vertical[2], app),
+            TuiPane::ChatPty => render_chat(frame, vertical[2], app),
+            TuiPane::DagPlan => render_dag(frame, vertical[2], app),
+            TuiPane::DiffReview => render_diff(frame, vertical[2], app),
+            TuiPane::McpApp => render_mcp_app(frame, vertical[2], app),
+            TuiPane::Editor => render_editor(frame, vertical[2], app),
+        }
     }
 
     let footer_text = format!(

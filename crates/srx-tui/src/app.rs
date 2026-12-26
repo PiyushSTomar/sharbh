@@ -959,6 +959,7 @@ pub struct TuiApp {
     pub settings_model: srx_kit::WorkspaceSettingsModel,
     pub morph_slider: srx_kit::MorphSliderState,
     pub editor: crate::editor::TuiEditorState,
+    pub outliner: crate::outliner::TuiOutlinerState,
     pub esc_timeout_ms: u64,
     pub kkp_enabled: bool,
     pub zed_delta: crate::zed::TuiZedDeltaState,
@@ -1051,6 +1052,7 @@ impl TuiApp {
                 ..srx_kit::MorphSliderState::default()
             },
             editor: crate::editor::TuiEditorState::new_scratch(),
+            outliner: crate::outliner::TuiOutlinerState::default(),
             esc_timeout_ms: crate::editor::DEFAULT_ESC_TIMEOUT_MS,
             kkp_enabled: false,
             zed_delta: crate::zed::TuiZedDeltaState::default(),

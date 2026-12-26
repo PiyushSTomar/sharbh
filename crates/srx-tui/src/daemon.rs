@@ -4,22 +4,28 @@ use crate::app::TuiApp;
 use srx_kit::{SlashDispatchEnvelope, SwarmSlashCommand};
 use srx_proto::{
     ActionRisk, ApprovalDecideReq, GateRecord, GateResolveReq, GateResolveResp, GateStatus,
-    IndexStatusResp, LiveSessionInfo, LoopConfigDto, LoopStartRequest, LoopStartResponse,
-    MapRpcRequest, MapRpcResponse, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq,
-    McpGrantsListReq, McpGrantsListResp, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
-    PendingApprovalRecord, PlanListResponse, PlanMutationOp, PlanMutationResponse,
-    PlanProposalApplyRequest, PlanProposalApplyResponse, PlanProposalBatch, PlanProposeRequest,
-    PlanProposeResponse, RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq,
-    SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq,
-    SwarmEventSubscribeRequest, SwarmPushEvent, VerifySelfTestResp, VerifyStatusResp,
-    WorkDispatchRequest, WorkDispatchResponse, WorktreeCardState, WorktreeCardUpdateReq,
-    WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord, WorktreeRemoveReq,
+    GraphBacklinksReq, GraphBacklinksResp, GraphNeighborsReq, GraphNeighborsResp, GraphPageListReq,
+    GraphPageListResp, GraphQueryReq, GraphQueryResp, GraphReindexPathReq, GraphReindexPathResp,
+    GraphResolveRefReq, GraphResolveRefResp, GraphStatusReq, GraphStatusResp, IndexStatusResp,
+    LiveSessionInfo, LoopConfigDto, LoopStartRequest, LoopStartResponse, MapRpcRequest,
+    MapRpcResponse, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq,
+    McpGrantsListResp, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
+    OutlinerPatchFileReq, OutlinerPatchFileResp, PendingApprovalRecord, PlanListResponse,
+    PlanMutationOp, PlanMutationResponse, PlanProposalApplyRequest, PlanProposalApplyResponse,
+    PlanProposalBatch, PlanProposeRequest, PlanProposeResponse, RelayProbeResp, RelayStatusResp,
+    RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq, SessionReadReq, SessionReadResp,
+    SessionSpawnReq, SessionWriteReq, SwarmEventSubscribeRequest, SwarmPushEvent,
+    VerifySelfTestResp, VerifyStatusResp, WorkDispatchRequest, WorkDispatchResponse,
+    WorktreeCardState, WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp,
+    WorktreeRecord, WorktreeRemoveReq,
 };
 #[cfg(unix)]
 use srx_proto::{
-    CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_ID_STATUS,
-    CMD_INDEX_STATUS, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE,
-    CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
+    CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_GRAPH_BACKLINKS,
+    CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH,
+    CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS, CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_MCP_CALL,
+    CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS,
+    CMD_OUTLINER_PATCH_FILE, CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
     CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SESSION_KILL, CMD_SESSION_LIST,
     CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_VERIFY_SELF_TEST,
     CMD_VERIFY_STATUS, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
@@ -2134,6 +2140,112 @@ impl DaemonBridge {
 
     #[cfg(not(unix))]
     pub fn index_status(&self) -> Result<IndexStatusResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_GRAPH_STATUS` (`0x0810`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn graph_status(&self, req: &GraphStatusReq) -> Result<GraphStatusResp, String> {
+        self.call_json(CMD_GRAPH_STATUS, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn graph_status(&self, _req: &GraphStatusReq) -> Result<GraphStatusResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_GRAPH_REINDEX_PATH` (`0x0811`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn graph_reindex_path(
+        &self,
+        req: &GraphReindexPathReq,
+    ) -> Result<GraphReindexPathResp, String> {
+        self.call_json(CMD_GRAPH_REINDEX_PATH, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn graph_reindex_path(
+        &self,
+        _req: &GraphReindexPathReq,
+    ) -> Result<GraphReindexPathResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_GRAPH_PAGE_LIST` (`0x0812`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn graph_page_list(&self, req: &GraphPageListReq) -> Result<GraphPageListResp, String> {
+        self.call_json(CMD_GRAPH_PAGE_LIST, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn graph_page_list(&self, _req: &GraphPageListReq) -> Result<GraphPageListResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_GRAPH_BACKLINKS` (`0x0813`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn graph_backlinks(&self, req: &GraphBacklinksReq) -> Result<GraphBacklinksResp, String> {
+        self.call_json(CMD_GRAPH_BACKLINKS, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn graph_backlinks(&self, _req: &GraphBacklinksReq) -> Result<GraphBacklinksResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_GRAPH_RESOLVE_REF` (`0x0814`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn graph_resolve_ref(
+        &self,
+        req: &GraphResolveRefReq,
+    ) -> Result<GraphResolveRefResp, String> {
+        self.call_json(CMD_GRAPH_RESOLVE_REF, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn graph_resolve_ref(
+        &self,
+        _req: &GraphResolveRefReq,
+    ) -> Result<GraphResolveRefResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_GRAPH_QUERY` (`0x0815`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn graph_query(&self, req: &GraphQueryReq) -> Result<GraphQueryResp, String> {
+        self.call_json(CMD_GRAPH_QUERY, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn graph_query(&self, _req: &GraphQueryReq) -> Result<GraphQueryResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_GRAPH_NEIGHBORS` (`0x0816`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn graph_neighbors(&self, req: &GraphNeighborsReq) -> Result<GraphNeighborsResp, String> {
+        self.call_json(CMD_GRAPH_NEIGHBORS, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn graph_neighbors(&self, _req: &GraphNeighborsReq) -> Result<GraphNeighborsResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Sends `CMD_OUTLINER_PATCH_FILE` (`0x0817`) to `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn outliner_patch_file(
+        &self,
+        req: &OutlinerPatchFileReq,
+    ) -> Result<OutlinerPatchFileResp, String> {
+        self.call_json(CMD_OUTLINER_PATCH_FILE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn outliner_patch_file(
+        &self,
+        _req: &OutlinerPatchFileReq,
+    ) -> Result<OutlinerPatchFileResp, String> {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
