@@ -412,16 +412,6 @@ fn is_ident_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || ch == '_'
 }
 
-fn push_spaces_preserving_newlines(out: &mut String, text: &str) {
-    for ch in text.chars() {
-        if ch == '\n' {
-            out.push('\n');
-        } else {
-            out.push(' ');
-        }
-    }
-}
-
 fn count_raw_string_hashes(bytes: &[u8], start: usize) -> Option<usize> {
     let mut i = start;
     let mut hashes = 0usize;
@@ -497,11 +487,43 @@ fn char_literal_end(source: &str, quote_pos: usize) -> Option<usize> {
     }
 }
 
-/// Replaces Rust comments, string literals, raw strings, byte strings, and character
-/// literals with ASCII spaces while preserving `\n` line breaks and lifetimes (`'a`).
-pub fn strip_comments_and_strings(source: &str) -> String {
+fn push_masked_preserving_newlines(masked: &mut String, verbatim: &mut String, text: &str) {
+    for ch in text.chars() {
+        if ch == '\n' {
+            masked.push('\n');
+            verbatim.push('\n');
+        } else {
+            for _ in 0..ch.len_utf8() {
+                masked.push(' ');
+            }
+            verbatim.push(ch);
+        }
+    }
+}
+
+fn push_comment_spaces(a: &mut String, b: &mut String, text: &str) {
+    for ch in text.chars() {
+        if ch == '\n' {
+            a.push('\n');
+            b.push('\n');
+        } else {
+            for _ in 0..ch.len_utf8() {
+                a.push(' ');
+                b.push(' ');
+            }
+        }
+    }
+}
+
+/// Returns `(masked_all, comments_only)` with exact 1:1 byte-offset parity with `source`.
+///
+/// Comments are replaced with ASCII spaces (preserving `\n`) in both views; string, raw string,
+/// byte string, C string, and char literals are masked only in `masked_all` and kept verbatim in
+/// `comments_only`.
+fn strip_rust_lexical_views(source: &str) -> (String, String) {
     let bytes = source.as_bytes();
-    let mut out = String::with_capacity(source.len());
+    let mut masked = String::with_capacity(source.len());
+    let mut comments_only = String::with_capacity(source.len());
     let mut i = 0usize;
     let mut prev_ident = false;
 
@@ -509,39 +531,32 @@ pub fn strip_comments_and_strings(source: &str) -> String {
         let b = bytes[i];
         // Line comment: // ... \n
         if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            let start = i;
             while i < bytes.len() && bytes[i] != b'\n' {
-                out.push(' ');
                 i += 1;
             }
+            push_comment_spaces(&mut masked, &mut comments_only, &source[start..i]);
             prev_ident = false;
             continue;
         }
         // Nested block comment: /* ... /* ... */ ... */
         if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
-            out.push(' ');
-            out.push(' ');
+            let start = i;
             i += 2;
             let mut depth = 1usize;
             while i < bytes.len() && depth > 0 {
                 if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
-                    out.push(' ');
-                    out.push(' ');
                     i += 2;
                     depth += 1;
                 } else if bytes[i] == b'*' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
-                    out.push(' ');
-                    out.push(' ');
                     i += 2;
                     depth -= 1;
-                } else if bytes[i] == b'\n' {
-                    out.push('\n');
-                    i += 1;
                 } else {
                     let ch = source[i..].chars().next().unwrap_or(' ');
-                    out.push(' ');
                     i += ch.len_utf8();
                 }
             }
+            push_comment_spaces(&mut masked, &mut comments_only, &source[start..i]);
             prev_ident = false;
             continue;
         }
@@ -573,7 +588,7 @@ pub fn strip_comments_and_strings(source: &str) -> String {
                 }
                 j += 1;
             }
-            push_spaces_preserving_newlines(&mut out, &source[i..end]);
+            push_masked_preserving_newlines(&mut masked, &mut comments_only, &source[i..end]);
             i = end;
             prev_ident = false;
             continue;
@@ -591,31 +606,33 @@ pub fn strip_comments_and_strings(source: &str) -> String {
             None
         };
         if let Some(qpos) = str_quote {
-            push_spaces_preserving_newlines(&mut out, &source[i..=qpos]);
+            let start = i;
             i = qpos + 1;
             while i < bytes.len() {
                 if bytes[i] == b'\\' && i + 1 < bytes.len() {
                     let next_ch = source[i + 1..].chars().next().unwrap_or(' ');
-                    out.push(' ');
-                    if next_ch == '\n' {
-                        out.push('\n');
-                    } else {
-                        out.push(' ');
-                    }
                     i += 1 + next_ch.len_utf8();
                 } else if bytes[i] == b'"' {
-                    out.push(' ');
                     i += 1;
                     break;
-                } else if bytes[i] == b'\n' {
-                    out.push('\n');
-                    i += 1;
                 } else {
                     let ch = source[i..].chars().next().unwrap_or(' ');
-                    out.push(' ');
                     i += ch.len_utf8();
                 }
             }
+            push_masked_preserving_newlines(&mut masked, &mut comments_only, &source[start..i]);
+            prev_ident = false;
+            continue;
+        }
+        // Byte character literal: b'a', b'\x41'
+        if !prev_ident
+            && b == b'b'
+            && i + 1 < bytes.len()
+            && bytes[i + 1] == b'\''
+            && let Some(end) = char_literal_end(source, i + 1)
+        {
+            push_masked_preserving_newlines(&mut masked, &mut comments_only, &source[i..end]);
+            i = end;
             prev_ident = false;
             continue;
         }
@@ -623,17 +640,24 @@ pub fn strip_comments_and_strings(source: &str) -> String {
         if b == b'\''
             && let Some(end) = char_literal_end(source, i)
         {
-            push_spaces_preserving_newlines(&mut out, &source[i..end]);
+            push_masked_preserving_newlines(&mut masked, &mut comments_only, &source[i..end]);
             i = end;
             prev_ident = false;
             continue;
         }
         let ch = source[i..].chars().next().unwrap_or(' ');
-        out.push(ch);
+        masked.push(ch);
+        comments_only.push(ch);
         prev_ident = is_ident_char(ch);
         i += ch.len_utf8();
     }
-    out
+    (masked, comments_only)
+}
+
+/// Replaces Rust comments, string literals, raw strings, byte strings, and character
+/// literals with ASCII spaces while preserving `\n` line breaks and lifetimes (`'a`).
+pub fn strip_comments_and_strings(source: &str) -> String {
+    strip_rust_lexical_views(source).0
 }
 
 fn normalize_ws(text: &str) -> String {
@@ -651,17 +675,21 @@ fn is_macro_boundary_before(text: &str, idx: usize) -> bool {
     idx == 0 || !text[..idx].chars().next_back().is_some_and(is_ident_char)
 }
 
-fn find_matching_macro_args(text: &str, open_paren_after: usize) -> Option<(usize, Option<usize>)> {
-    let rest = &text[open_paren_after..];
+fn find_matching_macro_args(
+    text: &str,
+    open_after: usize,
+    close_delim: char,
+) -> Option<(usize, Option<usize>)> {
+    let rest = &text[open_after..];
     let mut depth = 0usize;
     let mut first_comma = None;
     for (rel, ch) in rest.char_indices() {
         match ch {
+            c if depth == 0 && c == close_delim => return Some((open_after + rel, first_comma)),
             '(' | '[' | '{' => depth += 1,
-            ')' if depth == 0 => return Some((open_paren_after + rel, first_comma)),
             ')' | ']' | '}' => depth = depth.saturating_sub(1),
             ',' if depth == 0 && first_comma.is_none() => {
-                first_comma = Some(open_paren_after + rel);
+                first_comma = Some(open_after + rel);
             }
             _ => {}
         }
@@ -669,63 +697,95 @@ fn find_matching_macro_args(text: &str, open_paren_after: usize) -> Option<(usiz
     None
 }
 
-fn find_tautologies(stripped: &str) -> Vec<String> {
+fn find_second_arg_end(masked: &str, start: usize, close: usize) -> usize {
+    let raw = &masked[start..close];
+    let mut depth = 0usize;
+    for (rel, ch) in raw.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => return start + rel,
+            _ => {}
+        }
+    }
+    close
+}
+
+fn match_assert_macro_open(text: &str, idx: usize) -> Option<(&'static str, usize, char)> {
+    const NAMES: &[&str] = &[
+        "debug_assert_eq!",
+        "debug_assert_ne!",
+        "debug_assert!",
+        "assert_eq!",
+        "assert_ne!",
+        "assert!",
+    ];
+    let slice = &text[idx..];
+    for name in NAMES {
+        if let Some(after_bang) = slice.strip_prefix(name) {
+            let ws_len = after_bang
+                .bytes()
+                .take_while(|b| b.is_ascii_whitespace())
+                .count();
+            let delim = after_bang.as_bytes().get(ws_len).copied()?;
+            let close = match delim {
+                b'(' => ')',
+                b'[' => ']',
+                b'{' => '}',
+                _ => return None,
+            };
+            let open_after = idx + name.len() + ws_len + 1;
+            let canonical = name.strip_prefix("debug_").unwrap_or(name);
+            return Some((canonical, open_after, close));
+        }
+    }
+    None
+}
+
+fn find_tautologies(masked_all: &str, comments_only: &str) -> Vec<String> {
     let mut hits = Vec::new();
-    let bytes = stripped.as_bytes();
+    let bytes = masked_all.as_bytes();
     let mut i = 0usize;
     while i < bytes.len() {
-        if bytes[i] == b'a' && is_macro_boundary_before(stripped, i) {
-            if let Some(rest) = stripped[i..].strip_prefix("assert!(") {
-                let open = i + "assert!(".len();
-                let _ = rest;
-                if let Some((close, first_comma)) = find_matching_macro_args(stripped, open) {
+        if (bytes[i] == b'a' || bytes[i] == b'd')
+            && is_macro_boundary_before(masked_all, i)
+            && let Some((kind, open, close_delim)) = match_assert_macro_open(masked_all, i)
+            && let Some((close, first_comma)) =
+                find_matching_macro_args(masked_all, open, close_delim)
+        {
+            match kind {
+                "assert!" => {
                     let cond_end = first_comma.unwrap_or(close);
-                    if normalize_ws(&stripped[open..cond_end]) == "true" {
+                    if normalize_ws(&comments_only[open..cond_end]) == "true" {
                         hits.push("assert!(true)".to_owned());
                     }
-                    i = open;
-                    continue;
                 }
-            } else if stripped[i..].starts_with("assert_eq!(") {
-                let open = i + "assert_eq!(".len();
-                if let Some((close, Some(comma))) = find_matching_macro_args(stripped, open) {
-                    let lhs = normalize_ws(&stripped[open..comma]);
-                    let rhs_raw = &stripped[comma + 1..close];
-                    let mut depth = 0usize;
-                    let mut msg_split = rhs_raw.len();
-                    for (rel, ch) in rhs_raw.char_indices() {
-                        match ch {
-                            '(' | '[' | '{' => depth += 1,
-                            ')' | ']' | '}' => depth = depth.saturating_sub(1),
-                            ',' if depth == 0 => {
-                                msg_split = rel;
-                                break;
-                            }
-                            _ => {}
+                "assert_eq!" => {
+                    if let Some(comma) = first_comma {
+                        let lhs = normalize_ws(&comments_only[open..comma]);
+                        let rhs_end = find_second_arg_end(masked_all, comma + 1, close);
+                        let rhs = normalize_ws(&comments_only[comma + 1..rhs_end]);
+                        if !lhs.is_empty() && lhs == rhs {
+                            hits.push("assert_eq!(x, x)".to_owned());
                         }
                     }
-                    let rhs = normalize_ws(&rhs_raw[..msg_split]);
-                    if !lhs.is_empty() && lhs == rhs {
-                        hits.push("assert_eq!(x, x)".to_owned());
-                    }
-                    i = open;
-                    continue;
                 }
-            } else if stripped[i..].starts_with("assert_ne!(") {
-                let open = i + "assert_ne!(".len();
-                if let Some((close, Some(comma))) = find_matching_macro_args(stripped, open) {
-                    let lhs = normalize_ws(&stripped[open..comma]);
-                    let rhs_raw = &stripped[comma + 1..close];
-                    let rhs = normalize_ws(rhs_raw.split(',').next().unwrap_or(rhs_raw));
-                    if (lhs == "false" && rhs == "true") || (lhs == "true" && rhs == "false") {
-                        hits.push("assert_ne!(bool, !bool)".to_owned());
+                "assert_ne!" => {
+                    if let Some(comma) = first_comma {
+                        let lhs = normalize_ws(&comments_only[open..comma]);
+                        let rhs_end = find_second_arg_end(masked_all, comma + 1, close);
+                        let rhs = normalize_ws(&comments_only[comma + 1..rhs_end]);
+                        if (lhs == "false" && rhs == "true") || (lhs == "true" && rhs == "false") {
+                            hits.push("assert_ne!(bool, !bool)".to_owned());
+                        }
                     }
-                    i = open;
-                    continue;
                 }
+                _ => {}
             }
+            i = open;
+            continue;
         }
-        let ch = stripped[i..].chars().next().unwrap_or(' ');
+        let ch = masked_all[i..].chars().next().unwrap_or(' ');
         i += ch.len_utf8();
     }
     hits
@@ -749,9 +809,9 @@ fn scan_blocked_patterns(source: &str, extra_blocked: &[String]) -> Vec<String> 
         "except: pass",
         "sys.exit(0)",
     ];
-    let stripped = strip_comments_and_strings(source);
+    let (masked_all, comments_only) = strip_rust_lexical_views(source);
     let mut hits = Vec::new();
-    for line in stripped.lines() {
+    for line in masked_all.lines() {
         let trimmed = line.trim();
         for marker in BUILTIN_MARKERS {
             if trimmed.contains(marker) {
@@ -768,18 +828,19 @@ fn scan_blocked_patterns(source: &str, extra_blocked: &[String]) -> Vec<String> 
             }
         }
     }
-    hits.extend(find_tautologies(&stripped));
+    hits.extend(find_tautologies(&masked_all, &comments_only));
     hits
 }
 
-/// Scans Rust source for `#[allow(clippy::disallowed_methods)]` outside
-/// `crates/srx-sys/src/fs.rs`, `tests/`, and `#[cfg(test)]` blocks.
+/// Scans Rust source for `#[allow(clippy::disallowed_methods)]` and `#![allow/expect(...)]`
+/// outside `crates/srx-sys/src/fs.rs`, `tests/`, and `#[cfg(test)]` blocks.
 pub fn scan_disallowed_method_allows(rel_path: &str, source: &str) -> Vec<(usize, String)> {
     let norm = rel_path.replace('\\', "/");
-    if norm == "crates/srx-sys/src/fs.rs"
-        || norm.ends_with("/crates/srx-sys/src/fs.rs")
-        || norm.starts_with("tests/")
-        || norm.contains("/tests/")
+    let has_parent_dir = norm.split('/').any(|seg| seg == "..");
+    if !has_parent_dir
+        && (norm == "crates/srx-sys/src/fs.rs"
+            || norm.ends_with("/crates/srx-sys/src/fs.rs")
+            || norm.split('/').any(|seg| seg == "tests"))
     {
         return Vec::new();
     }
@@ -800,9 +861,15 @@ pub fn scan_disallowed_method_allows(rel_path: &str, source: &str) -> Vec<(usize
             i += 1;
             continue;
         }
-        if b == b'#' && i + 1 < bytes.len() && bytes[i + 1] == b'[' {
+        let is_outer = b == b'#' && bytes.get(i + 1) == Some(&b'[');
+        let is_inner =
+            b == b'#' && bytes.get(i + 1) == Some(&b'!') && bytes.get(i + 2) == Some(&b'[');
+        if is_outer || is_inner {
             let attr_line = line_no;
             let start = i;
+            if is_inner {
+                i += 1;
+            }
             let mut depth = 0usize;
             let mut end = bytes.len();
             while i < bytes.len() {
@@ -828,12 +895,13 @@ pub fn scan_disallowed_method_allows(rel_path: &str, source: &str) -> Vec<(usize
             }
             let attr = &stripped[start..end];
             let compact: String = attr.chars().filter(|c| !c.is_whitespace()).collect();
-            if compact == "#[cfg(test)]" {
+            let suppresses_disallowed = (compact.contains("allow(") || compact.contains("expect("))
+                && compact.contains("clippy::disallowed_methods");
+            if is_outer && compact == "#[cfg(test)]" {
                 pending_cfg_test = true;
-            } else if cfg_test_depth.is_none()
-                && !pending_cfg_test
-                && compact.contains("allow(")
-                && compact.contains("clippy::disallowed_methods")
+            } else if suppresses_disallowed
+                && cfg_test_depth.is_none()
+                && (is_inner || !pending_cfg_test)
             {
                 hits.push((attr_line, normalize_ws(attr)));
             }
@@ -1661,4 +1729,69 @@ pub fn evaluate_lean4_proof_report(
         findings,
         metadata,
     })
+}
+
+#[cfg(test)]
+mod batch_av_tests {
+    use super::*;
+
+    #[test]
+    fn tautology_scanner_avoids_string_false_positives_and_catches_real_tautologies() {
+        let non_taut = r#"
+            assert_eq!(parse("a"), parse("b"));
+            assert_eq!("a", "b");
+        "#;
+        let d_clean = compute_file_assertion_delta("t.rs", non_taut, non_taut, &[]);
+        assert!(
+            d_clean.blocked_hits.is_empty(),
+            "unexpected: {:?}",
+            d_clean.blocked_hits
+        );
+
+        for bad in [
+            r#"assert_eq!(parse("a"), parse("a"));"#,
+            r#"assert_eq!("a", "a");"#,
+            r#"assert_eq![x, x];"#,
+            r#"assert! (true);"#,
+            r#"debug_assert!(true);"#,
+            r#"assert_ne![false, true];"#,
+        ] {
+            let d = compute_file_assertion_delta("t.rs", "assert!(ok);", bad, &[]);
+            assert!(
+                !d.blocked_hits.is_empty(),
+                "expected tautology hit for: {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn scan_disallowed_method_allows_catches_inner_expect_and_traversal_paths() {
+        let inner = "#![allow(clippy::disallowed_methods)]\npub fn f() {}\n";
+        assert_eq!(
+            scan_disallowed_method_allows("crates/foo/src/lib.rs", inner).len(),
+            1
+        );
+
+        let outer_exp = "#[expect(clippy::disallowed_methods)]\npub fn f() {}\n";
+        assert_eq!(
+            scan_disallowed_method_allows("crates/foo/src/lib.rs", outer_exp).len(),
+            1
+        );
+
+        let inner_exp = "#![expect(clippy::disallowed_methods)]\npub fn f() {}\n";
+        assert_eq!(
+            scan_disallowed_method_allows("crates/foo/src/lib.rs", inner_exp).len(),
+            1
+        );
+
+        // Traversal path containing `tests` must NOT be exempted.
+        assert_eq!(
+            scan_disallowed_method_allows("crates/foo/tests/../src/lib.rs", inner).len(),
+            1
+        );
+
+        // Inner allow inside #[cfg(test)] mod is permitted.
+        let cfg_test = "#[cfg(test)]\nmod tests {\n  #![allow(clippy::disallowed_methods)]\n}\n";
+        assert!(scan_disallowed_method_allows("crates/foo/src/lib.rs", cfg_test).is_empty());
+    }
 }

@@ -57,7 +57,31 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 const MAX_CLI_FILES: usize = 256;
 const MAX_CLI_FILE_BYTES: u64 = 256 * 1024;
 const MAX_CLI_DEPTH: usize = 8;
+const MAX_CLI_VISITED_ENTRIES: usize = 16_384;
 const MAX_CLI_SPDX: usize = 512;
+
+fn is_bidi_or_tag(c: char) -> bool {
+    matches!(
+        c,
+        '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{061C}'
+            | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
+}
+
+fn is_safe_cli_rel_path(raw: &str) -> bool {
+    !raw.trim().is_empty()
+        && !raw.starts_with('/')
+        && !raw.starts_with('\\')
+        && !raw.split(['/', '\\']).any(|seg| seg == "..")
+        && !raw
+            .chars()
+            .any(|c| c == '\0' || c.is_control() || is_bidi_or_tag(c))
+}
 
 fn print_help() {
     println!("srx-verify - Risk-tiered verification worker for Sharbh");
@@ -194,11 +218,20 @@ fn write_confined_atomic_file(out_path: &Path, bytes: &[u8], label: &str) -> Res
 }
 
 fn discover_cli_files(workspace: &Path) -> Result<Vec<String>, String> {
+    let root_meta = fs::symlink_metadata(workspace)
+        .map_err(|e| format!("workspace '{}' unavailable: {e}", workspace.display()))?;
+    if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+        return Err(format!(
+            "workspace '{}' must be a real directory (not a symlink)",
+            workspace.display()
+        ));
+    }
     let canon = fs::canonicalize(workspace)
         .map_err(|e| format!("workspace '{}' unavailable: {e}", workspace.display()))?;
     let mut stack = vec![(canon.clone(), 0usize)];
     let mut out = Vec::new();
-    while let Some((dir, depth)) = stack.pop() {
+    let mut visited = 0usize;
+    'walk: while let Some((dir, depth)) = stack.pop() {
         if out.len() >= MAX_CLI_FILES {
             break;
         }
@@ -208,8 +241,9 @@ fn discover_cli_files(workspace: &Path) -> Result<Vec<String>, String> {
         let mut children: Vec<_> = rd.filter_map(Result::ok).collect();
         children.sort_by_key(|e| e.file_name());
         for child in children {
-            if out.len() >= MAX_CLI_FILES {
-                break;
+            visited = visited.saturating_add(1);
+            if visited >= MAX_CLI_VISITED_ENTRIES || out.len() >= MAX_CLI_FILES {
+                break 'walk;
             }
             let name = child.file_name().to_string_lossy().into_owned();
             let path = child.path();
@@ -295,8 +329,11 @@ fn run_cli_verify(args: &[String]) -> Result<ExitCode, String> {
     let selected_paths = if paths.is_empty() {
         discover_cli_files(&ws_root)?
     } else {
-        if paths.iter().any(|p| p.trim().is_empty()) {
-            return Err("--path value must be non-empty".to_owned());
+        if paths.iter().any(|p| !is_safe_cli_rel_path(p)) {
+            return Err(
+                "--path values must be non-empty relative paths without traversal or control/bidi/tag characters"
+                    .to_owned(),
+            );
         }
         paths.sort();
         paths.dedup();
@@ -4101,5 +4138,35 @@ mod batch_af_tests {
         let s = ScrubArray32([0x42u8; 32]);
         assert_eq!(s.0, [0x42u8; 32]);
         drop(s);
+    }
+
+    #[test]
+    fn batch_av_discover_cli_files_rejects_symlink_root_and_skips_symlinks() {
+        let dir = temp_dir("discover");
+        let real_file = dir.join("ok.rs");
+        fs::write(&real_file, b"pub fn ok() {}\n").unwrap_or_else(|e| panic!("write ok: {e}"));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let link_file = dir.join("link.rs");
+            symlink(&real_file, &link_file).unwrap_or_else(|e| panic!("symlink file: {e}"));
+            let found =
+                discover_cli_files(&dir).unwrap_or_else(|e| panic!("discover_cli_files: {e}"));
+            assert_eq!(found, vec!["ok.rs".to_owned()]);
+
+            let link_root = temp_dir("discover-link");
+            let sym_ws = link_root.join("sym-ws");
+            symlink(&dir, &sym_ws).unwrap_or_else(|e| panic!("symlink root: {e}"));
+            assert!(discover_cli_files(&sym_ws).is_err());
+            let _ = fs::remove_dir_all(&link_root);
+        }
+
+        assert!(!is_safe_cli_rel_path("../escape.rs"));
+        assert!(!is_safe_cli_rel_path("/abs.rs"));
+        assert!(!is_safe_cli_rel_path("a\u{E0041}b.rs"));
+        assert!(is_safe_cli_rel_path("crates/srx-verify/src/main.rs"));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
