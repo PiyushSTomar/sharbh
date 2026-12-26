@@ -319,6 +319,12 @@
 | Claw Code | [claw-code](./claw-code/README.md) | Open-source, **MIT** *(agent-managed clean-room Rust reconstruction)* | **Supersede** |
 | Codebuff | [codebuff](./codebuff/README.md) | Open-source, **Apache-2.0** *(formerly `CodebuffAI/codebuff`; `CodebuffAI/freebuff`)* | **Supersede** |
 | Grok Build (xAI) | [grok-build](./grok-build/README.md) | Open-source, **Apache-2.0** *(Rust TUI/CLI harness)* | **Supersede** |
+| Qoder | [qoder](./qoder/README.md) | Closed-source, **Proprietary** *(IDE, CLI, `QoderWake`)* | **Supersede** |
+| AtomCode | [atomcode](./atomcode/README.md) | Open-source, **MIT** *(Rust + `webui/` + 15 `android-*`)* | **Supersede** |
+| Tencent CodeBuddy | [codebuddy](./codebuddy/README.md) | Closed-source, **Proprietary** *(IDE, `codebuddy`/`cbc` CLI)* | **Supersede** |
+| JoyCode | [joycode](./joycode/README.md) | Closed IDE (**Proprietary**) + **MIT** Python agent | **Supersede** |
+| ECC (Everything Claude Code) | [ecc](./ecc/README.md) | Open-source, **MIT** *(formerly `affaan-m/everything-claude-code`)* | **Supersede** |
+| CCG Workflow | [ccg-workflow](./ccg-workflow/README.md) | Open-source, **MIT** *(TS + `codeagent-wrapper`)* | **Supersede** |
 
 ### 5. Cloud ADEs, Sandboxes & Local OS Isolation Primitives
 
@@ -794,6 +800,8 @@
 | Sigstore Fulcio | [fulcio](./fulcio/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | SLSA Verifier | [slsa-verifier](./slsa-verifier/README.md) | Archived, **`Apache-2.0`** *(upstream archived)* | **Disqualified** |
 | OpenSSF Scorecard | [scorecard](./scorecard/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| gVisor | [gvisor](./gvisor/README.md) | Open-source, **Apache-2.0** *(formerly `google/gvisor`)* | **Interop** |
+| Kata Containers | [kata-containers](./kata-containers/README.md) | Open-source, **Apache-2.0** *(Rust microVM runtime)* | **Interop** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 

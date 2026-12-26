@@ -720,6 +720,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v1.4.0
     last_polled_at: 2026-12-20
+  - slug: atomcode
+    name: AtomCode
+    track: "Section 4. CLI, TUI & Desktop Coding Agents (ECC #install-ecc Target)"
+    verdict: Supersede
+    license: "Open-source permissive, MIT (LICENSE, Copyright 2026 Yubang Xu)"
+    dossier_path: dossiers/atomcode/README.md
+    local_checkout: null
+    upstream_repo: atomgit-atomcode/atomcode
+    poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: atuin
     name: Atuin
     track: "Section 1. Agentic Terminals, Multiplexers & Persistent Session Daemons"
@@ -1332,6 +1344,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: ccg-workflow
+    name: CCG Workflow
+    track: "Section 4. CLI, TUI & Desktop Coding Agents (Multi-Model Orchestration Companion)"
+    verdict: Supersede
+    license: "Open-source permissive, MIT (LICENSE, Copyright 2025 fengshao1227)"
+    dossier_path: dossiers/ccg-workflow/README.md
+    local_checkout: null
+    upstream_repo: fengshao1227/ccg-workflow
+    poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: cedar-policy
     name: Cedar Policy (cedar-policy/cedar)
     track: "Section 6. Sandboxing, MicroVMs, Policy & Security"
@@ -1764,6 +1788,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v4.2.0
     last_polled_at: 2026-12-20
+  - slug: codebuddy
+    name: Tencent CodeBuddy
+    track: "Section 4. CLI, TUI & Desktop Coding Agents (ECC #install-ecc Target)"
+    verdict: Supersede
+    license: "Proprietary *(closed-source IDE, plugins, and CLI; Homebrew tap is MIT, 2 stars, pushed 2026-12-25)"
+    dossier_path: dossiers/codebuddy/README.md
+    local_checkout: null
+    upstream_repo: Tencent-CodeBuddy/homebrew-tap
+    poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: codebuff
     name: Codebuff
     track: Section 4. Terminal & Headless Coding Agents & Model-Vendor CLIs
@@ -2889,6 +2925,18 @@ sources:
     local_checkout: null
     upstream_repo: earthly/earthly
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: ecc
+    name: ECC (Everything Claude Code)
+    track: "Section 4. CLI, TUI & Desktop Coding Agents (Cross-Harness Config Distribution)"
+    verdict: Supersede
+    license: "Open-source permissive, MIT (LICENSE, Copyright 2026 Affaan Mustafa)"
+    dossier_path: dossiers/ecc/README.md
+    local_checkout: null
+    upstream_repo: affaan-m/ECC
+    poll_tier: tier2-supersede
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -4044,6 +4092,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: gvisor
+    name: gVisor
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B — Container Sandboxes)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/gvisor/README.md
+    local_checkout: null
+    upstream_repo: gvisor/gvisor
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: hadron
     name: Hadron
     track: Section 2. Multi-Agent Orchestrators & Worktree Control Planes
@@ -4548,6 +4608,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: joycode
+    name: JoyCode
+    track: "Section 4. CLI, TUI & Desktop Coding Agents (ECC #install-ecc Target)"
+    verdict: Supersede
+    license: "Proprietary IDE (JD.com) + MIT open-source Python repair agent (jd-opensource/joycode-agent, NOTICE-Third-Party)"
+    dossier_path: dossiers/joycode/README.md
+    local_checkout: null
+    upstream_repo: jd-opensource/joycode-agent
+    poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: jq
     name: jq
     track: "Section 12. CI/CD, Build, Monorepo & Release Automation (Domain D)"
@@ -4724,6 +4796,18 @@ sources:
     dossier_path: dossiers/karpenter/README.md
     local_checkout: null
     upstream_repo: kubernetes-sigs/karpenter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: kata-containers
+    name: Kata Containers
+    track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B — Container Sandboxes)"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE)"
+    dossier_path: dossiers/kata-containers/README.md
+    local_checkout: null
+    upstream_repo: kata-containers/kata-containers
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -7701,6 +7785,18 @@ sources:
     local_checkout: null
     upstream_repo: qdrant/qdrant
     poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: qoder
+    name: Qoder
+    track: "Section 4. CLI, TUI & Desktop Coding Agents (ECC #install-ecc Target)"
+    verdict: Supersede
+    license: "Proprietary *(closed-source IDE, CLI, and cloud agent platform; evolved from Tongyi Lingma)"
+    dossier_path: dossiers/qoder/README.md
+    local_checkout: null
+    upstream_repo: null
+    poll_tier: none
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -30265,6 +30361,266 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c8209889765563db
+  - id: FEAT-ATOMCODE-001
+    kind: feature
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Pure-Rust core workspace (crates/, Cargo.toml, Cargo.lock)"
+    summary: "Organizes agent runtime logic, tool execution, and CLI surfaces in modular Rust crates."
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a7acd251fd93f296
+  - id: FEAT-ATOMCODE-002
+    kind: feature
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Web UI companion (webui/)
+    summary: Ships a dedicated browser frontend coupled to the Rust agent backend.
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 451cb89b1c0a57cf
+  - id: FEAT-ATOMCODE-003
+    kind: feature
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Extension layer (extensions/, integrations/, packages/)"
+    summary: "Separates add-on adapters, external integrations, and distributable packages."
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 584eec16c03f626b
+  - id: FEAT-ATOMCODE-004
+    kind: feature
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Quality and evaluation harness (gates/, evals/)"
+    summary: Embeds policy gates and benchmark evaluation suites directly inside the primary repo.
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a08ee7ec81a10ce4
+  - id: FEAT-ATOMCODE-005
+    kind: feature
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Containerized packaging (docker/)
+    summary: Provides container recipes for isolated runtime execution and CI testing.
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 28cb2269d2061a47
+  - id: FEAT-ATOMCODE-006
+    kind: feature
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Android native toolchain bundle (15 android-* dirs)
+    summary: "Bundles android-bash/, android-clang/, android-cmake/, android-go/, android-ninja/, android-node/, android-openssh/, android-perl/, android-pkgconf/, android-rsync/, android-tar..."
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7e19dc5602434cff
+  - id: FEAT-ATOMCODE-007
+    kind: feature
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Context and agent instructions (AGENTS.md, CONTEXT.md)"
+    summary: Documents repository conventions and persistent context guidance at the root.
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e7151dddfb57f73a
+  - id: FEAT-ATOMCODE-008
+    kind: feature
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: MCP template (.mcp.json.example)
+    summary: Supplies sample configuration for Model Context Protocol server wiring.
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7c30add048e75c75
+  - id: FEAT-ATOMCODE-009
+    kind: feature
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Vendored dependencies and scripts (vendor/, scripts/)"
+    summary: Carries local vendored assets and automation helpers inside the monorepo.
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: "0b8f34230c753f10"
+  - id: FEAT-ATOMCODE-010
+    kind: feature
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Update manifest (latest.json)
+    summary: Publishes release metadata for auto-update checks alongside timestamp tags.
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 394974adcf34a4be
+  - id: FEAT-ATOMCODE-011
+    kind: feature
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Documentation and landing site (docs/, examples/, site/)"
+    summary: "Co-locates guides, usage examples, and static marketing pages."
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ef8eb5434e6b0b43
+  - id: FEAT-ATOMCODE-012
+    kind: feature
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Why Sharbh supersedes it
+    summary: "AtomCode uses MIT Rust and shares strong engineering instincts (crates/, gates/, evals/), yet ships a sprawling Android-bundled monorepo (vendor/, scripts/, timestamp tags). Sha..."
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L50
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5f1d693a0e6f0613
+  - id: FEAT-ATOMCODE-013
+    kind: feature
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Delivers an active MIT Rust agent workspace (248 stars, 12 issues, v5.3.1, pushed 2026-..."
+    summary: "Delivers an active MIT Rust agent workspace (248 stars, 12 issues, v5.3.1, pushed 2026-12-26) combining crates/, webui/, gates/, evals/, .mcp.json.example, and 15 android-* dirs."
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L203
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c996598705ea2ce0
   - id: FEAT-ATUIN-001
     kind: feature
     source_slug: atuin
@@ -47105,6 +47461,266 @@ items:
     approved_at: 2026-12-20
     decision_note: "Approved clean-room MIT pure-Rust concept from Disqualified dossier; zero code, prompt, or schema reuse."
     fingerprint: 6c3112c45b8891f5
+  - id: FEAT-CCG-WORKFLOW-001
+    kind: feature
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: "Multi-model workflow orchestration (src/, templates/)"
+    summary: "Coordinates complementary coding agents across planning, implementation, and review stages inside one workflow."
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fd94a00951617389
+  - id: FEAT-CCG-WORKFLOW-002
+    kind: feature
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: "TypeScript CLI entrypoint (bin/, build.config.ts)"
+    summary: Packages interactive setup and command orchestration via pnpm-lock.yaml and tsconfig.json.
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9a34754342255d93
+  - id: FEAT-CCG-WORKFLOW-003
+    kind: feature
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Native wrapper bridge (codeagent-wrapper/)
+    summary: Ships pre-built helper binaries (preset release 2026-12-08) to invoke external coding agent CLIs uniformly.
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5b3b269fd7bc4354
+  - id: FEAT-CCG-WORKFLOW-004
+    kind: feature
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Sub-workflow module (dsh-ccg/)
+    summary: Separates specialized shell or workflow integration templates from core TypeScript logic.
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 442af836aa8059c5
+  - id: FEAT-CCG-WORKFLOW-005
+    kind: feature
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Claude plugin integration (.claude-plugin/)
+    summary: Registers workflow commands and metadata cleanly inside Claude Code plugin loaders.
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 18cac9335a03768a
+  - id: FEAT-CCG-WORKFLOW-006
+    kind: feature
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Canonical agent directory (.agents/)
+    summary: Declares agent rules and prompts using open repository conventions alongside CLAUDE.md.
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 841c264a53db833e
+  - id: FEAT-CCG-WORKFLOW-007
+    kind: feature
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: "Prompt and asset library (templates/, assets/)"
+    summary: Centralizes reusable multi-agent workflow scaffolds and visual documentation assets.
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b1a893f2edbe7a18
+  - id: FEAT-CCG-WORKFLOW-008
+    kind: feature
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Unit test suite (vitest.config.ts)
+    summary: Verifies CLI logic and template generation with Vitest.
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8ddd7560124c06cc
+  - id: FEAT-CCG-WORKFLOW-009
+    kind: feature
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Release history ledger (CHANGELOG.md)
+    summary: Documents rapid v3.8.1–v3.8.5 iteration with very low backlog (1 open issue).
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f5e2481006a81a45
+  - id: FEAT-CCG-WORKFLOW-010
+    kind: feature
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Security disclosure doc (SECURITY.md)
+    summary: Publishes maintainer reporting expectations alongside MIT licensing.
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 97eb45896253a736
+  - id: FEAT-CCG-WORKFLOW-011
+    kind: feature
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Companion ecosystem role
+    summary: Referenced beside affaan-m/ECC for delegating subtasks across external agent CLIs without locking into one model vendor.
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a83f6855a7bf3cea
+  - id: FEAT-CCG-WORKFLOW-012
+    kind: feature
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Why Sharbh supersedes it
+    summary: CCG Workflow wraps external third-party agent CLIs through codeagent-wrapper/ and TypeScript/pnpm scripts. Sharbh replaces wrapper chains with native pure-Rust multi-agent orche...
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L50
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 32b6f99fce43864e
+  - id: FEAT-CCG-WORKFLOW-013
+    kind: feature
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: "Offers a clean, actively maintained MIT TypeScript workflow layer (6,007 stars, 1 open ..."
+    summary: "Offers a clean, actively maintained MIT TypeScript workflow layer (6,007 stars, 1 open issue, v3.8.5, pushed 2026-12-25) integrating .claude-plugin/, .agents/, templates/, and c..."
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L203
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3c62e080f791ca1c
   - id: FEAT-CEDAR-POLICY-001
     kind: feature
     source_slug: cedar-policy
@@ -57925,6 +58541,266 @@ items:
     approved_at: 2026-12-20
     decision_note: Approved first-party pure-Rust capability from refreshed Supersede dossier.
     fingerprint: 550663a3d45ef743
+  - id: FEAT-CODEBUDDY-001
+    kind: feature
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Multi-surface Tencent Cloud suite (copilot.tencent.com)
+    summary: "Spans desktop IDE, VS Code, JetBrains, WeChat DevTools, and terminal CLI (@tencent-ai/codebuddy-code)."
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cba3037805beeebc
+  - id: FEAT-CODEBUDDY-002
+    kind: feature
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "CLI command aliases (codebuddy, cbc)"
+    summary: Offers both full and short binaries backed by npm (Node 18.20+) or beta native binaries.
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 94a6f5eac3425130
+  - id: FEAT-CODEBUDDY-003
+    kind: feature
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: MCP server flag (--mcp-config ./mcp.json)
+    summary: Wires external MCP tool servers per invocation without global config mutation.
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ac5d55eb43922eb9
+  - id: FEAT-CODEBUDDY-004
+    kind: feature
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Local model registry (~/.codebuddy/models.json)
+    summary: Declares custom and region-specific LLM endpoints in JSON.
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5718a1065e6ab2bc
+  - id: FEAT-CODEBUDDY-005
+    kind: feature
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Workspace config directory (.codebuddy/)
+    summary: "Hosts repo-scoped rules, skills, and ECC --target codebuddy artifacts."
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0de45fc7dc80891f
+  - id: FEAT-CODEBUDDY-006
+    kind: feature
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Dual-region routing (Intl vs. China/iOA)
+    summary: Routes international users to Claude/GPT/Gemini and China/iOA enterprise users to Hunyuan and DeepSeek.
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cb4247508d635fa8
+  - id: FEAT-CODEBUDDY-007
+    kind: feature
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: WeChat DevTools integration
+    summary: "Targets mini-program developers inside Tencent's native developer ecosystem."
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8cff9d3426012a24
+  - id: FEAT-CODEBUDDY-008
+    kind: feature
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Companion workspace link (WorkBuddy, workbuddy.ai)"
+    summary: Connects coding workflows to broader knowledge-worker automation.
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 16c1361a4206c123
+  - id: FEAT-CODEBUDDY-009
+    kind: feature
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Homebrew tap distribution (Tencent-CodeBuddy/homebrew-tap)
+    summary: "Ships Formula/ recipes under MIT (2 stars, pushed 2026-12-25)."
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5cd03f504e67d1b2
+  - id: FEAT-CODEBUDDY-010
+    kind: feature
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Beta native installer (install.sh / install.ps1)
+    summary: Transitions away from Node 18.20+ requirement toward standalone binaries.
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e33e7fe404b77f38
+  - id: FEAT-CODEBUDDY-011
+    kind: feature
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: ECC target compatibility (--target codebuddy)
+    summary: Enables shared cross-harness skills and rules inside .codebuddy/.
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c623de4f3b168b2e
+  - id: FEAT-CODEBUDDY-012
+    kind: feature
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: Why Sharbh supersedes it
+    summary: "Sharbh replaces closed-source dual-region CLI/IDE binaries and shell-script installers with a pure-Rust Apache-2.0 ADE (srxd, srx-agent, srx-sandbox, srx-vault) featuring explic..."
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L50
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e452ac05eff208e4
+  - id: FEAT-CODEBUDDY-013
+    kind: feature
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Offers broad IDE coverage (VS Code, JetBrains, WeChat DevTools, desktop IDE), short CLI..."
+    summary: "Offers broad IDE coverage (VS Code, JetBrains, WeChat DevTools, desktop IDE), short CLI aliases (codebuddy / cbc), --mcp-config ./mcp.json, and dual-region routing across Intl a..."
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L206
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b49a43bddd3b338f
   - id: FEAT-CODEBUFF-001
     kind: feature
     source_slug: codebuff
@@ -88485,6 +89361,266 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e8975ee734abcd93
+  - id: FEAT-ECC-001
+    kind: feature
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Multi-harness adapter architecture (19 #install-ecc targets)"
+    summary: "Distributes unified instructions, hooks, and MCP configs across heterogeneous coding agents from one MIT repository."
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f022b4dd580da019
+  - id: FEAT-ECC-002
+    kind: feature
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Core instruction trees (agents/, skills/, commands/, rules/)"
+    summary: "Separates role prompts, reusable skills, slash commands, and policy rules into modular Markdown directories."
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dc694e13da9fdd07
+  - id: FEAT-ECC-003
+    kind: feature
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Hook and MCP registries (hooks/, mcp-configs/)"
+    summary: Centralizes pre/post-tool scripts and baseline Model Context Protocol server definitions.
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ddb9490bd8e34912
+  - id: FEAT-ECC-004
+    kind: feature
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Manifest and schema validation (manifests/, schemas/, agent.yaml)"
+    summary: Validates target definitions and installer metadata before file generation.
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 23f2a88918554370
+  - id: FEAT-ECC-005
+    kind: feature
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Backward compatibility layer (legacy-command-shims/)
+    summary: Preserves older command invocations during migrations to skill-first layouts.
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 475af5fe1cfdf4d8
+  - id: FEAT-ECC-006
+    kind: feature
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Cross-platform installers (install.sh, install.ps1, scripts/)"
+    summary: Automates rendering across POSIX shells and PowerShell environments.
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0924872182cb3fd9
+  - id: FEAT-ECC-007
+    kind: feature
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Plugin packaging (plugins/, scaffolds/, .claude-plugin/, .codex-plugin/, .qoder-plugin/..."
+    summary: Bundles native manifests per vendor plugin store.
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e93721a537b778fe
+  - id: FEAT-ECC-008
+    kind: feature
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Next-gen workspace (ecc2/, workflows/, contexts/)"
+    summary: Houses experimental orchestration flows and role-specific context profiles.
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 18329702a67f59db
+  - id: FEAT-ECC-009
+    kind: feature
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Dashboard companion (ecc_dashboard.py)
+    summary: Adds a standalone Python inspection utility outside the Node/JS installer.
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3e44e5327a7768e6
+  - id: FEAT-ECC-010
+    kind: feature
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Source guides (the-longform-guide.md, the-security-guide.md, SECURITY.md)"
+    summary: Documents security practices and deep harness customization patterns.
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0e7c24b57ea7c703
+  - id: FEAT-ECC-011
+    kind: feature
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Verification harness (src/, tests/)"
+    summary: Exercises installer rendering and hook behavior across supported targets.
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5d9a0d560a9df078
+  - id: FEAT-ECC-012
+    kind: feature
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Why Sharbh supersedes it
+    summary: "ECC proves massive developer demand (329,084 stars) for canonical agent config rendering across runtimes. Sharbh replaces ECC's JS/shell/Python bundle (install.sh, install.ps1, ..."
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L50
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cd3775af7aa7b126
+  - id: FEAT-ECC-013
+    kind: feature
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Sets the ecosystem benchmark (329,084 stars, 47,964 forks, MIT, v2.2.3) for canonical c..."
+    summary: "Sets the ecosystem benchmark (329,084 stars, 47,964 forks, MIT, v2.2.3) for canonical cross-harness agent instructions, skills/, rules/, hooks/, mcp-configs/, and 19 #install-ec..."
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L204
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f42ae41f000ca37e
   - id: FEAT-EDICT-001
     kind: feature
     source_slug: edict
@@ -117845,6 +118981,266 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 4a334a8f80ba56fa
+  - id: FEAT-GVISOR-001
+    kind: feature
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "User-space application kernel (pkg/, runsc/)"
+    summary: Implements a memory-safe Go kernel (Sentry) that intercepts Linux syscalls before they touch the host kernel.
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8cf2c2fd191a7472
+  - id: FEAT-GVISOR-002
+    kind: feature
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: OCI runtime entrypoint (runsc/)
+    summary: "Drop-in runtime replacing runc for containerd, Docker, and Kubernetes pod isolation."
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5415c61aaa4464e3
+  - id: FEAT-GVISOR-003
+    kind: feature
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Containerd shim integration (shim/)
+    summary: Bridges Kubernetes CRI lifecycle events cleanly into runsc sandboxes.
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5c09c2d0adf70d34
+  - id: FEAT-GVISOR-004
+    kind: feature
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Nested sandbox helper (sandboxexec/)
+    summary: Supports constrained command execution workflows inside sandboxed contexts.
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 29d7755c61cc9751
+  - id: FEAT-GVISOR-005
+    kind: feature
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Virtual dynamic shared object (vdso/)
+    summary: Accelerates hot syscall paths (such as clocks) inside user space without host kernel transitions.
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b2eeabe66f88f57f
+  - id: FEAT-GVISOR-006
+    kind: feature
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Admission webhook (webhook/)
+    summary: Automates runtime-class enforcement inside Kubernetes clusters.
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0ce68dac16cb47de
+  - id: FEAT-GVISOR-007
+    kind: feature
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Bazel build graph (MODULE.bazel, BUILD, buildbuddy.yaml)"
+    summary: Produces deterministic builds and remote-cached CI verification.
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 925f5ea0fba29362
+  - id: FEAT-GVISOR-008
+    kind: feature
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Static analysis guardrails (nogo.yaml)
+    summary: Enforces custom Go static checks at compile time to eliminate memory and concurrency hazards.
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ad1370e758cb67f7
+  - id: FEAT-GVISOR-009
+    kind: feature
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Packaging & docs (debian/, images/, examples/, g3doc/)"
+    summary: "Delivers APT packages, test container images, and thorough architecture guides."
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6ea8ed7f8f9f64c5
+  - id: FEAT-GVISOR-010
+    kind: feature
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Governance & security (GOVERNANCE.md, ADOPTERS.md, SECURITY.md, governance/)"
+    summary: Documents open multi-party governance and vulnerability disclosure policy.
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2d8641791d0badd4
+  - id: FEAT-GVISOR-011
+    kind: feature
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Agent config metadata (AGENTS.md, .agents/, .gemini/)"
+    summary: Guides AI-assisted contributor workflows cleanly inside the repo.
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b675d37b8e244563
+  - id: FEAT-GVISOR-012
+    kind: feature
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh uses native lightweight OS sandboxing inside pure-Rust srx-sandbox (Landlock/Seatbelt), and offers Apache-2.0 gVisor (runsc) as an optional high-isolation Linux Interop b..."
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L50
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ade38b293ae5c57d
+  - id: FEAT-GVISOR-013
+    kind: feature
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Delivers a mature, Apache-2.0 user-space Linux kernel (20,422 stars, 2,168 forks, daily..."
+    summary: "Delivers a mature, Apache-2.0 user-space Linux kernel (20,422 stars, 2,168 forks, daily release-20261226.0) with drop-in runsc OCI support, shim/, and webhook/."
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L200
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6e21628e08d7ae00
   - id: FEAT-HADRON-001
     kind: feature
     source_slug: hadron
@@ -130425,6 +131821,266 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: d5c94dc504116cd1
+  - id: FEAT-JOYCODE-001
+    kind: feature
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Split IDE + OSS agent posture (joycode.jd.com + jd-opensource/joycode-agent)
+    summary: Ships a closed-source commercial IDE alongside a standalone MIT Python SWE-bench repair harness.
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c3fdf93f4d23782b
+  - id: FEAT-JOYCODE-002
+    kind: feature
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Pipeline entrypoints (cli.py, run_patch_pipeline.py)"
+    summary: "Drive end-to-end automated repository localization, patch synthesis, and verification."
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8f03cf79a7c52fa6
+  - id: FEAT-JOYCODE-003
+    kind: feature
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Test generation module (generate_test.py, test_case_generator/)"
+    summary: Synthesizes reproduction and regression tests automatically before accepting candidate fixes.
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6afbd52ec0102d85
+  - id: FEAT-JOYCODE-004
+    kind: feature
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Retry gating (validate_retry_necessity.py)
+    summary: Evaluates whether failing candidate patches merit another LLM repair attempt.
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 22460d29cba7cc60
+  - id: FEAT-JOYCODE-005
+    kind: feature
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Consensus voting (vote.py)
+    summary: Selects the highest-confidence patch across multiple candidate generations using voting heuristics.
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9ee5fa0830c92023
+  - id: FEAT-JOYCODE-006
+    kind: feature
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: LLM serving adapter (llm_server/)
+    summary: Decouples prompt orchestration from backend inference endpoints.
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d337a46cb60f90ac
+  - id: FEAT-JOYCODE-007
+    kind: feature
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Prompt and tool registries (prompts/, tools/, utils/)"
+    summary: "Separates system templates, editing tools, and shared helper functions."
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7990af1c478b8301
+  - id: FEAT-JOYCODE-008
+    kind: feature
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Repository ingestion helpers (sources/, search_zip/)"
+    summary: Handles source archive extraction and code search lookups.
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aad2fb3185fbd2e2
+  - id: FEAT-JOYCODE-009
+    kind: feature
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: SWE-bench fixture tree (princeton-nlp_swe-bench_verified/)
+    summary: Bundles benchmark data layout directly inside the agent repository.
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c2d02db3103d7619
+  - id: FEAT-JOYCODE-010
+    kind: feature
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Python dependency spec (requirements.txt, NOTICE-Third-Party)"
+    summary: Tracks runtime Python packages and third-party license notices.
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9b3de6d7a6b85f25
+  - id: FEAT-JOYCODE-011
+    kind: feature
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: ECC configuration target (.joycode/)
+    summary: Integrates shared agent skills and rules via ECC --target joycode.
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c51a430f460ecfb9
+  - id: FEAT-JOYCODE-012
+    kind: feature
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Why Sharbh supersedes it
+    summary: "Sharbh absorbs strong verification concepts (test synthesis, retry gating, candidate voting) directly into pure-Rust srx-agent and srx-verify under Apache-2.0, while avoiding Jo..."
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L50
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: daa43a743d003760
+  - id: FEAT-JOYCODE-013
+    kind: feature
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Offers a compact MIT Python reference (342 stars) demonstrating automated test generati...
+    summary: "Offers a compact MIT Python reference (342 stars) demonstrating automated test generation (generate_test.py), retry gating (validate_retry_necessity.py), and candidate voting (v..."
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L206
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8ee65d0c093f1b5a
   - id: FEAT-JQ-001
     kind: feature
     source_slug: jq
@@ -135085,6 +136741,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 558d97c7be234de5
+  - id: FEAT-KATA-CONTAINERS-001
+    kind: feature
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Hardware-virtualized container isolation (src/)
+    summary: Launches each pod or container inside a dedicated lightweight VM with its own guest kernel rather than sharing the host kernel.
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aa8fb3f679c5eb79
+  - id: FEAT-KATA-CONTAINERS-002
+    kind: feature
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Rust-first workspace (Cargo.toml, Cargo.lock, rust-toolchain.toml)"
+    summary: "Standardizes runtime, shim, and agent components under a pinned Rust toolchain."
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 28867c5299c3d240
+  - id: FEAT-KATA-CONTAINERS-003
+    kind: feature
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Supply-chain policy gates (deny.toml, osv-scanner.toml)"
+    summary: "Blocks disallowed licenses, duplicate crate drifts, and known CVEs continuously in CI."
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1a68af06fdb8ad25
+  - id: FEAT-KATA-CONTAINERS-004
+    kind: feature
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Version matrix (versions.yaml, VERSION)"
+    summary: "Tracks guest kernel, hypervisor, and component versions deterministically in YAML."
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6f95666fd4500fd4
+  - id: FEAT-KATA-CONTAINERS-005
+    kind: feature
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Verification harness (tests/, ci/)"
+    summary: Runs comprehensive integration tests across hypervisors and containerd workflows.
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5ead3cf60bcb1a4d
+  - id: FEAT-KATA-CONTAINERS-006
+    kind: feature
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Operational utilities (tools/, utils/, Makefile)"
+    summary: "Packages build scripts, diagnostics, and release automation helpers."
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3f3a7c2138e26737
+  - id: FEAT-KATA-CONTAINERS-007
+    kind: feature
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Documentation & glossary (docs/, mkdocs.yaml, Glossary.md)"
+    summary: Publishes standardized terminology and architecture docs.
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7165d342b8902ce1
+  - id: FEAT-KATA-CONTAINERS-008
+    kind: feature
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Security governance (SECURITY.md, SECURITY_CONTACTS)"
+    summary: Maintains transparent multi-org security response channels.
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 57bc645a0669cdf9
+  - id: FEAT-KATA-CONTAINERS-009
+    kind: feature
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Agent contributor guidance (AGENTS.md, CLAUDE.md, .claude/)"
+    summary: Documents repository rules for AI-assisted development.
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 815f3c8c4e0f4683
+  - id: FEAT-KATA-CONTAINERS-010
+    kind: feature
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Hypervisor-agnostic interop
+    summary: Pairs with lightweight VMMs (such as Cloud Hypervisor) while exposing standard OCI/CRI container workflows.
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 812b318bd1f44621
+  - id: FEAT-KATA-CONTAINERS-011
+    kind: feature
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps local workstation sandboxing lightweight inside srx-sandbox, and offers Apache-2.0 Kata Containers as an optional hardware-isolated Interop tier for hostile code, u..."
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6c67df0f17e6543d
+  - id: FEAT-KATA-CONTAINERS-012
+    kind: feature
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Combines hardware-virtualized container isolation, full Linux syscall fidelity, Apache-..."
+    summary: "Combines hardware-virtualized container isolation, full Linux syscall fidelity, Apache-2.0 Rust runtime code (9,403 stars, 4.5.0), deny.toml, osv-scanner.toml, and versions.yaml."
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L198
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cd8b1b90d62d1fa7
   - id: FEAT-KEDA-001
     kind: feature
     source_slug: keda
@@ -212285,6 +214181,266 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 056f9c348c597611
+  - id: FEAT-QODER-001
+    kind: feature
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Proprietary multi-surface agent (qoder.com)
+    summary: "Combines desktop IDE, CLI, JetBrains plugin, and VS Code plugin under one Alibaba Cloud product family (evolved from Tongyi Lingma)."
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4ea0baa33b3a5d92
+  - id: FEAT-QODER-002
+    kind: feature
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Repository knowledge wiki (RepoWiki)
+    summary: Generates structured repository maps to supply high-level context to coding agents.
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c5b06ec732b69482
+  - id: FEAT-QODER-003
+    kind: feature
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Quest and Agent modes
+    summary: Separates autonomous multi-step task execution (Quest) from interactive chat-assisted editing (Agent).
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cd7eaf149df6e828
+  - id: FEAT-QODER-004
+    kind: feature
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Cloud agent wake (QoderWake)
+    summary: Offloads asynchronous coding tasks to remote cloud-hosted worker sessions.
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9cb282065336d52d
+  - id: FEAT-QODER-005
+    kind: feature
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Plugin manifest layout (.qoder-plugin/)
+    summary: "Packages skills/, agents/, commands/, hooks/, scripts/, and .mcp.json inside a strict ZIP or directory bundle."
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2029119318c0eea6
+  - id: FEAT-QODER-006
+    kind: feature
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Strict plugin validation (qoder plugins validate . --strict)
+    summary: Checks manifest syntax and directory layout before installation.
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4d213b0a707d9359
+  - id: FEAT-QODER-007
+    kind: feature
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Plugin lifecycle commands (qoder plugins install ., qoder plugins list)"
+    summary: Installs local plugin bundles and inspects active entries.
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 71254074d861e1d2
+  - id: FEAT-QODER-008
+    kind: feature
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Hook runtime contract (SessionStart, QODER_PLUGIN_ROOT)"
+    summary: Triggers startup hooks only with Node 18+ and passes the root path via environment variable.
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9c030ec070c7d93d
+  - id: FEAT-QODER-009
+    kind: feature
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: MCP integration (.mcp.json)
+    summary: Declares external Model Context Protocol servers bundled inside plugins.
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bf7512842bb64ec6
+  - id: FEAT-QODER-010
+    kind: feature
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "BYOK model routing (Qwen, DeepSeek, GLM, Kimi, MiniMax)"
+    summary: Supports Bring-Your-Own-Key routing across domestic and frontier model families.
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fd2d0d96fab756d4
+  - id: FEAT-QODER-011
+    kind: feature
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Community compatibility wrappers (qoder2api-hub, qoder-trae-workbuddy-switch)"
+    summary: Third-party tools expose API bridges and multi-IDE account switching across Qoder and peers.
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4ba10d06c1e56ec5
+  - id: FEAT-QODER-012
+    kind: feature
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: Why Sharbh supersedes it
+    summary: "Sharbh replaces closed-source multi-surface agents with an auditable pure-Rust Apache-2.0 ADE (srxd, srx-agent, srx-sandbox, srx-ui) supporting full hook events without Node 18+..."
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L50
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 547077e96a86a880
+  - id: FEAT-QODER-013
+    kind: feature
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Combines desktop IDE, CLI, JetBrains/VS Code plugins, RepoWiki context indexing, Quest/..."
+    summary: "Combines desktop IDE, CLI, JetBrains/VS Code plugins, RepoWiki context indexing, Quest/Agent modes, QoderWake cloud workers, and strict plugin validation (qoder plugins validate..."
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L206
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: befbe7f2d817298b
   - id: FEAT-QUESTDB-001
     kind: feature
     source_slug: questdb
@@ -289765,6 +291921,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 1a6a7dcc30d3f39d
+  - id: PAIN-ATOMCODE-001
+    kind: pain-point
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: All-in-one Android bundle vs. lean core repo
+    summary: Co-locating 15 android-* directories simplifies mobile packaging but bloats repository maintenance and SBOM auditing.
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L110
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f15e33703db3d4d9
+  - id: PAIN-ATOMCODE-002
+    kind: pain-point
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Rapid timestamp releases vs. SemVer stability
+    summary: Fast releases ship fixes daily yet weaken reproducibility for regulated teams.
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L111
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9f8b6d4bae43733c
+  - id: PAIN-ATOMCODE-003
+    kind: pain-point
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Single-vendor AtomGit focus vs. neutral governance
+    summary: "Clean MIT code reduces license friction, though roadmap direction centers on AtomGit (atomcode.atomgit.com)."
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L112
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 231d357ecc7a47af
+  - id: PAIN-ATOMCODE-004
+    kind: pain-point
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Bundling 15 binary/native Android toolchain directories inside the primary agent reposi...
+    summary: Bundling 15 binary/native Android toolchain directories inside the primary agent repository.
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L213
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f1fdf587f790342a
+  - id: PAIN-ATOMCODE-005
+    kind: pain-point
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Mixing non-ASCII timestamp tags with SemVer release numbers.
+    summary: Mixing non-ASCII timestamp tags with SemVer release numbers.
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L214
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0187cc22752c734e
+  - id: PAIN-ATOMCODE-006
+    kind: pain-point
+    source_slug: atomcode
+    source_name: AtomCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Relying on root scripts/ and vendor/ trees rather than pure-Rust srx-xtask automation.
+    summary: Relying on root scripts/ and vendor/ trees rather than pure-Rust srx-xtask automation.
+    origin: dossier
+    origin_ref: dossiers/atomcode/README.md#L215
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0fcbc99fdc86ede5
   - id: PAIN-ATUIN-001
     kind: pain-point
     source_slug: atuin
@@ -299425,6 +301701,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 5036b1cbd0de56d9
+  - id: PAIN-CCG-WORKFLOW-001
+    kind: pain-point
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: Wrapping existing CLIs vs. native daemon
+    summary: "Reusing installed vendor CLIs avoids rebuilding auth/tool loops, yet inherits subprocess startup lag and inconsistent sandboxing."
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L110
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f85c4e61018a076b
+  - id: PAIN-CCG-WORKFLOW-002
+    kind: pain-point
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: TypeScript + pre-built wrapper vs. pure Rust
+    summary: Ships quickly for JS ecosystems while forcing dual verification of npm deps and rolling preset binaries.
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L111
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 536813a6e7277fb9
+  - id: PAIN-CCG-WORKFLOW-003
+    kind: pain-point
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: VCS and Worktrees
+    title: Lightweight template layer vs. verifiable DAG
+    summary: "Great for prompt delegation, weaker than atomic CoW worktree verification and signed receipts."
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L112
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ddb6d9e7925e6028
+  - id: PAIN-CCG-WORKFLOW-004
+    kind: pain-point
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: Spawning multiple third-party CLI subprocesses with mismatched auth and sandbox boundar...
+    summary: Spawning multiple third-party CLI subprocesses with mismatched auth and sandbox boundaries.
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L213
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 57569254e955bc9c
+  - id: PAIN-CCG-WORKFLOW-005
+    kind: pain-point
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Separating rolling pre-built helper binaries (preset) from SemVer source tags.
+    summary: Separating rolling pre-built helper binaries (preset) from SemVer source tags.
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L214
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8d49d152ae112735
+  - id: PAIN-CCG-WORKFLOW-006
+    kind: pain-point
+    source_slug: ccg-workflow
+    source_name: CCG Workflow
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Concentrated single-maintainer wrapper maintenance tied to external CLI flag drift.
+    summary: Concentrated single-maintainer wrapper maintenance tied to external CLI flag drift.
+    origin: dossier
+    origin_ref: dossiers/ccg-workflow/README.md#L215
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5ae435feda685358
   - id: PAIN-CEDAR-POLICY-001
     kind: pain-point
     source_slug: cedar-policy
@@ -305845,6 +308241,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 10720f17e7dd6094
+  - id: PAIN-CODEBUDDY-001
+    kind: pain-point
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: WeChat + dual-region reach vs. closed source
+    summary: "Strong ecosystem fit for Tencent Cloud and WeChat teams, but impossible to audit for air-gapped or zero-trust shops."
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L113
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8bab1eb477932066
+  - id: PAIN-CODEBUDDY-002
+    kind: pain-point
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: npm Node 18.20+ CLI vs. native Rust binary
+    summary: Fast JS distribution lowers shipping friction while adding runtime overhead and dependency supply-chain risk.
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L114
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1f0067a1bb09f936
+  - id: PAIN-CODEBUDDY-003
+    kind: pain-point
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Enterprise iOA coupling vs. portable ADE
+    summary: Tight corporate SSO helps internal Tencent/China adoption yet locks workflows into vendor endpoints.
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L115
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 963e90f34c51a45c
+  - id: PAIN-CODEBUDDY-004
+    kind: pain-point
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Proprietary closed-source core with opaque dual-region routing internals.
+    summary: Proprietary closed-source core with opaque dual-region routing internals.
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L216
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b32be3ab37e1dd89
+  - id: PAIN-CODEBUDDY-005
+    kind: pain-point
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Plaintext credential configuration inside user home JSON files.
+    summary: Plaintext credential configuration inside user home JSON files.
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L217
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5eafd8c997dd36e2
+  - id: PAIN-CODEBUDDY-006
+    kind: pain-point
+    source_slug: codebuddy
+    source_name: Tencent CodeBuddy
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Remote install.sh/install.ps1 bootstrap scripts outside reproducible package verification.
+    summary: Remote install.sh/install.ps1 bootstrap scripts outside reproducible package verification.
+    origin: dossier
+    origin_ref: dossiers/codebuddy/README.md#L218
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 80887b20f793823c
   - id: PAIN-CODEBUFF-001
     kind: pain-point
     source_slug: codebuff
@@ -322165,6 +324681,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: e4759f2d07fe42f0
+  - id: PAIN-ECC-001
+    kind: pain-point
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: Config-layer portability vs. native runtime control
+    summary: "Rendering files into 19 external harnesses delivers huge reach immediately, yet cannot enforce OS sandboxing or memory budgets inside closed hosts."
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L111
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c735c95b9b3e3806
+  - id: PAIN-ECC-002
+    kind: pain-point
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Shell + JS + Python polyglot vs. single binary
+    summary: Keeps scripts easy to hack for contributors while trading away pure-Rust reproducibility and zero-dependency guarantees.
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L112
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4cf8ff790fca17fe
+  - id: PAIN-ECC-003
+    kind: pain-point
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: One-size rules vs. per-harness limits
+    summary: Shared Markdown rules must degrade cleanly for hosts with partial hook lifecycles.
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L113
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2de76b92bdb0261b
+  - id: PAIN-ECC-004
+    kind: pain-point
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Mixing shell installers (install.sh, install.ps1), Node JS hooks, and Python dashboards..."
+    summary: "Mixing shell installers (install.sh, install.ps1), Node JS hooks, and Python dashboards (ecc_dashboard.py)."
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L214
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f27a019b4e181062
+  - id: PAIN-ECC-005
+    kind: pain-point
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: "Relying on external host CLIs for sandboxing, secret isolation, and hook integrity."
+    summary: "Relying on external host CLIs for sandboxing, secret isolation, and hook integrity."
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L215
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 29c74e29097c2037
+  - id: PAIN-ECC-006
+    kind: pain-point
+    source_slug: ecc
+    source_name: ECC (Everything Claude Code)
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Maintaining fragile legacy-command-shims/ without a single unified daemon runtime.
+    summary: Maintaining fragile legacy-command-shims/ without a single unified daemon runtime.
+    origin: dossier
+    origin_ref: dossiers/ecc/README.md#L216
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e71e690d6a6e6045
   - id: PAIN-EDICT-001
     kind: pain-point
     source_slug: edict
@@ -337925,6 +340561,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 08d3a53650d976ae
+  - id: PAIN-GVISOR-001
+    kind: pain-point
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Syscall-interception speed vs. VM hardware isolation
+    summary: "Starts faster and uses less memory than microVMs (kata-containers), yet shares the host kernel through Go emulation rather than full VT-x/AMD-V virtualization."
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L107
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3f0332c11f55d23e
+  - id: PAIN-GVISOR-002
+    kind: pain-point
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: High security vs. I/O overhead
+    summary: Heavy filesystem or network workloads can pay interception overhead relative to native runc containers.
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L108
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f46edf32c8a612b3
+  - id: PAIN-GVISOR-003
+    kind: pain-point
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: External Go/Bazel runtime vs. embedded Rust
+    summary: Sharbh avoids compiling Go/Bazel into srxd and treats runsc cleanly as an Interop target.
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L109
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0512b83e36f34798
+  - id: PAIN-GVISOR-004
+    kind: pain-point
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Requiring a Go/Bazel build graph for core workstation ADE binaries.
+    summary: Requiring a Go/Bazel build graph for core workstation ADE binaries.
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L210
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e969824e4562e82f
+  - id: PAIN-GVISOR-005
+    kind: pain-point
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Linux-only isolation without cross-platform macOS/Windows native sandboxes.
+    summary: Linux-only isolation without cross-platform macOS/Windows native sandboxes.
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L211
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ec827fa881680fa7
+  - id: PAIN-GVISOR-006
+    kind: pain-point
+    source_slug: gvisor
+    source_name: gVisor
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Syscall compatibility surprises on I/O-heavy builds without an explicit VM fallback tier.
+    summary: Syscall compatibility surprises on I/O-heavy builds without an explicit VM fallback tier.
+    origin: dossier
+    origin_ref: dossiers/gvisor/README.md#L212
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ea5c74e03701d556
   - id: PAIN-HADRON-001
     kind: pain-point
     source_slug: hadron
@@ -344825,6 +347581,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: b43a167e472ca90b
+  - id: PAIN-JOYCODE-001
+    kind: pain-point
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Focused SWE-bench pipeline vs. full ADE
+    summary: "Excels as a concise reference for generate-test-retry-vote loops, yet lacks interactive TUI, IDE extensions, or modern MCP/ACP tool protocols."
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L113
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ac713c0e4efb287f
+  - id: PAIN-JOYCODE-002
+    kind: pain-point
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Token Optimization
+    title: Multi-sample voting vs. token cost
+    summary: vote.py improves patch accuracy on benchmarks at the cost of multiplied inference tokens and wall-clock latency.
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L114
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8662bdd2467d1772
+  - id: PAIN-JOYCODE-003
+    kind: pain-point
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Open agent vs. closed IDE
+    summary: Publishing MIT repair scripts builds credibility while core interactive features stay proprietary at joycode.jd.com.
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L115
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a315a63702d2944b
+  - id: PAIN-JOYCODE-004
+    kind: pain-point
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Shipping unversioned, stale OSS scripts (0 tags, last push 2025-10-11) paired with a cl..."
+    summary: "Shipping unversioned, stale OSS scripts (0 tags, last push 2025-10-11) paired with a closed proprietary IDE."
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L216
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2454dc2d64f1a041
+  - id: PAIN-JOYCODE-005
+    kind: pain-point
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Unpinned requirements.txt Python environments without lockfile hashes.
+    summary: Unpinned requirements.txt Python environments without lockfile hashes.
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L217
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 314f61f948340e55
+  - id: PAIN-JOYCODE-006
+    kind: pain-point
+    source_slug: joycode
+    source_name: JoyCode
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: Running LLM-generated tests or archive extraction outside an OS sandbox.
+    summary: Running LLM-generated tests or archive extraction outside an OS sandbox.
+    origin: dossier
+    origin_ref: dossiers/joycode/README.md#L218
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 217cbb11e8303fb6
   - id: PAIN-JQ-001
     kind: pain-point
     source_slug: jq
@@ -347225,6 +350101,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: d54d5f1776f7f10e
+  - id: PAIN-KATA-CONTAINERS-001
+    kind: pain-point
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Hardware isolation + full Linux ABI vs. memory overhead
+    summary: Dedicated guest kernels preserve 100% syscall compatibility (beating gVisor on edge cases) at higher per-pod memory cost.
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L105
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0ab832ae9822e061
+  - id: PAIN-KATA-CONTAINERS-002
+    kind: pain-point
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Rust modernization vs. multi-component matrix
+    summary: "Clean Cargo.toml/deny.toml/osv-scanner.toml hygiene simplifies auditing, yet versions.yaml still spans hypervisors, kernels, and guest agents."
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L106
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7bb3610154a0d1f5
+  - id: PAIN-KATA-CONTAINERS-003
+    kind: pain-point
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Out-of-process Interop vs. embedded ADE
+    summary: Sharbh avoids shipping guest kernels and VMM stacks inside workstation srxd builds.
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L107
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 25222c9eaa48bf2a
+  - id: PAIN-KATA-CONTAINERS-004
+    kind: pain-point
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Requiring KVM hardware virtualization for routine local developer tasks.
+    summary: Requiring KVM hardware virtualization for routine local developer tasks.
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L208
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ad380ecd91152691
+  - id: PAIN-KATA-CONTAINERS-005
+    kind: pain-point
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Embedding guest kernels and VMM distribution complexity inside the core ADE daemon.
+    summary: Embedding guest kernels and VMM distribution complexity inside the core ADE daemon.
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7e5d3b4a5765306a
+  - id: PAIN-KATA-CONTAINERS-006
+    kind: pain-point
+    source_slug: kata-containers
+    source_name: Kata Containers
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Higher per-pod idle memory footprint than native OS sandboxing primitives.
+    summary: Higher per-pod idle memory footprint than native OS sandboxing primitives.
+    origin: dossier
+    origin_ref: dossiers/kata-containers/README.md#L210
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ac77026327a4bf02
   - id: PAIN-KEDA-001
     kind: pain-point
     source_slug: keda
@@ -389025,6 +392021,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: ece0443c88fdd032
+  - id: PAIN-QODER-001
+    kind: pain-point
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Turnkey IDE + QoderWake vs. auditability
+    summary: "Bundling IDE, RepoWiki, and cloud workers speeds onboarding but prevents clean-room inspection and offline air-gap assurance."
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L113
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 306923d25a1eeeaa
+  - id: PAIN-QODER-002
+    kind: pain-point
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: SessionStart-only hooks vs. full tool interception
+    summary: A minimal hook API keeps plugins simple but fails closed-loop policy enforcement on individual edits and commands.
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L114
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: "0bbac297bb467889"
+  - id: PAIN-QODER-003
+    kind: pain-point
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: BYOK flexibility vs. proprietary host
+    summary: "Routing to Qwen/DeepSeek/GLM/Kimi/MiniMax helps model choice, yet users remain coupled to closed plugin packaging."
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L115
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 094bf9f1f09df33b
+  - id: PAIN-QODER-004
+    kind: pain-point
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Proprietary closed-source core that blocks air-gapped security audits.
+    summary: Proprietary closed-source core that blocks air-gapped security audits.
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L216
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aa11f0ea00fe6fac
+  - id: PAIN-QODER-005
+    kind: pain-point
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: SessionStart-only hook lifecycle with zero pre-tool command gating.
+    summary: SessionStart-only hook lifecycle with zero pre-tool command gating.
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L217
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bacba5731634c55c
+  - id: PAIN-QODER-006
+    kind: pain-point
+    source_slug: qoder
+    source_name: Qoder
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Mandatory Node 18+ host dependency for plugin startup scripts.
+    summary: Mandatory Node 18+ host dependency for plugin startup scripts.
+    origin: dossier
+    origin_ref: dossiers/qoder/README.md#L218
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8955fc0947a82d23
   - id: PAIN-QUESTDB-001
     kind: pain-point
     source_slug: questdb

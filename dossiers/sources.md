@@ -244,6 +244,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `markphelps/flipt` | [flipt](./flipt/README.md) | Transferred to `flipt-io/flipt` (verified 2026-12-26) |
 | `google/ko` | [ko](./ko/README.md) | Transferred to `ko-build/ko` (verified 2026-12-26) |
 | `jetpack-io/devbox` | [devbox](./devbox/README.md) | Transferred to `jetify-com/devbox` (verified 2026-12-26) |
+| `affaan-m/everything-claude-code` | [ecc](./ecc/README.md) | Renamed to `affaan-m/ECC` (verified 2026-12-26) |
+| `google/gvisor` | [gvisor](./gvisor/README.md) | Transferred to `gvisor/gvisor` (verified 2026-12-26) |
 
 ---
 
