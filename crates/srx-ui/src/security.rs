@@ -185,6 +185,14 @@ impl DeepLinkGuard {
                 url: "deep link contains control or BiDi characters".to_owned(),
             });
         }
+        if raw
+            .to_ascii_lowercase()
+            .starts_with(srx_kit::SRX_REF_SCHEME)
+        {
+            return Err(SurfaceError::PreviewHostBlocked {
+                url: "srx-ref:// is restricted to internal in-app jumps".to_owned(),
+            });
+        }
         if let Some(prev) = self.last_accepted_ms
             && now_ms.saturating_sub(prev) < DEEP_LINK_MIN_DWELL_MS
         {
@@ -403,7 +411,8 @@ impl Osc8LinkGuard {
             });
         }
         let lower = raw.to_ascii_lowercase();
-        if lower.starts_with("smb://")
+        if lower.starts_with(srx_kit::SRX_REF_SCHEME)
+            || lower.starts_with("smb://")
             || lower.starts_with("file://\\\\")
             || lower.starts_with("file:////")
             || lower.starts_with("javascript:")
@@ -994,5 +1003,31 @@ mod browser_url_policy_tests {
         );
         let huge = vec![0u8; MAX_IMAGE_BYTES + 1];
         assert!(validate_outliner_asset_bytes("assets/huge.png", &huge, 16, 16).is_err());
+    }
+
+    #[test]
+    fn deep_link_and_osc8_guards_block_forged_srx_ref_uris() {
+        let mut deep = DeepLinkGuard::new();
+        let osc8 = Osc8LinkGuard::new("/tmp/repo");
+        for forged in [
+            "srx-ref://file/wt1/src/lib.rs",
+            "SRX-REF://tool/review",
+            "srx-ref://note/daily#b1",
+        ] {
+            assert!(
+                matches!(
+                    deep.validate_with_egress(forged, 1_000, EgressTier::InternetRelay),
+                    Err(SurfaceError::PreviewHostBlocked { .. })
+                ),
+                "DeepLinkGuard must block `{forged}`"
+            );
+            assert!(
+                matches!(
+                    osc8.validate(forged),
+                    Err(SurfaceError::PreviewHostBlocked { .. })
+                ),
+                "Osc8LinkGuard must block `{forged}`"
+            );
+        }
     }
 }
