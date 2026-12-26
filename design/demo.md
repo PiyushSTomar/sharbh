@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-25
 * **Version:** `0.0.1`
-* **Status:** Implemented (Phases 3-14 merged; Wave E Phases 15-16 planned)
+* **Status:** Implemented (Phases 3-15 merged; Wave E Phase 16 planned)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -297,8 +297,8 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 
 ### Phase 15 — Trika Act-2 Interactive Proofs (Wave E)
 
-34. [ ] Add `sn-lsp` mechanical quick-fix preview (`srx_sn::inspect::build_fix_plan`) in `sn-island` within `<= 204,800 B` gzip and `< 4,096 B` raw `boot.js`.
-35. [ ] Add `OverlayDispatcher` Band 2 hit-test and `F0`–`F4` adaptive fidelity proof in `pn-island` within `<= 122,880 B` gzip and `< 4,096 B` raw `boot.js`.
+34. [x] Add live `FixKind` mechanical fix-plan preview and apply modes (`srx_sn::inspect::build_preparse_mechanical_repairs`, HTML `data-sn` preset eviction) in `sn-island` (`b3c8d91`, `202,870 B` gzip, `3,476 B` raw `boot.js`) and CI unit test gate.
+35. [x] Add `OverlayDispatcher` Band 2 hit-test and `F0`–`F4` adaptive fidelity proof in `pn-island` (`7c6546e`, `43,893 B` gzip, `3,958 B` raw `boot.js`) and CI unit test gate.
 
 ### Phase 16 — `cagebench v0.0.3` Sync and Real Confinement Pipeline (Wave E)
 
