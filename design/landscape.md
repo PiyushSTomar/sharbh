@@ -742,6 +742,14 @@
 | **Cloud Native Buildpacks pack** (`pack`) | Open-source, **Apache-2.0** | Go Buildpacks CLI | `builder/`, `project.toml`, `registry/` (`v0.41.0`, `3,036` stars). | **Interop** | Polyglot OCI interop; no agent Docker socket (see [pack](../dossiers/pack/README.md)). |
 | **Devbox** (`devbox`) | Open-source, **Apache-2.0** | Go dev-shell wrapper | `devbox.json`, `plugins/`, VS Code ext (`0.23.2`, `12,547` stars). | **Interop** | Quarantine `init_hook` in `srx-sandbox` (see [devbox](../dossiers/devbox/README.md)). |
 | **devenv** (`devenv`) | Open-source, **Apache-2.0** | Rust dev-env orchestrator | `devenv-tui/`, `devenv-tasks/`, `xtask/` (`v2.4.0`, `7,912` stars). | **Interop** | Quarantine tasks in `srx-sandbox` (see [devenv](../dossiers/devenv/README.md)). |
+| **Flox** (`flox`) | Copyleft, **`GPL-2.0`** | Rust + Nix env manager | `resolver/`, `ld-floxlib/`, `mkContainer/` (`v1.21.1`, `4,235` stars). | **Disqualified** | Excluded by `GPL-2.0`; zero crate linkage (see [flox](../dossiers/flox/README.md)). |
+| **Pixi** (`pixi`) | Open-source, **BSD-3-Clause** | Rust Conda/PyPI mgr | `pixi.lock`, `pixi-build-backends/`, `deny.toml` (`v0.87.0`, `8,091` stars). | **Interop** | ML/Conda/ROS interop in `srx-sandbox` (see [pixi](../dossiers/pixi/README.md)). |
+| **asdf** (`asdf`) | Open-source, **MIT** | Go runtime version mgr | `.tool-versions` + community plugins (`v0.20.3`, `25,717` stars). | **Interop** | Read `.tool-versions`; gate plugins (see [asdf](../dossiers/asdf/README.md)). |
+| **moonrepo proto** (`proto`) | Open-source, **MIT** | Rust WASM version mgr | `warpgate`, `.prototools`, `.protolock` (`v0.65.2`, `1,474` stars). | **Interop** | WASM-isolated `.prototools` interop (see [proto](../dossiers/proto/README.md)). |
+| **Sigstore Rekor** (`rekor`) | Open-source, **Apache-2.0** | Go transparency log | Merkle proofs + `openapi.yaml` (`v1.6.6`, `1,259` stars). | **Interop** | Read-only bundle verification in `srx-verify` (see [rekor](../dossiers/rekor/README.md)). |
+| **Sigstore Fulcio** (`fulcio`) | Open-source, **Apache-2.0** | Go OIDC code-sign CA | Short-lived X.509 + `fulcio.proto` (`v1.10.2`, `911` stars). | **Interop** | Pin exact issuer + subject in `srx-verify` (see [fulcio](../dossiers/fulcio/README.md)). |
+| **SLSA Verifier** (`slsa-verifier`) | Archived, **`Apache-2.0`** | Go SLSA CLI (`archived`) | Frozen `v2.7.1` (`2025-06-27`, `350` stars). | **Disqualified** | Excluded (archived upstream); use Sigstore (see [slsa-verifier](../dossiers/slsa-verifier/README.md)). |
+| **OpenSSF Scorecard** (`scorecard`) | Open-source, **Apache-2.0** | Go repo health scorer | `probes/`, `checks/`, `finding/` (`v5.7.0`, `5,968` stars). | **Interop** | External repo health signal in `srx-verify` (see [scorecard](../dossiers/scorecard/README.md)). |
 
 ---
 

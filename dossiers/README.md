@@ -785,6 +785,14 @@
 | Cloud Native Buildpacks pack | [pack](./pack/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Devbox | [devbox](./devbox/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | devenv | [devenv](./devenv/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Flox | [flox](./flox/README.md) | Copyleft, **`GPL-2.0`** | **Disqualified** |
+| Pixi | [pixi](./pixi/README.md) | Open-source, **BSD-3-Clause** | **Interop** |
+| asdf | [asdf](./asdf/README.md) | Open-source, **MIT** | **Interop** |
+| moonrepo proto | [proto](./proto/README.md) | Open-source, **MIT** | **Interop** |
+| Sigstore Rekor | [rekor](./rekor/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Sigstore Fulcio | [fulcio](./fulcio/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| SLSA Verifier | [slsa-verifier](./slsa-verifier/README.md) | Archived, **`Apache-2.0`** *(upstream archived)* | **Disqualified** |
+| OpenSSF Scorecard | [scorecard](./scorecard/README.md) | Open-source, **Apache-2.0** | **Interop** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 
