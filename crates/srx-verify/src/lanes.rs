@@ -5,8 +5,8 @@ use crate::engine::{MAX_VERIFY_CACHE_ENTRIES, is_valid_rfc3339_utc};
 use crate::lattice::is_transient_unknown;
 use crate::{
     CacheKey, DeferredEntry, FailureAttribution, FileAssertionDelta, MigrationCheck,
-    MigrationCheckResult, MutationReport, MutationRunner, StructuralRuleEngine,
-    VerificationFinding, VerifyError, VerifyReport, VerifyRequest,
+    MigrationCheckResult, MutationReport, StructuralRuleEngine, VerificationFinding, VerifyError,
+    VerifyReport,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -1396,124 +1396,6 @@ pub fn check_deferred_ratchet(
             Disposition::ShipEligible,
             open,
         )
-    }
-}
-
-/// Maximum deterministic mutants generated per target file by [`DeterministicMutationRunner`].
-pub const MAX_MUTANTS_PER_FILE: usize = 64;
-
-/// Deterministic in-memory [`MutationRunner`] executing operator flips against a kill oracle (`W-06`).
-pub struct DeterministicMutationRunner<F> {
-    sources: BTreeMap<String, String>,
-    kill_oracle: F,
-    recorded_ns: i64,
-}
-
-impl<F> DeterministicMutationRunner<F>
-where
-    F: Fn(&str, &str) -> bool + Send + Sync,
-{
-    /// Creates a mutation runner over `sources` using `kill_oracle(rel_path, mutated_src)`.
-    pub fn new(sources: BTreeMap<String, String>, kill_oracle: F) -> Self {
-        Self {
-            sources,
-            kill_oracle,
-            recorded_ns: 0,
-        }
-    }
-
-    /// Sets the recorded timestamp attached to emitted [`MutationReport`] instances.
-    pub fn with_recorded_ns(mut self, recorded_ns: i64) -> Self {
-        self.recorded_ns = recorded_ns;
-        self
-    }
-}
-
-fn generate_line_mutants(src: &str, max_mutants: usize) -> Vec<(usize, &'static str, String)> {
-    const RULES: &[(&str, &str, &str)] = &[
-        ("eq_to_ne", "==", "!="),
-        ("ne_to_eq", "!=", "=="),
-        ("ge_to_gt", ">=", ">"),
-        ("le_to_lt", "<=", "<"),
-        ("true_to_false", "true", "false"),
-        ("false_to_true", "false", "true"),
-    ];
-    let lines: Vec<&str> = src.split('\n').collect();
-    let mut out = Vec::new();
-    for (idx, line) in lines.iter().enumerate() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("//") || trimmed.starts_with("/*") || trimmed.starts_with('*') {
-            continue;
-        }
-        for &(rule, from, to) in RULES {
-            if let Some(pos) = line.find(from) {
-                let mut mutated_line = String::with_capacity(line.len() + to.len());
-                mutated_line.push_str(&line[..pos]);
-                mutated_line.push_str(to);
-                mutated_line.push_str(&line[pos + from.len()..]);
-                let mut mutated_src = String::with_capacity(src.len() + to.len());
-                for (j, orig) in lines.iter().enumerate() {
-                    if j > 0 {
-                        mutated_src.push('\n');
-                    }
-                    if j == idx {
-                        mutated_src.push_str(&mutated_line);
-                    } else {
-                        mutated_src.push_str(orig);
-                    }
-                }
-                out.push((idx + 1, rule, mutated_src));
-                if out.len() >= max_mutants {
-                    return out;
-                }
-            }
-        }
-    }
-    out
-}
-
-impl<F> MutationRunner for DeterministicMutationRunner<F>
-where
-    F: Fn(&str, &str) -> bool + Send + Sync,
-{
-    fn run_mutations(
-        &self,
-        req: &VerifyRequest,
-        target_paths: &[String],
-    ) -> Result<MutationReport, VerifyError> {
-        let mut total_mutants = 0u32;
-        let mut killed_mutants = 0u32;
-        let mut survived_mutants = 0u32;
-        let mut survived_ids = Vec::new();
-
-        for rel_path in target_paths {
-            let Some(src) = self.sources.get(rel_path) else {
-                continue;
-            };
-            for (line_no, rule, mutated) in generate_line_mutants(src, MAX_MUTANTS_PER_FILE) {
-                total_mutants = total_mutants.saturating_add(1);
-                if (self.kill_oracle)(rel_path, &mutated) {
-                    killed_mutants = killed_mutants.saturating_add(1);
-                } else {
-                    survived_mutants = survived_mutants.saturating_add(1);
-                    survived_ids.push(format!("{rel_path}:L{line_no}:{rule}"));
-                }
-            }
-        }
-
-        let mut report = MutationReport {
-            change_id: req.change_id,
-            tree_oid: req.tree_oid,
-            total_mutants,
-            killed_mutants,
-            survived_mutants,
-            survived_ids,
-            assurance_rank: AssuranceRank::CoverageGap,
-            recorded_ns: self.recorded_ns,
-        };
-        let (_, _, rank) = evaluate_mutation_report(&report);
-        report.assurance_rank = rank;
-        Ok(report)
     }
 }
 

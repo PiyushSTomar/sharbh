@@ -10,11 +10,10 @@ use srx_proto::{
     VerificationStatus, VerifyLane,
 };
 use srx_verify::{
-    AssertionBalanceGate, CacheKey, DeterministicMutationRunner, FailureAttribution,
-    MAX_VERIFY_CACHE_ENTRIES, MAX_VERIFY_CACHE_JSON_BYTES, MigrationCheck, MutationReport,
-    MutationRunner, SqliteVerifyCache, StructuralAssertionScanner, StructuralRuleEngine,
-    VerifyError, VerifyReport, VerifyRequest, VerusOutcome, VerusProofSample,
-    check_deferred_ratchet, compute_disposition, compute_file_assertion_delta,
+    AssertionBalanceGate, CacheKey, FailureAttribution, MAX_VERIFY_CACHE_ENTRIES,
+    MAX_VERIFY_CACHE_JSON_BYTES, MigrationCheck, MutationReport, SqliteVerifyCache,
+    StructuralAssertionScanner, StructuralRuleEngine, VerifyError, VerifyReport, VerusOutcome,
+    VerusProofSample, check_deferred_ratchet, compute_disposition, compute_file_assertion_delta,
     evaluate_assertion_balance, evaluate_bug_refutation, evaluate_migration_sql,
     evaluate_mutation_report, evaluate_mutation_report_envelope, parse_deferred_register,
     validate_lean4_proof_source,
@@ -555,47 +554,54 @@ fn sqlite_verify_cache_enforces_size_cap_and_lru_eviction() -> Result<(), Box<dy
 }
 
 #[test]
-fn deterministic_mutation_runner_and_envelope_verdicts() -> Result<(), Box<dyn std::error::Error>> {
-    let mut sources = BTreeMap::new();
-    sources.insert(
-        "src/lib.rs".to_owned(),
-        "pub fn check(x: u32) -> bool { x == 7 }\n".to_owned(),
-    );
-    let req = VerifyRequest {
+fn static_mutation_report_json_fixtures_and_envelope_verdicts()
+-> Result<(), Box<dyn std::error::Error>> {
+    let eval_utc = "2026-12-21T00:00:00Z";
+    let base_killed = MutationReport {
         change_id: ChangeId([0x11; 16]),
         tree_oid: Oid {
             algo: RepoHashAlgo::Sha256,
             bytes: [0x22; 32],
         },
-        lane: VerifyLane::Lane2,
-        worktree_root: ".".to_owned(),
-        changed_paths: vec!["src/lib.rs".to_owned()],
-        eval_utc: "2026-12-21T00:00:00Z".to_owned(),
-        timeout_ms: 5_000,
-        rlimit: None,
+        total_mutants: 1,
+        killed_mutants: 1,
+        survived_mutants: 0,
+        survived_ids: Vec::new(),
+        assurance_rank: AssuranceRank::ScopedExecutedClean,
+        recorded_ns: 100,
     };
-
-    let killed_runner =
-        DeterministicMutationRunner::new(sources.clone(), |_, m| !m.contains("== 7"))
-            .with_recorded_ns(100);
-    let killed = killed_runner.run_mutations(&req, &["src/lib.rs".to_owned()])?;
+    let killed_json = serde_json::to_string(&base_killed)?;
+    let killed: MutationReport = serde_json::from_str(&killed_json)?;
     assert_eq!(killed.total_mutants, 1);
     assert_eq!(killed.killed_mutants, 1);
     assert_eq!(killed.survived_mutants, 0);
     assert_eq!(killed.assurance_rank, AssuranceRank::ScopedExecutedClean);
     let killed_rep =
-        evaluate_mutation_report_envelope(&killed, Sha384Digest([0x33; 48]), &req.eval_utc)?;
+        evaluate_mutation_report_envelope(&killed, Sha384Digest([0x33; 48]), eval_utc)?;
     assert_eq!(killed_rep.envelope.status, VerificationStatus::Verified);
     assert_eq!(killed_rep.disposition, Disposition::ShipEligible);
     assert_eq!(killed_rep.lane, VerifyLane::Lane2);
 
-    let weak_runner = DeterministicMutationRunner::new(sources, |_, _| false);
-    let survived = weak_runner.run_mutations(&req, &["src/lib.rs".to_owned()])?;
+    let base_survived = MutationReport {
+        change_id: ChangeId([0x11; 16]),
+        tree_oid: Oid {
+            algo: RepoHashAlgo::Sha256,
+            bytes: [0x22; 32],
+        },
+        total_mutants: 1,
+        killed_mutants: 0,
+        survived_mutants: 1,
+        survived_ids: vec!["src/lib.rs:L1:eq_to_ne".to_owned()],
+        assurance_rank: AssuranceRank::UnverifiedCandidate,
+        recorded_ns: 101,
+    };
+    let survived_json = serde_json::to_string(&base_survived)?;
+    let survived: MutationReport = serde_json::from_str(&survived_json)?;
     assert_eq!(survived.survived_mutants, 1);
     assert_eq!(survived.assurance_rank, AssuranceRank::UnverifiedCandidate);
     assert_eq!(survived.survived_ids, vec!["src/lib.rs:L1:eq_to_ne"]);
     let survived_rep =
-        evaluate_mutation_report_envelope(&survived, Sha384Digest([0x33; 48]), &req.eval_utc)?;
+        evaluate_mutation_report_envelope(&survived, Sha384Digest([0x33; 48]), eval_utc)?;
     assert_eq!(
         survived_rep.envelope.status,
         VerificationStatus::Unknown {

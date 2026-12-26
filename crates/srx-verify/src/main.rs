@@ -16,12 +16,11 @@ use srx_verify::{
     ALLOWED_UNSAFE_LEAF_CRATES, AdeBenchSample, AdebenchMemorySample, AdemarkBudget, AdemarkSample,
     AdvisoryCache, AdvisoryStore, AiBlameSpan, AssertionBalanceGate, COMPSIG_MLDSA65_ED25519_LABEL,
     CacheKey, CallGraphEvidence, Cvc5BinaryPin, Cvc5RunnerConfig, DEFAULT_CVC5_TIMEOUT_MS,
-    DeterministicMutationRunner, DiffScopeCeiling, FailureAttribution, FileAssertionDelta,
-    HunkSnapshot, HybridManifestArtifact, HybridReleaseManifest, HybridSignerKey, MAX_SARIF_BYTES,
-    MLDSA65_SIG_BYTES, MLDSA65_VK_BYTES, MigrationCheck, MiriBoundarySample, MlDsa65Verifier,
-    MutationReport, MutationRunner, NonCargoComponent, NonceReplayStore,
-    OID_MLDSA65_ED25519_SHA512, PQC_RELEASE_MANIFEST_SCHEMA_V1, PqcConstantTimeSample,
-    RawTurnInput, ReachabilityGap, ReachabilityState, ReleaseArtifactDigest,
+    DiffScopeCeiling, FailureAttribution, FileAssertionDelta, HunkSnapshot, HybridManifestArtifact,
+    HybridReleaseManifest, HybridSignerKey, MAX_SARIF_BYTES, MLDSA65_SIG_BYTES, MLDSA65_VK_BYTES,
+    MigrationCheck, MiriBoundarySample, MlDsa65Verifier, MutationReport, NonCargoComponent,
+    NonceReplayStore, OID_MLDSA65_ED25519_SHA512, PQC_RELEASE_MANIFEST_SCHEMA_V1,
+    PqcConstantTimeSample, RawTurnInput, ReachabilityGap, ReachabilityState, ReleaseArtifactDigest,
     ReleaseAttestationPredicate, ReplayTokenRunSample, Rp2350BudgetSample, Rp2350Isa,
     Rp2350PqcRole, SmtOutcome, SmtPolicyProofSample, SmtSolverKind, SqliteNonceReplayStore,
     SqliteVerifyCache, SteLintBackend, SupplyChainError, SuppressionActor, SuppressionEvent,
@@ -1819,11 +1818,6 @@ fn run_self_test() -> Result<String, String> {
 }
 
 fn run_lane2_self_test() -> Result<(), String> {
-    let mut sources = BTreeMap::new();
-    sources.insert(
-        "src/guard.rs".to_owned(),
-        "pub fn ok(x: u32) -> bool { x == 1 }\n".to_owned(),
-    );
     let req = VerifyRequest {
         change_id: ChangeId([0x41; 16]),
         tree_oid: Oid {
@@ -1837,18 +1831,26 @@ fn run_lane2_self_test() -> Result<(), String> {
         timeout_ms: 5_000,
         rlimit: None,
     };
-    let killed = DeterministicMutationRunner::new(sources.clone(), |_, m| !m.contains("== 1"))
-        .run_mutations(&req, &["src/guard.rs".to_owned()])
-        .map_err(|e| format!("mutation killed run failed: {e}"))?;
+    let killed = parse_cargo_mutants_outcomes(
+        r#"{"outcomes":[{"summary":"CaughtMutant","scenario":"src/guard.rs:L1:eq_to_ne"}]}"#,
+        req.change_id,
+        req.tree_oid,
+        100,
+    )
+    .map_err(|e| format!("mutation killed parse failed: {e}"))?;
     let killed_rep =
         evaluate_mutation_report_envelope(&killed, Sha384Digest([0x43; 48]), &req.eval_utc)
             .map_err(|e| format!("mutation killed envelope failed: {e}"))?;
     if killed_rep.disposition != Disposition::ShipEligible {
         return Err("expected ShipEligible for killed mutants".to_owned());
     }
-    let survived = DeterministicMutationRunner::new(sources, |_, _| false)
-        .run_mutations(&req, &["src/guard.rs".to_owned()])
-        .map_err(|e| format!("mutation survived run failed: {e}"))?;
+    let survived = parse_cargo_mutants_outcomes(
+        r#"{"outcomes":[{"summary":"MissedMutant","scenario":"src/guard.rs:L1:eq_to_ne"}]}"#,
+        req.change_id,
+        req.tree_oid,
+        101,
+    )
+    .map_err(|e| format!("mutation survived parse failed: {e}"))?;
     let survived_rep =
         evaluate_mutation_report_envelope(&survived, Sha384Digest([0x43; 48]), &req.eval_utc)
             .map_err(|e| format!("mutation survived envelope failed: {e}"))?;
