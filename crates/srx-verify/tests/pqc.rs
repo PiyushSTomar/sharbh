@@ -987,6 +987,14 @@ fn live_archive_hybrid_release_manifest_end_to_end() -> Result<(), String> {
             .output()
             .map_err(|e| format!("spawn unlinked pqc manifest cli: {e}"))?;
         assert!(!out.status.success());
+        let self_out = std::process::Command::new(bin)
+            .arg("--self-test")
+            .output()
+            .map_err(|e| format!("spawn unlinked self-test: {e}"))?;
+        assert!(self_out.status.success());
+        let self_stdout = String::from_utf8_lossy(&self_out.stdout);
+        assert!(self_stdout.contains("pqc_manifest=pass"));
+        assert!(!self_stdout.contains("pqc_archive=live"));
         let _ = std::fs::remove_dir_all(&cli_tmp);
         return Ok(());
     }
@@ -1371,6 +1379,19 @@ fn live_archive_hybrid_release_manifest_end_to_end() -> Result<(), String> {
         rp_stderr.contains("replay"),
         "expected replay error in stderr, got: {rp_stderr}"
     );
+
+    let self_out = std::process::Command::new(bin)
+        .arg("--self-test")
+        .output()
+        .map_err(|e| format!("spawn live self-test: {e}"))?;
+    assert!(
+        self_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&self_out.stderr)
+    );
+    let self_stdout = String::from_utf8_lossy(&self_out.stdout);
+    assert!(self_stdout.contains("pqc_manifest=pass"));
+    assert!(self_stdout.contains("pqc_archive=live"));
 
     let _ = std::fs::remove_dir_all(&cli_tmp);
     Ok(())

@@ -1027,7 +1027,56 @@ impl MlDsa65Verifier for SelfTestMlDsa {
     }
 }
 
-fn run_pqc_self_test() -> Result<(), String> {
+fn run_pqc_self_test_stub(
+    manifest: &mut HybridReleaseManifest,
+    signer_key: &HybridSignerKey,
+    sk: &SigningKey,
+    trust_root: &TrustRoot,
+    replay: &mut NonceReplayStore,
+) -> Result<(), String> {
+    let canonical =
+        canonical_manifest_signing_bytes(manifest).map_err(|e| format!("pqc canonical: {e}"))?;
+    let m_prime = composite_mldsa65_ed25519_prehash(manifest.context.as_bytes(), &canonical)
+        .map_err(|e| format!("pqc prehash: {e}"))?;
+    manifest.ed25519_sig_b64 = encode_base64(&sk.sign(&m_prime).to_bytes());
+    verify_hybrid_release_manifest(
+        manifest,
+        signer_key,
+        "0.0.1",
+        500,
+        trust_root,
+        1,
+        false,
+        &SelfTestMlDsa(true),
+        None,
+        replay,
+    )
+    .map_err(|e| format!("pqc valid manifest rejected: {e}"))?;
+
+    let mut downgraded = manifest.clone();
+    downgraded.min_envelope_version = 1;
+    downgraded.nonce = "pqc-self-test-2".to_owned();
+    if !matches!(
+        verify_hybrid_release_manifest(
+            &downgraded,
+            signer_key,
+            "0.0.1",
+            500,
+            trust_root,
+            1,
+            false,
+            &SelfTestMlDsa(true),
+            None,
+            replay,
+        ),
+        Err(SupplyChainError::SignatureInvalid(_))
+    ) {
+        return Err("pqc G17.5 downgrade check did not fail closed".to_owned());
+    }
+    Ok(())
+}
+
+fn run_pqc_self_test() -> Result<bool, String> {
     let sk = SigningKey::from_bytes(&[17u8; 32]);
     let ed_vk = sk.verifying_key().to_bytes();
     let trust_root = TrustRoot {
@@ -1062,52 +1111,118 @@ fn run_pqc_self_test() -> Result<(), String> {
         mldsa65_sig_b64: encode_base64(&[0x42u8; MLDSA65_SIG_BYTES]),
         slh_dsa: None,
     };
-    let canonical =
-        canonical_manifest_signing_bytes(&manifest).map_err(|e| format!("pqc canonical: {e}"))?;
-    let m_prime = composite_mldsa65_ed25519_prehash(manifest.context.as_bytes(), &canonical)
-        .map_err(|e| format!("pqc prehash: {e}"))?;
-    manifest.ed25519_sig_b64 = encode_base64(&sk.sign(&m_prime).to_bytes());
-    let signer_key = HybridSignerKey {
+    let mut signer_key = HybridSignerKey {
         key_id: "pqc-k1".to_owned(),
         ed25519_vk: ed_vk,
         mldsa65_vk: vec![0x24u8; MLDSA65_VK_BYTES],
         slh_dsa_vk: None,
     };
     let mut replay = NonceReplayStore::new(16);
-    verify_hybrid_release_manifest(
-        &manifest,
-        &signer_key,
-        "0.0.1",
-        500,
-        &trust_root,
-        1,
-        false,
-        &SelfTestMlDsa(true),
-        None,
-        &mut replay,
-    )
-    .map_err(|e| format!("pqc valid manifest rejected: {e}"))?;
 
-    let mut downgraded = manifest;
-    downgraded.min_envelope_version = 1;
-    downgraded.nonce = "pqc-self-test-2".to_owned();
-    if !matches!(
+    #[cfg(feature = "pqc-archive")]
+    let live_archive = if srx_sandbox_sys::pqc::is_pqc_archive_linked() {
+        let abi_ver = srx_sandbox_sys::pqc::pqc_abi_version()
+            .map_err(|e| format!("pqc live self-test abi_version: {e}"))?;
+        if abi_ver != srx_sandbox_sys::pqc::PQC_ABI_VERSION {
+            return Err(format!(
+                "pqc live self-test unexpected abi_version {abi_ver} (expected {})",
+                srx_sandbox_sys::pqc::PQC_ABI_VERSION
+            ));
+        }
+        let seed32 = [0x29u8; srx_sandbox_sys::pqc::PQC_MLDSA65_KEYGEN_SEED_BYTES];
+        let rand32 = [0x37u8; srx_sandbox_sys::pqc::PQC_MLDSA65_SIGN_RAND_BYTES];
+        let (mldsa_vk, mldsa_sk) = srx_sandbox_sys::pqc::mldsa65_keypair(&seed32)
+            .map_err(|e| format!("pqc live self-test keypair: {e}"))?;
+        signer_key.mldsa65_vk = mldsa_vk;
+
+        let sign_live = |m: &mut HybridReleaseManifest| -> Result<Vec<u8>, String> {
+            let canonical =
+                canonical_manifest_signing_bytes(m).map_err(|e| format!("pqc canonical: {e}"))?;
+            let m_prime = composite_mldsa65_ed25519_prehash(m.context.as_bytes(), &canonical)
+                .map_err(|e| format!("pqc prehash: {e}"))?;
+            let mldsa_sig = srx_sandbox_sys::pqc::mldsa65_sign(
+                &mldsa_sk,
+                &m_prime,
+                m.context.as_bytes(),
+                &rand32,
+            )
+            .map_err(|e| format!("pqc live self-test sign: {e}"))?;
+            m.ed25519_sig_b64 = encode_base64(&sk.sign(&m_prime).to_bytes());
+            m.mldsa65_sig_b64 = encode_base64(&mldsa_sig);
+            Ok(mldsa_sig)
+        };
+
+        let _ = sign_live(&mut manifest)?;
         verify_hybrid_release_manifest(
-            &downgraded,
+            &manifest,
             &signer_key,
             "0.0.1",
             500,
             &trust_root,
             1,
             false,
-            &SelfTestMlDsa(true),
+            &srx_verify::ArchiveMlDsa65Verifier,
             None,
             &mut replay,
-        ),
-        Err(SupplyChainError::SignatureInvalid(_))
-    ) {
-        return Err("pqc G17.5 downgrade check did not fail closed".to_owned());
-    }
+        )
+        .map_err(|e| format!("pqc live valid manifest rejected: {e}"))?;
+
+        let mut tampered = manifest.clone();
+        tampered.nonce = "pqc-self-test-tamper".to_owned();
+        let mut bad_mldsa = sign_live(&mut tampered)?;
+        bad_mldsa[0] ^= 0x01;
+        tampered.mldsa65_sig_b64 = encode_base64(&bad_mldsa);
+        if !matches!(
+            verify_hybrid_release_manifest(
+                &tampered,
+                &signer_key,
+                "0.0.1",
+                500,
+                &trust_root,
+                1,
+                false,
+                &srx_verify::ArchiveMlDsa65Verifier,
+                None,
+                &mut replay,
+            ),
+            Err(SupplyChainError::SignatureInvalid(_))
+        ) {
+            return Err("pqc live ML-DSA-65 tamper check did not fail closed".to_owned());
+        }
+
+        let mut downgraded = manifest;
+        downgraded.min_envelope_version = 1;
+        downgraded.nonce = "pqc-self-test-2".to_owned();
+        let _ = sign_live(&mut downgraded)?;
+        if !matches!(
+            verify_hybrid_release_manifest(
+                &downgraded,
+                &signer_key,
+                "0.0.1",
+                500,
+                &trust_root,
+                1,
+                false,
+                &srx_verify::ArchiveMlDsa65Verifier,
+                None,
+                &mut replay,
+            ),
+            Err(SupplyChainError::SignatureInvalid(_))
+        ) {
+            return Err("pqc G17.5 live downgrade check did not fail closed".to_owned());
+        }
+        true
+    } else {
+        run_pqc_self_test_stub(&mut manifest, &signer_key, &sk, &trust_root, &mut replay)?;
+        false
+    };
+
+    #[cfg(not(feature = "pqc-archive"))]
+    let live_archive = {
+        let _ = &mut signer_key;
+        run_pqc_self_test_stub(&mut manifest, &signer_key, &sk, &trust_root, &mut replay)?;
+        false
+    };
 
     let oid = Oid {
         algo: RepoHashAlgo::Sha256,
@@ -1155,7 +1270,7 @@ fn run_pqc_self_test() -> Result<(), String> {
     if waiver.disposition != Disposition::Block {
         return Err("pqc g17.4 RV32IMAC waiver did not block".to_owned());
     }
-    Ok(())
+    Ok(live_archive)
 }
 
 fn run_formal_self_test() -> Result<(), String> {
@@ -1651,14 +1766,16 @@ fn run_self_test() -> Result<String, String> {
     run_lanes_self_test()?;
     run_benchmarks_self_test()?;
     run_miri_self_test()?;
-    run_pqc_self_test()?;
+    let live_pqc_archive = run_pqc_self_test()?;
     run_formal_self_test()?;
     run_cedar_smt_self_test()?;
     run_lane2_self_test()?;
-    Ok(
-        "srx-verify self-test OK: liveness=pass diff_scope=pass assertion_balance=pass dsse_intoto=pass appsec=pass sbom_symbols=pass lanes=pass benchmarks=pass miri=pass pqc_manifest=pass formal=pass cedar_smt=pass lane2=pass"
-            .to_owned(),
-    )
+    let base = "srx-verify self-test OK: liveness=pass diff_scope=pass assertion_balance=pass dsse_intoto=pass appsec=pass sbom_symbols=pass lanes=pass benchmarks=pass miri=pass pqc_manifest=pass formal=pass cedar_smt=pass lane2=pass";
+    if live_pqc_archive {
+        Ok(format!("{base} pqc_archive=live"))
+    } else {
+        Ok(base.to_owned())
+    }
 }
 
 fn run_lane2_self_test() -> Result<(), String> {
