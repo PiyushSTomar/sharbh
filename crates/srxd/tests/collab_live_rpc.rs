@@ -296,6 +296,103 @@ fn collab_worker_jail_plan_and_idle_reap_guards() {
     assert!(!state.reap_if_idle(Instant::now()));
     assert!(state.reap_if_idle(Instant::now() + Duration::from_secs(2)));
     assert!(!state.reap_if_idle(Instant::now() + Duration::from_secs(10)));
+
+    // ensure_worker_spawned fails closed on AirgapLocal, bad room_id, SSRF relay, and symlink state_dir.
+    let base = std::env::temp_dir().join(format!(
+        "srxd-collab-guard-{}-{}",
+        std::process::id(),
+        uuid::Uuid::now_v7()
+    ));
+    let _ = std::fs::create_dir_all(&base);
+    assert!(
+        state
+            .ensure_worker_spawned(&base, "room-1", None, EgressTier::AirgapLocal)
+            .is_none()
+    );
+    assert!(
+        state
+            .ensure_worker_spawned(&base, "../bad", None, EgressTier::InternetRelay)
+            .is_none()
+    );
+    assert!(
+        state
+            .ensure_worker_spawned(
+                &base,
+                "room-1",
+                Some("https://127.0.0.1/relay"),
+                EgressTier::InternetRelay,
+            )
+            .is_none()
+    );
+    #[cfg(unix)]
+    {
+        let sym_state = base.join("sym-state");
+        std::os::unix::fs::symlink(&base, &sym_state)
+            .unwrap_or_else(|e| panic!("symlink state_dir: {e}"));
+        assert!(
+            state
+                .ensure_worker_spawned(&sym_state, "room-1", None, EgressTier::InternetRelay)
+                .is_none()
+        );
+    }
+
+    // join rejects whitespace-padded and Unicode-tag relay URLs.
+    for bad_relay in [
+        " https://relay.example.org/p2p",
+        "https://relay.example.org/\u{E0041}",
+    ] {
+        assert!(
+            state
+                .join(&CollabJoinReq {
+                    thread_id: "room-ok".to_owned(),
+                    relay_url: Some(bad_relay.to_owned()),
+                    egress: EgressTier::InternetRelay,
+                    plane: SocketPlane::Client,
+                    proto_version: ProtoVersion::CURRENT,
+                })
+                .is_err()
+        );
+    }
+
+    // leave rejects mismatched room_id without tearing down the active room.
+    assert!(
+        state
+            .join(&CollabJoinReq {
+                thread_id: "active-room".to_owned(),
+                relay_url: Some("https://relay.example.org/p2p".to_owned()),
+                egress: EgressTier::InternetRelay,
+                plane: SocketPlane::Client,
+                proto_version: ProtoVersion::CURRENT,
+            })
+            .is_ok()
+    );
+    assert!(
+        state
+            .leave(&CollabLeaveReq {
+                room_id: "other-room".to_owned(),
+            })
+            .is_err()
+    );
+    assert_eq!(state.active_room(), Some("active-room"));
+
+    // peer_cursors rejects invalid room_id and Unicode-tag doc_id.
+    assert!(
+        state
+            .peer_cursors(&CollabPeerCursorsReq {
+                room_id: "../bad".to_owned(),
+                doc_id: None,
+            })
+            .is_err()
+    );
+    assert!(
+        state
+            .peer_cursors(&CollabPeerCursorsReq {
+                room_id: "active-room".to_owned(),
+                doc_id: Some("doc\u{E0041}".to_owned()),
+            })
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 #[cfg(unix)]

@@ -35,9 +35,9 @@ const MAX_CURSOR_DOC_ID_BYTES: usize = 256;
 fn validate_clean_text(field: &str, raw: &str, max_bytes: usize) -> Result<(), DaemonError> {
     if raw.trim().is_empty()
         || raw.len() > max_bytes
-        || raw
-            .chars()
-            .any(|c| c.is_control() || is_invisible_format(c))
+        || raw.chars().any(|c| {
+            c.is_control() || is_invisible_format(c) || matches!(c, '\u{E0000}'..='\u{E007F}')
+        })
     {
         return Err(DaemonError::BadRequest(format!(
             "invalid {field} (length 1..={max_bytes}, no control or BiDi chars)"
@@ -233,7 +233,56 @@ impl CollabDaemonState {
         egress: EgressTier,
     ) -> Option<u32> {
         self.idle_reap_deadline = None;
-        let desired_spec = (room_id.to_owned(), relay_url.map(str::to_owned), egress);
+        if egress == EgressTier::AirgapLocal {
+            self.stop_worker();
+            self.worker_unavailable_reason =
+                Some("collab worker blocked under AirgapLocal egress".to_owned());
+            return None;
+        }
+        if let Err(err) = validate_collab_id("room_id", room_id) {
+            self.stop_worker();
+            self.worker_unavailable_reason = Some(err.to_string());
+            return None;
+        }
+        let canonical_relay = match relay_url {
+            Some(url) => {
+                if url.trim() != url
+                    || url.chars().any(|c| {
+                        c.is_control()
+                            || is_invisible_format(c)
+                            || matches!(c, '\u{E0000}'..='\u{E007F}')
+                    })
+                {
+                    self.stop_worker();
+                    self.worker_unavailable_reason =
+                        Some("invalid relay_url characters or whitespace".to_owned());
+                    return None;
+                }
+                match validate_relay_authority(url) {
+                    Ok(v) => Some(v.canonical_url),
+                    Err(err) => {
+                        self.stop_worker();
+                        self.worker_unavailable_reason = Some(err.to_string());
+                        return None;
+                    }
+                }
+            }
+            None => None,
+        };
+        if let Err(err) = srx_sys::validate_clean_dir_path(state_dir, "state_dir") {
+            self.stop_worker();
+            self.worker_unavailable_reason = Some(err.to_string());
+            return None;
+        }
+        if let Ok(meta) = std::fs::symlink_metadata(state_dir)
+            && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+        {
+            self.stop_worker();
+            self.worker_unavailable_reason =
+                Some("state_dir must be a regular non-symlink directory".to_owned());
+            return None;
+        }
+        let desired_spec = (room_id.to_owned(), canonical_relay.clone(), egress);
         if let Some(ref mut existing) = self.worker {
             if self.worker_spec.as_ref() == Some(&desired_spec) {
                 match existing.try_wait() {
@@ -258,7 +307,7 @@ impl CollabDaemonState {
             &bin_path,
             state_dir,
             room_id,
-            relay_url,
+            canonical_relay.as_deref(),
             egress,
             self.idle_ttl_secs,
         );
@@ -308,11 +357,24 @@ impl CollabDaemonState {
         }
         validate_collab_id("thread_id", &req.thread_id)?;
         let validated_relay = match req.relay_url.as_deref() {
-            Some(url) => Some(
-                validate_relay_authority(url.trim())
-                    .map_err(|e| DaemonError::BadRequest(e.to_string()))?
-                    .canonical_url,
-            ),
+            Some(url) => {
+                if url.trim() != url
+                    || url.chars().any(|c| {
+                        c.is_control()
+                            || is_invisible_format(c)
+                            || matches!(c, '\u{E0000}'..='\u{E007F}')
+                    })
+                {
+                    return Err(DaemonError::BadRequest(
+                        "invalid relay_url characters or whitespace".to_owned(),
+                    ));
+                }
+                Some(
+                    validate_relay_authority(url)
+                        .map_err(|e| DaemonError::BadRequest(e.to_string()))?
+                        .canonical_url,
+                )
+            }
             None => None,
         };
         self.active_room = Some(req.thread_id.clone());
@@ -330,7 +392,14 @@ impl CollabDaemonState {
 
     /// Leaves the active collaboration room and starts idle reap (`CMD_COLLAB_LEAVE`, `0x00D1`).
     pub fn leave(&mut self, req: &CollabLeaveReq) -> Result<CollabLeaveResp, DaemonError> {
-        validate_clean_text("room_id", &req.room_id, MAX_COLLAB_ID_BYTES)?;
+        validate_collab_id("room_id", &req.room_id)?;
+        if let Some(active) = self.active_room.as_deref()
+            && active != req.room_id
+        {
+            return Err(DaemonError::BadRequest(
+                "room_id does not match active collaboration room".to_owned(),
+            ));
+        }
         self.active_room = None;
         self.active_relay_url = None;
         self.active_egress = EgressTier::AirgapLocal;
@@ -486,7 +555,7 @@ impl CollabDaemonState {
         &self,
         req: &CollabPeerCursorsReq,
     ) -> Result<CollabPeerCursorsResp, DaemonError> {
-        validate_clean_text("room_id", &req.room_id, MAX_COLLAB_ID_BYTES)?;
+        validate_collab_id("room_id", &req.room_id)?;
         if let Some(doc_id) = req.doc_id.as_deref() {
             validate_clean_text("doc_id", doc_id, MAX_CURSOR_DOC_ID_BYTES)?;
         }
