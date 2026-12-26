@@ -525,10 +525,11 @@ impl Drop for BgIpcDispatcher {
 
 /// Root GPUI view wrapping [`DesktopShell`] and live `srxd` orchestration actions.
 /// Pending confirmation state staged by an `srx://thread/` deep link (`>= 500 ms` dwell).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct PendingThreadJoin {
     pub thread_id: String,
     pub relay_url: String,
+    pub opened_at: std::time::Instant,
 }
 
 /// Explicit scope applied when manually switching active provider accounts.
@@ -4539,6 +4540,7 @@ impl SharbhDesktopView {
                 self.pending_thread_join = Some(PendingThreadJoin {
                     thread_id,
                     relay_url,
+                    opened_at: std::time::Instant::now(),
                 });
                 self.status_message = "Confirm thread join after 500 ms safety dwell.".to_owned();
                 Ok(())
@@ -14688,6 +14690,11 @@ impl Render for SharbhDesktopView {
                 root = root.child(crate::gpui::palette::render_quota_popover(self, cx));
             }
             _ => {}
+        }
+        if self.pending_thread_join.is_some()
+            && self.shell.overlays.top() != Some(OverlayKind::ApprovalCard)
+        {
+            root = root.child(crate::gpui::capsule::render_thread_join_capsule(self, cx));
         }
         if !self.window_dormant {
             let frame_us = frame_start.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;

@@ -10,6 +10,9 @@ use srx_kit::{
     import_zed_keymap_jsonc, import_zed_settings_jsonc, import_zed_snippets_jsonc,
     merge_zed_settings,
 };
+use srx_policy::{
+    LinearSecretMatcher, SecretMatcher, is_invisible_format, validate_relay_authority,
+};
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::io::Read;
@@ -23,7 +26,6 @@ pub const MAX_TUI_DELTA_WORKTREES: usize = 64;
 pub const MAX_TUI_DELTA_COMMENTS: usize = 256;
 const MAX_TUI_IGNORED_UNSAFE_KEYS: usize = 256;
 const MAX_ZED_FILE_BYTES: u64 = 256 * 1024;
-const FORBIDDEN_CLOUD_HOSTS: &[&str] = &["delta.dev", "zed.dev", "zed.industries"];
 
 #[cfg(unix)]
 const UNIX_O_NOFOLLOW: i32 = {
@@ -94,80 +96,10 @@ const UNIX_O_NONBLOCK: i32 = {
     }
 };
 
-fn is_bidi_or_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{FEFF}'
-    )
-}
-
-fn trim_token_punct(tok: &str) -> &str {
-    tok.trim_matches(|c: char| {
-        matches!(
-            c,
-            '"' | '\'' | '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';' | '<' | '>'
-        )
-    })
-}
-
-fn matches_secret_prefix(candidate: &str) -> bool {
-    const CASE_SENSITIVE_PREFIXES: &[&str] = &[
-        "sk-",
-        "ghp_",
-        "gho_",
-        "ghu_",
-        "ghs_",
-        "ghr_",
-        "github_pat_",
-        "glpat-",
-        "xoxb-",
-        "xoxp-",
-        "xoxa-",
-        "AKIA",
-        "ASIA",
-        "AIza",
-    ];
-    if CASE_SENSITIVE_PREFIXES
-        .iter()
-        .any(|p| candidate.starts_with(p))
-    {
-        return true;
-    }
-    candidate.to_ascii_lowercase().starts_with("bearer")
-}
-
-fn is_secret_token(raw_tok: &str) -> bool {
-    let trimmed = trim_token_punct(raw_tok);
-    if matches_secret_prefix(trimmed) {
-        return true;
-    }
-    if let Some((_, rhs)) = trimmed.split_once('=')
-        && matches_secret_prefix(trim_token_punct(rhs))
-    {
-        return true;
-    }
-    if let Some((_, rhs)) = trimmed.split_once(':')
-        && matches_secret_prefix(trim_token_punct(rhs))
-    {
-        return true;
-    }
-    false
-}
-
-fn is_bearer_label(raw_tok: &str) -> bool {
-    trim_token_punct(raw_tok)
-        .trim_end_matches(':')
-        .eq_ignore_ascii_case("bearer")
-}
-
 fn scrub_text(raw: &str, max_bytes: usize) -> String {
     let mut out = String::with_capacity(raw.len().min(max_bytes));
     for c in raw.chars() {
-        if is_bidi_or_invisible(c) || c.is_control() {
+        if is_invisible_format(c) || c.is_control() {
             continue;
         }
         if out.len().saturating_add(c.len_utf8()) > max_bytes {
@@ -175,24 +107,8 @@ fn scrub_text(raw: &str, max_bytes: usize) -> String {
         }
         out.push(c);
     }
-    let mut toks = Vec::new();
-    let mut redact_next = false;
-    for tok in out.split_whitespace() {
-        if redact_next {
-            toks.push("[REDACTED]");
-            redact_next = false;
-            continue;
-        }
-        if is_bearer_label(tok) {
-            toks.push("[REDACTED]");
-            redact_next = true;
-        } else if is_secret_token(tok) {
-            toks.push("[REDACTED]");
-        } else {
-            toks.push(tok);
-        }
-    }
-    toks.join(" ")
+    let (redacted, _) = LinearSecretMatcher::new().redact(&out);
+    redacted
 }
 
 fn validate_clean_id(id: &str, label: &str) -> Result<(), String> {
@@ -222,107 +138,17 @@ fn validate_tui_rel_path(path: &str) -> Result<(), String> {
             .any(|s| s.is_empty() || s == "." || s == "..")
         || path
             .chars()
-            .any(|c| c.is_control() || is_bidi_or_invisible(c))
+            .any(|c| c.is_control() || is_invisible_format(c))
     {
         return Err("invalid Delta file path".to_owned());
     }
     Ok(())
 }
 
-fn parse_relay_host(authority: &str) -> Result<&str, String> {
-    if authority.is_empty() {
-        return Err("invalid relay URL".to_owned());
-    }
-    let host = if let Some(rest) = authority.strip_prefix('[') {
-        let Some((inner, after)) = rest.split_once(']') else {
-            return Err("invalid relay URL".to_owned());
-        };
-        if inner.parse::<std::net::Ipv6Addr>().is_err() {
-            return Err("invalid relay URL".to_owned());
-        }
-        if !after.is_empty() {
-            let Some(port_s) = after.strip_prefix(':') else {
-                return Err("invalid relay URL".to_owned());
-            };
-            let port: u16 = port_s.parse().map_err(|_| "invalid relay URL".to_owned())?;
-            if port == 0 {
-                return Err("invalid relay URL".to_owned());
-            }
-        }
-        inner
-    } else {
-        if authority.contains('[') || authority.contains(']') {
-            return Err("invalid relay URL".to_owned());
-        }
-        let host = if let Some((h, port_s)) = authority.split_once(':') {
-            if port_s.contains(':') {
-                return Err("invalid relay URL".to_owned());
-            }
-            let port: u16 = port_s.parse().map_err(|_| "invalid relay URL".to_owned())?;
-            if port == 0 {
-                return Err("invalid relay URL".to_owned());
-            }
-            h
-        } else {
-            authority
-        };
-        if host.is_empty()
-            || host.starts_with('.')
-            || host.contains("..")
-            || !host
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
-        {
-            return Err("invalid relay URL".to_owned());
-        }
-        host
-    };
-    Ok(host)
-}
-
 fn validate_self_hosted_relay_url(relay_url: &str) -> Result<String, String> {
-    let trimmed = relay_url.trim();
-    if trimmed.is_empty()
-        || trimmed.len() > 512
-        || trimmed.chars().any(|c| {
-            c.is_control()
-                || is_bidi_or_invisible(c)
-                || c.is_whitespace()
-                || matches!(c, '@' | '\\' | '?' | '#' | '&')
-        })
-    {
-        return Err("invalid relay URL".to_owned());
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    let (is_https, rest) = if let Some(r) = lower.strip_prefix("https://") {
-        (true, r)
-    } else if let Some(r) = lower.strip_prefix("http://") {
-        (false, r)
-    } else {
-        return Err("relay URL must use https:// or loopback http://".to_owned());
-    };
-    let authority = rest.split('/').next().unwrap_or("");
-    let host = parse_relay_host(authority)?;
-    let host_norm = host.trim_end_matches('.');
-    if host_norm.is_empty() {
-        return Err("invalid relay URL".to_owned());
-    }
-    if FORBIDDEN_CLOUD_HOSTS
-        .iter()
-        .any(|h| host_norm == *h || host_norm.ends_with(&format!(".{h}")))
-    {
-        return Err("proprietary Zed/Delta Cloud endpoints are refused".to_owned());
-    }
-    if !is_https {
-        let is_loopback = host_norm == "localhost"
-            || host_norm
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback());
-        if !is_loopback {
-            return Err("relay URL must use https:// or loopback http://".to_owned());
-        }
-    }
-    Ok(trimmed.to_owned())
+    validate_relay_authority(relay_url.trim())
+        .map(|validated| validated.canonical_url)
+        .map_err(|err| err.to_string())
 }
 
 fn is_safe_import_dir(dir: &Path) -> bool {
@@ -331,7 +157,7 @@ fn is_safe_import_dir(dir: &Path) -> bool {
         && !dir
             .to_string_lossy()
             .chars()
-            .any(|c| c.is_control() || is_bidi_or_invisible(c))
+            .any(|c| c.is_control() || is_invisible_format(c))
 }
 
 fn read_regular_capped(path: &Path) -> Option<String> {

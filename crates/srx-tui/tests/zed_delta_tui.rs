@@ -239,6 +239,9 @@ fn tui_zed_hardening_rejects_symlinks_relay_bypasses_traversal_and_redacts_beare
         "share t1 https://ok@delta.dev/r",
         "share t1 https://delta.dev./r",
         "share t1 http://localhost.evil.com/r",
+        "share t1 http://[::1]:8080/relay",
+        "share t1 https://169.254.169.254/latest",
+        "share t1 https://127.0.0.1/r",
         "share t1 https://relay.example.org&x=1",
         "share .. https://relay.example.org",
     ] {
@@ -249,7 +252,7 @@ fn tui_zed_hardening_rejects_symlinks_relay_bypasses_traversal_and_redacts_beare
     }
     let ok = app
         .zed_delta
-        .run_delta_command("share t1 http://[::1]:8080/relay", false);
+        .run_delta_command("share t1 https://relay.example.org:8443/r", false);
     assert!(ok.is_ok());
 
     assert!(
@@ -303,7 +306,7 @@ fn tui_zed_hardening_rejects_symlinks_relay_bypasses_traversal_and_redacts_beare
             .all(|k| !k.chars().any(|c| c.is_control() || c == '\u{202E}'))
     );
     assert!(!app.zed_delta.ops[0].summary.contains("my-jwt-token"));
-    assert!(app.zed_delta.ops[0].summary.contains("[REDACTED]"));
+    assert!(app.zed_delta.ops[0].summary.contains("[REDACTED:SRX]"));
 
     let _ = fs::remove_dir_all(&root);
 }

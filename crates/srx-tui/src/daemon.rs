@@ -562,6 +562,126 @@ impl DaemonBridge {
         Err("UDS daemon bridge is only available on Unix".to_owned())
     }
 
+    /// Joins a live Multiplayer Thread room inside `srxd` (`CMD_COLLAB_JOIN`).
+    #[cfg(unix)]
+    pub fn collab_join(
+        &self,
+        req: &srx_proto::CollabJoinReq,
+    ) -> Result<srx_proto::CollabJoinResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_COLLAB_JOIN, body)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn collab_join(
+        &self,
+        _req: &srx_proto::CollabJoinReq,
+    ) -> Result<srx_proto::CollabJoinResp, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
+    /// Leaves a live Multiplayer Thread room inside `srxd` (`CMD_COLLAB_LEAVE`).
+    #[cfg(unix)]
+    pub fn collab_leave(
+        &self,
+        req: &srx_proto::CollabLeaveReq,
+    ) -> Result<srx_proto::CollabLeaveResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_COLLAB_LEAVE, body)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn collab_leave(
+        &self,
+        _req: &srx_proto::CollabLeaveReq,
+    ) -> Result<srx_proto::CollabLeaveResp, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
+    /// Updates follow mode in a live Multiplayer Thread room inside `srxd` (`CMD_COLLAB_FOLLOW`).
+    #[cfg(unix)]
+    pub fn collab_follow(
+        &self,
+        req: &srx_proto::CollabFollowReq,
+    ) -> Result<srx_proto::CollabFollowResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_COLLAB_FOLLOW, body)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn collab_follow(
+        &self,
+        _req: &srx_proto::CollabFollowReq,
+    ) -> Result<srx_proto::CollabFollowResp, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
+    /// Updates local mute/deafen voice state inside `srxd` (`CMD_COLLAB_VOICE_STATE`).
+    #[cfg(unix)]
+    pub fn collab_voice_state(
+        &self,
+        req: &srx_proto::CollabVoiceStateReq,
+    ) -> Result<srx_proto::CollabVoiceStateResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_COLLAB_VOICE_STATE, body)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn collab_voice_state(
+        &self,
+        _req: &srx_proto::CollabVoiceStateReq,
+    ) -> Result<srx_proto::CollabVoiceStateResp, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
+    /// Fetches bounded remote peer cursors from `srxd` (`CMD_COLLAB_PEER_CURSORS`).
+    #[cfg(unix)]
+    pub fn collab_peer_cursors(
+        &self,
+        req: &srx_proto::CollabPeerCursorsReq,
+    ) -> Result<srx_proto::CollabPeerCursorsResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client =
+            LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| e.to_string())?;
+        let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+        let raw = client
+            .call_raw(srx_proto::CMD_COLLAB_PEER_CURSORS, body)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
+    #[cfg(not(unix))]
+    pub fn collab_peer_cursors(
+        &self,
+        _req: &srx_proto::CollabPeerCursorsReq,
+    ) -> Result<srx_proto::CollabPeerCursorsResp, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
     #[cfg(not(unix))]
     pub fn list_chat_sessions(&self) -> Result<Vec<srx_proto::ChatSessionRecord>, String> {
         Err("UDS daemon bridge is only available on Unix".to_owned())

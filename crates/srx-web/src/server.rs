@@ -12,7 +12,8 @@ use crate::daemon::{
     disable_daemon_plugin, disable_daemon_proximity, dispatch_daemon_mesh_intent,
     dispatch_daemon_work, draft_daemon_learn, draft_daemon_worktree_pr, enable_daemon_plugin,
     enable_daemon_proximity, explain_daemon_blob_target, explain_daemon_plugin, export_daemon_chat,
-    fetch_daemon_delta_snapshot, fetch_daemon_pool_status, fetch_daemon_quota_summary,
+    fetch_daemon_collab_cursors, fetch_daemon_delta_snapshot, fetch_daemon_pool_status,
+    fetch_daemon_quota_summary,
     fetch_daemon_usage, fetch_daemon_worktree_diff, fork_daemon_delta_worktree,
     fork_daemon_session, get_daemon_chat_session, get_daemon_plan_item, get_daemon_settings,
     get_daemon_tasks_summary, get_daemon_webview_health, grant_daemon_mcp_tool,
@@ -8028,6 +8029,60 @@ fn dispatch(
             match &cfg.state_dir {
                 Some(sd) => match fetch_daemon_delta_snapshot(sd) {
                     Ok(snap) => HttpResponse::json(200, json!(snap)),
+                    Err(err) => HttpResponse::err_json(&err),
+                },
+                None => HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                )),
+            }
+        }
+        ("GET", "/api/v1/daemon/collab/cursors") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            if auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+                .is_none()
+            {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            }
+            let room_id = match req.query.get("room_id") {
+                None => String::new(),
+                Some(raw) => {
+                    let t = raw.trim();
+                    if t.is_empty() {
+                        String::new()
+                    } else if t.len() > 128
+                        || t == "."
+                        || t == ".."
+                        || t.contains("..")
+                        || !t
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+                    {
+                        return HttpResponse::err_json(&WebError::BadRequest(
+                            "Invalid room_id query parameter.".to_owned(),
+                        ));
+                    } else {
+                        t.to_owned()
+                    }
+                }
+            };
+            match &cfg.state_dir {
+                Some(sd) => match fetch_daemon_collab_cursors(
+                    sd,
+                    &srx_proto::CollabPeerCursorsReq {
+                        room_id,
+                        doc_id: None,
+                    },
+                ) {
+                    Ok(resp) => HttpResponse::json(200, json!(resp)),
                     Err(err) => HttpResponse::err_json(&err),
                 },
                 None => HttpResponse::err_json(&WebError::BadRequest(

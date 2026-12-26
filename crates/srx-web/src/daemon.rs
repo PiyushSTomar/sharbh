@@ -2895,6 +2895,16 @@ mod unix {
         call_json(&mut client, srx_proto::CMD_DELTA_SHARE, &body)
     }
 
+    pub fn collab_peer_cursors(
+        state_dir: &Path,
+        req: &srx_proto::CollabPeerCursorsReq,
+    ) -> Result<srx_proto::CollabPeerCursorsResp, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid collab cursors payload: {e}")))?;
+        call_json(&mut client, srx_proto::CMD_COLLAB_PEER_CURSORS, &body)
+    }
+
     pub fn switch_thread_model(
         state_dir: &Path,
         req: &ThreadSwitchModelReq,
@@ -3383,6 +3393,23 @@ pub fn share_daemon_delta(
     #[cfg(unix)]
     {
         unix::delta_share(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+pub fn fetch_daemon_collab_cursors(
+    state_dir: &Path,
+    req: &srx_proto::CollabPeerCursorsReq,
+) -> Result<srx_proto::CollabPeerCursorsResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::collab_peer_cursors(state_dir, req)
     }
     #[cfg(not(unix))]
     {

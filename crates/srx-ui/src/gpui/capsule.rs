@@ -293,3 +293,140 @@ pub fn render_approval_capsule(
                 .child(items),
         )
 }
+
+/// Renders the Zone-0 confirmation overlay for a staged `srx://thread/` deep link (`>= 500 ms` dwell).
+pub fn render_thread_join_capsule(
+    view: &SharbhDesktopView,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> impl IntoElement {
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let cap = cedar_capsule_palette(&spec);
+    let dm = view.effective_density_metrics();
+    let hc = theme_id.is_high_contrast();
+    let shadows_allowed =
+        allows_elevation_shadow_for_intent_ref(theme_id, view.shell.active_effect_intent());
+    let kiosk = view.shell.is_kiosk_tv();
+    let scrim_alpha = (f32::from(cap.scrim_min_alpha()) / 255.0).max(0.55);
+    let (thread_id, relay_url) = view
+        .pending_thread_join
+        .as_ref()
+        .map(|p| (p.thread_id.as_str(), p.relay_url.as_str()))
+        .unwrap_or(("", ""));
+
+    div()
+        .id("safety-thread-join-scrim")
+        .debug_selector(|| "safety-thread-join-scrim".to_owned())
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(Rgba {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: scrim_alpha,
+        })
+        // Swallow backdrop clicks so external thread joins never auto-confirm.
+        .on_click(|_, _, _| {})
+        .child(
+            div()
+                .id("safety-thread-join-card")
+                .debug_selector(|| "safety-thread-join-card".to_owned())
+                .flex()
+                .flex_col()
+                .w(px(520.0))
+                .gap(px(dm.capsule_gap_px as f32))
+                .p(px(dm.capsule_pad_px as f32))
+                .rounded_lg()
+                .bg(rgba8(cap.bg()))
+                .when(hc, |el| el.border_2())
+                .when(!hc, |el| el.border_1())
+                .border_color(rgba8(cap.border()))
+                .when(shadows_allowed, |el| el.shadow_lg())
+                .on_click(|_, _, _| {})
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(cap.fg()))
+                        .child(icon("shield", 16.0, cap.fg()))
+                        .child("Confirm Thread Join"),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(cap.fg()))
+                        .child(format!("Thread: {thread_id}")),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(cap.fg()))
+                        .child(format!("Relay: {relay_url}")),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(cap.fg()))
+                        .child("Wait 500 ms before you confirm this external thread link."),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_2()
+                        .when(!kiosk, |el| {
+                            el.child(
+                                div()
+                                    .id("capsule-thread-join-confirm")
+                                    .debug_selector(|| "capsule-thread-join-confirm".to_owned())
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgba8(cap.fg()))
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgba8(cap.bg()))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let elapsed_ms =
+                                            this.pending_thread_join.as_ref().map_or(0, |p| {
+                                                u64::try_from(p.opened_at.elapsed().as_millis())
+                                                    .unwrap_or(u64::MAX)
+                                            });
+                                        let res = this.confirm_pending_thread_join(elapsed_ms);
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("Confirm Join"),
+                            )
+                        })
+                        .child(
+                            div()
+                                .id("capsule-thread-join-cancel")
+                                .debug_selector(|| "capsule-thread-join-cancel".to_owned())
+                                .px_3()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8(cap.bg()))
+                                .border_1()
+                                .border_color(rgba8(cap.border()))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba8(cap.fg()))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.cancel_pending_thread_join();
+                                    cx.notify();
+                                }))
+                                .child("Cancel"),
+                        ),
+                ),
+        )
+}

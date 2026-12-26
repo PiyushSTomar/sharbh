@@ -153,3 +153,73 @@ fn web_delta_route_is_read_only_strict_csp_and_loads_passive_zed_settings()
     let _ = fs::remove_dir_all(&root);
     Ok(())
 }
+
+#[test]
+fn web_collab_cursors_route_is_read_only_and_validates_room_id()
+-> Result<(), Box<dyn std::error::Error>> {
+    let cfg = WebSecurityConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        egress: EgressTier::AirgapLocal,
+        ..WebSecurityConfig::default()
+    };
+    let server = Arc::new(WebServer::bind(cfg)?);
+    let addr = server.local_addr();
+    let srv = Arc::clone(&server);
+    let handle = thread::spawn(move || {
+        for _ in 0..5 {
+            let _ = srv.serve_once();
+        }
+    });
+
+    let (unauth_status, _) = send_http(
+        addr,
+        &format!(
+            "GET /api/v1/daemon/collab/cursors HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+        ),
+    )?;
+    assert_eq!(unauth_status, 401);
+
+    let (mint_status, mint_text) = send_http(
+        addr,
+        &format!(
+            "POST /api/v1/pair/mint HTTP/1.1\r\nHost: {addr}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ),
+    )?;
+    assert_eq!(mint_status, 200);
+    let mint_body = mint_text.split("\r\n\r\n").nth(1).unwrap_or("");
+    let mint_json: serde_json::Value = serde_json::from_str(mint_body)?;
+    let claim_payload = serde_json::json!({ "ticket": mint_json["ticket"] }).to_string();
+    let (claim_status, claim_text) = send_http(
+        addr,
+        &format!(
+            "POST /api/v1/pair/claim HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{claim_payload}",
+            claim_payload.len()
+        ),
+    )?;
+    assert_eq!(claim_status, 200);
+    let claim_body = claim_text.split("\r\n\r\n").nth(1).unwrap_or("");
+    let claim_json: serde_json::Value = serde_json::from_str(claim_body)?;
+    let token = claim_json["session_token"].as_str().unwrap_or("");
+
+    let (bad_room_status, _) = send_http(
+        addr,
+        &format!(
+            "GET /api/v1/daemon/collab/cursors?room_id=../bad HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+        ),
+    )?;
+    assert_eq!(bad_room_status, 400);
+
+    let (post_status, _) = send_http(
+        addr,
+        &format!(
+            "POST /api/v1/daemon/collab/cursors HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+        ),
+    )?;
+    assert!(
+        matches!(post_status, 403..=405),
+        "expected POST rejection, got {post_status}"
+    );
+
+    let _ = handle.join();
+    Ok(())
+}
