@@ -5633,3 +5633,57 @@ fn auto_propagation_covers_design_protocol_journeys_and_brand_catalogs() {
         let _ = fs::remove_dir_all(&out);
     }
 }
+
+#[test]
+fn minimal_opencode_default_f2_and_density_modes_on_website_and_gh_pages() {
+    use srx_site::verify::verify_site;
+    let root = repo_root();
+    for (target, origin, base_path, label) in [
+        (SiteTarget::Website, "https://sharbh.dev", "/", "min-web"),
+        (
+            SiteTarget::GhPages,
+            "https://sharbhdev.github.io",
+            "/sharbh",
+            "min-gh",
+        ),
+    ] {
+        let out = temp_dir(label);
+        build_site(&BuildOptions {
+            target,
+            repo: root.clone(),
+            out: out.clone(),
+            origin: origin.to_owned(),
+            base_path: base_path.to_owned(),
+            mode: BuildMode::Slim,
+            release_manifest: None,
+            bench_receipt: None,
+            attack_proof: None,
+            arcade_dir: None,
+            island_dir: None,
+            flagship_dir: None,
+            pitch_media_dir: None,
+            fonts_dir: None,
+        })
+        .unwrap_or_else(|e| panic!("{label} build_site failed: {e}"));
+        let report = verify_site(&root, &out, target, BuildMode::Slim, base_path, false)
+            .unwrap_or_else(|e| panic!("{label} verify_site failed: {e}"));
+        assert_eq!(report.non_arcade_js_file_count, 0);
+        let home = fs::read_to_string(out.join("index.html"))
+            .unwrap_or_else(|e| panic!("{label} read index.html: {e}"));
+        assert!(home.contains("id=\"morph-f2\" checked"));
+        assert!(!home.contains("id=\"morph-auto\" checked"));
+        assert!(home.contains("id=\"density-compact\""));
+        assert!(home.contains("id=\"density-normal\" checked"));
+        assert!(home.contains("id=\"density-comfortable\""));
+        assert!(home.contains("for=\"density-compact\">Compact</label>"));
+        assert!(home.contains("for=\"density-normal\">Normal</label>"));
+        assert!(home.contains("for=\"density-comfortable\">Comfortable</label>"));
+        assert!(!home.contains("<script"));
+        let css = fs::read_to_string(out.join("assets/site.css"))
+            .unwrap_or_else(|e| panic!("{label} read site.css: {e}"));
+        assert!(css.contains(":root:has(#density-compact:checked)"));
+        assert!(css.contains(":root:has(#density-comfortable:checked)"));
+        assert!(css.contains("--srx-pad-card"));
+        let _ = fs::remove_dir_all(&out);
+    }
+}

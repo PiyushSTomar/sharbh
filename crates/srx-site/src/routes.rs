@@ -611,12 +611,15 @@ fn page_shell_with_meta(
 <input class=\"theme-radio\" type=\"radio\" name=\"srx-theme\" id=\"theme-auto\" checked>\
 <input class=\"theme-radio\" type=\"radio\" name=\"srx-theme\" id=\"theme-obsidian\">\
 <input class=\"theme-radio\" type=\"checkbox\" id=\"cvd-safe\">\n\
-<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-auto\" checked>\
+<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-auto\">\
 <input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f0\">\
 <input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f1\">\
-<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f2\">\
+<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f2\" checked>\
 <input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f3\">\
-<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f4\">\n";
+<input class=\"morph-radio\" type=\"radio\" name=\"srx-morph\" id=\"morph-f4\">\n\
+<input class=\"density-radio\" type=\"radio\" name=\"srx-density\" id=\"density-compact\">\
+<input class=\"density-radio\" type=\"radio\" name=\"srx-density\" id=\"density-normal\" checked>\
+<input class=\"density-radio\" type=\"radio\" name=\"srx-density\" id=\"density-comfortable\">\n";
 
     let footer_tools = match target {
         SiteTarget::Website => resolver.href("/tools/"),
@@ -845,10 +848,16 @@ fn page_shell_with_meta(
 <span class=\"morph-cap morph-cap--auto\">Auto follows system motion, contrast, and display capabilities.</span>\n\
 <span class=\"morph-cap morph-cap--f0\">F0 Terminal switches to monospace wireframe with 0 px corners, dashed borders, and zero motion.</span>\n\
 <span class=\"morph-cap morph-cap--f1\">F1 Embedded keeps static flat panels for low-power devices.</span>\n\
-<span class=\"morph-cap morph-cap--f2\">F2 Flat disables shadows and glass blur for sharp contrast.</span>\n\
+<span class=\"morph-cap morph-cap--f2\">F2 Flat (default) uses calm solid surfaces, 1 px hairlines, zero blur, and zero shadows.</span>\n\
 <span class=\"morph-cap morph-cap--f3\">F3 Balanced keeps subtle depth with static borders.</span>\n\
 <span class=\"morph-cap morph-cap--f4\">F4 Full unlocks frosted glass cards, specular highlights, radiant auras, and fast orbital glow.</span>\n\
 </p>\n\
+<div class=\"theme-divider\"><div class=\"theme-section-lbl\">Density</div>\
+<div class=\"density-slider\" role=\"radiogroup\" aria-label=\"UI density mode\">\
+<label class=\"density-opt\" for=\"density-compact\">Compact</label>\
+<label class=\"density-opt\" for=\"density-normal\">Normal</label>\
+<label class=\"density-opt\" for=\"density-comfortable\">Comfortable</label>\
+</div></div>\n\
 <a class=\"morph-pop-link\" href=\"{}\">Open Interactive Showcase &rarr;</a>\n\
 </div>\n\
 <main id=\"content\"><div class=\"container\">\n\

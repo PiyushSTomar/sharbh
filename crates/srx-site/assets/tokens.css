@@ -95,6 +95,9 @@
   --srx-radius: var(--srx-r-md);
   --srx-radius-sm: var(--srx-r-sm);
   --srx-section-gap: clamp(3.5rem, 6vw, 5rem);
+  --srx-pad-card: 1.05rem;
+  --srx-gap-grid: 0.9rem;
+  --srx-main-pad: 1.5rem;
   /* Unified Trinity Next-Gen Component Kit (--nx-*) token bridge */
   --nx-bg: var(--srx-bg);
   --nx-band: var(--srx-band);
@@ -315,7 +318,7 @@ a { color: var(--srx-link); text-underline-offset: 3px; transition: color 140ms 
 a:hover { color: var(--srx-link-hover); text-decoration-thickness: 2px; }
 :focus-visible { outline: 2px solid var(--srx-focus); outline-offset: 2px; }
 
-.sr-only, .filter-input, .theme-radio, .morph-radio, .wb-radio, .pg-radio, .ax-radio, .dag-radio, .role-radio, .paddle-input, .stage-cb, .ms-cb {
+.sr-only, .filter-input, .theme-radio, .morph-radio, .density-radio, .wb-radio, .pg-radio, .ax-radio, .dag-radio, .role-radio, .paddle-input, .stage-cb, .ms-cb {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
   clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
@@ -406,6 +409,9 @@ a:hover { color: var(--srx-link-hover); text-decoration-thickness: 2px; }
 :root:has(#theme-light:focus-visible) .mode-opt[for="theme-light"],
 :root:has(#theme-auto:focus-visible) .mode-opt[for="theme-auto"],
 :root:has(#theme-obsidian:focus-visible) .mode-opt[for="theme-obsidian"],
+:root:has(#density-compact:focus-visible) label[for="density-compact"],
+:root:has(#density-normal:focus-visible) label[for="density-normal"],
+:root:has(#density-comfortable:focus-visible) label[for="density-comfortable"],
 :root:has(#v-all:focus-visible) label[for="v-all"],
 :root:has(#v-sup:focus-visible) label[for="v-sup"],
 :root:has(#v-fnd:focus-visible) label[for="v-fnd"],
@@ -1929,21 +1935,57 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 :root:has(#morph-f1:checked) .btn:hover { transform: none; box-shadow: none; }
 :root:has(#morph-f1:checked) .btn-primary { box-shadow: none; }
 
-/* F2 Flat Crisp: rounded solid panels, zero aura, zero blur, zero hover lift */
+/* F2 Flat Crisp (OpenCode minimal default): flat hairline surfaces, zero aura/blur/shadow, semantic color kept */
+:root:has(#morph-f2:checked) {
+  --srx-r-xs: 3px; --srx-r-sm: 5px; --srx-r-md: 8px; --srx-r-lg: 10px;
+  --srx-shadow-md: none; --srx-shadow-lg: none; --srx-shadow-glow: none; --srx-specular: transparent;
+}
+:root:has(#morph-f2:checked) .page-backdrop,
 :root:has(#morph-f2:checked) .page-backdrop::before,
 :root:has(#morph-f2:checked) .forge-beam::before { display: none; animation: none; }
+:root:has(#morph-f2:checked) .site-header,
+:root:has(#morph-f2:checked) .header-inner { min-height: 54px; }
 :root:has(#morph-f2:checked) .site-header::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--srx-bg); }
+:root:has(#morph-f2:checked) .nav-btn,
+:root:has(#morph-f2:checked) .nav-ext-link,
+:root:has(#morph-f2:checked) .nav-icon-btn,
+:root:has(#morph-f2:checked) .mode-switch,
+:root:has(#morph-f2:checked) .cvd-toggle,
+:root:has(#morph-f2:checked) .morph-trigger { height: 32px; border-radius: var(--srx-r-sm); transform: none; }
+:root:has(#morph-f2:checked) .gradient-text,
+:root:has(#morph-f2:checked) .mega-stat { background: none; -webkit-text-fill-color: currentColor; color: var(--srx-ink); }
+:root:has(#morph-f2:checked) .hero-mark { box-shadow: none; border: 1px solid var(--srx-border); border-radius: 10px; }
+:root:has(#morph-f2:checked) .apple-hero { padding: clamp(1.6rem, 3.5vw, 2.5rem) 0 clamp(1.4rem, 2.8vw, 2rem); }
+:root:has(#morph-f2:checked) .apple-hero h1 { font-size: clamp(2rem, 4.4vw, 3.35rem); }
+:root:has(#morph-f2:checked) .apple-hero-stage { animation: none; }
 :root:has(#morph-f2:checked) .card,
 :root:has(#morph-f2:checked) .card-link,
 :root:has(#morph-f2:checked) .stage-card,
 :root:has(#morph-f2:checked) .gallery-card,
-:root:has(#morph-f2:checked) .game-card {
-  background: var(--srx-panel); border: 1px solid var(--srx-border-strong); box-shadow: none;
+:root:has(#morph-f2:checked) .game-card,
+:root:has(#morph-f2:checked) .cinema-frame,
+:root:has(#morph-f2:checked) .ade-stage,
+:root:has(#morph-f2:checked) .plane-inspector {
+  background: var(--srx-panel); border: 1px solid var(--srx-border); box-shadow: none; padding: var(--srx-pad-card);
 }
 :root:has(#morph-f2:checked) .card:hover,
 :root:has(#morph-f2:checked) .card-link:hover,
-:root:has(#morph-f2:checked) .game-card:hover { transform: none; box-shadow: none; }
-:root:has(#morph-f2:checked) .btn-primary { box-shadow: none; }
+:root:has(#morph-f2:checked) .game-card:hover { transform: none; box-shadow: none; border-color: var(--srx-border-strong); }
+:root:has(#morph-f2:checked) .btn { border-radius: var(--srx-r-sm); box-shadow: none; transform: none; }
+:root:has(#morph-f2:checked) .btn-primary { background: var(--srx-accent); color: var(--srx-accent-ink); box-shadow: none; }
+:root:has(#morph-f2:checked) .btn-primary:hover { background: var(--srx-accent-hi); }
+
+/* 3-mode density spacing (Compact / Normal / Comfortable) */
+:root:has(#density-compact:checked) { --srx-pad-card: 0.72rem; --srx-gap-grid: 0.6rem; --srx-main-pad: 1rem; --srx-section-gap: clamp(2rem, 3.5vw, 2.8rem); }
+:root:has(#density-comfortable:checked) { --srx-pad-card: 1.4rem; --srx-gap-grid: 1.25rem; --srx-main-pad: 2.2rem; --srx-section-gap: clamp(4rem, 7vw, 5.8rem); }
+main { padding-block: var(--srx-main-pad) 4rem; }
+.grid, .bento-12 { gap: var(--srx-gap-grid); }
+.density-slider { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: var(--srx-r-sm); border: 1px solid var(--srx-border); background: var(--srx-band); }
+.density-opt { display: inline-flex; align-items: center; justify-content: center; height: 28px; border-radius: 4px; font-family: var(--srx-font-mono); font-size: 0.72rem; font-weight: 700; color: var(--srx-muted); cursor: pointer; }
+.density-opt:hover { color: var(--srx-ink); }
+:root:has(#density-compact:checked) .density-opt[for="density-compact"],
+:root:has(#density-normal:checked) .density-opt[for="density-normal"],
+:root:has(#density-comfortable:checked) .density-opt[for="density-comfortable"] { background: var(--srx-cta-bg); color: var(--srx-cta-ink); }
 
 /* F3 Balanced: calm aura, light frosted header, static beam, soft elevation */
 :root:has(#morph-f3:checked) .page-backdrop::before { opacity: 0.55; }
