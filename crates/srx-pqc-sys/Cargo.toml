@@ -45,3 +45,5 @@ unsafe_code = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 await_holding_lock = "deny"
+# Phase 1 warn-first ratchet (ADR-0028); enforced via CLIPPY_CONF_DIR=.srx/clippy-std
+disallowed_methods = "allow"

@@ -589,7 +589,9 @@ jobs:
         run: cargo test --release --manifest-path shulni/crates/srx-sn/Cargo.toml
 
       - name: Clippy srx-sn
-        run: cargo clippy --manifest-path shulni/crates/srx-sn/Cargo.toml --all-targets -- -D warnings
+        env:
+          CLIPPY_CONF_DIR: ${{ github.workspace }}/.srx/clippy-std
+        run: cargo clippy --manifest-path shulni/crates/srx-sn/Cargo.toml --all-targets -- -D warnings -A clippy::disallowed_methods
 
       - name: Check srx-sn against root deny.toml
         if: matrix.os == 'ubuntu-latest'
