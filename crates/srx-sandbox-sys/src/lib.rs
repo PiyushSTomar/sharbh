@@ -54,9 +54,10 @@ pub(crate) const fn is_bidi_or_invisible(c: char) -> bool {
             | '\u{180E}'
             | '\u{200B}'..='\u{200D}'
             | '\u{2028}'..='\u{2029}'
-            | '\u{2060}'..='\u{2064}'
+            | '\u{2060}'..='\u{206F}'
             | '\u{FEFF}'
             | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
             | '\u{E0000}'..='\u{E007F}'
     )
 }

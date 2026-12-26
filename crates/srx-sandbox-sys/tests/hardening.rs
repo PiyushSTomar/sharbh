@@ -669,7 +669,15 @@ fn windows_wfp_blob_worker_and_tcp_proxy_profiles_and_validation_rejections() {
         );
     }
 
-    for bad_path in ["C:\\work\\..\\evil", "C:\\work\\*", "C:\\work\\\u{202E}a"] {
+    for bad_path in [
+        "C:\\work\\..\\evil",
+        "C:\\work\\*",
+        "C:\\work\\\u{202E}a",
+        "\\\\server\\share",
+        "\\\\?\\C:\\work",
+        "C:\\work\\file.txt:ads",
+        "C:\\work\\NUL",
+    ] {
         let bad = WindowsEgressConfig {
             worktree_root: bad_path.to_owned(),
             ..proxy_cfg.clone()
@@ -691,7 +699,45 @@ fn windows_wfp_blob_worker_and_tcp_proxy_profiles_and_validation_rejections() {
     assert!(validate_windows_egress_policy(&missing_fallback).is_err());
 
     // Tampered policy permitting NonLoopback without InternetClient fails closed.
-    let mut missing_cap = proxy_policy;
+    let mut missing_cap = proxy_policy.clone();
     missing_cap.capabilities.clear();
     assert!(validate_windows_egress_policy(&missing_cap).is_err());
+
+    // Tampered Permit + Any fails closed.
+    let mut permit_any = proxy_policy.clone();
+    permit_any.rules.push(srx_sandbox_sys::WfpFilterRule {
+        layer: WfpLayer::AleAuthConnectV4,
+        action: WfpAction::Permit,
+        protocol: WfpProtocol::Tcp,
+        scope: WfpAddrScope::Any,
+        weight: 400,
+        reason: "bypass".to_owned(),
+    });
+    assert!(validate_windows_egress_policy(&permit_any).is_err());
+
+    // Tampered writable_paths traversal fails closed.
+    let mut bad_writable = proxy_policy.clone();
+    bad_writable
+        .writable_paths
+        .push("C:\\work\\..\\escape".to_owned());
+    assert!(validate_windows_egress_policy(&bad_writable).is_err());
+
+    // Tampered rule.reason newline log injection fails closed.
+    let mut bad_reason = proxy_policy.clone();
+    bad_reason.rules[0].reason = "bad\nline".to_owned();
+    assert!(validate_windows_egress_policy(&bad_reason).is_err());
+
+    // Tampered AleAuthRecvAcceptV4 non-loopback Permit without InternetClientServer fails closed.
+    let mut missing_inbound_cap = proxy_policy;
+    missing_inbound_cap
+        .rules
+        .push(srx_sandbox_sys::WfpFilterRule {
+            layer: WfpLayer::AleAuthRecvAcceptV4,
+            action: WfpAction::Permit,
+            protocol: WfpProtocol::Tcp,
+            scope: WfpAddrScope::NonLoopback,
+            weight: 250,
+            reason: "inbound".to_owned(),
+        });
+    assert!(validate_windows_egress_policy(&missing_inbound_cap).is_err());
 }

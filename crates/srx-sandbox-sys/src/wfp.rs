@@ -7,6 +7,13 @@ use std::collections::BTreeMap;
 const MAX_APPCONTAINER_NAME_BYTES: usize = 64;
 const MAX_WFP_PATH_BYTES: usize = 4_096;
 const MAX_WFP_PATHS: usize = 128;
+const MAX_WFP_RULES: usize = 256;
+const MAX_WFP_REASON_BYTES: usize = 256;
+
+const WINDOWS_RESERVED_NAMES: &[&str] = &[
+    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+];
 
 const REQUIRED_FALLBACK_LAYERS: &[WfpLayer] = &[
     WfpLayer::AleAuthConnectV4,
@@ -108,25 +115,58 @@ fn validate_appcontainer_name(name: &str) -> Result<(), SandboxSysError> {
             .bytes()
             .all(|b| matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
     {
-        return Err(SandboxSysError::JailFailed(format!(
-            "invalid AppContainer profile name: {name}"
-        )));
+        return Err(SandboxSysError::JailFailed(
+            "invalid AppContainer profile name".to_owned(),
+        ));
     }
     Ok(())
+}
+
+fn is_windows_reserved_device_name(seg: &str) -> bool {
+    let base = seg.split('.').next().unwrap_or(seg).trim();
+    WINDOWS_RESERVED_NAMES.contains(&base.to_ascii_lowercase().as_str())
 }
 
 fn validate_windows_acl_path(raw: &str, label: &str) -> Result<String, SandboxSysError> {
     if raw.is_empty()
         || raw.len() > MAX_WFP_PATH_BYTES
+        || raw.trim() != raw
+        || raw.starts_with("\\\\")
+        || raw.starts_with("//")
         || raw
             .chars()
             .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
         || raw.contains(['*', '?'])
-        || raw.split(['/', '\\']).any(|seg| seg == "..")
     {
         return Err(SandboxSysError::JailFailed(format!(
             "invalid Windows ACL {label} path"
         )));
+    }
+    let bytes = raw.as_bytes();
+    let has_drive_prefix = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    let rest = if has_drive_prefix { &raw[3..] } else { raw };
+    if rest.contains(':') {
+        return Err(SandboxSysError::JailFailed(format!(
+            "invalid Windows ACL {label} path"
+        )));
+    }
+    for seg in rest.split(['/', '\\']) {
+        if seg.is_empty() {
+            continue;
+        }
+        if seg == ".."
+            || seg.starts_with(' ')
+            || seg.ends_with(' ')
+            || seg.ends_with('.')
+            || is_windows_reserved_device_name(seg)
+        {
+            return Err(SandboxSysError::JailFailed(format!(
+                "invalid Windows ACL {label} path"
+            )));
+        }
     }
     Ok(raw.to_owned())
 }
@@ -416,6 +456,27 @@ pub fn build_windows_egress_policy_from_plan(
 /// Verifies fail-closed invariants on a [`WindowsEgressPolicy`].
 pub fn validate_windows_egress_policy(policy: &WindowsEgressPolicy) -> Result<(), SandboxSysError> {
     validate_appcontainer_name(&policy.appcontainer_name)?;
+    if policy.read_only_paths.len() > MAX_WFP_PATHS + 1 {
+        return Err(SandboxSysError::JailFailed(
+            "read_only_paths exceeds maximum count".to_owned(),
+        ));
+    }
+    if policy.writable_paths.len() > MAX_WFP_PATHS {
+        return Err(SandboxSysError::JailFailed(
+            "writable_paths exceeds maximum count".to_owned(),
+        ));
+    }
+    if policy.rules.len() > MAX_WFP_RULES {
+        return Err(SandboxSysError::JailFailed(
+            "WFP rule count exceeds maximum".to_owned(),
+        ));
+    }
+    for path in &policy.read_only_paths {
+        validate_windows_acl_path(path, "read_only_path")?;
+    }
+    for path in &policy.writable_paths {
+        validate_windows_acl_path(path, "writable_path")?;
+    }
 
     for &layer in REQUIRED_FALLBACK_LAYERS {
         let has_fallback = policy.rules.iter().any(|r| {
@@ -433,6 +494,22 @@ pub fn validate_windows_egress_policy(policy: &WindowsEgressPolicy) -> Result<()
 
     let mut seen: BTreeMap<(WfpLayer, WfpProtocol, WfpAddrScope, u16), WfpAction> = BTreeMap::new();
     for rule in &policy.rules {
+        if rule.weight == 0 {
+            return Err(SandboxSysError::JailFailed(
+                "WFP rule weight must be >= 1".to_owned(),
+            ));
+        }
+        if rule.reason.is_empty()
+            || rule.reason.len() > MAX_WFP_REASON_BYTES
+            || rule
+                .reason
+                .chars()
+                .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
+        {
+            return Err(SandboxSysError::JailFailed(
+                "invalid WFP rule reason".to_owned(),
+            ));
+        }
         if rule.scope == WfpAddrScope::LoopbackPort(0) {
             return Err(SandboxSysError::JailFailed(
                 "WFP rule must not target loopback port 0".to_owned(),
@@ -447,6 +524,11 @@ pub fn validate_windows_egress_policy(policy: &WindowsEgressPolicy) -> Result<()
             )));
         }
         if rule.action == WfpAction::Permit {
+            if rule.scope == WfpAddrScope::Any {
+                return Err(SandboxSysError::JailFailed(
+                    "WFP Permit rule must not use WfpAddrScope::Any".to_owned(),
+                ));
+            }
             if matches!(
                 rule.scope,
                 WfpAddrScope::LoopbackOnly | WfpAddrScope::LoopbackPort(_)
@@ -456,14 +538,39 @@ pub fn validate_windows_egress_policy(policy: &WindowsEgressPolicy) -> Result<()
                     "loopback permit rule requires allow_loopback_exemption".to_owned(),
                 ));
             }
-            if rule.scope == WfpAddrScope::NonLoopback
-                && !policy
+            if rule.scope == WfpAddrScope::NonLoopback {
+                if !policy
                     .capabilities
                     .contains(&AppContainerCapability::InternetClient)
-            {
-                return Err(SandboxSysError::JailFailed(
-                    "non-loopback permit rule requires InternetClient capability".to_owned(),
-                ));
+                {
+                    return Err(SandboxSysError::JailFailed(
+                        "non-loopback permit rule requires InternetClient capability".to_owned(),
+                    ));
+                }
+                if matches!(
+                    rule.layer,
+                    WfpLayer::AleAuthBindRedirectV4 | WfpLayer::AleAuthBindRedirectV6
+                ) && !policy
+                    .capabilities
+                    .contains(&AppContainerCapability::PrivateNetworkClientServer)
+                {
+                    return Err(SandboxSysError::JailFailed(
+                        "non-loopback bind permit rule requires PrivateNetworkClientServer capability"
+                            .to_owned(),
+                    ));
+                }
+                if matches!(
+                    rule.layer,
+                    WfpLayer::AleAuthRecvAcceptV4 | WfpLayer::AleAuthRecvAcceptV6
+                ) && !policy
+                    .capabilities
+                    .contains(&AppContainerCapability::InternetClientServer)
+                {
+                    return Err(SandboxSysError::JailFailed(
+                        "non-loopback inbound permit rule requires InternetClientServer capability"
+                            .to_owned(),
+                    ));
+                }
             }
         }
     }
