@@ -35,6 +35,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [renderer.md](./renderer.md) | Active Pointer to `prangri/design/renderer.md` (GPU renderer and `StranglerSeam`). |
 | [shulini.md](./shulini.md) | Active Pointer to `shulni/design/shulni.md` (Track B language and SBC architecture). |
 | [brand.md](./brand.md) | Design-token system specification backing `brand/`. |
+| [manikya.md](./manikya.md) | Manikya (ruby) obsidian and burnished molten-gold identity for Sharbh (`sharbh-dark`, `sharbh-light`, `sharbh.dev`, `mark.svg`, Foundry 3D), `nalanda` to `patra` retirement, `loha` neutral fallback, and `TOKEN_DIFF_WASHOUT` / `TOKEN_ACCENT_WARN_COLLISION` gates. |
 | [font.md](./font.md) | First-party clean-room `Apache-2.0` Nerd Font suite (`Normal`, `Mono`, `Symbols`, patcher, `PUA`) and 6-framework analysis. |
 | [icons.md](./icons.md) | First-party clean-room `Apache-2.0` icon system (`0.25 px` vector IR, `734` icons, BiDi-safe `FileIconResolver`, mobile export). |
 | [portal.md](./portal.md) | Three-surface web platform design (`sharbhdev.github.io/sharbh`, `sharbh.dev`, `app.sharbh.dev`). |
