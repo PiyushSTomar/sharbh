@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Accepted Records:** 30 | **Version:** `0.0.1`
+* **Accepted Records:** 31 | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -43,6 +43,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0028](./0028-testing.md) | Trika TDD, Security Hardening, and Staging Verification | **Proposed** | External-only PRs and `refs/heads/refinery/verified` `(tree_oid, base_oid)` staging, `srx-sys` core fail-closed I/O, `SecretDigest` in `srx-proto`, two `clippy.toml` profiles, `srx-verify` lexical scanners and CLI reuse, trusted `merge_base` replay judge, Linux `gpui-headless`, `srx-tui` PTY tests, `srx-web` CSP header tests (with `cdp.rs` deferred), `shulni/adr/0008-testing.md`, `prangri/adr/0010-testing.md`, nightly `cargo-mutants` (`VerifyLane::Lane2`), and `[T1:*]` diagnostics. |
 | [ADR-0029](./0029-ptc.md) | Pure-Rust Programmatic Tool Calling (Code Mode) | **Accepted** | Pure-Rust read-only `srx-ptc` `Code Mode` inside `crates/srx-wasm/src/ptc/` (`v0.1.0` Checkpoint `0G`, `FF-039`), `srx-proto::ptc` (`0x0330..=0x0339`, `CapFlags::PTC_V1 = 1 << 27`, `WORKER_ID_WASM_PTC_BYTES`), `srxd`-owned `Origin` taint, `Cedar` `AgentPolicyGate`, hybrid `9`-tool `Zone 0` discovery, and `crates/srxd/Cargo.toml` `srx-mcp` reconciliation. |
 | [ADR-0030](./0030-quota.md) | Subscription Quota Tracking and Multi-Account Rotation | **Accepted** | `CapFlags::QUOTA_POOL_V1`, `0x032C..=0x032F` RPCs, `KERNEL_V9_DDL`, `TrustRing` routing, `Draining` hysteresis, `quota-panel.v1.json`, `srx-relay` `O_NOFOLLOW` range media, and tail-only `srx-mobile` `SyncBatch`. |
+| [ADR-0031](./0031-federation.md) | Post-Quantum X-Wing Envelopes, Stateless Federation, and Multi-Profile Isolation | **Accepted** | `X-Wing` `envelope_ver = 2` (`identity-pqc`), stateless `OIDC/JWKS` (`EdDSA`) and `did:web` federation (`RFC 8628`), `Cedar` `inv-16g`, `srx-identity.db` `v3`, multi-profile isolation, `0x0D7C..=0x0D7F` RPCs, and `FF-226`–`FF-228`. |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy
@@ -87,6 +88,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0028](./0028-testing.md) | Trika TDD, Security Hardening, and Staging Verification | **Proposed** | External-only PRs + `refinery/verified`, `srx-sys`/`SecretDigest`/`clippy.toml`, `srx-verify` CLIs, Linux `gpui-headless`, nightly `cargo-mutants` | `Apache-2.0` | [design/testing.md](../design/testing.md) |
 | [ADR-0029](./0029-ptc.md) | Pure-Rust PTC (Code Mode) | **Accepted** | Pure-Rust `srx-ptc` (`crates/srx-wasm/src/ptc/`), `0x0330..=0x0339`, `srxd` `Origin` taint, `9`-tool `Zone 0` | `Apache-2.0` | [design/ptc.md](../design/ptc.md) |
 | [ADR-0030](./0030-quota.md) | Subscription Quota Tracking and Multi-Account Rotation | **Accepted** | `CapFlags::QUOTA_POOL_V1`, `0x032C..=0x032F`, `KERNEL_V9_DDL`, `TrustRing`, `Draining`, `quota-panel.v1.json`, `SyncBatch < 256 KiB` | `Apache-2.0` | [design/quota.md](../design/quota.md) |
+| [ADR-0031](./0031-federation.md) | Post-Quantum X-Wing Envelopes, Stateless Federation, and Multi-Profile Isolation | **Accepted** | `X-Wing` `v2` (`identity-pqc`), stateless `OIDC/JWKS` + `did:web`, `Cedar` `inv-16g`, `srx-identity.db` `v3`, multi-profile isolation | `Apache-2.0` | [design/identity.md](../design/identity.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 
@@ -122,6 +124,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0028](./0028-testing.md) | External-only PRs rely on `audit-main.yml` for bypass detection; `--offline` does not block TCP | `merge_base` judge, `[T1:TRUST]`, `[dev-dependencies]` quarantine, `check_pre_push` fail-closed | Core `srx-sys`, `SecretDigest`, two `clippy.toml` profiles, `srx-verify` CLIs | `cdp.rs`, `Red-Compile` matching, `CiTier 2` GPU runners |
 | [ADR-0029](./0029-ptc.md) | `0G` read-only `ptc-js/v1` rejects TypeScript annotations; fresh worker spawn per run | `2`-error `LoopThrashGuard` fallback; 3-OS `srx-jail`; `Cedar` `AgentPolicyGate` | Pure-Rust `srx-ptc` in `srx-wasm` (`#![forbid(unsafe_code)]`, zero VM crates) | `v0.2.0` sequential mutations, `CMD_PTC_RESUME`, trace UI, `v0.4.0` `wasmtime` AOT |
 | [ADR-0030](./0030-quota.md) | Off-device usage drifts `Estimated` counters; one-time `TrustRing` tagging required | Official `2xx`/`429` headers, `Draining` hysteresis, `Cedar` `TrustRing` isolation, `KERNEL_V9_DDL` | First-party `srx-llm` `QuotaTracker`/`StickyCredentialPool`, `O_NOFOLLOW` `pread` range media | `v0.2.0` `srx-webview` Browser/Media, `v0.4.0` `srx-mesh` spillover, Mobile ABI `v2` |
+| [ADR-0031](./0031-federation.md) | `srx-pqc-sys` archive needed for `X-Wing`; `EdDSA` only for `OIDC/JWKS` | `enforce_min_envelope_ver`, `inv-16g`, revoke-only `federated_bindings`, strict slug dirs | Opt-in `identity-pqc` + `srx-identity.db` `v3` | `ES256`/`Sigstore`, online `srx-proxy` JWKS refresh, mobile ABI `v2` |
 
 ## Dependency Map to Normative Specs
 
@@ -157,6 +160,7 @@ flowchart LR
     ADR28["ADR-0028: Trika TDD & Hardening (Proposed)"] --> S28["refinery/verified + srx-sys + cargo-mutants"]
     ADR29["ADR-0029: Pure-Rust PTC (Code Mode)"] --> S29["srx-ptc + 0x0330..0x0339 + Origin taint"]
     ADR30["ADR-0030: Quota & Multi-Account"] --> S30["QUOTA_POOL_V1 + KERNEL_V9 + 3-tool canvas"]
+    ADR31["ADR-0031: X-Wing, Federation & Profiles"] --> S31["X-Wing v2 + OIDC/JWKS + inv-16g + FF-226..228"]
 ```
 
 ## Cross-References

@@ -14,7 +14,7 @@ The repository stays at the current `VERSION` until Checkpoint `0A` starts.
 
 ```mermaid
 flowchart LR
-    O["ORCA (MIT, 1.4.214)"] --> F["features/freeze.md (FF-001..FF-225)"]
+    O["ORCA (MIT, 1.4.214)"] --> F["features/freeze.md (FF-001..FF-228)"]
     R["RSCode (Apache-2.0, 1.151.0.4)"] --> F
     C["OpenCode v2.6.4 (MIT)"] --> F
     Z["Zed (Clean-Room Apache-2.0 Spec)"] --> F
@@ -404,6 +404,14 @@ Rows `FF-204`–`FF-207` cover Zed and Zed Delta parity. All rows below land cle
 | `FF-223` | Vault `2` (`SecurityPolicy`) mandatory `Ed25519` `ApprovalReceipt` (`srx.bio.v1`) apply gate, `inv-16e`, and `CMD_ID_POLICY_APPLY` (`0x0D7B`) | [ADR-0027](../adr/0027-vaults.md), [design/identity.md](../design/identity.md) | `srx-proto`, `srx-policy`, `srx-collab`, `srxd` | `v0.3.0` | Supersede. Deny silent policy applies (`ApprovalReceiptRequired`); keep `TvKiosk` and `AirgapLocal` blocked. |
 | `FF-224` | Vault `3` (`Secrets`) static BYOK-only entries, JIT `<= 300 s` unwrap with two-tier attestation (`inv-16f`), `RecoveryKeySet` rotation checklist, and `CMD_ID_RECOVERY_ROTATE` (`0x0D79`) | [ADR-0027](../adr/0027-vaults.md), [design/identity.md](../design/identity.md) | `srx-proto`, `srx-policy`, `srx-store`, `srx-collab`, `srxd` | `v0.3.0` | Supersede. Reject OAuth cookies, `disk_persist`, and `min_envelope_ver` downgrade. |
 | `FF-225` | Vault `4` (`HistoryMemory`) Merkle chunks, `vault-history-scrub` `StreamingSecretScrubber` gate, quarantined `memory_facts`, signed `VaultPurgeChunk` tombstones, and `CMD_ID_VAULT_PURGE_CHUNK` (`0x0D7A`) | [ADR-0027](../adr/0027-vaults.md), [design/identity.md](../design/identity.md) | `srx-proto`, `srx-store`, `srx-collab`, `srxd` | `v0.3.0` | Supersede. Keep `srx-collab` `default = []`; enforce `ABORT` triggers on `vault_purge_tombstones`. |
+
+### 10.14 Post-Quantum `X-Wing`, Stateless Federation, and Multi-Profile Isolation (`ADR-0031`, `FF-226`–`FF-228`)
+
+| ID | Capability | Source Lineage | Owner Crate(s) | Milestone | Reuse Posture & Security Rule |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `FF-226` | `X-Wing` hybrid DEK wrap (`envelope_ver = 2`) behind opt-in `identity-pqc` (`srx-sandbox-sys::pqc`), deterministic `SRX-RK1-` upgrade, and `enforce_min_envelope_ver` | [ADR-0031](../adr/0031-federation.md), [ADR-0010](../adr/0010-pqc.md) | `srx-proto`, `srx-collab`, `srx-sandbox-sys` | `v0.4.0` | Supersede. Fail closed without archive (`srx_pqc_sys_linked`); reject downgrades (`EnvelopeDowngradeRejected`). |
+| `FF-227` | Stateless `OIDC/JWKS` (`EdDSA`/`Ed25519`), `did:web`, `RFC 8628` device-flow contracts, `Cedar` `inv-16g`, `federated_bindings` (`v3` revoke-only), and `0x0D7C..=0x0D7E` RPCs | [ADR-0031](../adr/0031-federation.md), [design/identity.md](../design/identity.md) | `srx-proto`, `srx-policy`, `srx-store`, `srx-collab`, `srxd` | `v0.4.0` | Interop. Reject `alg:none`, IP/loopback `did:web`, untrusted rank, `AirgapLocal`, and `TvKiosk`. |
+| `FF-228` | Multi-profile filesystem isolation (`<state_dir>/profiles/<slug>`), strict slug validator, `CMD_ID_PROFILE_LIST` (`0x0D7F`), and `srx id profile` CLI | [ADR-0031](../adr/0031-federation.md), [design/identity.md](../design/identity.md) | `srx-proto`, `srx-store`, `srxd`, `srx-relay`, `srx` | `v0.4.0` | Supersede. Enforce isolated `srx-identity.db` and `.identity-admin.seed` per profile; reject symlinks and traversal. |
 
 ---
 
