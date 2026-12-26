@@ -5272,16 +5272,27 @@ fn dispatch(
                     "Invalid or revoked session token.".to_owned(),
                 ));
             };
-            let include_completed = req
-                .query
-                .get("include_completed")
-                .is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1");
-            let limit = req
-                .query
-                .get("limit")
-                .and_then(|s| s.parse::<u16>().ok())
-                .unwrap_or(64)
-                .clamp(1, 512);
+            let include_completed = match req.query.get("include_completed") {
+                None => false,
+                Some(v) if v.eq_ignore_ascii_case("true") || v == "1" => true,
+                Some(v) if v.eq_ignore_ascii_case("false") || v == "0" => false,
+                Some(_) => {
+                    return HttpResponse::err_json(&WebError::BadRequest(
+                        "Invalid include_completed query parameter.".to_owned(),
+                    ));
+                }
+            };
+            let limit = match req.query.get("limit") {
+                None => 64u16,
+                Some(s) => match s.parse::<u16>() {
+                    Ok(n) if (1..=512).contains(&n) => n,
+                    _ => {
+                        return HttpResponse::err_json(&WebError::BadRequest(
+                            "Invalid limit query parameter (expected 1..=512).".to_owned(),
+                        ));
+                    }
+                },
+            };
             let rpc_req = srx_proto::BgTasksSummaryReq {
                 include_completed,
                 limit,
@@ -5420,10 +5431,19 @@ fn dispatch(
                 serde_json::from_slice(&req.body)
                     .map_err(|e| WebError::BadRequest(format!("Invalid media open JSON: {e}")));
             let res = parsed.and_then(|body| {
-                if body.rel_path.trim().is_empty()
-                    || body.rel_path.chars().any(char::is_control)
-                    || body.worktree_id.chars().any(char::is_control)
-                {
+                let rel_ok = !body.rel_path.is_empty()
+                    && body.rel_path.len() <= 4096
+                    && body.rel_path.trim() == body.rel_path
+                    && !body.rel_path.starts_with(['/', '\\'])
+                    && !body.rel_path.contains(':')
+                    && !body.rel_path.chars().any(is_unsafe_drawer_char)
+                    && body.rel_path.split(['/', '\\']).all(|seg| seg != "..");
+                let wt_ok = body.worktree_id.len() <= 128
+                    && body.worktree_id.trim() == body.worktree_id
+                    && body.worktree_id != ".."
+                    && !body.worktree_id.contains(['/', '\\'])
+                    && !body.worktree_id.chars().any(is_unsafe_drawer_char);
+                if !rel_ok || !wt_ok {
                     return Err(WebError::BadRequest("Invalid media rel_path.".to_owned()));
                 }
                 if let Some(sd) = cfg.state_dir.as_deref()
@@ -5499,17 +5519,22 @@ fn dispatch(
                 if !is_valid_plugin_id_param(&body.plugin_id) {
                     return Err(WebError::BadRequest("Invalid plugin_id.".to_owned()));
                 }
-                if body.slot_id.trim().is_empty()
-                    || body.slot_id.len() > 128
-                    || body.slot_id.chars().any(char::is_control)
-                {
+                if !is_valid_drawer_ident(&body.slot_id, 128) {
                     return Err(WebError::BadRequest("Invalid slot_id.".to_owned()));
                 }
-                if body.action_id.trim().is_empty()
-                    || body.action_id.len() > 128
-                    || body.action_id.chars().any(char::is_control)
-                {
+                if !is_valid_drawer_ident(&body.action_id, 128) {
                     return Err(WebError::BadRequest("Invalid action_id.".to_owned()));
+                }
+                if let Some(ref payload) = body.payload_json
+                    && (payload.len() > MAX_PLUGIN_SLOT_PAYLOAD_BYTES
+                        || payload.chars().any(|c| {
+                            c == '\0'
+                                || (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                                || (is_unsafe_drawer_char(c) && !c.is_control())
+                        })
+                        || serde_json::from_str::<serde_json::Value>(payload).is_err())
+                {
+                    return Err(WebError::BadRequest("Invalid payload_json.".to_owned()));
                 }
                 let sd = cfg
                     .state_dir
@@ -13616,6 +13641,36 @@ fn sha256_lower_hex(input: &[u8]) -> String {
 
 fn is_lower_hex_64(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+const MAX_PLUGIN_SLOT_PAYLOAD_BYTES: usize = 16 * 1024;
+
+fn is_unsafe_drawer_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+fn is_valid_drawer_ident(raw: &str, max_len: usize) -> bool {
+    !raw.is_empty()
+        && raw.len() <= max_len
+        && raw.trim() == raw
+        && !raw.chars().any(is_unsafe_drawer_char)
 }
 
 fn is_valid_plugin_id_param(plugin_id: &str) -> bool {

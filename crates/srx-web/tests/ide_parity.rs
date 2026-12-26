@@ -454,6 +454,56 @@ fn web_stage3_ide_route_shell_drawer_endpoints_and_tools_drawer() {
     );
     assert!(miss_sd_body.contains("No --state-dir configured"));
 
+    // Strict SHELL_DRAWER_V1 query/identifier/payload validation rejects bad inputs (400).
+    for q in [
+        "/api/v1/tasks/summary?limit=0",
+        "/api/v1/tasks/summary?limit=abc",
+        "/api/v1/tasks/summary?include_completed=maybe",
+    ] {
+        let (st, body) = call_once(&server, "GET", q, "", Some(op_bearer));
+        assert_eq!(st, 400, "expected 400 for {q}, got {st}: {body}");
+    }
+    let long_wt = "w".repeat(129);
+    for bad_media in [
+        "{\"worktree_id\":\"main\",\"rel_path\":\"pixel\u{202E}.png\"}".to_owned(),
+        "{\"worktree_id\":\"main\",\"rel_path\":\"pixel\u{E0041}.png\"}".to_owned(),
+        "{\"worktree_id\":\"a/b\",\"rel_path\":\"pixel.png\"}".to_owned(),
+        format!("{{\"worktree_id\":\"{long_wt}\",\"rel_path\":\"pixel.png\"}}"),
+    ] {
+        let (st, body) = call_once(
+            &server,
+            "POST",
+            "/api/v1/media/open",
+            &bad_media,
+            Some(op_bearer),
+        );
+        assert_eq!(
+            st, 400,
+            "expected 400 for media body {bad_media}, got {st}: {body}"
+        );
+    }
+    let big_payload = serde_json::json!({
+        "plugin_id": "acme/lint",
+        "slot_id": "s1",
+        "action_id": "run",
+        "payload_json": format!("{{\"pad\":\"{}\"}}", "x".repeat(17 * 1024)),
+    })
+    .to_string();
+    for bad_slot in [
+        "{\"plugin_id\":\"acme/lint\",\"slot_id\":\"s\u{E0041}1\",\"action_id\":\"run\"}".to_owned(),
+        "{\"plugin_id\":\"acme/lint\",\"slot_id\":\"s1\",\"action_id\":\"run\",\"payload_json\":\"{bad\"}".to_owned(),
+        big_payload,
+    ] {
+        let (st, body) = call_once(
+            &server,
+            "POST",
+            "/api/v1/plugins/slot-action",
+            &bad_slot,
+            Some(op_bearer),
+        );
+        assert_eq!(st, 400, "expected 400 for slot-action, got {st}: {body}");
+    }
+
     let _ = fs::remove_dir_all(&dir);
 
     // 0 B JS 7-tool CSS drawer checks.
