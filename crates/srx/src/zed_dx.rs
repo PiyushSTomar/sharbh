@@ -11,10 +11,14 @@ use srx_kit::{
     import_zed_snippets_jsonc, import_zed_theme_jsonc,
 };
 use srx_proto::{
-    CMD_DELTA_BLAME, CMD_DELTA_COMMENT, CMD_DELTA_RECORD_OP, CMD_DELTA_REWIND, CMD_DELTA_SNAPSHOT,
-    CMD_DELTA_WORKTREE_FORK, CMD_DELTA_WORKTREE_SWITCH, DeltaBlameReq, DeltaBlameResp,
-    DeltaCommentDto, DeltaCommentReq, DeltaForkReq, DeltaRecordOpReq, DeltaRecordOpResp,
-    DeltaRewindReq, DeltaSnapshotResp, DeltaSwitchReq, DeltaWorktreeDto, SocketPlane,
+    CMD_COLLAB_FOLLOW, CMD_COLLAB_JOIN, CMD_COLLAB_LEAVE, CMD_COLLAB_PEER_CURSORS,
+    CMD_COLLAB_VOICE_STATE, CMD_DELTA_BLAME, CMD_DELTA_COMMENT, CMD_DELTA_RECORD_OP,
+    CMD_DELTA_REWIND, CMD_DELTA_SNAPSHOT, CMD_DELTA_WORKTREE_FORK, CMD_DELTA_WORKTREE_SWITCH,
+    CollabFollowReq, CollabFollowResp, CollabJoinReq, CollabJoinResp, CollabLeaveReq,
+    CollabLeaveResp, CollabPeerCursorsReq, CollabPeerCursorsResp, CollabVoiceStateReq,
+    CollabVoiceStateResp, DeltaBlameReq, DeltaBlameResp, DeltaCommentDto, DeltaCommentReq,
+    DeltaForkReq, DeltaRecordOpReq, DeltaRecordOpResp, DeltaRewindReq, DeltaSnapshotResp,
+    DeltaSwitchReq, DeltaWorktreeDto, EgressTier, ProtoVersion, SocketPlane,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -873,6 +877,285 @@ fn resolve_state_dir(state_dir: Option<PathBuf>) -> PathBuf {
     state_dir.unwrap_or_else(default_state_dir)
 }
 
+/// Subcommands under `srx collab` (`CMD_COLLAB_*`, `0x00D0..=0x00D4`).
+#[derive(Debug, Subcommand)]
+pub enum CollabCommand {
+    /// Join a live collaboration room using a validated self-hosted relay.
+    Join {
+        /// Thread or room identifier (`1..=64` ASCII `[A-Za-z0-9_-]`).
+        #[arg(long)]
+        thread: String,
+        /// Optional self-hosted HTTPS or WSS relay URL.
+        #[arg(long)]
+        relay: Option<String>,
+        /// Egress tier (`airgap-local`, `lan-vpn-mesh`, or `internet-relay`).
+        #[arg(long, default_value = "internet-relay")]
+        egress: String,
+        /// Daemon state directory override.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Leave the active collaboration room and start idle reap.
+    Leave {
+        /// Active room identifier.
+        #[arg(long)]
+        room: String,
+        /// Daemon state directory override.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Follow a remote peer by 64-hex node ID, or pass `--unfollow`.
+    Follow {
+        /// Target peer Ed25519 node ID encoded as 64 hex chars.
+        #[arg(long)]
+        peer_hex: Option<String>,
+        /// Clear the active follow target.
+        #[arg(long)]
+        unfollow: bool,
+        /// Daemon state directory override.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Update mute and deafen voice state for the active room.
+    Voice {
+        /// Active room identifier.
+        #[arg(long)]
+        room: String,
+        /// Mute local microphone.
+        #[arg(long)]
+        mute: bool,
+        /// Deafen audio (implies mute).
+        #[arg(long)]
+        deafen: bool,
+        /// Daemon state directory override.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// List bounded remote peer cursors for a room.
+    Cursors {
+        /// Active room identifier.
+        #[arg(long)]
+        room: String,
+        /// Optional relative document path filter.
+        #[arg(long)]
+        doc: Option<String>,
+        /// Daemon state directory override.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+fn parse_collab_egress(raw: &str) -> Result<EgressTier, String> {
+    match raw {
+        "airgap-local" => Ok(EgressTier::AirgapLocal),
+        "lan-vpn-mesh" => Ok(EgressTier::LanVpnMesh),
+        "internet-relay" => Ok(EgressTier::InternetRelay),
+        other => Err(format!(
+            "invalid egress tier '{other}' (expected airgap-local, lan-vpn-mesh, or internet-relay)"
+        )),
+    }
+}
+
+fn parse_peer_node_id_hex(raw: &str) -> Result<[u8; 32], String> {
+    if raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("peer_hex must be exactly 64 ASCII hex characters".to_owned());
+    }
+    let mut out = [0u8; 32];
+    for (idx, chunk) in raw.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        let pair = std::str::from_utf8(chunk).map_err(|_| "invalid hex".to_owned())?;
+        out[idx] = u8::from_str_radix(pair, 16).map_err(|_| "invalid hex".to_owned())?;
+    }
+    if out == [0u8; 32] {
+        return Err("peer_hex must not be all zeros".to_owned());
+    }
+    Ok(out)
+}
+
+/// Runs `srx collab <subcommand>` over `SocketPlane::Client`.
+pub fn run_collab(cmd: CollabCommand) -> i32 {
+    match cmd {
+        CollabCommand::Join {
+            thread,
+            relay,
+            egress,
+            state_dir,
+            json,
+        } => {
+            let tier = match parse_collab_egress(&egress) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("ERROR: {e}");
+                    return 2;
+                }
+            };
+            let sd = resolve_state_dir(state_dir);
+            let req = CollabJoinReq {
+                thread_id: thread,
+                relay_url: relay,
+                egress: tier,
+                plane: SocketPlane::Client,
+                proto_version: ProtoVersion::CURRENT,
+            };
+            let resp: CollabJoinResp =
+                match rpc_call(&sd, SocketPlane::Client, CMD_COLLAB_JOIN, &req) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return 1;
+                    }
+                };
+            if json {
+                print_json_or_err(&resp)
+            } else {
+                println!("Joined room {} (peers: {})", resp.room_id, resp.peer_count);
+                0
+            }
+        }
+        CollabCommand::Leave {
+            room,
+            state_dir,
+            json,
+        } => {
+            let sd = resolve_state_dir(state_dir);
+            let req = CollabLeaveReq { room_id: room };
+            let resp: CollabLeaveResp =
+                match rpc_call(&sd, SocketPlane::Client, CMD_COLLAB_LEAVE, &req) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return 1;
+                    }
+                };
+            if json {
+                print_json_or_err(&resp)
+            } else {
+                println!("Left room (idle_reap_started: {})", resp.idle_reap_started);
+                0
+            }
+        }
+        CollabCommand::Follow {
+            peer_hex,
+            unfollow,
+            state_dir,
+            json,
+        } => {
+            let target_node_id = if unfollow {
+                None
+            } else if let Some(ref hex) = peer_hex {
+                match parse_peer_node_id_hex(hex) {
+                    Ok(id) => Some(id),
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return 2;
+                    }
+                }
+            } else {
+                eprintln!("ERROR: provide --peer-hex <64-hex> or --unfollow");
+                return 2;
+            };
+            let sd = resolve_state_dir(state_dir);
+            let req = CollabFollowReq { target_node_id };
+            let resp: CollabFollowResp =
+                match rpc_call(&sd, SocketPlane::Client, CMD_COLLAB_FOLLOW, &req) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return 1;
+                    }
+                };
+            if json {
+                print_json_or_err(&resp)
+            } else {
+                match resp.following_node_id {
+                    Some(_) => println!("Following peer."),
+                    None => println!("Unfollowed peer."),
+                }
+                0
+            }
+        }
+        CollabCommand::Voice {
+            room,
+            mute,
+            deafen,
+            state_dir,
+            json,
+        } => {
+            let sd = resolve_state_dir(state_dir);
+            let req = CollabVoiceStateReq {
+                room_id: room,
+                muted: mute,
+                deafened: deafen,
+            };
+            let resp: CollabVoiceStateResp =
+                match rpc_call(&sd, SocketPlane::Client, CMD_COLLAB_VOICE_STATE, &req) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return 1;
+                    }
+                };
+            if json {
+                print_json_or_err(&resp)
+            } else {
+                println!(
+                    "Voice updated (muted: {}, deafened: {})",
+                    resp.muted, resp.deafened
+                );
+                0
+            }
+        }
+        CollabCommand::Cursors {
+            room,
+            doc,
+            state_dir,
+            json,
+        } => {
+            let sd = resolve_state_dir(state_dir);
+            let req = CollabPeerCursorsReq {
+                room_id: room,
+                doc_id: doc,
+            };
+            let resp: CollabPeerCursorsResp =
+                match rpc_call(&sd, SocketPlane::Client, CMD_COLLAB_PEER_CURSORS, &req) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return 1;
+                    }
+                };
+            if json {
+                print_json_or_err(&resp)
+            } else if resp.cursors.is_empty() {
+                println!("No remote peer cursors.");
+                0
+            } else {
+                for c in resp.cursors {
+                    println!(
+                        "{} -> {}:{}:{} (lamport {})",
+                        c.device_label, c.doc_id, c.line, c.col, c.updated_lamport
+                    );
+                }
+                0
+            }
+        }
+    }
+}
+
 fn print_json_or_err<T: Serialize>(value: &T) -> i32 {
     match serde_json::to_string_pretty(value) {
         Ok(s) => {
@@ -914,5 +1197,29 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn collab_cli_parses_egress_and_rejects_bad_peer_hex() {
+        assert_eq!(
+            parse_collab_egress("airgap-local").ok(),
+            Some(EgressTier::AirgapLocal)
+        );
+        assert_eq!(
+            parse_collab_egress("lan-vpn-mesh").ok(),
+            Some(EgressTier::LanVpnMesh)
+        );
+        assert_eq!(
+            parse_collab_egress("internet-relay").ok(),
+            Some(EgressTier::InternetRelay)
+        );
+        assert!(parse_collab_egress("zed-cloud").is_err());
+
+        let valid = "11".repeat(32);
+        assert_eq!(parse_peer_node_id_hex(&valid).ok(), Some([0x11u8; 32]));
+        assert!(parse_peer_node_id_hex(&"00".repeat(32)).is_err());
+        assert!(parse_peer_node_id_hex("abcd").is_err());
+        assert!(parse_peer_node_id_hex(&"zz".repeat(32)).is_err());
+        assert!(parse_peer_node_id_hex(&format!("{}\u{202E}", "1".repeat(63))).is_err());
     }
 }

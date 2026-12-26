@@ -357,6 +357,9 @@ pub fn render_titlebar(
                             crate::gpui::code::parse_hex_rgba8(view.zed_delta.player_color_hex(0))
                                 .map(|[r, g, b, a]| srx_icons::theme::Rgba8 { r, g, b, a })
                                 .unwrap_or(chrome.accent_primary);
+                        let muted = view.zed_collab.local_muted;
+                        let deafened = view.zed_collab.local_deafened;
+                        let following = view.zed_collab.following_peer.is_some();
                         el.child(
                             div()
                                 .id("btn-titlebar-multiplayer-pill")
@@ -379,7 +382,87 @@ pub fn render_titlebar(
                                     this.toggle_inspector(Some(InspectorTab::Agents));
                                     cx.notify();
                                 }))
-                                .child(label),
+                                .child(label)
+                                .when(!kiosk, |pill| {
+                                    pill.child(
+                                        div()
+                                            .id("mp-pill-follow")
+                                            .px_1()
+                                            .rounded(px(chip_r))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_color(rgba8(if following {
+                                                chrome.accent_primary
+                                            } else {
+                                                chrome.fg_secondary
+                                            }))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                let res = this.execute_palette_action(
+                                                    "collab: toggle follow",
+                                                );
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child(if following { "Unfollow" } else { "Follow" }),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("mp-pill-mute")
+                                            .px_1()
+                                            .rounded(px(chip_r))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_color(rgba8(if muted {
+                                                chrome.status_warn
+                                            } else {
+                                                chrome.fg_secondary
+                                            }))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                let res = this
+                                                    .execute_palette_action("collab: toggle mute");
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child(if muted { "Unmute" } else { "Mute" }),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("mp-pill-deafen")
+                                            .px_1()
+                                            .rounded(px(chip_r))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_color(rgba8(if deafened {
+                                                chrome.status_warn
+                                            } else {
+                                                chrome.fg_secondary
+                                            }))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                let res = this.execute_palette_action(
+                                                    "collab: toggle deafen",
+                                                );
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child("Deafen"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("mp-pill-leave")
+                                            .px_1()
+                                            .rounded(px(chip_r))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_color(rgba8(chrome.status_fail))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                let res = this
+                                                    .execute_palette_action("collab: leave room");
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child("Leave"),
+                                    )
+                                }),
                         )
                     },
                 )

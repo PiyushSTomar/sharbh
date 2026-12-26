@@ -3726,3 +3726,78 @@ fn inline_quickfix_reanchors_across_edits_and_blocks_kiosk() {
     );
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn thread_deep_link_enforces_airgap_kiosk_and_500ms_dwell_and_deafen_implies_mute() {
+    use srx_proto::EgressTier;
+
+    let link = "srx://thread/room-7?relay=https%3A%2F%2Frelay.example.org%2Fp2p";
+
+    // TV kiosk rejects deep links.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert_eq!(
+        kiosk.open_thread_deep_link(link, 1_000, EgressTier::InternetRelay),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+    // AirgapLocal, Zed Cloud, and SSRF links rejected.
+    assert!(
+        view.open_thread_deep_link(link, 1_000, EgressTier::AirgapLocal)
+            .is_err()
+    );
+    assert!(
+        view.open_thread_deep_link(
+            "srx://thread/room-7?relay=https%3A%2F%2Fcollab.zed.dev%2Fws",
+            1_000,
+            EgressTier::InternetRelay,
+        )
+        .is_err()
+    );
+    assert!(
+        view.open_thread_deep_link(
+            "srx://thread/room-7?relay=https%3A%2F%2F169.254.169.254%2Flatest",
+            1_000,
+            EgressTier::InternetRelay,
+        )
+        .is_err()
+    );
+
+    // Valid link stages without auto-joining; confirm requires >= 500 ms dwell.
+    view.open_thread_deep_link(link, 1_000, EgressTier::InternetRelay)
+        .unwrap_or_else(|e| panic!("open_thread_deep_link failed: {e}"));
+    assert!(!view.zed_collab.in_call);
+    assert!(view.pending_thread_join.is_some());
+    assert!(view.confirm_pending_thread_join(499).is_err());
+    assert!(!view.zed_collab.in_call);
+    view.confirm_pending_thread_join(500)
+        .unwrap_or_else(|e| panic!("confirm_pending_thread_join failed: {e}"));
+    assert!(view.zed_collab.in_call);
+    assert!(view.pending_thread_join.is_none());
+
+    // Deafen implies mute.
+    view.execute_palette_action("collab: toggle deafen")
+        .unwrap_or_else(|e| panic!("toggle deafen failed: {e}"));
+    assert!(view.zed_collab.local_deafened);
+    assert!(view.zed_collab.local_muted);
+
+    // Searchable Cmd+K palette includes all Collab actions.
+    view.palette_query = ">Collab:".to_owned();
+    let labels: Vec<String> = view
+        .filtered_palette_entries()
+        .into_iter()
+        .map(|(l, _, _)| l.to_owned())
+        .collect();
+    for required in [
+        "Collab: Join Room",
+        "Collab: Leave Room",
+        "Collab: Toggle Call Deafen",
+        "Collab: Sync Peer Cursors",
+    ] {
+        assert!(
+            labels.iter().any(|l| l == required),
+            "missing palette entry '{required}' in {labels:?}"
+        );
+    }
+}

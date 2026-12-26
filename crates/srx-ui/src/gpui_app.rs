@@ -449,6 +449,13 @@ impl std::future::Future for WakeupFuture<'_> {
 }
 
 /// Root GPUI view wrapping [`DesktopShell`] and live `srxd` orchestration actions.
+/// Pending confirmation state staged by an `srx://thread/` deep link (`>= 500 ms` dwell).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingThreadJoin {
+    pub thread_id: String,
+    pub relay_url: String,
+}
+
 pub struct SharbhDesktopView {
     pub shell: DesktopShell,
     pub active_tab: DesktopTab,
@@ -577,6 +584,8 @@ pub struct SharbhDesktopView {
     pub zed_remote: RemoteWorkbenchModel,
     pub zed_extensions: ExtensionWorkbenchModel,
     pub zed_collab: CollabWorkbenchModel,
+    pub pending_thread_join: Option<PendingThreadJoin>,
+    deep_link_guard: crate::security::DeepLinkGuard,
     pub zed_delta: ZedDeltaWorkbench,
     pub active_input: InputTarget,
     pub editor_line_buf: String,
@@ -969,6 +978,8 @@ impl SharbhDesktopView {
             zed_remote: RemoteWorkbenchModel::default(),
             zed_extensions: ExtensionWorkbenchModel::default(),
             zed_collab: CollabWorkbenchModel::new("local-peer"),
+            pending_thread_join: None,
+            deep_link_guard: crate::security::DeepLinkGuard::new(),
             zed_delta,
             active_input: InputTarget::None,
             editor_line_buf: String::new(),
@@ -3696,9 +3707,10 @@ impl SharbhDesktopView {
             );
         }
         if !self.inspector_open || prev_tab != self.inspector_tab {
-            let _ = self
-                .shell
-                .sample_and_enforce_pss_budget(self.inspector_open || self.terminal_drawer_open, ts_ms);
+            let _ = self.shell.sample_and_enforce_pss_budget(
+                self.inspector_open || self.terminal_drawer_open,
+                ts_ms,
+            );
         }
     }
 
@@ -3922,6 +3934,103 @@ impl SharbhDesktopView {
             let _ = self.restore_focus_frame();
             self.active_input = self.prior_input;
         }
+    }
+
+    /// Validates and stages an `srx://thread/` deep link without auto-joining.
+    pub fn open_thread_deep_link(
+        &mut self,
+        raw: &str,
+        now_ms: u64,
+        egress: srx_proto::EgressTier,
+    ) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        match self
+            .deep_link_guard
+            .validate_with_egress(raw, now_ms, egress)?
+        {
+            crate::security::DeepLinkAction::JoinThread {
+                thread_id,
+                relay_url,
+                ..
+            } => {
+                if relay_url.is_empty() {
+                    return Err(SurfaceError::Platform(
+                        "thread deep link requires a validated self-hosted relay".to_owned(),
+                    ));
+                }
+                self.pending_thread_join = Some(PendingThreadJoin {
+                    thread_id,
+                    relay_url,
+                });
+                self.status_message = "Confirm thread join after 500 ms safety dwell.".to_owned();
+                Ok(())
+            }
+            _ => Err(SurfaceError::Platform(
+                "expected srx://thread/ deep link".to_owned(),
+            )),
+        }
+    }
+
+    /// Confirms a staged `srx://thread/` join once `elapsed_ms >= 500 ms`.
+    pub fn confirm_pending_thread_join(&mut self, elapsed_ms: u64) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if elapsed_ms < crate::security::DEEP_LINK_MIN_DWELL_MS {
+            return Err(SurfaceError::Platform(format!(
+                "thread join blocked: {} ms dwell remaining",
+                crate::security::DEEP_LINK_MIN_DWELL_MS.saturating_sub(elapsed_ms)
+            )));
+        }
+        let Some(pending) = self.pending_thread_join.clone() else {
+            return Err(SurfaceError::Platform("no pending thread join".to_owned()));
+        };
+        self.zed_collab.set_relay_url(&pending.relay_url, false)?;
+        self.execute_palette_action("collab: join room")?;
+        self.pending_thread_join = None;
+        Ok(())
+    }
+
+    /// Cancels any staged `srx://thread/` join confirmation modal.
+    pub fn cancel_pending_thread_join(&mut self) {
+        self.pending_thread_join = None;
+        self.status_message = "Cancelled thread join.".to_owned();
+    }
+
+    /// Fetches bounded remote peer cursors from `srxd` and updates `self.zed_collab`.
+    pub fn sync_collab_peer_cursors(&mut self) -> Result<usize, SurfaceError> {
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            return Ok(0);
+        };
+        let resp = DesktopDaemonClient::new(dir).collab_peer_cursors(
+            &srx_proto::CollabPeerCursorsReq {
+                room_id: self.zed_delta.active_worktree_id.clone(),
+                doc_id: None,
+            },
+        )?;
+        let mut applied = 0usize;
+        for dto in resp.cursors {
+            let mut peer_id = String::with_capacity(64);
+            for b in dto.node_id {
+                use std::fmt::Write as _;
+                let _ = write!(&mut peer_id, "{b:02x}");
+            }
+            let presence = crate::zed_collab::UiPeerPresence {
+                peer_id,
+                display_name: dto.device_label,
+                doc_path: dto.doc_id,
+                line: dto.line as usize,
+                col: dto.col as usize,
+                muted: false,
+                deafened: false,
+            };
+            if self.zed_collab.upsert_peer_presence(presence).is_ok() {
+                applied = applied.saturating_add(1);
+            }
+        }
+        Ok(applied)
     }
 
     /// Opens the sealed `Cedar` approval overlay (`SafetyCapsule`) without stealing prior focus.
@@ -4638,6 +4747,10 @@ impl SharbhDesktopView {
             ("Extensions: Manage WASI Plugins", "WASI", "layers"),
             ("Collab: Follow / Unfollow Peer", "P2P", "users"),
             ("Collab: Toggle Call Mute", "Audio", "mic"),
+            ("Collab: Toggle Call Deafen", "Audio", "mic"),
+            ("Collab: Join Room", "P2P", "users"),
+            ("Collab: Leave Room", "P2P", "users"),
+            ("Collab: Sync Peer Cursors", "P2P", "refresh"),
             ("OpenCode: Toggle Steer / Queue", "Inbox", "chat"),
             ("OpenCode: Toggle Diff Unified / Split", "Diff", "diff"),
             ("OpenCode: Toggle Thinking Blocks", "Timeline", "eye"),
@@ -5205,6 +5318,22 @@ impl SharbhDesktopView {
             }
             "Collab: Toggle Call Mute" => {
                 let res = self.execute_palette_action("collab: toggle mute");
+                self.apply_action_status(res);
+            }
+            "Collab: Toggle Call Deafen" => {
+                let res = self.execute_palette_action("collab: toggle deafen");
+                self.apply_action_status(res);
+            }
+            "Collab: Join Room" => {
+                let res = self.execute_palette_action("collab: join room");
+                self.apply_action_status(res);
+            }
+            "Collab: Leave Room" => {
+                let res = self.execute_palette_action("collab: leave room");
+                self.apply_action_status(res);
+            }
+            "Collab: Sync Peer Cursors" => {
+                let res = self.execute_palette_action("collab: sync cursors");
                 self.apply_action_status(res);
             }
             "OpenCode: Toggle Steer / Queue" => {
@@ -5848,6 +5977,29 @@ impl SharbhDesktopView {
                 self.zed_collab.relay_url = Some(validated.canonical_url);
                 self.zed_collab.in_call = true;
                 self.status_message = "Joined collaboration room.".to_owned();
+            }
+            "collab: toggle deafen" => {
+                let deafened = self.zed_collab.toggle_deafen(kiosk)?;
+                if self.zed_collab.in_call
+                    && let Some(dir) = self.shell.daemon_state_dir()
+                {
+                    let _ = DesktopDaemonClient::new(dir).collab_voice_state(
+                        &srx_proto::CollabVoiceStateReq {
+                            room_id: self.zed_delta.active_worktree_id.clone(),
+                            muted: self.zed_collab.local_muted,
+                            deafened,
+                        },
+                    );
+                }
+                self.status_message = if deafened {
+                    "P2P call deafened (muted).".to_owned()
+                } else {
+                    "P2P call undeafened.".to_owned()
+                };
+            }
+            "collab: sync cursors" => {
+                let count = self.sync_collab_peer_cursors()?;
+                self.status_message = format!("Synced {count} remote peer cursor(s).");
             }
             "collab: leave room" => {
                 if kiosk {
@@ -6989,9 +7141,10 @@ impl SharbhDesktopView {
             self.shell
                 .record_shell_perf(srx_kit::ShellPerfMetric::DrawerOpenUs, elapsed_us, ts_ms);
         } else if was_open && !self.terminal_drawer_open {
-            let _ = self
-                .shell
-                .sample_and_enforce_pss_budget(self.inspector_open || self.terminal_drawer_open, ts_ms);
+            let _ = self.shell.sample_and_enforce_pss_budget(
+                self.inspector_open || self.terminal_drawer_open,
+                ts_ms,
+            );
         }
     }
 

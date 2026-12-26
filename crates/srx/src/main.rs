@@ -329,6 +329,11 @@ enum OrchCommands {
         #[command(subcommand)]
         action: Box<zed_dx::DeltaCommand>,
     },
+    /// Live collaboration room, follow, voice, and peer cursor commands.
+    Collab {
+        #[command(subcommand)]
+        action: Box<zed_dx::CollabCommand>,
+    },
     /// Run a read-only two-stage blind hyperplan over IPC (zero srx-agent linkage).
     Hyperplan {
         #[arg(long)]
@@ -2053,6 +2058,14 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             }
             OrchCommands::Delta { action } => {
                 let code = zed_dx::run_delta(*action);
+                if code == 0 {
+                    Ok(ExitCode::SUCCESS)
+                } else {
+                    Ok(ExitCode::from(u8::try_from(code).unwrap_or(1)))
+                }
+            }
+            OrchCommands::Collab { action } => {
+                let code = zed_dx::run_collab(*action);
                 if code == 0 {
                     Ok(ExitCode::SUCCESS)
                 } else {
