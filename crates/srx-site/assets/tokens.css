@@ -95,18 +95,23 @@
   --srx-r-pill: 999px;
   --srx-radius: var(--srx-r-md);
   --srx-radius-sm: var(--srx-r-sm);
-  --srx-section-gap: clamp(2.25rem, 4.2vw, 3.25rem);
-  --srx-pad-card: 1.05rem 1.2rem;
-  --srx-pad-card-sm: 0.78rem;
-  --srx-gap-grid: 0.95rem;
-  --srx-main-pad: 1.5rem;
-  --srx-container-px: clamp(16px, 3.4vw, 28px);
+  --srx-sp-1: 0.25rem;
+  --srx-sp-2: 0.5rem;
+  --srx-sp-3: 1rem;
+  --srx-sp-4: 1.25rem;
+  --srx-sp-5: 1.5rem;
+  --srx-section-gap: clamp(2.5rem, 4.5vw, 3.5rem);
+  --srx-pad-card: var(--srx-sp-4);
+  --srx-pad-card-sm: var(--srx-sp-3);
+  --srx-gap-grid: var(--srx-sp-3);
+  --srx-main-pad: var(--srx-sp-5);
+  --srx-container-px: clamp(16px, 3.2vw, 28px);
   --srx-btn-pad: 0.42rem 0.9rem;
   --srx-btn-fs: 0.86rem;
   --srx-chip-pad: 0.28rem 0.68rem;
   --srx-badge-pad: 0.2rem 0.56rem;
   --srx-cell-pad: 0.55rem 0.8rem;
-  --srx-hero-pad: clamp(1.75rem, 3.4vw, 2.5rem) 0 clamp(1.4rem, 2.8vw, 2rem);
+  --srx-hero-pad: clamp(1.75rem, 3.4vw, 2.5rem) 0 var(--srx-sp-5);
   /* Unified Trinity Next-Gen Component Kit (--nx-*) token bridge */
   --nx-bg: var(--srx-bg);
   --nx-band: var(--srx-band);
@@ -131,10 +136,22 @@
   --nx-info: var(--srx-info);
   --nx-info-soft: var(--srx-info-soft);
   --nx-focus: var(--srx-focus);
+  --nx-r-xs: var(--srx-r-xs);
   --nx-r-sm: var(--srx-r-sm);
+  --nx-r-ctrl: var(--srx-r-ctrl);
   --nx-r-md: var(--srx-r-md);
   --nx-r-lg: var(--srx-r-lg);
   --nx-r-pill: var(--srx-r-pill);
+  --nx-sp-1: var(--srx-sp-1);
+  --nx-sp-2: var(--srx-sp-2);
+  --nx-sp-3: var(--srx-sp-3);
+  --nx-sp-4: var(--srx-sp-4);
+  --nx-sp-5: var(--srx-sp-5);
+  --nx-pad-card: var(--srx-pad-card);
+  --nx-gap-grid: var(--srx-gap-grid);
+  --nx-section-gap: var(--srx-section-gap);
+  --nx-chip-pad: var(--srx-chip-pad);
+  --nx-badge-pad: var(--srx-badge-pad);
   --nx-ease: var(--srx-ease);
   --nx-shadow-md: var(--srx-shadow-md);
   --nx-shadow-lg: var(--srx-shadow-lg);
@@ -1265,7 +1282,7 @@ pre code { background: none; border: 0; padding: 0; font-size: 0.84rem; line-hei
 h2:hover .h-anchor, h3:hover .h-anchor, h4:hover .h-anchor, .h-anchor:focus-visible { opacity: 1; color: var(--srx-accent-hi); }
 
 /* --- Mermaid Compiled Inline SVGs (Sugiyama Layered DAG) --- */
-.diagram-wrap { max-width: 100%; overflow-x: auto; padding: 0.75rem 0; }
+.diagram-wrap { max-width: 100%; background: var(--srx-panel); border: 1px solid var(--srx-border); border-radius: var(--srx-r-lg); padding: var(--srx-sp-3); margin-block: var(--srx-sp-5); overflow-x: auto; }
 .mmd-svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
 .mmd-svg--scroll { max-width: none; width: auto; height: auto; }
 .mmd-edge { fill: none; stroke: var(--srx-accent-hi); stroke-width: 1.6; }
@@ -1625,7 +1642,6 @@ h2:hover .h-anchor, h3:hover .h-anchor, h4:hover .h-anchor, .h-anchor:focus-visi
 .breadcrumb { font-size: 0.82rem; color: var(--srx-muted); margin-bottom: 0.7rem; }
 .breadcrumb a { color: var(--srx-muted); text-decoration: none; }
 .breadcrumb a:hover { color: var(--srx-accent-hi); }
-.diagram-wrap { max-width: 100%; background: var(--srx-panel); border: 1px solid var(--srx-border); border-radius: var(--srx-r-lg); padding: 1rem; margin: 1rem 0; overflow-x: auto; }
 .alert { border: 1px solid var(--srx-border); border-left: 4px solid var(--srx-info); background: var(--srx-info-soft); border-radius: 10px; padding: 0.88rem 1.05rem; margin: 1rem 0; color: var(--srx-ink); }
 .alert-head { display: inline-flex; align-items: center; gap: 0.38rem; margin-right: 0.3rem; }
 .alert-warning, .alert-important { border-left-color: var(--srx-warn); background: var(--srx-warn-soft); }
@@ -2178,27 +2194,49 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 
 /* 3-mode density spacing (Compact / Normal / Comfortable) across all morph modes */
 :root:has(#density-compact:checked) {
-  --srx-pad-card: 0.55rem 0.7rem; --srx-pad-card-sm: 0.5rem; --srx-gap-grid: 0.45rem; --srx-main-pad: 0.7rem;
-  --srx-section-gap: clamp(1.1rem, 2.2vw, 1.6rem); --srx-container-px: clamp(10px, 2vw, 16px);
-  --srx-btn-pad: 0.26rem 0.65rem; --srx-btn-fs: 0.81rem; --srx-chip-pad: 0.18rem 0.5rem;
-  --srx-badge-pad: 0.14rem 0.44rem; --srx-cell-pad: 0.32rem 0.52rem;
-  --srx-hero-pad: clamp(1rem, 2vw, 1.4rem) 0 clamp(0.85rem, 1.8vw, 1.2rem);
+  --srx-sp-1: 0.15rem; --srx-sp-2: 0.35rem; --srx-sp-3: 0.65rem; --srx-sp-4: 0.75rem; --srx-sp-5: 0.95rem;
+  --srx-pad-card: var(--srx-sp-4); --srx-pad-card-sm: 0.55rem; --srx-gap-grid: var(--srx-sp-3);
+  --srx-main-pad: var(--srx-sp-3); --srx-section-gap: clamp(1.25rem, 2.4vw, 1.75rem);
+  --srx-container-px: clamp(10px, 2vw, 16px); --srx-btn-pad: 0.26rem 0.65rem; --srx-btn-fs: 0.81rem;
+  --srx-chip-pad: 0.18rem 0.5rem; --srx-badge-pad: 0.14rem 0.44rem; --srx-cell-pad: 0.32rem 0.52rem;
+  --srx-hero-pad: clamp(1rem, 2vw, 1.4rem) 0 var(--srx-sp-4);
 }
 :root:has(#density-comfortable:checked) {
-  --srx-pad-card: 1.6rem 1.85rem; --srx-pad-card-sm: 1.15rem; --srx-gap-grid: 1.65rem; --srx-main-pad: 2.6rem;
-  --srx-section-gap: clamp(4.2rem, 7.5vw, 6.2rem); --srx-container-px: clamp(22px, 5vw, 44px);
-  --srx-btn-pad: 0.62rem 1.25rem; --srx-btn-fs: 0.94rem; --srx-chip-pad: 0.42rem 0.94rem;
-  --srx-badge-pad: 0.3rem 0.76rem; --srx-cell-pad: 0.88rem 1.15rem;
-  --srx-hero-pad: clamp(3.2rem, 6.2vw, 4.8rem) 0 clamp(2.6rem, 5vw, 3.8rem);
+  --srx-sp-1: 0.35rem; --srx-sp-2: 0.75rem; --srx-sp-3: 1.35rem; --srx-sp-4: 1.75rem; --srx-sp-5: 2.25rem;
+  --srx-pad-card: var(--srx-sp-4); --srx-pad-card-sm: 1.25rem; --srx-gap-grid: var(--srx-sp-3);
+  --srx-main-pad: var(--srx-sp-5); --srx-section-gap: clamp(3.75rem, 6.5vw, 5.25rem);
+  --srx-container-px: clamp(22px, 5vw, 44px); --srx-btn-pad: 0.62rem 1.25rem; --srx-btn-fs: 0.94rem;
+  --srx-chip-pad: 0.42rem 0.94rem; --srx-badge-pad: 0.3rem 0.76rem; --srx-cell-pad: 0.85rem 1.15rem;
+  --srx-hero-pad: clamp(3rem, 5.8vw, 4.25rem) 0 var(--srx-sp-5);
 }
-main { padding-block: var(--srx-main-pad) calc(var(--srx-main-pad) * 2.2); }
-.header-inner, .container, .footer-inner { padding-inline: var(--srx-container-px); }
-.card, .card-link, .game-card, .stage-card, .ade-stage { padding: var(--srx-pad-card); }
-.grid, .bento-12 { gap: var(--srx-gap-grid); }
-.section-head { margin: var(--srx-section-gap) 0 calc(var(--srx-gap-grid) * 1.1); gap: var(--srx-gap-grid); }
-.btn-row { gap: calc(var(--srx-gap-grid) * 0.75); margin: calc(var(--srx-gap-grid) * 1.1) 0; }
+/* Standardized spacing across all widgets, panels, grids, and section heads */
+main { padding-block: var(--srx-main-pad) var(--srx-section-gap); }
+.header-inner, .container, .container--wide, .footer-inner, .footer-cols { padding-inline: var(--srx-container-px); }
+.site-footer { padding-block: var(--srx-section-gap) var(--srx-sp-5); margin-top: 0; }
+.card, .card-link, .game-card, .gallery-card, .micro-pg, .verdict-card, .console-stage, .round-card, .contain-stage, .contain-result-card, .replay-panel, .font-lab, .brand-preview-box, .press-strip, .guardrail-card, .doc-article, .a11y-baseline-bar, [popover] { padding: var(--srx-pad-card); }
+.ade-stage, .stage-card { padding: var(--srx-sp-3); }
+.ade-topbar { padding: 0 0 var(--srx-sp-2); margin-bottom: var(--srx-sp-2); }
+.contain-lane, .contain-audit, .contain-xray, .code-frame pre, .term-cinema, .doc-sidebar, .doc-toc, .topo-wrap, .alert, .mermaid-block, .rail-cell, .ms-row, .replay-output, .replay-card { padding: var(--srx-sp-3); }
+@container (max-width: 340px) {
+  .card, .card-link, .game-card { padding: var(--srx-pad-card-sm); }
+}
+.grid, .grid-auto, .grid-5, .bento-12, .trinity-90-10, .contain-split, .lockup-grid, .guardrail-grid, .showcase-zones, .home-brand-showcase, .replay-grid, .replay-cards, .doc-pager, .doc-layout { gap: var(--srx-gap-grid); }
+.grid + .bento-12, .bento-12 + .grid, .cinema-frame + .grid, .grid + .grid, .grid + .cinema-frame, .home-brand-showcase + .grid { margin-top: var(--srx-gap-grid); }
+.btn-row, .filter-bar, .hero-pills, .contain-nav, .pg-tabs, .axis-row, .replay-actions, .game-meta, .zone-swatches, .stack-pills { gap: var(--srx-sp-2); }
+.section-head { margin: var(--srx-section-gap) 0 var(--srx-sp-3); gap: var(--srx-sp-2) var(--srx-sp-3); }
+.section-head:first-child { margin-top: 0; }
+.section-head + * { margin-top: 0; }
+.telemetry-rail, .micro-pg, .verdict-card, .console-stage, .contain-stage, .contain-result-card, .replay-panel, .code-frame, .table-scroll, .alert, .topo-wrap, .mermaid-block, .font-lab, .brand-preview-box, .press-strip, .home-brand-showcase, .lockup-grid, .guardrail-grid { margin-block: var(--srx-sp-5); }
 .apple-hero { padding: var(--srx-hero-pad); }
+.hero-mark { margin-bottom: var(--srx-sp-3); }
+.hero-badge { margin-bottom: var(--srx-sp-2); }
+.apple-hero h1 { margin: var(--srx-sp-2) 0 var(--srx-sp-3); }
+.apple-hero .lead { margin: 0 auto var(--srx-sp-4); }
+.apple-hero .btn-row { margin: 0 0 var(--srx-sp-4); }
+.hero-lanes { margin: 0 auto var(--srx-sp-4); padding: var(--srx-sp-2) var(--srx-sp-3); }
 th, td { padding: var(--srx-cell-pad); }
+:is(.card, .card-link, .game-card, .gallery-card, .stage-card, .ade-stage, .micro-pg, .verdict-card, .console-stage, .round-card, .contain-stage, .contain-lane, .contain-result-card, .replay-panel, .alert, .guardrail-card, .brand-preview-box, .font-lab, .press-strip, .doc-sidebar, .doc-toc, [popover]) > :first-child { margin-top: 0; }
+:is(.card, .card-link, .game-card, .gallery-card, .stage-card, .ade-stage, .micro-pg, .verdict-card, .console-stage, .round-card, .contain-stage, .contain-lane, .contain-result-card, .replay-panel, .alert, .guardrail-card, .brand-preview-box, .font-lab, .press-strip, .doc-sidebar, .doc-toc, [popover]) > :last-child { margin-bottom: 0; }
 .density-slider { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: var(--srx-r-ctrl); border: 1px solid var(--srx-border); background: color-mix(in srgb, var(--srx-ink) 7%, var(--srx-panel)); }
 .density-opt { display: inline-flex; align-items: center; justify-content: center; height: 28px; border-radius: calc(var(--srx-r-ctrl) - 3px); font-family: var(--srx-font-mono); font-size: 0.72rem; font-weight: 700; color: var(--srx-muted); cursor: pointer; }
 .density-opt:hover { color: var(--srx-ink); }

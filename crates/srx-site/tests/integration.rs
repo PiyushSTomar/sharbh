@@ -6168,6 +6168,10 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
         assert!(css.contains(":root:has(#density-comfortable:checked)"));
         assert!(css.contains("--srx-pad-card"));
         assert!(css.contains("--srx-pad-card-sm"));
+        assert!(css.contains("--srx-sp-1: 0.25rem"));
+        assert!(css.contains("--srx-sp-5: 1.5rem"));
+        assert!(css.contains("--nx-pad-card: var(--srx-pad-card)"));
+        assert!(css.contains(".section-head + *"));
         assert!(css.contains("--srx-r-ctrl: 10px"));
         assert!(css.contains("--srx-r-pill: 999px"));
         assert!(css.contains(".hero-lanes"));
