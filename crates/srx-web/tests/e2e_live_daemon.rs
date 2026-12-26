@@ -253,6 +253,7 @@ done\n"
                 relay_urls: Vec::new(),
                 egress: EgressTier::AirgapLocal,
                 allow_remote: false,
+                surface_config_path: None,
             })
             .unwrap_or_else(|e| panic!("bind web server: {e}")),
         );
@@ -587,6 +588,7 @@ done\n",
                 relay_urls: Vec::new(),
                 egress: EgressTier::LanVpnMesh,
                 allow_remote: false,
+                surface_config_path: None,
             })
             .unwrap_or_else(|e| panic!("bind web server: {e}")),
         );
@@ -987,6 +989,7 @@ done\n",
                 relay_urls: Vec::new(),
                 egress: EgressTier::AirgapLocal,
                 allow_remote: false,
+                surface_config_path: None,
             })
             .unwrap_or_else(|e| panic!("bind web server: {e}")),
         );
@@ -1374,6 +1377,7 @@ done\n",
                 relay_urls: Vec::new(),
                 egress: EgressTier::AirgapLocal,
                 allow_remote: false,
+                surface_config_path: None,
             })
             .unwrap_or_else(|e| panic!("bind web server: {e}")),
         );
@@ -2143,6 +2147,7 @@ done\n",
                 relay_urls: Vec::new(),
                 egress: EgressTier::AirgapLocal,
                 allow_remote: false,
+                surface_config_path: None,
             })
             .unwrap_or_else(|e| panic!("bind web server: {e}")),
         );
@@ -2615,6 +2620,7 @@ done\n",
                 relay_urls: Vec::new(),
                 egress: EgressTier::AirgapLocal,
                 allow_remote: false,
+                surface_config_path: None,
             })
             .unwrap_or_else(|e| panic!("bind web server: {e}")),
         );
@@ -3116,6 +3122,7 @@ done\n",
                 relay_urls: Vec::new(),
                 egress: EgressTier::AirgapLocal,
                 allow_remote: false,
+                surface_config_path: None,
             })
             .unwrap_or_else(|e| panic!("bind web server: {e}")),
         );
@@ -3327,6 +3334,7 @@ done\n",
                 relay_urls: Vec::new(),
                 egress: EgressTier::AirgapLocal,
                 allow_remote: false,
+                surface_config_path: None,
             })
             .unwrap_or_else(|e| panic!("bind web server: {e}")),
         );
@@ -4276,6 +4284,7 @@ done\n",
                 relay_urls: Vec::new(),
                 egress: EgressTier::AirgapLocal,
                 allow_remote: false,
+                surface_config_path: None,
             })
             .unwrap_or_else(|e| panic!("bind airgap web server: {e}")),
         );
@@ -4454,6 +4463,7 @@ done\n",
                 relay_urls: Vec::new(),
                 egress: EgressTier::LanVpnMesh,
                 allow_remote: false,
+                surface_config_path: None,
             })
             .unwrap_or_else(|e| panic!("bind lan web server: {e}")),
         );
@@ -4611,6 +4621,7 @@ done\n",
                 relay_urls: Vec::new(),
                 egress: EgressTier::AirgapLocal,
                 allow_remote: false,
+                surface_config_path: None,
             })
             .unwrap_or_else(|e| panic!("bind ag_server2: {e}")),
         );

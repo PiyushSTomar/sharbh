@@ -178,6 +178,8 @@ fun SharbhApp(
     onConnectionSaved: (String, String) -> Unit = { _, _ -> },
     onRefresh: () -> Unit = {},
     morphTelemetry: SrxMorphTelemetry = SrxMorphTelemetry(),
+    initialMorphMode: SrxMorphSliderMode = SrxMorphSliderMode.Auto,
+    onPersistMorphMode: (SrxMorphSliderMode) -> Unit = {},
     lifecyclePhase: LifecyclePhase = LifecyclePhase.FOREGROUND,
     mediaTempStore: MediaTempFileManager? = null,
     statusBanner: String? = null,
@@ -216,7 +218,11 @@ fun SharbhApp(
     DisposableEffect(bridge) {
         onDispose { bridge?.close() }
     }
-    var morphMode by remember { mutableStateOf<SrxMorphSliderMode>(SrxMorphSliderMode.Auto) }
+    var morphMode by remember(initialMorphMode, client.tvKiosk) {
+        mutableStateOf<SrxMorphSliderMode>(
+            if (client.tvKiosk) SrxMorphSliderMode.Auto else initialMorphMode,
+        )
+    }
     val morphIntent = SrxMorphPolicy.evaluate(
         mode = morphMode,
         telemetry = morphTelemetry.copy(tvKiosk = client.tvKiosk),
@@ -237,10 +243,11 @@ fun SharbhApp(
         nextSlug: String = themeId.slug,
         nextCvd: Boolean = cvdSafe,
         nextDensity: SrxUiDensity = density,
+        nextFidelityU8: UByte? = null,
     ) {
         if (client.tvKiosk) return
         val updated = runCatching {
-            bridge?.setAppearance(nextSlug, nextCvd, nextDensity)
+            bridge?.setAppearance(nextSlug, nextCvd, nextDensity, nextFidelityU8)
         }.getOrNull()
         if (updated != null) {
             appearance = updated
@@ -337,7 +344,17 @@ fun SharbhApp(
                             onCvdChange = { applyAppearance(nextCvd = it) },
                             onDensityChange = { applyAppearance(nextDensity = it) },
                             onSettingsChange = { settings = it },
-                            onMorphModeChange = { morphMode = it },
+                            onMorphModeChange = { next ->
+                                if (!client.tvKiosk) {
+                                    morphMode = next
+                                    onPersistMorphMode(next)
+                                    val resolved = SrxMorphPolicy.evaluate(
+                                        mode = next,
+                                        telemetry = morphTelemetry.copy(tvKiosk = false),
+                                    )
+                                    applyAppearance(nextFidelityU8 = resolved.profile.rank.toUByte())
+                                }
+                            },
                         )
                     }
                 }

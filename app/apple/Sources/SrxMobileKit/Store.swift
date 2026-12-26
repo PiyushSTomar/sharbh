@@ -93,6 +93,8 @@ public final class SharbhStore: ObservableObject {
 
     private static let t3Providers = ["claude", "codex", "opencode", "cursor", "grok", "antigravity", "local"]
 
+    private static let morphModeDefaultsKey = "srx.morph.mode"
+    private let defaults: UserDefaults
     private var sseTask: Task<Void, Never>?
     private var trackedMediaTempFiles: Set<URL> = []
     private var activeTerminalSocket: TerminalSocket?
@@ -102,11 +104,16 @@ public final class SharbhStore: ObservableObject {
         token: String = "",
         tvKiosk: Bool = false,
         bridge: SrxMobileBridge = SrxMobileBridge(),
-        keychain: SrxKeychainStore = SrxKeychainStore()
+        keychain: SrxKeychainStore = SrxKeychainStore(),
+        defaults: UserDefaults = .standard
     ) {
         self.bridge = bridge
         self.keychain = keychain
+        self.defaults = defaults
         self.morphTelemetry = SrxMorphTelemetry.currentHost(tvKiosk: tvKiosk)
+        self.morphMode = tvKiosk
+            ? .auto
+            : SrxMorphSliderMode.fromWireKey(defaults.string(forKey: Self.morphModeDefaultsKey))
         self.client = GatewayClient(baseUrl: baseUrl, token: token, tvKiosk: tvKiosk)
         var initWarnings: [String] = []
         do {
@@ -203,6 +210,8 @@ public final class SharbhStore: ObservableObject {
             return
         }
         morphMode = next
+        defaults.set(next.wireKey, forKey: Self.morphModeDefaultsKey)
+        applyAppearance(fidelityU8: UInt8(activeMorphIntent.profile.rank))
     }
 
     public func updateMorphTelemetry(refreshHz: Int? = nil, reduceMotion: Bool? = nil) {

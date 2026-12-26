@@ -154,6 +154,17 @@ class MorphPolicyTest {
         assertEquals(SrxMorphProfile.F4, SrxMorphProfile.fromWireName("full"))
         assertEquals(SrxMorphProfile.F5, SrxMorphProfile.fromWireName("OPTICAL"))
         assertNull(SrxMorphProfile.fromWireName("ultra"))
+        assertEquals(SrxMorphSliderMode.Auto, SrxMorphSliderMode.fromWireKey(null))
+        assertEquals(SrxMorphSliderMode.Auto, SrxMorphSliderMode.fromWireKey("auto"))
+        assertEquals(SrxMorphSliderMode.Auto, SrxMorphSliderMode.fromWireKey("invalid"))
+        for (profile in SrxMorphProfile.entries) {
+            val mode = SrxMorphSliderMode.Fixed(profile)
+            assertEquals(mode, SrxMorphSliderMode.fromWireKey(mode.wireKey))
+        }
+        assertEquals(
+            SrxMorphSliderMode.Fixed(SrxMorphProfile.F4),
+            SrxMorphSliderMode.fromWireKey("full"),
+        )
 
         for ((profile, radiusDp, elevationDp) in expected) {
             val intent = SrxMorphPolicy.evaluate(

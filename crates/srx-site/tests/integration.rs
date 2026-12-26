@@ -115,8 +115,9 @@ fn opencode_parity_website_routes_and_schemas_stay_zero_js() {
         assert!(p.is_file(), "missing generated file: {rel}");
         let body = fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         assert!(
-            !body.to_ascii_lowercase().contains("<script"),
-            "JS tag in {rel}"
+            srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &body)
+                .is_ok(),
+            "forbidden JS tag in {rel}"
         );
     }
     let models_html = fs::read_to_string(out.join("models/index.html")).unwrap_or_default();
@@ -201,11 +202,23 @@ fn t3code_parity_website_routes_and_schema_stay_zero_js() {
     let t3_page = fs::read_to_string(out.join("t3code/index.html"))
         .unwrap_or_else(|e| panic!("read t3code/index.html: {e}"));
     assert!(t3_page.contains("T3 Code Multi-Surface Control-Plane Parity"));
-    assert!(!t3_page.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("t3code/index.html"),
+            &t3_page
+        )
+        .is_ok()
+    );
 
     let mig = fs::read_to_string(out.join("migrate/t3code/index.html"))
         .unwrap_or_else(|e| panic!("read migrate/t3code/index.html: {e}"));
-    assert!(!mig.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("migrate/t3code/index.html"),
+            &mig
+        )
+        .is_ok()
+    );
     assert!(mig.contains("srx import-t3"));
     assert!(mig.contains("3773"));
     assert!(mig.contains("AirgapLocal"));
@@ -1356,7 +1369,13 @@ fn arcade_airlock_allows_only_cedar_and_rejects_tampering() {
     assert!(!voice_html.contains("<noscript"));
     let hub_html = fs::read_to_string(out.join("learn/play/index.html"))
         .unwrap_or_else(|e| panic!("read learn/play hub: {e}"));
-    assert!(!hub_html.contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("learn/play/index.html"),
+            &hub_html
+        )
+        .is_ok()
+    );
     let home_html =
         fs::read_to_string(out.join("index.html")).unwrap_or_else(|e| panic!("read home: {e}"));
     assert!(
@@ -2232,7 +2251,13 @@ fn attack_proof_renders_benchmarks_and_proof_guide() {
     assert!(pre_bench.contains("Pending Signed Release Receipt"));
     assert!(pre_bench.contains("srx verify drill --keep-evidence ./proof"));
     assert!(!pre_bench.contains("style=\""));
-    assert!(!pre_bench.contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("benchmarks/index.html"),
+            &pre_bench
+        )
+        .is_ok()
+    );
     assert!(pre_out.join("docs/guides/proof/index.html").is_file());
 
     let digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -2279,7 +2304,13 @@ fn attack_proof_renders_benchmarks_and_proof_guide() {
     assert!(post_bench.contains("inv-3b-tainted-exec-or-install"));
     assert!(!post_bench.contains("Pending Signed Release Receipt"));
     assert!(!post_bench.contains("style=\""));
-    assert!(!post_bench.contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("benchmarks/index.html"),
+            &post_bench
+        )
+        .is_ok()
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -2726,7 +2757,13 @@ fn search_directory_covers_all_corpora_with_zero_js_and_fits_gzip_cap() {
         }
         assert!(html.contains("search-match-val"));
         assert!(html.contains("az-strip"));
-        assert!(!html.to_ascii_lowercase().contains("<script"));
+        assert!(
+            srx_site::verify::verify_tier1_no_executable_scripts(
+                std::path::Path::new("page.html"),
+                html
+            )
+            .is_ok()
+        );
     }
 
     let _ = fs::remove_dir_all(&web_out);
@@ -2910,8 +2947,12 @@ fn dual_targets_emit_proof_showcase_testing_and_faq_guides() {
             "gh docs missing /sharbh/guides/{slug}/"
         );
         assert!(
-            !html.contains("<script"),
-            "gh guides/{slug}/index.html must contain zero JS"
+            srx_site::verify::verify_tier1_no_executable_scripts(
+                std::path::Path::new("guides/index.html"),
+                &html
+            )
+            .is_ok(),
+            "gh guides/{slug}/index.html must contain only SRI-pinned prefs.js"
         );
         assert!(
             !html.contains("style=\""),
@@ -2973,8 +3014,12 @@ fn dual_targets_emit_proof_showcase_testing_and_faq_guides() {
             "web docs missing /docs/guides/{slug}/"
         );
         assert!(
-            !html.contains("<script"),
-            "web docs/guides/{slug}/index.html must contain zero JS"
+            srx_site::verify::verify_tier1_no_executable_scripts(
+                std::path::Path::new("docs/guides/index.html"),
+                &html
+            )
+            .is_ok(),
+            "web docs/guides/{slug}/index.html must contain only SRI-pinned prefs.js"
         );
         assert!(
             !html.contains("style=\""),
@@ -3166,8 +3211,12 @@ fn contain_routes_and_yaml_json_parity() {
             );
             assert!(!html.contains("style=\""), "{label}: inline style in {rel}");
             assert!(
-                !html.contains("<script"),
-                "{label}: script tag found in {rel}"
+                srx_site::verify::verify_tier1_no_executable_scripts(
+                    std::path::Path::new(&rel),
+                    &html
+                )
+                .is_ok(),
+                "{label}: forbidden script tag found in {rel}"
             );
             let start = html
                 .find("<title>")
@@ -3237,6 +3286,13 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         fs::read_to_string(web_out.join("index.html")).unwrap_or_else(|e| panic!("read home: {e}"));
     let web_docs = fs::read_to_string(web_out.join("docs/index.html"))
         .unwrap_or_else(|e| panic!("read docs: {e}"));
+    assert!(web_out.join("assets/prefs.js").is_file());
+    let prefs_sri = srx_site::theme::prefs_js_sri();
+    let prefs_body = fs::read_to_string(web_out.join("assets/prefs.js"))
+        .unwrap_or_else(|e| panic!("read prefs.js: {e}"));
+    for key in ["srx_morph", "srx_theme", "srx_density", "srx_cvd"] {
+        assert!(prefs_body.contains(key), "missing prefs key {key}");
+    }
     for html in [&web_home, &web_docs] {
         assert!(html.contains("name=\"srx-morph\""));
         assert!(html.contains("id=\"morph-f5\""));
@@ -3248,6 +3304,8 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         assert!(html.contains("class=\"morph-trigger\""));
         assert!(html.contains("popovertarget=\"morph-popover\""));
         assert!(html.contains("F5 Optical"));
+        assert!(html.contains("assets/prefs.js"));
+        assert!(html.contains(&prefs_sri));
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(
                 std::path::Path::new("index.html"),
@@ -3279,7 +3337,13 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         assert!(web_showcase.contains(needle), "missing {needle}");
     }
     assert!(!web_showcase.contains("role=\"radiogroup\""));
-    assert!(!web_showcase.contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("showcase/index.html"),
+            &web_showcase
+        )
+        .is_ok()
+    );
     let _ = fs::remove_dir_all(&web_out);
 
     let gh_out = temp_dir("morph-slider-gh");
@@ -3316,6 +3380,7 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         .unwrap_or_else(|e| panic!("read gh home: {e}"));
     let gh_docs = fs::read_to_string(gh_out.join("docs/index.html"))
         .unwrap_or_else(|e| panic!("read gh docs: {e}"));
+    assert!(gh_out.join("assets/prefs.js").is_file());
     for html in [&gh_home, &gh_docs] {
         assert!(html.contains("name=\"srx-morph\""));
         assert!(html.contains("id=\"morph-f5\""));
@@ -3325,6 +3390,8 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         assert!(html.contains("class=\"morph-trigger\""));
         assert!(html.contains("popovertarget=\"morph-popover\""));
         assert!(html.contains("F5 Optical"));
+        assert!(html.contains("assets/prefs.js"));
+        assert!(html.contains(&prefs_sri));
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(
                 std::path::Path::new("index.html"),
@@ -3345,7 +3412,13 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
     ] {
         assert!(gh_showcase.contains(needle), "missing {needle}");
     }
-    assert!(!gh_showcase.contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("showcase/index.html"),
+            &gh_showcase
+        )
+        .is_ok()
+    );
     let _ = fs::remove_dir_all(&gh_out);
 }
 
@@ -3467,8 +3540,9 @@ fn website_emits_orca_and_vscode_migration_guides_with_links_and_llms_txt() {
         );
         assert!(html.contains("<table"), "{rel} missing comparison table");
         assert!(
-            !html.to_ascii_lowercase().contains("<script"),
-            "{rel} must contain zero <script>"
+            srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
+                .is_ok(),
+            "{rel} must contain only SRI-pinned prefs.js"
         );
         assert!(
             !html.to_ascii_lowercase().contains("style=\""),
@@ -3933,7 +4007,11 @@ fn contain_replay_opt_in_csp_sri_and_zero_js_isolation() {
     ] {
         let html =
             fs::read_to_string(rep_out.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
-        assert!(!html.contains("<script"), "{rel} must stay 0 B JS");
+        assert!(
+            srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
+                .is_ok(),
+            "{rel} must contain only SRI-pinned prefs.js"
+        );
     }
     let _ = fs::remove_dir_all(&rep_out);
 }
@@ -4244,7 +4322,13 @@ fn ide_parity_page_builds_cleanly_for_both_targets() {
             )
         );
         assert!(html.contains("/schema/ide.json"));
-        assert!(!html.to_ascii_lowercase().contains("<script"));
+        assert!(
+            srx_site::verify::verify_tier1_no_executable_scripts(
+                std::path::Path::new("ide/index.html"),
+                &html
+            )
+            .is_ok()
+        );
 
         let schema = fs::read_to_string(out.join("schema/ide.json"))
             .unwrap_or_else(|e| panic!("read schema/ide.json on {target:?}: {e}"));
@@ -4699,7 +4783,13 @@ fn wave3_webfonts_woff1_csp_and_live_specimen_verify_cleanly() {
         let fonts_html = fs::read_to_string(out.join("fonts/index.html"))
             .unwrap_or_else(|e| panic!("read fonts/index.html: {e}"));
         assert!(fonts_html.contains("Sharbh Nerd Font Live Specimen"));
-        assert!(!fonts_html.to_ascii_lowercase().contains("<script"));
+        assert!(
+            srx_site::verify::verify_tier1_no_executable_scripts(
+                std::path::Path::new("fonts/index.html"),
+                &fonts_html
+            )
+            .is_ok()
+        );
         assert!(fonts_html.contains("fl-fam-mono"));
         assert!(fonts_html.contains("fl-lig"));
 
@@ -4776,18 +4866,36 @@ fn sublime_editor_routes_redirect_and_drill_verify_cleanly() {
         .unwrap_or_else(|e| panic!("read editor/index.html: {e}"));
     assert!(!editor_html.contains("href=\"https://app.sharbh.dev/editor\""));
     assert!(editor_html.contains("app.sharbh.dev/editor"));
-    assert!(!editor_html.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("features/editor/index.html"),
+            &editor_html
+        )
+        .is_ok()
+    );
     assert!(!editor_html.contains("style=\""));
 
     let migrate_html = fs::read_to_string(web_out.join("migrate/sublime/index.html"))
         .unwrap_or_else(|e| panic!("read migrate/sublime/index.html: {e}"));
     assert!(migrate_html.contains("srx import sublime"));
-    assert!(!migrate_html.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("migrate/index.html"),
+            &migrate_html
+        )
+        .is_ok()
+    );
 
     let drill_html = fs::read_to_string(web_out.join("learn/play/editor/index.html"))
         .unwrap_or_else(|e| panic!("read learn/play/editor/index.html: {e}"));
     assert!(drill_html.contains("0 B JS"));
-    assert!(!drill_html.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("learn/drill/index.html"),
+            &drill_html
+        )
+        .is_ok()
+    );
 
     let redirects = fs::read_to_string(web_out.join("_redirects"))
         .unwrap_or_else(|e| panic!("read _redirects: {e}"));
@@ -4829,13 +4937,25 @@ fn sublime_editor_routes_redirect_and_drill_verify_cleanly() {
 
     let gh_editor = fs::read_to_string(gh_out.join("features/editor/index.html"))
         .unwrap_or_else(|e| panic!("read gh-pages features/editor/index.html: {e}"));
-    assert!(!gh_editor.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("features/editor/index.html"),
+            &gh_editor
+        )
+        .is_ok()
+    );
 
     let gh_drill = fs::read_to_string(gh_out.join("games/editor/index.html"))
         .unwrap_or_else(|e| panic!("read gh-pages games/editor/index.html: {e}"));
     assert!(gh_drill.contains("0 B JS"));
     assert!(gh_drill.contains("0 B WASM"));
-    assert!(!gh_drill.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("learn/drill/index.html"),
+            &gh_drill
+        )
+        .is_ok()
+    );
 
     let _ = fs::remove_dir_all(&web_out);
     let _ = fs::remove_dir_all(&gh_out);
@@ -4880,18 +5000,36 @@ fn logseq_outliner_routes_and_drill_verify_cleanly() {
         .unwrap_or_else(|e| panic!("read outliner/index.html: {e}"));
     assert!(!outliner_html.contains("href=\"https://app.sharbh.dev/outliner\""));
     assert!(outliner_html.contains("app.sharbh.dev/outliner"));
-    assert!(!outliner_html.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("features/outliner/index.html"),
+            &outliner_html
+        )
+        .is_ok()
+    );
     assert!(!outliner_html.contains("style=\""));
 
     let migrate_html = fs::read_to_string(web_out.join("migrate/logseq/index.html"))
         .unwrap_or_else(|e| panic!("read migrate/logseq/index.html: {e}"));
     assert!(migrate_html.contains("srx import logseq"));
-    assert!(!migrate_html.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("migrate/index.html"),
+            &migrate_html
+        )
+        .is_ok()
+    );
 
     let drill_html = fs::read_to_string(web_out.join("learn/play/outliner/index.html"))
         .unwrap_or_else(|e| panic!("read learn/play/outliner/index.html: {e}"));
     assert!(drill_html.contains("0 B JS"));
-    assert!(!drill_html.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("learn/drill/index.html"),
+            &drill_html
+        )
+        .is_ok()
+    );
 
     build_site(&BuildOptions {
         target: SiteTarget::GhPages,
@@ -4924,14 +5062,26 @@ fn logseq_outliner_routes_and_drill_verify_cleanly() {
 
     let gh_outliner = fs::read_to_string(gh_out.join("features/outliner/index.html"))
         .unwrap_or_else(|e| panic!("read gh-pages features/outliner/index.html: {e}"));
-    assert!(!gh_outliner.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("features/outliner/index.html"),
+            &gh_outliner
+        )
+        .is_ok()
+    );
     assert!(!gh_outliner.contains("style=\""));
 
     let gh_drill = fs::read_to_string(gh_out.join("games/outliner/index.html"))
         .unwrap_or_else(|e| panic!("read gh-pages games/outliner/index.html: {e}"));
     assert!(gh_drill.contains("0 B JS"));
     assert!(gh_drill.contains("0 B WASM"));
-    assert!(!gh_drill.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("learn/drill/index.html"),
+            &gh_drill
+        )
+        .is_ok()
+    );
 
     let _ = fs::remove_dir_all(&web_out);
     let _ = fs::remove_dir_all(&gh_out);
@@ -5186,8 +5336,9 @@ fn website_emits_zed_migration_hub_and_design_guide_zero_js() {
         let html =
             fs::read_to_string(out.join(rel)).unwrap_or_else(|e| panic!("read {rel} failed: {e}"));
         assert!(
-            !html.to_ascii_lowercase().contains("<script"),
-            "{rel} must contain zero <script>"
+            srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
+                .is_ok(),
+            "{rel} must contain only SRI-pinned prefs.js"
         );
         assert!(
             !html.to_ascii_lowercase().contains("style=\""),
@@ -5551,8 +5702,9 @@ fn dual_targets_emit_shell_opencode_and_t3code_design_guides() {
         let html = fs::read_to_string(gh_out.join(rel))
             .unwrap_or_else(|e| panic!("read gh-pages {rel} failed: {e}"));
         assert!(
-            !html.to_ascii_lowercase().contains("<script"),
-            "gh-pages {rel} must contain zero <script>"
+            srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
+                .is_ok(),
+            "gh-pages {rel} must contain only SRI-pinned prefs.js"
         );
         assert!(
             !html.to_ascii_lowercase().contains("style=\""),
@@ -5607,8 +5759,9 @@ fn dual_targets_emit_shell_opencode_and_t3code_design_guides() {
         let html = fs::read_to_string(web_out.join(rel))
             .unwrap_or_else(|e| panic!("read website {rel} failed: {e}"));
         assert!(
-            !html.to_ascii_lowercase().contains("<script"),
-            "website {rel} must contain zero <script>"
+            srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
+                .is_ok(),
+            "website {rel} must contain only SRI-pinned prefs.js"
         );
         assert!(
             !html.to_ascii_lowercase().contains("style=\""),
@@ -5668,8 +5821,9 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
         let html = fs::read_to_string(gh_out.join(rel))
             .unwrap_or_else(|e| panic!("read gh-pages {rel} failed: {e}"));
         assert!(
-            !html.to_ascii_lowercase().contains("<script"),
-            "gh-pages {rel} must contain zero <script>"
+            srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
+                .is_ok(),
+            "gh-pages {rel} must contain only SRI-pinned prefs.js"
         );
         assert!(
             !html.to_ascii_lowercase().contains("style=\""),
@@ -5717,8 +5871,9 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
         let html = fs::read_to_string(web_out.join(rel))
             .unwrap_or_else(|e| panic!("read website {rel} failed: {e}"));
         assert!(
-            !html.to_ascii_lowercase().contains("<script"),
-            "website {rel} must contain zero <script>"
+            srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
+                .is_ok(),
+            "website {rel} must contain only SRI-pinned prefs.js"
         );
         assert!(
             !html.to_ascii_lowercase().contains("style=\""),
@@ -5805,7 +5960,13 @@ fn flagship_airlock_pins_sri_and_blocks_tampering() {
 
     let hub_html = fs::read_to_string(out.join("learn/play/index.html"))
         .unwrap_or_else(|e| panic!("read hub: {e}"));
-    assert!(!hub_html.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("learn/play/index.html"),
+            &hub_html
+        )
+        .is_ok()
+    );
     assert!(hub_html.contains("/learn/play/metro/"));
     assert!(hub_html.contains("/learn/play/vault/"));
 
@@ -5916,7 +6077,13 @@ fn auto_propagation_covers_design_protocol_journeys_and_brand_catalogs() {
         );
         let journeys_html = fs::read_to_string(out.join("journeys/index.html"))
             .unwrap_or_else(|e| panic!("read journeys/index.html failed: {e}"));
-        assert!(!journeys_html.to_ascii_lowercase().contains("<script"));
+        assert!(
+            srx_site::verify::verify_tier1_no_executable_scripts(
+                std::path::Path::new("journeys/index.html"),
+                &journeys_html
+            )
+            .is_ok()
+        );
         for surface in ["desktop", "tui", "web", "mobile", "cli", "tv"] {
             assert!(
                 out.join(format!("assets/journeys/{surface}.svg")).is_file(),

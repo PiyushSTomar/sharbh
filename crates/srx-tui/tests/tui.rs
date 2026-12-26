@@ -1889,6 +1889,23 @@ fn tui_morph_slider_command_settings_render_and_toml_writer() {
     assert!(second.contains("profile = \"flat\""));
     assert_eq!(second.matches("[surface]").count(), 1);
 
+    // Setting morph level via TuiApp persists to surface_config_path and restores on restart.
+    app.surface_config_path = Some(cfg.clone());
+    assert_eq!(app.set_morph_level("f5"), Ok("optical"));
+    let persisted_raw = std::fs::read_to_string(&cfg).unwrap_or_else(|e| panic!("read f5: {e}"));
+    let parsed_cfg = srx_kit::read_user_global_surface_config_from_text(&persisted_raw);
+    let mut restarted = TuiApp::new();
+    restarted.apply_surface_config(parsed_cfg, None);
+    assert!(!restarted.morph_slider.auto);
+    assert_eq!(
+        restarted.morph_slider.preferred_profile,
+        Some(srx_proto::FidelityProfile::Optical)
+    );
+    assert_eq!(
+        restarted.morph_slider.active_profile,
+        srx_proto::FidelityProfile::Optical
+    );
+
     assert!(write_user_surface_profile(&cfg, "bad\nvalue").is_err());
 
     #[cfg(unix)]

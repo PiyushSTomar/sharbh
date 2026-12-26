@@ -800,7 +800,7 @@ final class SrxMobileKitTests: XCTestCase {
     }
 
     @MainActor
-    func testMorphPolicyAutoDetectionVrrThermalAndTvKioskLock() {
+    func testMorphPolicyAutoDetectionVrrThermalAndTvKioskLock() throws {
         let highRefresh = SrxMorphTelemetry(refreshHz: 240, thermal: .nominal)
         let autoHigh = SrxMorphPolicy.evaluate(mode: .auto, telemetry: highRefresh)
         XCTAssertEqual(autoHigh.profile, .f4)
@@ -860,11 +860,24 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertEqual(kioskStore.morphMode, .auto)
         XCTAssertEqual(kioskStore.activeMorphIntent.profile, .f2)
 
-        let store = SharbhStore(tvKiosk: false)
+        let suiteName = "dev.sharbh.tests.morph.\(UUID().uuidString)"
+        let isolatedDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { isolatedDefaults.removePersistentDomain(forName: suiteName) }
+
+        let store = SharbhStore(tvKiosk: false, defaults: isolatedDefaults)
         store.morphTelemetry = SrxMorphTelemetry(refreshHz: 240)
         store.setMorphMode(.fixed(.f0))
         XCTAssertEqual(store.morphMode, .fixed(.f0))
         XCTAssertEqual(store.activeMorphIntent.profile, .f0)
+
+        let second = SharbhStore(tvKiosk: false, defaults: isolatedDefaults)
+        XCTAssertEqual(second.morphMode, .fixed(.f0))
+        second.setMorphMode(.fixed(.f5))
+        let third = SharbhStore(tvKiosk: false, defaults: isolatedDefaults)
+        XCTAssertEqual(third.morphMode, .fixed(.f5))
+        let kioskPersisted = SharbhStore(tvKiosk: true, defaults: isolatedDefaults)
+        XCTAssertEqual(kioskPersisted.morphMode, .auto)
+        XCTAssertEqual(kioskPersisted.activeMorphIntent.profile, .f2)
     }
 
     func testMorphVisualTokensScaleAcrossAllSixProfilesAndWireHelpers() {

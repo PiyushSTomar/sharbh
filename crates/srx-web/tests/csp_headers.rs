@@ -71,6 +71,7 @@ fn static_no_js_and_editor_csp_constants_and_header_builders() {
         relay_urls: vec!["https://relay.example.com".to_owned()],
         egress: EgressTier::AirgapLocal,
         allow_remote: false,
+        surface_config_path: None,
     };
     assert!(worker_headers(&airgap).is_err());
 
@@ -101,6 +102,7 @@ fn live_routes_serve_static_no_js_csp_and_editor_csp() {
         relay_urls: Vec::new(),
         egress: EgressTier::AirgapLocal,
         allow_remote: false,
+        surface_config_path: None,
     };
     let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind failed: {e}")));
     let addr = server.local_addr();

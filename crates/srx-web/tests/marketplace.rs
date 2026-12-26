@@ -910,6 +910,7 @@ fn web_serves_confined_woff_webfonts_and_emits_font_face_in_app_css() {
         workspace_dir: None,
         relay_urls: vec![],
         allow_remote: false,
+        surface_config_path: None,
     };
     let server = WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind: {e}"));
     let addr = server.local_addr();

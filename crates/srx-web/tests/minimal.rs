@@ -131,7 +131,7 @@ fn minimal_workspace_boot_and_landing_footer_separation() {
     assert!(!ws.body.contains(">Market</a>"));
     assert!(!ws.body.to_ascii_lowercase().contains("ctrl+p"));
     assert!(ws.body.contains("id=\"view-threads\" checked"));
-    assert!(ws.body.contains("id=\"morph-f2\" checked"));
+    assert!(ws.body.contains("id=\"morph-auto\" checked"));
     assert!(ws.body.contains("id=\"density-normal\" checked"));
     assert!(!ws.body.contains("density-spacious"));
     assert!(ws.body.contains("popovertarget=\"srx-pop-diffs\""));

@@ -5212,6 +5212,7 @@ impl DriveRunner {
             relay_urls: vec!["https://relay.sharbh.dev".to_owned()],
             egress: EgressTier::InternetRelay,
             allow_remote: false,
+            surface_config_path: None,
         };
         let wrk_hdrs =
             worker_headers(&relay_cfg).map_err(|e| DriveError::Surface(e.to_string()))?;

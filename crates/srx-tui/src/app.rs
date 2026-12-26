@@ -1045,6 +1045,7 @@ pub struct TuiApp {
     pub pending_device_approvals: usize,
     pub settings_model: srx_kit::WorkspaceSettingsModel,
     pub morph_slider: srx_kit::MorphSliderState,
+    pub surface_config_path: Option<std::path::PathBuf>,
     pub editor: crate::editor::TuiEditorState,
     pub outliner: crate::outliner::TuiOutlinerState,
     pub esc_timeout_ms: u64,
@@ -1335,6 +1336,7 @@ impl TuiApp {
                 active_profile: srx_proto::FidelityProfile::Plain,
                 ..srx_kit::MorphSliderState::default()
             },
+            surface_config_path: None,
             editor: crate::editor::TuiEditorState::new_scratch(),
             outliner: crate::outliner::TuiOutlinerState::default(),
             esc_timeout_ms: crate::editor::DEFAULT_ESC_TIMEOUT_MS,
@@ -1432,6 +1434,25 @@ impl TuiApp {
         self.morph_slider.level_pct = level_pct;
         self.morph_slider.preferred_profile = preferred;
         self.morph_slider.active_profile = active;
+        if let Some(path) = self.surface_config_path.as_deref() {
+            let pref = if auto {
+                srx_kit::SurfaceProfilePref::Auto
+            } else {
+                preferred.map_or(
+                    srx_kit::SurfaceProfilePref::Auto,
+                    srx_kit::SurfaceProfilePref::Fixed,
+                )
+            };
+            let _ = srx_kit::write_user_surface_config(
+                path,
+                srx_kit::UserSurfaceConfig {
+                    profile: Some(pref),
+                    level_pct: Some(level_pct),
+                    backdrop_mode: None,
+                    density: None,
+                },
+            );
+        }
         self.push_chat_line(&format!("[morph] level set to {label}."));
         Ok(label)
     }

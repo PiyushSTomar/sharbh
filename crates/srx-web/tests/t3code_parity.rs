@@ -85,6 +85,7 @@ fn t3code_html_form_routes_enforce_auth_and_operator_rbac() {
         relay_urls: Vec::new(),
         egress: EgressTier::AirgapLocal,
         allow_remote: false,
+        surface_config_path: None,
     };
     let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind failed: {e}")));
     let addr = server.local_addr();
@@ -243,6 +244,7 @@ fn t3code_web_operator_html_forms_round_trip_live_srxd() {
         relay_urls: Vec::new(),
         egress: EgressTier::AirgapLocal,
         allow_remote: false,
+        surface_config_path: None,
     };
     let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind: {e}")));
     let addr = server.local_addr();
@@ -454,6 +456,7 @@ fn editor_island_uses_live_routes_and_split_csp() {
         relay_urls: Vec::new(),
         egress: EgressTier::AirgapLocal,
         allow_remote: false,
+        surface_config_path: None,
     };
     let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind failed: {e}")));
     let addr = server.local_addr();
@@ -512,6 +515,7 @@ fn media_blob_route_enforces_auth_raster_allowlist_and_sandbox_headers() {
         relay_urls: Vec::new(),
         egress: EgressTier::AirgapLocal,
         allow_remote: false,
+        surface_config_path: None,
     };
     let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind failed: {e}")));
     let addr = server.local_addr();

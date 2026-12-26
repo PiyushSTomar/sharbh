@@ -354,11 +354,24 @@ impl WebServer {
         validate_config(&cfg)?;
         let listener = TcpListener::bind(&cfg.bind)?;
         let local_addr = listener.local_addr()?;
+        let mut auth = WebAuthState::new();
+        if is_loopback_bind(&cfg.bind)
+            && let Some(path) = cfg.surface_config_path.as_deref()
+            && let Ok(text) = fs::read_to_string(path)
+        {
+            let surf = srx_kit::read_user_global_surface_config_from_text(&text);
+            let density = surf.density.unwrap_or(srx_proto::UiDensity::Normal);
+            let morph = match surf.profile {
+                Some(srx_kit::SurfaceProfilePref::Fixed(p)) => p.short_code().to_ascii_lowercase(),
+                Some(srx_kit::SurfaceProfilePref::Auto) | None => "auto".to_owned(),
+            };
+            auth.seed_surface_defaults(density, morph);
+        }
         Ok(Self {
             listener,
             local_addr,
             cfg: Arc::new(cfg),
-            auth: Arc::new(Mutex::new(WebAuthState::new())),
+            auth: Arc::new(Mutex::new(auth)),
             active_conns: Arc::new(AtomicUsize::new(0)),
             active_sse: Arc::new(AtomicUsize::new(0)),
             app_css: Arc::new(build_app_css().into_bytes()),
@@ -4926,6 +4939,31 @@ fn dispatch(
                 ),
                 "OK",
             );
+            if is_loopback_bind(&cfg.bind)
+                && let Some(path) = cfg.surface_config_path.as_deref()
+            {
+                let (pref, pct) = if session.morph_profile == "auto" {
+                    (srx_kit::SurfaceProfilePref::Auto, 100)
+                } else if let Some(p) =
+                    srx_proto::FidelityProfile::parse_str(&session.morph_profile)
+                {
+                    (srx_kit::SurfaceProfilePref::Fixed(p), p.default_level_pct())
+                } else {
+                    (srx_kit::SurfaceProfilePref::Auto, 100)
+                };
+                let _ = srx_kit::write_user_surface_config(
+                    path,
+                    srx_kit::UserSurfaceConfig {
+                        profile: Some(pref),
+                        level_pct: Some(pct),
+                        backdrop_mode: None,
+                        density: Some(session.ui_density),
+                    },
+                );
+                if let Ok(mut a) = auth.lock() {
+                    a.seed_surface_defaults(session.ui_density, session.morph_profile.clone());
+                }
+            }
             let entries = load_dir_entries(cfg, dir).unwrap_or_default();
             render_ws_html_for_view(
                 cfg,

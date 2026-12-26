@@ -4279,6 +4279,7 @@ pub fn run_interactive(opts: &TuiRunOptions) -> io::Result<()> {
     let env_density = env::var("SRX_DENSITY").ok();
     app.apply_density_config(user_surface_cfg.density, env_density.as_deref());
     app.apply_surface_config(user_surface_cfg, env_render_profile.as_deref());
+    app.surface_config_path = srx_kit::user_global_surface_config_path();
 
     let workspace_root = env::current_dir().ok();
     let default_ctx = PathRedactionContext {

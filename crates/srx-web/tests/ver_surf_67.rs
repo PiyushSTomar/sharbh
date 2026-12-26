@@ -99,6 +99,7 @@ fn ver_surf_67_document_vs_worker_csp_and_isolation_headers() {
         relay_urls: vec!["https://relay.sharbh.dev".to_owned()],
         egress: EgressTier::InternetRelay,
         allow_remote: false,
+        surface_config_path: None,
     };
     let server =
         std::sync::Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind failed: {e}")));
@@ -159,6 +160,7 @@ fn ver_surf_67_document_vs_worker_csp_and_isolation_headers() {
         relay_urls: vec!["https://relay.sharbh.dev".to_owned()],
         egress: EgressTier::AirgapLocal,
         allow_remote: false,
+        surface_config_path: None,
     };
     let err = validate_config(&airgap_bad).err();
     assert_eq!(err.as_ref().map(WebError::code), Some("SRX-WEB-E03"));
@@ -177,6 +179,7 @@ fn ver_surf_67_document_vs_worker_csp_and_isolation_headers() {
             relay_urls: vec![bad.to_owned()],
             egress: EgressTier::InternetRelay,
             allow_remote: false,
+            surface_config_path: None,
         };
         assert_eq!(
             validate_config(&cfg_bad).err().as_ref().map(WebError::code),
@@ -194,6 +197,7 @@ fn ver_surf_67_document_vs_worker_csp_and_isolation_headers() {
         relay_urls: Vec::new(),
         egress: EgressTier::AirgapLocal,
         allow_remote: false,
+        surface_config_path: None,
     };
     assert!(validate_config(&remote_refused).is_err());
 }
@@ -3075,6 +3079,7 @@ fn ver_surf_67_workspace_exposes_7_views_settings_density_and_zero_js() {
         relay_urls: Vec::new(),
         egress: EgressTier::AirgapLocal,
         allow_remote: false,
+        surface_config_path: None,
     };
     let server =
         std::sync::Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind failed: {e}")));

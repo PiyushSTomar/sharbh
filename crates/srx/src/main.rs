@@ -2901,6 +2901,11 @@ fn cmd_web(action: WebAction) -> Result<(), String> {
                 relay_urls,
                 egress: egress_tier,
                 allow_remote,
+                surface_config_path: if srx_web::is_loopback_bind(&bind) {
+                    srx_kit::user_global_surface_config_path()
+                } else {
+                    None
+                },
             };
             srx_web::validate_config(&cfg).map_err(|e| e.to_string())?;
             let server = srx_web::WebServer::bind(cfg).map_err(|e| e.to_string())?;

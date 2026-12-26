@@ -29,6 +29,7 @@ import dev.sharbh.app.net.RunRecord
 import dev.sharbh.app.net.SwarmEventRecord
 import dev.sharbh.app.net.WorktreeRecord
 import dev.sharbh.app.security.HardwareSecurity
+import dev.sharbh.app.theme.SrxMorphSliderMode
 import dev.sharbh.app.theme.SrxMorphTelemetry
 import dev.sharbh.app.theme.SrxMorphThermalLevel
 import dev.sharbh.app.ui.SharbhApp
@@ -40,6 +41,7 @@ import kotlin.math.roundToInt
 private const val PREFS_NAME = "sharbh_prefs"
 private const val PREF_GATEWAY_URL = "gateway_url"
 private const val PREF_GATEWAY_TOKEN_ENC = "gateway_token_enc"
+private const val PREF_MORPH_MODE = "morph_mode"
 
 class MainActivity : FragmentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -63,6 +65,7 @@ class MainActivity : FragmentActivity() {
     private var swarmEvents by mutableStateOf<List<SwarmEventRecord>>(emptyList())
     private var daemonConnected by mutableStateOf(false)
     private var morphTelemetry by mutableStateOf(SrxMorphTelemetry())
+    private var morphMode by mutableStateOf<SrxMorphSliderMode>(SrxMorphSliderMode.Auto)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,12 +81,14 @@ class MainActivity : FragmentActivity() {
         client = GatewayClient(baseUrl = savedUrl, token = savedToken)
         mediaTempStore = MediaTempFileManager(cacheDir)
         morphTelemetry = readMorphTelemetry()
+        morphMode = SrxMorphSliderMode.fromWireKey(prefs.getString(PREF_MORPH_MODE, null))
 
         lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
                 val phase = when (event) {
                     Lifecycle.Event.ON_RESUME -> {
                         morphTelemetry = readMorphTelemetry()
+        morphMode = SrxMorphSliderMode.fromWireKey(prefs.getString(PREF_MORPH_MODE, null))
                         LifecyclePhase.FOREGROUND
                     }
                     Lifecycle.Event.ON_PAUSE -> LifecyclePhase.BACKGROUND_GRACE
@@ -121,6 +126,11 @@ class MainActivity : FragmentActivity() {
                 swarmEvents = swarmEvents,
                 daemonConnected = daemonConnected,
                 morphTelemetry = morphTelemetry,
+                initialMorphMode = morphMode,
+                onPersistMorphMode = { next ->
+                    morphMode = next
+                    prefs.edit().putString(PREF_MORPH_MODE, next.wireKey).apply()
+                },
                 lifecyclePhase = lifecyclePhase,
                 mediaTempStore = mediaTempStore,
                 statusBanner = statusBanner,

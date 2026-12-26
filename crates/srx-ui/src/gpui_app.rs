@@ -1540,7 +1540,7 @@ impl SharbhDesktopView {
         Ok(resolved)
     }
 
-    /// Restores user-global `[surface].density` on boot, locking TV kiosk to `Comfortable`.
+    /// Restores user-global `[surface]` density, backdrop mode, and morph profile on boot, locking TV kiosk to `Comfortable`.
     pub fn restore_surface_preferences(&mut self, cfg: srx_kit::UserSurfaceConfig) {
         let requested = cfg.density.unwrap_or(srx_kit::density::UiDensity::Normal);
         let resolved = srx_kit::density::resolve_effective_density(
@@ -1554,6 +1554,21 @@ impl SharbhDesktopView {
             None,
         );
         self.ui_density = resolved.effective;
+        if !self.shell.is_kiosk_tv() {
+            if let Some(backdrop) = cfg.backdrop_mode {
+                let _ = self.shell.set_backdrop_mode(backdrop, 0);
+            }
+            match cfg.profile {
+                Some(srx_kit::SurfaceProfilePref::Fixed(p)) => {
+                    let pct = cfg.level_pct.unwrap_or_else(|| p.default_level_pct());
+                    let _ = self.shell.set_morph_slider(false, pct, Some(p), 0);
+                }
+                Some(srx_kit::SurfaceProfilePref::Auto) => {
+                    let _ = self.shell.set_morph_slider(true, 100, None, 0);
+                }
+                None => {}
+            }
+        }
     }
 
     /// Returns `(added_lines, removed_lines)` across all loaded review diff hunks.

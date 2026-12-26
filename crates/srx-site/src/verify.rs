@@ -23,6 +23,7 @@ pub const FLAGSHIP_CSS_GZIP_HARD_CAP: usize = 16_384;
 pub const REPLAY_JS_GZIP_HARD_CAP: usize = 8_192;
 pub const GH_PAGES_MAX_BYTES: u64 = 25 * 1024 * 1024;
 pub const GH_PAGES_FULL_MAX_BYTES: u64 = 64 * 1024 * 1024;
+pub const PREFS_JS_GZIP_HARD_CAP: usize = 1024;
 
 #[derive(Debug, Clone)]
 pub struct VerifyStats {
@@ -143,6 +144,7 @@ pub fn verify_site_all(
         arcade_js,
         arcade_wasm,
         replay_js,
+        prefs_js,
         island_js_rels,
         island_wasm_rels,
         flagship_js_rels,
@@ -152,6 +154,41 @@ pub fn verify_site_all(
         html_files,
         svg_files,
     } = acc;
+
+    if prefs_js != 1 {
+        return Err(SiteError::SecurityViolation(format!(
+            "Expected exactly 1 assets/prefs.js file, found {prefs_js}."
+        )));
+    }
+    let prefs_bytes = fs::read(out_dir.join(crate::theme::PREFS_JS_REL))?;
+    let prefs_gz = deterministic_gzip_len(&prefs_bytes)?;
+    if prefs_gz > PREFS_JS_GZIP_HARD_CAP {
+        return Err(SiteError::BudgetExceeded(format!(
+            "assets/prefs.js gzip size {prefs_gz} B exceeds {PREFS_JS_GZIP_HARD_CAP} B cap."
+        )));
+    }
+    let prefs_text = std::str::from_utf8(&prefs_bytes).map_err(|_| {
+        SiteError::SecurityViolation("assets/prefs.js must be valid UTF-8.".to_owned())
+    })?;
+    for forbidden in [
+        "fetch(",
+        "XMLHttpRequest",
+        "WebSocket",
+        "eval(",
+        "Function(",
+        "innerHTML",
+        "outerHTML",
+        "document.write",
+        "http://",
+        "https://",
+        "document.cookie",
+    ] {
+        if prefs_text.contains(forbidden) {
+            return Err(SiteError::SecurityViolation(format!(
+                "assets/prefs.js must not contain forbidden token '{forbidden}'."
+            )));
+        }
+    }
 
     if font_bytes > crate::webfont::MAX_WEBFONT_TOTAL_BYTES {
         return Err(SiteError::BudgetExceeded(format!(
@@ -802,7 +839,7 @@ fn verify_website_headers_all(
         SiteError::SecurityViolation("_headers missing '/*' global section.".to_owned())
     })?;
     for required in [
-        "script-src 'none'",
+        "script-src 'self'",
         "img-src 'self'",
         "media-src 'none'",
         "font-src 'self'",
@@ -817,6 +854,13 @@ fn verify_website_headers_all(
         if !root.contains(required) {
             return Err(SiteError::SecurityViolation(format!(
                 "_headers '/*' missing required directive '{required}'."
+            )));
+        }
+    }
+    for forbidden in ["'unsafe-inline'", "'unsafe-eval'", "'wasm-unsafe-eval'"] {
+        if root.contains(forbidden) {
+            return Err(SiteError::SecurityViolation(format!(
+                "_headers '/*' must not contain '{forbidden}'."
             )));
         }
     }
@@ -865,10 +909,12 @@ fn verify_website_headers_all(
     if !inv.contains("! Content-Security-Policy")
         || !inv.contains("media-src 'self'")
         || !inv.contains("font-src 'self'")
-        || !inv.contains("script-src 'none'")
+        || !inv.contains("script-src 'self'")
+        || inv.contains("'unsafe-inline'")
+        || inv.contains("'unsafe-eval'")
     {
         return Err(SiteError::SecurityViolation(
-            "_headers '/investors/*' must detach CSP and set script-src 'none' + media-src 'self' + font-src 'self'."
+            "_headers '/investors/*' must detach CSP and set script-src 'self' + media-src 'self' + font-src 'self' without unsafe-inline/unsafe-eval."
                 .to_owned(),
         ));
     }
@@ -1050,6 +1096,66 @@ fn verify_website_headers_all(
     Ok(())
 }
 
+fn strip_exact_prefs_script_tag(html: &str) -> String {
+    let expected_sri = crate::theme::prefs_js_sri();
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::with_capacity(html.len());
+    let mut offset = 0usize;
+    let mut stripped = false;
+    while let Some(rel) = lower[offset..].find("<script") {
+        let start = offset + rel;
+        let rest_raw = &html[start..];
+        let rest_low = &lower[start..];
+        let Some(open_end) = rest_raw.find('>') else {
+            break;
+        };
+        let Some(close_rel) = rest_low[open_end + 1..].find("</script>") else {
+            break;
+        };
+        let end = start + open_end + 1 + close_rel + "</script>".len();
+        let open_tag = &rest_raw[..=open_end];
+        let body = rest_raw[open_end + 1..open_end + 1 + close_rel].trim();
+        let is_exact_prefs = !stripped
+            && body.is_empty()
+            && !open_tag.to_ascii_lowercase().contains(" on")
+            && open_tag.contains(&format!("integrity=\"{expected_sri}\""))
+            && open_tag.contains("crossorigin=\"anonymous\"")
+            && open_tag
+                .split("src=\"")
+                .nth(1)
+                .and_then(|s| s.split('"').next())
+                .is_some_and(|src| {
+                    if src.contains("://") || src.starts_with("//") || src.contains('#') {
+                        return false;
+                    }
+                    let (path_part, query_ok) = match src.split_once('?') {
+                        Some((p, q)) => (
+                            p,
+                            q.strip_prefix("v=").is_some_and(|v| {
+                                !v.is_empty()
+                                    && v.len() <= 16
+                                    && v.bytes().all(|b| b.is_ascii_hexdigit())
+                            }),
+                        ),
+                        None => (src, true),
+                    };
+                    query_ok
+                        && (path_part == "assets/prefs.js"
+                            || path_part == "/assets/prefs.js"
+                            || path_part.ends_with("/assets/prefs.js"))
+                });
+        if is_exact_prefs {
+            out.push_str(&html[offset..start]);
+            stripped = true;
+        } else {
+            out.push_str(&html[offset..end]);
+        }
+        offset = end;
+    }
+    out.push_str(&html[offset..]);
+    out
+}
+
 fn verify_flagship_script_tag(
     rel_out: &str,
     html: &str,
@@ -1058,6 +1164,8 @@ fn verify_flagship_script_tag(
     wasm_rel: Option<&str>,
     wasm_sri: Option<&str>,
 ) -> Result<(), SiteError> {
+    let cleaned = strip_exact_prefs_script_tag(html);
+    let html = cleaned.as_str();
     let lower = html.to_ascii_lowercase();
     if lower.matches("<script").count() != 1 {
         return Err(SiteError::SecurityViolation(format!(
@@ -1181,6 +1289,8 @@ fn verify_island_script_tag(
     wasm_rel: Option<&str>,
     wasm_sri: Option<&str>,
 ) -> Result<(), SiteError> {
+    let cleaned = strip_exact_prefs_script_tag(html);
+    let html = cleaned.as_str();
     let lower = html.to_ascii_lowercase();
     let count = lower.matches("<script").count();
     if count != 1 {
@@ -1261,6 +1371,8 @@ fn verify_replay_script_tag(
     html: &str,
     replay_sri: Option<&str>,
 ) -> Result<(), SiteError> {
+    let cleaned = strip_exact_prefs_script_tag(html);
+    let html = cleaned.as_str();
     let lower = html.to_ascii_lowercase();
     let count = lower.matches("<script").count();
     if count != 1 {
@@ -1312,6 +1424,8 @@ fn verify_arcade_script_tag(
     boot_sri: Option<&str>,
     wasm_sri: Option<&str>,
 ) -> Result<(), SiteError> {
+    let cleaned = strip_exact_prefs_script_tag(html);
+    let html = cleaned.as_str();
     let lower = html.to_ascii_lowercase();
     let count = lower.matches("<script").count();
     if count != 1 {
@@ -1404,6 +1518,7 @@ struct WalkAcc {
     arcade_js: usize,
     arcade_wasm: usize,
     replay_js: usize,
+    prefs_js: usize,
     island_js_rels: Vec<String>,
     island_wasm_rels: Vec<String>,
     flagship_js_rels: Vec<String>,
@@ -1491,6 +1606,7 @@ fn walk_out(root: &Path, dir: &Path, acc: &mut WalkAcc) -> Result<(), SiteError>
             let in_flagship = rel.starts_with("assets/flagship/");
             let in_fonts = rel.starts_with("assets/fonts/");
             let is_replay_js = rel == crate::replay::REPLAY_JS_REL;
+            let is_prefs_js = rel == crate::theme::PREFS_JS_REL;
             if in_fonts {
                 if path.extension().and_then(|e| e.to_str()) != Some("woff") {
                     return Err(SiteError::SecurityViolation(format!(
@@ -1515,6 +1631,8 @@ fn walk_out(root: &Path, dir: &Path, acc: &mut WalkAcc) -> Result<(), SiteError>
                         acc.flagship_js_rels.push(rel);
                     } else if is_replay_js {
                         acc.replay_js += 1;
+                    } else if is_prefs_js {
+                        acc.prefs_js += 1;
                     } else {
                         acc.non_arcade_js += 1;
                     }
@@ -2225,51 +2343,100 @@ fn contains_standalone_consumer_srx(html: &str) -> bool {
     false
 }
 
-/// Permit `<script>` on Tier-1 routes strictly when it is an inert `application/ld+json` block.
+/// Permit `<script>` on Tier-1 routes strictly when it is an inert `application/ld+json` block
+/// or the exact SRI-pinned `assets/prefs.js` persistence helper.
 pub fn verify_tier1_no_executable_scripts(path: &Path, html: &str) -> Result<(), SiteError> {
     const OPEN: &str = "<script type=\"application/ld+json\">";
     const CLOSE: &str = "</script>";
+    let expected_sri = crate::theme::prefs_js_sri();
     let lower = html.to_ascii_lowercase();
     let mut offset = 0usize;
     while let Some(rel) = lower[offset..].find("<script") {
         let start = offset + rel;
         let rest_raw = &html[start..];
         let rest_low = &lower[start..];
-        if !rest_raw.starts_with(OPEN) {
-            return Err(SiteError::SecurityViolation(format!(
-                "{}: forbidden executable or non-canonical <script> tag detected.",
-                path.display()
-            )));
+        if rest_raw.starts_with(OPEN) {
+            let body_start = OPEN.len();
+            let Some(close_rel) = rest_low[body_start..].find(CLOSE) else {
+                return Err(SiteError::SecurityViolation(format!(
+                    "{}: unclosed application/ld+json <script> tag.",
+                    path.display()
+                )));
+            };
+            let body = rest_raw[body_start..body_start + close_rel].trim();
+            let body_low = body.to_ascii_lowercase();
+            let parsed = srx_track::json::JsonValue::parse(body).ok();
+            let has_schema_org_ctx = parsed
+                .as_ref()
+                .and_then(|v| v.get_str("@context"))
+                .is_some_and(|ctx| ctx == "https://schema.org");
+            if body.is_empty()
+                || body.contains('<')
+                || body.contains('\u{2028}')
+                || body.contains('\u{2029}')
+                || !has_schema_org_ctx
+                || body_low.contains("javascript:")
+                || body_low.contains("vbscript:")
+                || body_low.contains("data:text/html")
+            {
+                return Err(SiteError::SecurityViolation(format!(
+                    "{}: invalid application/ld+json payload.",
+                    path.display()
+                )));
+            }
+            offset = start + body_start + close_rel + CLOSE.len();
+            continue;
         }
-        let body_start = OPEN.len();
-        let Some(close_rel) = rest_low[body_start..].find(CLOSE) else {
+        let Some(open_end) = rest_raw.find('>') else {
             return Err(SiteError::SecurityViolation(format!(
-                "{}: unclosed application/ld+json <script> tag.",
+                "{}: unclosed <script> open tag.",
                 path.display()
             )));
         };
-        let body = rest_raw[body_start..body_start + close_rel].trim();
-        let body_low = body.to_ascii_lowercase();
-        let parsed = srx_track::json::JsonValue::parse(body).ok();
-        let has_schema_org_ctx = parsed
-            .as_ref()
-            .and_then(|v| v.get_str("@context"))
-            .is_some_and(|ctx| ctx == "https://schema.org");
-        if body.is_empty()
-            || body.contains('<')
-            || body.contains('\u{2028}')
-            || body.contains('\u{2029}')
-            || !has_schema_org_ctx
-            || body_low.contains("javascript:")
-            || body_low.contains("vbscript:")
-            || body_low.contains("data:text/html")
-        {
+        let open_tag = &rest_raw[..=open_end];
+        let open_tag_low = open_tag.to_ascii_lowercase();
+        let Some(close_rel) = rest_low[open_end + 1..].find(CLOSE) else {
             return Err(SiteError::SecurityViolation(format!(
-                "{}: invalid application/ld+json payload.",
+                "{}: unclosed <script> tag.",
                 path.display()
             )));
+        };
+        let body = rest_raw[open_end + 1..open_end + 1 + close_rel].trim();
+        let valid_src = open_tag
+            .split("src=\"")
+            .nth(1)
+            .and_then(|s| s.split('"').next())
+            .is_some_and(|src| {
+                if src.contains("://") || src.starts_with("//") || src.contains('#') {
+                    return false;
+                }
+                let (path_part, query_ok) = match src.split_once('?') {
+                    Some((p, q)) => (
+                        p,
+                        q.strip_prefix("v=").is_some_and(|v| {
+                            !v.is_empty()
+                                && v.len() <= 16
+                                && v.bytes().all(|b| b.is_ascii_hexdigit())
+                        }),
+                    ),
+                    None => (src, true),
+                };
+                query_ok
+                    && (path_part == "assets/prefs.js"
+                        || path_part == "/assets/prefs.js"
+                        || path_part.ends_with("/assets/prefs.js"))
+            });
+        let valid_sri = open_tag.contains(&format!("integrity=\"{expected_sri}\""));
+        let valid_cors = open_tag.contains("crossorigin=\"anonymous\"");
+        let no_handlers = !open_tag_low.contains(" on");
+        if valid_src && valid_sri && valid_cors && no_handlers && body.is_empty() {
+            offset = start + open_end + 1 + close_rel + CLOSE.len();
+            continue;
         }
-        offset = start + body_start + close_rel + CLOSE.len();
+        return Err(SiteError::SecurityViolation(format!(
+            "{}: forbidden executable or non-canonical <script> tag detected.",
+            path.display()
+        )));
     }
     Ok(())
 }
@@ -2335,13 +2502,13 @@ mod tests {
 
     #[test]
     fn website_headers_require_investors_csp_and_immutable_pitch_media() {
-        let missing = "/*\n  script-src 'none'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=()\n";
+        let missing = "/*\n  script-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=()\n";
         assert!(verify_website_headers(missing, false, false, false).is_err());
 
-        let missing_islands = "/*\n  script-src 'none'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'none'; font-src 'self'; media-src 'self'\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
+        let missing_islands = "/*\n  script-src 'self'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'self'; font-src 'self'; media-src 'self'\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
         assert!(verify_website_headers(missing_islands, false, false, false).is_err());
 
-        let valid = "/*\n  script-src 'none'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'none'; font-src 'self'; media-src 'self'\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
+        let valid = "/*\n  script-src 'self'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'self'; font-src 'self'; media-src 'self'\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
         assert!(verify_website_headers(valid, false, false, false).is_ok());
         assert!(verify_website_headers(valid, false, true, false).is_err());
         assert!(verify_website_headers(valid, false, false, true).is_err());
@@ -2365,7 +2532,7 @@ mod tests {
 
     #[test]
     fn website_headers_enforce_flagship_csp_isolation_and_forbid_leaks() {
-        let base = "/*\n  script-src 'none'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'none'; font-src 'self'; media-src 'self'\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
+        let base = "/*\n  script-src 'self'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'self'; font-src 'self'; media-src 'self'\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
         let csp = "  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
         let metro_only = format!("{base}\n/learn/play/metro/*\n{csp}");
         let valid_flagship = format!(

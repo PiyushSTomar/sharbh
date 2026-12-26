@@ -1086,12 +1086,19 @@ pub fn build_app_css() -> String {
 :root:has(#morph-f4:checked) .morph-cap--f4,\n\
 :root:has(#morph-f5:checked) .morph-cap--f5 { display: block; }\n\
 :root:has(#morph-auto:checked) .morph-opt[for=\"morph-auto\"],\n\
+:root:has(#morph-auto:checked) .morph-opt[value=\"auto\"],\n\
 :root:has(#morph-f0:checked) .morph-opt[for=\"morph-f0\"],\n\
+:root:has(#morph-f0:checked) .morph-opt[value=\"f0\"],\n\
 :root:has(#morph-f1:checked) .morph-opt[for=\"morph-f1\"],\n\
+:root:has(#morph-f1:checked) .morph-opt[value=\"f1\"],\n\
 :root:has(#morph-f2:checked) .morph-opt[for=\"morph-f2\"],\n\
+:root:has(#morph-f2:checked) .morph-opt[value=\"f2\"],\n\
 :root:has(#morph-f3:checked) .morph-opt[for=\"morph-f3\"],\n\
+:root:has(#morph-f3:checked) .morph-opt[value=\"f3\"],\n\
 :root:has(#morph-f4:checked) .morph-opt[for=\"morph-f4\"],\n\
-:root:has(#morph-f5:checked) .morph-opt[for=\"morph-f5\"] { background: var(--accent); color: var(--cta-ink); }\n\
+:root:has(#morph-f4:checked) .morph-opt[value=\"f4\"],\n\
+:root:has(#morph-f5:checked) .morph-opt[for=\"morph-f5\"],\n\
+:root:has(#morph-f5:checked) .morph-opt[value=\"f5\"] { background: var(--accent); color: var(--cta-ink); }\n\
 :root:has(#morph-f0:checked) body, :root:has(#morph-f0:checked) .card { font-family: var(--font-mono); }\n\
 :root:has(#morph-f0:checked) .card, :root:has(#morph-f0:checked) .ws-nav, :root:has(#morph-f0:checked) .thread-card, :root:has(#morph-f0:checked) .morph-pop, :root:has(#morph-f0:checked) .ws-tab, :root:has(#morph-f0:checked) .ws-pop, :root:has(#morph-f0:checked) .ws-kbd-pop { border-radius: 0; border-style: dashed; box-shadow: none; backdrop-filter: none; }\n\
 :root:has(#morph-f0:checked) * { transition: none !important; animation: none !important; }\n\
@@ -1820,6 +1827,9 @@ struct ShellAppearance<'a> {
     cvd_safe: bool,
     ui_density: UiDensity,
     morph_profile: &'a str,
+    session_token: Option<&'a str>,
+    dir: &'a str,
+    active_view: &'a str,
 }
 
 impl Default for ShellAppearance<'static> {
@@ -1830,6 +1840,9 @@ impl Default for ShellAppearance<'static> {
             cvd_safe: false,
             ui_density: UiDensity::Normal,
             morph_profile: "auto",
+            session_token: None,
+            dir: "",
+            active_view: "threads",
         }
     }
 }
@@ -1924,6 +1937,37 @@ fn render_shell(
 </nav>"
         )
     };
+    let morph_controls = if let Some(tok) = appearance.session_token {
+        format!(
+            "<form method=\"post\" action=\"/workspace/appearance\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{}\">\
+<input type=\"hidden\" name=\"active_view\" value=\"{}\">\
+<div class=\"morph-auto-row\"><button type=\"submit\" name=\"morph_profile\" value=\"auto\" class=\"morph-opt morph-auto-pill\">Auto</button><span class=\"morph-trigger-val\" aria-hidden=\"true\"></span></div>\
+<div class=\"morph-seg\">\
+<button type=\"submit\" name=\"morph_profile\" value=\"f0\" class=\"morph-opt\">F0</button>\
+<button type=\"submit\" name=\"morph_profile\" value=\"f1\" class=\"morph-opt\">F1</button>\
+<button type=\"submit\" name=\"morph_profile\" value=\"f2\" class=\"morph-opt\">F2</button>\
+<button type=\"submit\" name=\"morph_profile\" value=\"f3\" class=\"morph-opt\">F3</button>\
+<button type=\"submit\" name=\"morph_profile\" value=\"f4\" class=\"morph-opt\">F4</button>\
+<button type=\"submit\" name=\"morph_profile\" value=\"f5\" class=\"morph-opt\">F5</button>\
+</div></form>",
+            html_escape(tok),
+            html_escape(appearance.dir),
+            html_escape(appearance.active_view),
+        )
+    } else {
+        "<div class=\"morph-auto-row\"><label class=\"morph-opt morph-auto-pill\" for=\"morph-auto\">Auto</label><span class=\"morph-trigger-val\" aria-hidden=\"true\"></span></div>\
+<div class=\"morph-seg\">\
+<label class=\"morph-opt\" for=\"morph-f0\">F0</label>\
+<label class=\"morph-opt\" for=\"morph-f1\">F1</label>\
+<label class=\"morph-opt\" for=\"morph-f2\">F2</label>\
+<label class=\"morph-opt\" for=\"morph-f3\">F3</label>\
+<label class=\"morph-opt\" for=\"morph-f4\">F4</label>\
+<label class=\"morph-opt\" for=\"morph-f5\">F5</label>\
+</div>"
+            .to_owned()
+    };
     let footer_html = if kind == ShellKind::Workspace {
         "<footer class=\"footer\">Sharbh Web &middot; Apache-2.0 &middot; 0 Cookies &middot; 0 Web Storage &middot; 0 B JS</footer>\n"
     } else {
@@ -1969,15 +2013,7 @@ fn render_shell(
 <button class=\"badge morph-trigger\" type=\"button\" popovertarget=\"srx-morph-pop\" aria-label=\"Morph visual fidelity\">FX <span class=\"morph-trigger-val\" aria-hidden=\"true\"></span></button>\
 <div id=\"srx-morph-pop\" class=\"morph-pop\" popover=\"auto\" role=\"group\" aria-label=\"Morph visual fidelity\">\
 <div class=\"morph-pop-hd\"><span>Visual Fidelity</span><span>0 B JS</span></div>\
-<div class=\"morph-auto-row\"><label class=\"morph-opt morph-auto-pill\" for=\"morph-auto\">Auto</label><span class=\"morph-trigger-val\" aria-hidden=\"true\"></span></div>\
-<div class=\"morph-seg\">\
-<label class=\"morph-opt\" for=\"morph-f0\">F0</label>\
-<label class=\"morph-opt\" for=\"morph-f1\">F1</label>\
-<label class=\"morph-opt\" for=\"morph-f2\">F2</label>\
-<label class=\"morph-opt\" for=\"morph-f3\">F3</label>\
-<label class=\"morph-opt\" for=\"morph-f4\">F4</label>\
-<label class=\"morph-opt\" for=\"morph-f5\">F5</label>\
-</div>\
+{morph_controls}\
 <p class=\"morph-cap-box\">\
 <span class=\"morph-cap morph-cap--auto\">Auto follows system motion, contrast, and display capabilities. Zone-0 safety badges stay opaque.</span>\
 <span class=\"morph-cap morph-cap--f0\">F0 Plain uses monospace wireframe, 0 px dashed borders, and zero motion. Zone-0 stays opaque.</span>\
@@ -3979,6 +4015,9 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
         cvd_safe: view.session.cvd_safe,
         ui_density: view.session.ui_density,
         morph_profile: &view.session.morph_profile,
+        session_token: Some(&view.session.session_token),
+        dir: view.current_dir,
+        active_view,
     };
     render_shell(
         ShellKind::Workspace,

@@ -12,6 +12,13 @@ pub const NX_CSS: &str = include_str!("../assets/nx.css");
 pub const ARCADE_CSS: &str = include_str!("../assets/arcade.css");
 pub const FLAGSHIP_CSS: &str = include_str!("../assets/flagship.css");
 pub const PITCH_CSS: &str = include_str!("../assets/pitch.css");
+pub const PREFS_JS_REL: &str = "assets/prefs.js";
+pub const PREFS_JS: &str = "(()=>{try{const s=localStorage,g=[[\"srx-morph\",\"srx_morph\"],[\"srx-theme\",\"srx_theme\"],[\"srx-density\",\"srx_density\"]];g.forEach(([n,k])=>{const v=s.getItem(k),e=v&&document.getElementById(v);if(e&&e.name===n)e.checked=true;});const c=document.getElementById(\"cvd-safe\");if(c&&s.getItem(\"srx_cvd\")===\"1\")c.checked=true;document.addEventListener(\"change\",ev=>{const t=ev.target;if(!t||!t.id)return;for(const[n,k]of g){if(t.name===n&&t.checked){s.setItem(k,t.id);return;}}if(t.id===\"cvd-safe\")s.setItem(\"srx_cvd\",t.checked?\"1\":\"0\");});}catch(_){}})();";
+
+/// Returns the deterministic SHA-256 SRI hash for `assets/prefs.js`.
+pub fn prefs_js_sri() -> String {
+    sha256_sri(PREFS_JS.as_bytes())
+}
 /// Hard raw byte ceiling per Cloudflare Pages pitch media file (`8 MiB`).
 pub const MAX_PITCH_MEDIA_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -374,6 +381,7 @@ pub fn write_theme_and_assets(
     let compacted = strip_css_comments_and_blank_lines(&core_css);
     fs::write(assets_dir.join("site.css"), compacted)?;
     fs::write(assets_dir.join("studio.css"), studio_css)?;
+    fs::write(assets_dir.join("prefs.js"), PREFS_JS)?;
     if target == SiteTarget::Website {
         fs::write(assets_dir.join("pitch.css"), PITCH_CSS)?;
         let pitch_src = repo_root.join("pitch/assets");

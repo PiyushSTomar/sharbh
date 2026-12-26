@@ -1097,6 +1097,7 @@ mod unix_worker_rpc_tests {
                 relay_urls: Vec::new(),
                 egress: EgressTier::AirgapLocal,
                 allow_remote: false,
+                surface_config_path: None,
             })
             .unwrap_or_else(|e| panic!("bind web: {e}")),
         );
@@ -1218,6 +1219,7 @@ mod unix_worker_rpc_tests {
                 relay_urls: Vec::new(),
                 egress: EgressTier::AirgapLocal,
                 allow_remote: false,
+                surface_config_path: None,
             })
             .unwrap_or_else(|e| panic!("bind standalone: {e}")),
         );

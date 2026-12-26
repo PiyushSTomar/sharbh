@@ -45,6 +45,9 @@ sealed class SrxMorphSliderMode(
     val shortLabel: String,
     val levelPct: Int,
 ) {
+    val wireKey: String
+        get() = id
+
     data object Auto : SrxMorphSliderMode("auto", "Auto", "Auto", 100)
 
     data class Fixed(val profile: SrxMorphProfile) : SrxMorphSliderMode(
@@ -73,6 +76,12 @@ sealed class SrxMorphSliderMode(
             Fixed(SrxMorphProfile.F4),
             Fixed(SrxMorphProfile.F5),
         )
+
+        fun fromWireKey(raw: String?): SrxMorphSliderMode {
+            val trimmed = raw?.trim()?.lowercase().orEmpty()
+            if (trimmed.isEmpty() || trimmed == "auto") return Auto
+            return SrxMorphProfile.fromWireName(trimmed)?.let { Fixed(it) } ?: Auto
+        }
     }
 }
 

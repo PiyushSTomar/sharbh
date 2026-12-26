@@ -97,6 +97,20 @@ public enum SrxMorphSliderMode: Equatable, Hashable, Identifiable, Sendable {
         }
     }
 
+    public var wireKey: String { id }
+
+    public static func fromWireKey(_ raw: String?) -> Self {
+        guard let raw else { return .auto }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if trimmed.isEmpty || trimmed == "auto" {
+            return .auto
+        }
+        if let profile = SrxMorphProfile.fromWireName(trimmed) {
+            return .fixed(profile)
+        }
+        return .auto
+    }
+
     public var label: String {
         switch self {
         case .auto: return "Auto"

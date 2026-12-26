@@ -51,6 +51,7 @@ pub struct WebSecurityConfig {
     pub relay_urls: Vec<String>,
     pub egress: EgressTier,
     pub allow_remote: bool,
+    pub surface_config_path: Option<PathBuf>,
 }
 
 impl Default for WebSecurityConfig {
@@ -63,6 +64,7 @@ impl Default for WebSecurityConfig {
             relay_urls: Vec::new(),
             egress: EgressTier::AirgapLocal,
             allow_remote: false,
+            surface_config_path: None,
         }
     }
 }
@@ -448,6 +450,8 @@ pub struct WebAuthState {
     sessions: BTreeMap<String, WebSession>,
     audit_log: VecDeque<WebAuditEvent>,
     counter: u64,
+    initial_ui_density: UiDensity,
+    initial_morph_profile: String,
 }
 
 impl Default for WebAuthState {
@@ -470,6 +474,16 @@ impl WebAuthState {
             sessions: BTreeMap::new(),
             audit_log: VecDeque::new(),
             counter: 1,
+            initial_ui_density: UiDensity::Normal,
+            initial_morph_profile: "auto".to_owned(),
+        }
+    }
+
+    /// Seeds initial density and morph profile applied to newly created sessions.
+    pub fn seed_surface_defaults(&mut self, density: UiDensity, morph_profile: String) {
+        self.initial_ui_density = density;
+        if let Ok(valid) = validate_morph_profile(&morph_profile) {
+            self.initial_morph_profile = valid;
         }
     }
 
@@ -630,8 +644,8 @@ impl WebAuthState {
             theme_family: "sharbh".to_owned(),
             theme_slug: "sharbh-dark".to_owned(),
             cvd_safe: false,
-            ui_density: UiDensity::Normal,
-            morph_profile: "auto".to_owned(),
+            ui_density: self.initial_ui_density,
+            morph_profile: self.initial_morph_profile.clone(),
         };
         let summary = WebSessionSummary::from(&session);
         self.sessions.insert(token_hex, session);

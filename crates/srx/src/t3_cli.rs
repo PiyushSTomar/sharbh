@@ -578,6 +578,11 @@ fn cmd_serve_inner(
         relay_urls: Vec::new(),
         egress: parse_egress_tier(&bind.egress),
         allow_remote: bind.allow_remote,
+        surface_config_path: if srx_web::is_loopback_bind(&bind.bind_addr) {
+            srx_kit::user_global_surface_config_path()
+        } else {
+            None
+        },
     };
     srx_web::validate_config(&cfg).map_err(|e| e.to_string())?;
     let server = srx_web::WebServer::bind(cfg).map_err(|e| e.to_string())?;
