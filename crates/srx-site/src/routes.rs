@@ -3698,7 +3698,7 @@ fn build_website(
         "<h1>Migrate from OpenCode, Desktop &amp; Mobile</h1>\n\
 <p class=\"lead\">Keep your workflows while moving from TypeScript/Bun and multi-lockfile stacks to one pure-Rust runtime.</p>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Area</th><th>OpenCode Stack</th><th>Sharbh Pure Rust</th></tr></thead><tbody>\
-<tr><td>Core Server</td><td>TypeScript / Bun daemon</td><td><code>srxd</code> (<code>&lt;50 MB</code> idle RSS target)</td></tr>\
+<tr><td>Core Server</td><td>TypeScript / Bun daemon</td><td><code>srxd</code> (<code>&lt;50 MiB</code> idle RSS target)</td></tr>\\
 <tr><td>Desktop Shell</td><td>76-crate Rune stack (zero automated tests)</td><td><code>srx-ui</code> (full unit, E2E, and hardening tests)</td></tr>\
 <tr><td>Web UI</td><td>wasm32 shell with browser storage</td><td><code>srx-web</code> (<code>0 B JS</code> SSR, zero browser storage, strict CSP)</td></tr>\
 <tr><td>Mobile Core</td><td>Separate Swift and Kotlin parsers</td><td>Frozen 8-symbol <code>libsrx_mobile</code> C-ABI (<code>postcard</code>)</td></tr>\
