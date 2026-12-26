@@ -437,6 +437,8 @@ pub struct ProxyRunConfig {
     pub aggregator_policy: AggregatorGuardPolicy,
     #[serde(default)]
     pub allow_lan_rfc1918: bool,
+    #[serde(default)]
+    pub pqc_strict_tls: bool,
 }
 
 /// Parsed upstream target for `srx-proxy`.
@@ -789,6 +791,7 @@ struct ProxyState {
     upstream: UpstreamTarget,
     aggregator_policy: AggregatorGuardPolicy,
     allow_lan_rfc1918: bool,
+    pqc_strict_tls: bool,
     pubkey: [u8; 32],
     resolver: Option<Arc<dyn BrokerSecretResolver>>,
     tls_config: Option<Arc<rustls::ClientConfig>>,
@@ -1074,15 +1077,22 @@ async fn handle_proxy_request(
         } => {
             let tls_cfg = match state.tls_config.clone() {
                 Some(c) => c,
-                None => match build_rustls_client_config() {
-                    Ok(c) => Arc::new(c),
-                    Err(e) => {
-                        return Ok(full_status_response(
-                            StatusCode::BAD_GATEWAY,
-                            &format!("TLS config init failed: {e}"),
-                        ));
+                None => {
+                    let built = if state.pqc_strict_tls {
+                        build_pqc_required_rustls_client_config()
+                    } else {
+                        build_rustls_client_config()
+                    };
+                    match built {
+                        Ok(c) => Arc::new(c),
+                        Err(e) => {
+                            return Ok(full_status_response(
+                                StatusCode::BAD_GATEWAY,
+                                &format!("TLS config init failed: {e}"),
+                            ));
+                        }
                     }
-                },
+                }
             };
             let tls_stream = if let Some(override_addr) = state.tls_override_addr {
                 connect_pinned_tls_to_addr(override_addr, up_host, tls_cfg).await
@@ -1140,15 +1150,22 @@ async fn handle_proxy_request(
         UpstreamTarget::AllowlistHttps => {
             let tls_cfg = match state.tls_config.clone() {
                 Some(c) => c,
-                None => match build_rustls_client_config() {
-                    Ok(c) => Arc::new(c),
-                    Err(e) => {
-                        return Ok(full_status_response(
-                            StatusCode::BAD_GATEWAY,
-                            &format!("TLS config init failed: {e}"),
-                        ));
+                None => {
+                    let built = if state.pqc_strict_tls {
+                        build_pqc_required_rustls_client_config()
+                    } else {
+                        build_rustls_client_config()
+                    };
+                    match built {
+                        Ok(c) => Arc::new(c),
+                        Err(e) => {
+                            return Ok(full_status_response(
+                                StatusCode::BAD_GATEWAY,
+                                &format!("TLS config init failed: {e}"),
+                            ));
+                        }
                     }
-                },
+                }
             };
             let target_port = _port.unwrap_or(443);
             let tls_stream = if let Some(override_addr) = state.tls_override_addr {
@@ -1532,6 +1549,13 @@ pub async fn run_proxy_with_options(
         run_cfg.proxy.egress_tier,
         run_cfg.allow_lan_rfc1918,
     )?;
+    let tls_config = match tls_config {
+        Some(cfg) => Some(cfg),
+        None if run_cfg.pqc_strict_tls => {
+            Some(Arc::new(build_pqc_required_rustls_client_config()?))
+        }
+        None => None,
+    };
     let listener =
         ScopedProxySupervisor::bind_loopback(SocketAddr::from(([127, 0, 0, 1], 0))).await?;
     let local_addr = listener
@@ -1544,6 +1568,7 @@ pub async fn run_proxy_with_options(
         upstream,
         aggregator_policy: run_cfg.aggregator_policy,
         allow_lan_rfc1918: run_cfg.allow_lan_rfc1918,
+        pqc_strict_tls: run_cfg.pqc_strict_tls,
         pubkey,
         resolver,
         tls_config,
@@ -1713,6 +1738,30 @@ pub fn build_pqc_strict_rustls_client_config() -> Result<rustls::ClientConfig, S
         .with_root_certificates(roots)
         .with_no_client_auth()
         .pipe_ok()
+}
+
+/// Builds a fail-closed TLS 1.3 `X25519MLKEM768` `rustls::ClientConfig` (`ADR-0010`).
+///
+/// Fails closed with [`SandboxError::PolicyDenied`] unless built with `--features pqc-tls`
+/// and linked against `libsrx_pqc_sys.a`.
+pub fn build_pqc_required_rustls_client_config() -> Result<rustls::ClientConfig, SandboxError> {
+    #[cfg(feature = "pqc-tls")]
+    {
+        crate::pqc_tls::build_pqc_strict_webpki_client_config().map_err(|err| {
+            if matches!(err, SandboxError::PolicyDenied(_)) {
+                err
+            } else {
+                SandboxError::PolicyDenied(err.to_string())
+            }
+        })
+    }
+    #[cfg(not(feature = "pqc-tls"))]
+    {
+        Err(SandboxError::PolicyDenied(
+            "pqc_strict_tls requires srx-sandbox built with --features pqc-tls and linked against libsrx_pqc_sys.a"
+                .into(),
+        ))
+    }
 }
 
 trait PipeOk: Sized {
@@ -1919,6 +1968,7 @@ mod scrub_tests {
             upstream_base_url: format!("http://{up_addr}"),
             aggregator_policy: Default::default(),
             allow_lan_rfc1918: false,
+            pqc_strict_tls: false,
         };
 
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -2167,5 +2217,17 @@ mod scrub_tests {
                 "expected PolicyDenied: {method} {path}"
             );
         }
+    }
+
+    #[cfg(not(feature = "pqc-tls"))]
+    #[test]
+    fn pqc_required_client_config_fails_closed_without_pqc_tls_feature() {
+        use super::build_pqc_required_rustls_client_config;
+        use crate::SandboxError;
+
+        assert!(matches!(
+            build_pqc_required_rustls_client_config(),
+            Err(SandboxError::PolicyDenied(_))
+        ));
     }
 }

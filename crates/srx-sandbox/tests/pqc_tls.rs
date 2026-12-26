@@ -247,3 +247,372 @@ fn live_archive_x25519mlkem768_tls13_handshake_and_downgrade_rejection() -> Resu
 
     Ok(())
 }
+
+fn make_cert_material_for(
+    san_host: &str,
+) -> Result<
+    (
+        CertificateDer<'static>,
+        PrivateKeyDer<'static>,
+        RootCertStore,
+    ),
+    String,
+> {
+    let mut ca_params =
+        CertificateParams::new(Vec::<String>::new()).map_err(|e| format!("ca params: {e}"))?;
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca_params
+        .distinguished_name
+        .push(DnType::CommonName, "srx-sandbox-pqc-proxy-ca");
+    let ca_key =
+        KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).map_err(|e| format!("ca key: {e}"))?;
+    let ca_cert = ca_params
+        .self_signed(&ca_key)
+        .map_err(|e| format!("ca self_signed: {e}"))?;
+    let ca_issuer = Issuer::new(ca_params, ca_key);
+
+    let srv_params = CertificateParams::new(vec![san_host.to_owned()])
+        .map_err(|e| format!("srv params: {e}"))?;
+    let srv_key =
+        KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).map_err(|e| format!("srv key: {e}"))?;
+    let srv_cert = srv_params
+        .signed_by(&srv_key, &ca_issuer)
+        .map_err(|e| format!("srv sign: {e}"))?;
+    let srv_der = PrivateKeyDer::try_from(srv_key.serialize_der())
+        .map_err(|e| format!("srv key der: {e}"))?;
+
+    let mut roots = RootCertStore::empty();
+    roots
+        .add(ca_cert.der().clone())
+        .map_err(|e| format!("add root: {e}"))?;
+    Ok((srv_cert.der().clone(), srv_der, roots))
+}
+
+fn b64url_encode(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    let mut i = 0;
+    while i < data.len() {
+        let b0 = data[i];
+        let b1 = if i + 1 < data.len() { data[i + 1] } else { 0 };
+        let b2 = if i + 2 < data.len() { data[i + 2] } else { 0 };
+        out.push(TABLE[(b0 >> 2) as usize] as char);
+        out.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+        if i + 1 < data.len() {
+            out.push(TABLE[(((b1 & 0x0F) << 2) | (b2 >> 6)) as usize] as char);
+        }
+        if i + 2 < data.len() {
+            out.push(TABLE[(b2 & 0x3F) as usize] as char);
+        }
+        i += 3;
+    }
+    out
+}
+
+fn sign_test_receipt(
+    sk: &ed25519_dalek::SigningKey,
+    receipt_id: [u8; 16],
+    body: &[u8],
+    scope: &str,
+    expires_ns: i64,
+) -> Result<String, String> {
+    use ed25519_dalek::Signer;
+    use sha2::{Digest, Sha256};
+    use srx_policy::{ActionRisk, ContentDigest, DeclassificationReceipt};
+
+    let digest = ContentDigest(*blake3::hash(body).as_bytes());
+    let mut receipt = DeclassificationReceipt {
+        receipt_id,
+        source_digest: digest,
+        destination_scope: scope.to_owned(),
+        action_risk: ActionRisk::ExternalMutation,
+        approved_by: "sarvex".to_owned(),
+        expires_ns,
+        signature: [0u8; 64],
+    };
+    let mut h = Sha256::new();
+    h.update(b"srx.declass.v1");
+    h.update(receipt.receipt_id);
+    h.update(receipt.source_digest.0);
+    h.update((receipt.destination_scope.len() as u64).to_le_bytes());
+    h.update(receipt.destination_scope.as_bytes());
+    h.update([receipt.action_risk as u8]);
+    h.update((receipt.approved_by.len() as u64).to_le_bytes());
+    h.update(receipt.approved_by.as_bytes());
+    h.update(receipt.expires_ns.to_le_bytes());
+    let d = h.finalize();
+    let mut msg = [0u8; 32];
+    msg.copy_from_slice(&d);
+    receipt.signature = sk.sign(&msg).to_bytes();
+    let json = serde_json::to_vec(&receipt).map_err(|e| format!("receipt json: {e}"))?;
+    Ok(b64url_encode(&json))
+}
+
+#[tokio::test]
+async fn proxy_startup_with_pqc_strict_tls_fails_closed_when_unlinked() -> Result<(), String> {
+    use srx_proto::{EgressTier, SessionId};
+    use srx_sandbox::proxy_server::{
+        AggregatorGuardPolicy, ProxyRunConfig, build_pqc_required_rustls_client_config,
+        run_proxy_with_options,
+    };
+    use srx_sandbox::{ProxyConfig, ProxyMode, SandboxError};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    if srx_sandbox_sys::pqc::is_pqc_archive_linked() {
+        return Ok(());
+    }
+
+    assert!(matches!(
+        build_pqc_required_rustls_client_config(),
+        Err(SandboxError::PolicyDenied(_))
+    ));
+
+    let sk = ed25519_dalek::SigningKey::from_bytes(&[0x42u8; 32]);
+    let pubkey = sk.verifying_key().to_bytes();
+    let run_cfg = ProxyRunConfig {
+        proxy: ProxyConfig {
+            session_id: SessionId([21u8; 16]),
+            mode: ProxyMode::ScopedReverseProxy,
+            egress_tier: EgressTier::InternetRelay,
+            allowlist: Vec::new(),
+            deny_private_ranges: true,
+            max_body_bytes: 65_536,
+        },
+        upstream_base_url: "https://api.pqc.invalid".to_owned(),
+        aggregator_policy: AggregatorGuardPolicy::default(),
+        allow_lan_rfc1918: false,
+        pqc_strict_tls: true,
+    };
+
+    let bound = Arc::new(AtomicBool::new(false));
+    let bound_cb = Arc::clone(&bound);
+    let err = run_proxy_with_options(run_cfg, pubkey, None, None, None, move |_| {
+        bound_cb.store(true, Ordering::SeqCst);
+    })
+    .await;
+    assert!(matches!(err, Err(SandboxError::PolicyDenied(_))));
+    assert!(!bound.load(Ordering::SeqCst));
+    Ok(())
+}
+
+#[tokio::test]
+async fn live_scoped_reverse_proxy_negotiates_x25519mlkem768_and_rejects_tls12_upstream()
+-> Result<(), String> {
+    use srx_proto::{EgressTier, SessionId};
+    use srx_sandbox::proxy_server::{
+        AggregatorGuardPolicy, ProxyRunConfig, build_pqc_required_rustls_client_config,
+        run_proxy_with_options,
+    };
+    use srx_sandbox::{PinnedAllowRule, ProxyConfig, ProxyMode};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::sync::oneshot;
+
+    if !srx_sandbox_sys::pqc::is_pqc_archive_linked() {
+        return Ok(());
+    }
+
+    let _required_cfg = build_pqc_required_rustls_client_config()
+        .map_err(|e| format!("build_pqc_required_rustls_client_config: {e}"))?;
+
+    let (srv_cert, srv_key, roots) = make_cert_material_for("api.pqc.invalid")?;
+    let client_cfg = Arc::new(
+        build_pqc_tls13_client_config(roots)
+            .map_err(|e| format!("build_pqc_tls13_client_config: {e}"))?,
+    );
+
+    // 1. Live TLS 1.3 PQC upstream server behind ScopedReverseProxy.
+    let pqc_server_cfg = ServerConfig::builder_with_provider(Arc::new(pqc_ring_provider()))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| format!("pqc srv versions: {e}"))?
+        .with_no_client_auth()
+        .with_single_cert(vec![srv_cert.clone()], srv_key.clone_key())
+        .map_err(|e| format!("pqc srv cert: {e}"))?;
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(pqc_server_cfg));
+    let up_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("bind pqc upstream: {e}"))?;
+    let up_addr = up_listener
+        .local_addr()
+        .map_err(|e| format!("pqc upstream addr: {e}"))?;
+
+    let (neg_tx, neg_rx) = oneshot::channel();
+    let up_task = tokio::spawn(async move {
+        let (tcp, _) = up_listener
+            .accept()
+            .await
+            .map_err(|e| format!("accept: {e}"))?;
+        let mut tls = acceptor
+            .accept(tcp)
+            .await
+            .map_err(|e| format!("tls accept: {e}"))?;
+        let (_, conn) = tls.get_ref();
+        let proto = conn.protocol_version();
+        let group = conn.negotiated_key_exchange_group().map(|g| g.name());
+        let _ = neg_tx.send((proto, group));
+        let mut buf = [0u8; 4096];
+        let _ = tls.read(&mut buf).await;
+        let body = r#"{"pqc":"ok"}"#;
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        tls.write_all(resp.as_bytes())
+            .await
+            .map_err(|e| format!("tls write: {e}"))?;
+        let _ = tls.shutdown().await;
+        Ok::<(), String>(())
+    });
+
+    let sk = ed25519_dalek::SigningKey::from_bytes(&[0x73u8; 32]);
+    let pubkey = sk.verifying_key().to_bytes();
+    let run_cfg = ProxyRunConfig {
+        proxy: ProxyConfig {
+            session_id: SessionId([22u8; 16]),
+            mode: ProxyMode::ScopedReverseProxy,
+            egress_tier: EgressTier::InternetRelay,
+            allowlist: vec![PinnedAllowRule {
+                scheme: "https".to_owned(),
+                host: "api.pqc.invalid".to_owned(),
+                path_prefix: "/v1/".to_owned(),
+                credential_slot: String::new(),
+                account_handle_header: None,
+                require_cedar_permit: false,
+                max_redirects: 0,
+            }],
+            deny_private_ranges: true,
+            max_body_bytes: 65_536,
+        },
+        upstream_base_url: "https://api.pqc.invalid".to_owned(),
+        aggregator_policy: AggregatorGuardPolicy::default(),
+        allow_lan_rfc1918: false,
+        pqc_strict_tls: true,
+    };
+
+    let (addr_tx, addr_rx) = oneshot::channel();
+    let proxy_task = tokio::spawn(run_proxy_with_options(
+        run_cfg.clone(),
+        pubkey,
+        None,
+        Some(Arc::clone(&client_cfg)),
+        Some(up_addr),
+        move |addr| {
+            let _ = addr_tx.send(addr);
+        },
+    ));
+    let proxy_addr = addr_rx.await.map_err(|e| format!("proxy addr: {e}"))?;
+
+    let req_body = br#"{"model":"pqc-test"}"#;
+    let now_ns = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| format!("clock: {e}"))?
+            .as_nanos(),
+    )
+    .map_err(|e| format!("now_ns overflow: {e}"))?;
+    let rcpt = sign_test_receipt(
+        &sk,
+        [0x11u8; 16],
+        req_body,
+        "https://api.pqc.invalid/v1/chat/completions",
+        now_ns.saturating_add(60_000_000_000),
+    )?;
+    let http_req = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: api.pqc.invalid\r\nContent-Type: application/json\r\nContent-Length: {}\r\nX-Srx-Declassification-Receipt: {rcpt}\r\nConnection: close\r\n\r\n",
+        req_body.len()
+    );
+    let mut sock = TcpStream::connect(proxy_addr)
+        .await
+        .map_err(|e| format!("connect proxy: {e}"))?;
+    sock.write_all(http_req.as_bytes())
+        .await
+        .map_err(|e| format!("write req head: {e}"))?;
+    sock.write_all(req_body)
+        .await
+        .map_err(|e| format!("write req body: {e}"))?;
+    let mut resp = String::new();
+    sock.read_to_string(&mut resp)
+        .await
+        .map_err(|e| format!("read resp: {e}"))?;
+    assert!(resp.starts_with("HTTP/1.1 200 OK\r\n"), "got resp: {resp}");
+    assert!(resp.ends_with(r#"{"pqc":"ok"}"#), "got resp: {resp}");
+
+    let (proto, group) = neg_rx.await.map_err(|e| format!("neg rx: {e}"))?;
+    assert_eq!(proto, Some(ProtocolVersion::TLSv1_3));
+    assert_eq!(group, Some(NamedGroup::X25519MLKEM768));
+
+    proxy_task.abort();
+    up_task.await.map_err(|e| format!("up join: {e}"))??;
+
+    // 2. TLS 1.2-only upstream must be rejected with 502 Bad Gateway.
+    #[allow(deprecated)]
+    let ring_provider = Arc::new(rustls::crypto::ring::default_provider());
+    let tls12_server_cfg = ServerConfig::builder_with_provider(ring_provider)
+        .with_protocol_versions(&[&rustls::version::TLS12])
+        .map_err(|e| format!("tls12 srv versions: {e}"))?
+        .with_no_client_auth()
+        .with_single_cert(vec![srv_cert], srv_key)
+        .map_err(|e| format!("tls12 srv cert: {e}"))?;
+    let tls12_acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls12_server_cfg));
+    let up12_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("bind tls12 upstream: {e}"))?;
+    let up12_addr = up12_listener
+        .local_addr()
+        .map_err(|e| format!("tls12 upstream addr: {e}"))?;
+    let up12_task = tokio::spawn(async move {
+        if let Ok((tcp, _)) = up12_listener.accept().await {
+            let _ = tls12_acceptor.accept(tcp).await;
+        }
+    });
+
+    let (addr12_tx, addr12_rx) = oneshot::channel();
+    let proxy12_task = tokio::spawn(run_proxy_with_options(
+        run_cfg,
+        pubkey,
+        None,
+        Some(client_cfg),
+        Some(up12_addr),
+        move |addr| {
+            let _ = addr12_tx.send(addr);
+        },
+    ));
+    let proxy12_addr = addr12_rx.await.map_err(|e| format!("proxy12 addr: {e}"))?;
+
+    let rcpt12 = sign_test_receipt(
+        &sk,
+        [0x12u8; 16],
+        req_body,
+        "https://api.pqc.invalid/v1/chat/completions",
+        now_ns.saturating_add(60_000_000_000),
+    )?;
+    let http_req12 = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: api.pqc.invalid\r\nContent-Type: application/json\r\nContent-Length: {}\r\nX-Srx-Declassification-Receipt: {rcpt12}\r\nConnection: close\r\n\r\n",
+        req_body.len()
+    );
+    let mut sock12 = TcpStream::connect(proxy12_addr)
+        .await
+        .map_err(|e| format!("connect proxy12: {e}"))?;
+    sock12
+        .write_all(http_req12.as_bytes())
+        .await
+        .map_err(|e| format!("write req12 head: {e}"))?;
+    sock12
+        .write_all(req_body)
+        .await
+        .map_err(|e| format!("write req12 body: {e}"))?;
+    let mut resp12 = String::new();
+    sock12
+        .read_to_string(&mut resp12)
+        .await
+        .map_err(|e| format!("read resp12: {e}"))?;
+    assert!(
+        resp12.starts_with("HTTP/1.1 502 Bad Gateway\r\n"),
+        "expected 502 Bad Gateway for TLS 1.2 upstream, got: {resp12}"
+    );
+
+    proxy12_task.abort();
+    up12_task.abort();
+    Ok(())
+}

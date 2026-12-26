@@ -445,6 +445,7 @@ async fn proxy_outbound_tls_broker_injection_and_aggregator_guard() {
         upstream_base_url: "https://allowlist".to_owned(),
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
     };
 
     let (addr_tx, addr_rx) = oneshot::channel();
@@ -869,6 +870,7 @@ async fn srx_proxy_gateway_passthrough_forwards_idempotency_key_preserves_attest
         upstream_base_url: "https://allowlist".to_owned(),
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
     };
 
     let (addr_tx, addr_rx) = oneshot::channel();
@@ -1126,6 +1128,7 @@ async fn srx_proxy_streams_sse_incrementally_scrubs_injected_secret_and_preserve
         upstream_base_url: "https://allowlist".to_owned(),
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
     };
 
     let (addr_tx, addr_rx) = oneshot::channel();
@@ -1386,6 +1389,7 @@ async fn proxy_blocks_non_utf8_non_sse_response_containing_injected_secret() {
         upstream_base_url: "https://allowlist".to_owned(),
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
     };
 
     let (addr_tx, addr_rx) = oneshot::channel();
@@ -1513,6 +1517,7 @@ async fn srx_proxy_rejects_duplicate_and_unsafe_correlation_headers_before_upstr
         upstream_base_url: format!("http://{up_addr}"),
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
     };
 
     let (addr_tx, addr_rx) = oneshot::channel();
@@ -1633,6 +1638,7 @@ async fn srx_proxy_allows_bodyless_gateway_get_models_and_blocks_smuggled_get_bo
         upstream_base_url: format!("http://{up_addr}"),
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
     };
 
     let (addr_tx, addr_rx) = oneshot::channel();
@@ -1749,6 +1755,7 @@ async fn srx_proxy_rejects_weak_receipt_key_lan_flag_mismatch_and_excess_request
         upstream_base_url: upstream_url,
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: allow_lan,
+        pqc_strict_tls: false,
     };
 
     // 1. Weak small-order Ed25519 receipt verification key rejected before bind.

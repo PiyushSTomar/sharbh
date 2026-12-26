@@ -118,11 +118,11 @@ fn print_help() {
     println!();
     println!("USAGE:");
     println!(
-        "  srx-proxy --receipt-pubkey-hex <64-hex> --config-json <path> [--broker-stdin-json]"
+        "  srx-proxy --receipt-pubkey-hex <64-hex> --config-json <path> [--broker-stdin-json] [--pqc-strict-tls]"
     );
-    println!("  srx-proxy --hub-fetch-json <path>");
+    println!("  srx-proxy --hub-fetch-json <path> [--pqc-strict-tls]");
     #[cfg(feature = "oci-fetch")]
-    println!("  srx-proxy --oci-pull-json <path>");
+    println!("  srx-proxy --oci-pull-json <path> [--pqc-strict-tls]");
     println!("  srx-proxy --kdf-helper");
     println!("  srx-proxy --version");
     println!("  srx-proxy --help");
@@ -134,15 +134,18 @@ enum ProxyMode {
     KdfHelper,
     HubFetch {
         spec_path: String,
+        pqc_strict_tls: bool,
     },
     #[cfg(feature = "oci-fetch")]
     OciPull {
         spec_path: String,
+        pqc_strict_tls: bool,
     },
     Serve {
         pubkey_hex: String,
         config_path: String,
         broker_stdin_json: bool,
+        pqc_strict_tls: bool,
     },
 }
 
@@ -156,6 +159,7 @@ fn parse_proxy_args(args: &[String]) -> Result<ProxyMode, String> {
     let mut pubkey_hex: Option<String> = None;
     let mut config_path: Option<String> = None;
     let mut broker_stdin_json = false;
+    let mut pqc_strict_tls = false;
 
     let mut i = 0usize;
     while i < args.len() {
@@ -220,6 +224,13 @@ fn parse_proxy_args(args: &[String]) -> Result<ProxyMode, String> {
                 broker_stdin_json = true;
                 i += 1;
             }
+            "--pqc-strict-tls" => {
+                if pqc_strict_tls {
+                    return Err("duplicate flag: --pqc-strict-tls".to_owned());
+                }
+                pqc_strict_tls = true;
+                i += 1;
+            }
             other => {
                 return Err(format!("unknown flag '{other}'"));
             }
@@ -241,9 +252,10 @@ fn parse_proxy_args(args: &[String]) -> Result<ProxyMode, String> {
             || config_path.is_some()
             || hub_fetch_path.is_some()
             || broker_stdin_json
+            || pqc_strict_tls
         {
             return Err(
-                "--kdf-helper cannot be combined with --receipt-pubkey-hex, --config-json, --broker-stdin-json, or --hub-fetch-json"
+                "--kdf-helper cannot be combined with --receipt-pubkey-hex, --config-json, --broker-stdin-json, --hub-fetch-json, or --pqc-strict-tls"
                     .to_owned(),
             );
         }
@@ -260,7 +272,10 @@ fn parse_proxy_args(args: &[String]) -> Result<ProxyMode, String> {
                     .to_owned(),
             );
         }
-        return Ok(ProxyMode::HubFetch { spec_path });
+        return Ok(ProxyMode::HubFetch {
+            spec_path,
+            pqc_strict_tls,
+        });
     }
     #[cfg(feature = "oci-fetch")]
     if let Some(spec_path) = oci_pull_path {
@@ -270,7 +285,10 @@ fn parse_proxy_args(args: &[String]) -> Result<ProxyMode, String> {
                     .to_owned(),
             );
         }
-        return Ok(ProxyMode::OciPull { spec_path });
+        return Ok(ProxyMode::OciPull {
+            spec_path,
+            pqc_strict_tls,
+        });
     }
     let Some(pubkey_hex) = pubkey_hex else {
         return Err("missing required --receipt-pubkey-hex <64-hex>".to_owned());
@@ -282,6 +300,7 @@ fn parse_proxy_args(args: &[String]) -> Result<ProxyMode, String> {
         pubkey_hex,
         config_path,
         broker_stdin_json,
+        pqc_strict_tls,
     })
 }
 
@@ -377,6 +396,8 @@ struct HubFetchCliSpec {
     #[serde(default)]
     allow_lan_rfc1918: bool,
     #[serde(default)]
+    pqc_strict_tls: bool,
+    #[serde(default)]
     allowlist: Vec<PinnedAllowRule>,
     #[serde(default)]
     redirect_host_allowlist: Vec<PinnedAllowRule>,
@@ -445,7 +466,7 @@ fn load_optional_bearer_from_env(name: Option<&str>) -> Result<Option<Zeroizing<
     Ok(Some(val))
 }
 
-fn run_hub_fetch(spec_path: &str) -> ExitCode {
+fn run_hub_fetch(spec_path: &str, cli_pqc_strict_tls: bool) -> ExitCode {
     let raw_spec = match read_bounded_regular_config(spec_path, "--hub-fetch-json") {
         Ok(s) => s,
         Err(err) => {
@@ -471,6 +492,17 @@ fn run_hub_fetch(spec_path: &str) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let tls_config = if spec.pqc_strict_tls || cli_pqc_strict_tls {
+        match srx_sandbox::proxy_server::build_pqc_required_rustls_client_config() {
+            Ok(cfg) => Some(Arc::new(cfg)),
+            Err(err) => {
+                eprintln!("ERROR: PQC TLS initialization failed: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
     let policy = HubDownloadPolicy {
         egress_tier: spec.egress_tier.into(),
         allow_lan_rfc1918: spec.allow_lan_rfc1918,
@@ -478,7 +510,7 @@ fn run_hub_fetch(spec_path: &str) -> ExitCode {
         redirect_host_allowlist: spec.redirect_host_allowlist,
         max_redirects: spec.max_redirects.min(MAX_MIRROR_REDIRECTS),
         auth_bearer,
-        tls_config: None,
+        tls_config,
         tls_addr_override: None,
     };
     let dest_path = Path::new(&spec.dest_path);
@@ -703,7 +735,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let (pubkey_hex, config_path, broker_stdin_json) = match mode {
+    let (pubkey_hex, config_path, broker_stdin_json, cli_pqc_strict_tls) = match mode {
         ProxyMode::Help => {
             print_help();
             return ExitCode::SUCCESS;
@@ -713,14 +745,21 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         ProxyMode::KdfHelper => return run_kdf_helper(),
-        ProxyMode::HubFetch { spec_path } => return run_hub_fetch(&spec_path),
+        ProxyMode::HubFetch {
+            spec_path,
+            pqc_strict_tls,
+        } => return run_hub_fetch(&spec_path, pqc_strict_tls),
         #[cfg(feature = "oci-fetch")]
-        ProxyMode::OciPull { spec_path } => return run_oci_pull(&spec_path),
+        ProxyMode::OciPull {
+            spec_path,
+            pqc_strict_tls,
+        } => return run_oci_pull(&spec_path, pqc_strict_tls),
         ProxyMode::Serve {
             pubkey_hex,
             config_path,
             broker_stdin_json,
-        } => (pubkey_hex, config_path, broker_stdin_json),
+            pqc_strict_tls,
+        } => (pubkey_hex, config_path, broker_stdin_json, pqc_strict_tls),
     };
     let pubkey = match decode_hex_32(&pubkey_hex) {
         Ok(k) if k != [0u8; 32] => match ed25519_dalek::VerifyingKey::from_bytes(&k) {
@@ -746,13 +785,16 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let run_cfg: ProxyRunConfig = match serde_json::from_str(&raw_cfg) {
+    let mut run_cfg: ProxyRunConfig = match serde_json::from_str(&raw_cfg) {
         Ok(c) => c,
         Err(err) => {
             eprintln!("ERROR: invalid --config-json payload: {err}");
             return ExitCode::FAILURE;
         }
     };
+    if cli_pqc_strict_tls {
+        run_cfg.pqc_strict_tls = true;
+    }
     let resolver: Option<Arc<dyn BrokerSecretResolver>> = if broker_stdin_json {
         match read_broker_resolver_from_stdin() {
             Ok(map) => Some(Arc::new(map)),
@@ -764,7 +806,12 @@ fn main() -> ExitCode {
     } else {
         None
     };
-    if let Err(err) = srx_sandbox::proxy_server::build_rustls_client_config() {
+    let tls_preflight = if run_cfg.pqc_strict_tls {
+        srx_sandbox::proxy_server::build_pqc_required_rustls_client_config()
+    } else {
+        srx_sandbox::proxy_server::build_rustls_client_config()
+    };
+    if let Err(err) = tls_preflight {
         eprintln!("ERROR: TLS initialization failed: {err}");
         return ExitCode::FAILURE;
     }
@@ -806,6 +853,8 @@ struct OciPullSpecFile {
     egress_tier: EgressTier,
     #[serde(default)]
     allow_lan_rfc1918: bool,
+    #[serde(default)]
+    pqc_strict_tls: bool,
     max_artifact_bytes: u64,
     allowed_registries: Vec<String>,
     #[serde(default)]
@@ -917,7 +966,7 @@ fn write_oci_blob_atomic_0400(dest_path: &Path, bytes: &[u8]) -> Result<(), Stri
 }
 
 #[cfg(feature = "oci-fetch")]
-fn run_oci_pull(spec_path: &str) -> ExitCode {
+fn run_oci_pull(spec_path: &str, cli_pqc_strict_tls: bool) -> ExitCode {
     let raw = match read_bounded_regular_config(spec_path, "--oci-pull-json") {
         Ok(s) => s,
         Err(err) => {
@@ -967,6 +1016,17 @@ fn run_oci_pull(spec_path: &str) -> ExitCode {
         eprintln!("ERROR: dest_path must have a valid UTF-8 filename");
         return ExitCode::FAILURE;
     }
+    let tls_config = if spec.pqc_strict_tls || cli_pqc_strict_tls {
+        match srx_sandbox::proxy_server::build_pqc_required_rustls_client_config() {
+            Ok(cfg) => Some(Arc::new(cfg)),
+            Err(err) => {
+                eprintln!("ERROR: PQC TLS initialization failed: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
     let policy = srx_sandbox::OciFetchPolicy {
         egress_tier: spec.egress_tier,
         allow_lan_rfc1918: spec.allow_lan_rfc1918,
@@ -975,7 +1035,7 @@ fn run_oci_pull(spec_path: &str) -> ExitCode {
         allowed_redirect_hosts: spec.allowed_redirect_hosts,
         max_redirects: spec.max_redirects.unwrap_or(srx_sandbox::MAX_OCI_REDIRECTS),
         timeout_secs: spec.timeout_secs.unwrap_or(30),
-        tls_config: None,
+        tls_config,
         tls_addr_override: None,
     };
     let rt = match tokio::runtime::Builder::new_current_thread()
@@ -1115,7 +1175,7 @@ mod tests {
     fn parses_oci_pull_json_flag_and_rejects_conflicts() {
         let args = vec!["--oci-pull-json".to_owned(), "/tmp/oci.json".to_owned()];
         match parse_proxy_args(&args) {
-            Ok(ProxyMode::OciPull { spec_path }) => assert_eq!(spec_path, "/tmp/oci.json"),
+            Ok(ProxyMode::OciPull { spec_path, .. }) => assert_eq!(spec_path, "/tmp/oci.json"),
             _ => panic!("expected OciPull mode"),
         }
 
@@ -1210,6 +1270,96 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&base);
+        Ok(())
+    }
+
+    #[test]
+    fn parses_pqc_strict_tls_flag_and_rejects_duplicates_and_kdf_conflict() {
+        let serve = vec![
+            "--receipt-pubkey-hex".to_owned(),
+            "11".repeat(32),
+            "--config-json".to_owned(),
+            "/tmp/proxy.json".to_owned(),
+            "--pqc-strict-tls".to_owned(),
+        ];
+        match parse_proxy_args(&serve) {
+            Ok(ProxyMode::Serve { pqc_strict_tls, .. }) => assert!(pqc_strict_tls),
+            _ => panic!("expected Serve mode"),
+        }
+
+        let hub = vec![
+            "--hub-fetch-json".to_owned(),
+            "/tmp/hub.json".to_owned(),
+            "--pqc-strict-tls".to_owned(),
+        ];
+        match parse_proxy_args(&hub) {
+            Ok(ProxyMode::HubFetch { pqc_strict_tls, .. }) => assert!(pqc_strict_tls),
+            _ => panic!("expected HubFetch mode"),
+        }
+
+        #[cfg(feature = "oci-fetch")]
+        {
+            let oci = vec![
+                "--oci-pull-json".to_owned(),
+                "/tmp/oci.json".to_owned(),
+                "--pqc-strict-tls".to_owned(),
+            ];
+            match parse_proxy_args(&oci) {
+                Ok(ProxyMode::OciPull { pqc_strict_tls, .. }) => assert!(pqc_strict_tls),
+                _ => panic!("expected OciPull mode"),
+            }
+        }
+
+        let mut dup = serve;
+        dup.push("--pqc-strict-tls".to_owned());
+        assert!(parse_proxy_args(&dup).is_err());
+
+        let kdf_conflict = vec!["--kdf-helper".to_owned(), "--pqc-strict-tls".to_owned()];
+        assert!(parse_proxy_args(&kdf_conflict).is_err());
+    }
+
+    #[test]
+    fn proxy_and_hub_specs_default_pqc_strict_tls_false_and_parse_true()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let hub_default: super::HubFetchCliSpec = serde_json::from_str(
+            r#"{"mode":"artifact","url":"https://example.com/a","dest_path":"/tmp/a","max_bytes":16}"#,
+        )?;
+        assert!(!hub_default.pqc_strict_tls);
+
+        let hub_true: super::HubFetchCliSpec = serde_json::from_str(
+            r#"{"mode":"artifact","pqc_strict_tls":true,"url":"https://example.com/a","dest_path":"/tmp/a","max_bytes":16}"#,
+        )?;
+        assert!(hub_true.pqc_strict_tls);
+
+        let sid = srx_proto::SessionId([1u8; 16]);
+        let proxy_default_json = serde_json::json!({
+            "proxy": {
+                "session_id": sid,
+                "mode": srx_sandbox::ProxyMode::ScopedReverseProxy,
+                "egress_tier": srx_proto::EgressTier::InternetRelay,
+                "allowlist": [],
+                "deny_private_ranges": true,
+                "max_body_bytes": 1024,
+            },
+            "upstream_base_url": "https://allowlist",
+        });
+        let proxy_default: super::ProxyRunConfig = serde_json::from_value(proxy_default_json)?;
+        assert!(!proxy_default.pqc_strict_tls);
+
+        let proxy_true_json = serde_json::json!({
+            "proxy": {
+                "session_id": sid,
+                "mode": srx_sandbox::ProxyMode::ScopedReverseProxy,
+                "egress_tier": srx_proto::EgressTier::InternetRelay,
+                "allowlist": [],
+                "deny_private_ranges": true,
+                "max_body_bytes": 1024,
+            },
+            "upstream_base_url": "https://allowlist",
+            "pqc_strict_tls": true,
+        });
+        let proxy_true: super::ProxyRunConfig = serde_json::from_value(proxy_true_json)?;
+        assert!(proxy_true.pqc_strict_tls);
         Ok(())
     }
 }
