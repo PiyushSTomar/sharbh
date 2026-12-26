@@ -1867,6 +1867,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "replay" => Some("Guide &middot; Receipt Replay RFC"),
         "demo" => Some("Guide &middot; Demo Funnel RFC"),
         "testing" => Some("Guide &middot; Trika TDD"),
+        "reliability" => Some("Guide &middot; UI Reliability"),
         "architecture" => Some("Guide &middot; Master Architecture"),
         "renderer" => Some("Guide &middot; GUI Renderer"),
         "workflows" => Some("Guide &middot; Parallel Workflows"),
