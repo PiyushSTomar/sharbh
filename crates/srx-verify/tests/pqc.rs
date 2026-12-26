@@ -2072,6 +2072,105 @@ fn pqc_cli_emit_manifest_validates_flags_and_fails_closed_when_unlinked() -> Res
         assert!(!em_m.exists() && !em_k.exists() && !em_t.exists());
     }
 
+    // Duplicate seed env var names, colliding normalized output paths, and Unicode Tags fail closed.
+    let same_env = Command::new(bin)
+        .args([
+            "pqc",
+            "--emit-manifest",
+            "--release-version",
+            "0.0.1",
+            "--artifacts-dir",
+        ])
+        .arg(&tmp)
+        .arg("--sha256sums")
+        .arg(&sums)
+        .arg("--out-manifest")
+        .arg(&em_m)
+        .arg("--out-signer-key")
+        .arg(&em_k)
+        .arg("--out-trust-root")
+        .arg(&em_t)
+        .args([
+            "--ed25519-seed-env",
+            "SRX_SAME_SEED",
+            "--mldsa65-seed-env",
+            "SRX_SAME_SEED",
+        ])
+        .output()
+        .map_err(|e| format!("spawn same env: {e}"))?;
+    assert!(!same_env.status.success());
+
+    let collide_out = Command::new(bin)
+        .args([
+            "pqc",
+            "--emit-manifest",
+            "--release-version",
+            "0.0.1",
+            "--artifacts-dir",
+        ])
+        .arg(&tmp)
+        .arg("--sha256sums")
+        .arg(&sums)
+        .arg("--out-manifest")
+        .arg("./m.json")
+        .arg("--out-signer-key")
+        .arg("m.json")
+        .arg("--out-trust-root")
+        .arg(&em_t)
+        .arg("--ephemeral-test-key")
+        .output()
+        .map_err(|e| format!("spawn collide out: {e}"))?;
+    assert!(!collide_out.status.success());
+
+    let tag_out = Command::new(bin)
+        .args([
+            "pqc",
+            "--emit-manifest",
+            "--release-version",
+            "0.0.1",
+            "--artifacts-dir",
+        ])
+        .arg(&tmp)
+        .arg("--sha256sums")
+        .arg(&sums)
+        .arg("--out-manifest")
+        .arg(tmp.join("m\u{E0041}.json"))
+        .arg("--out-signer-key")
+        .arg(&em_k)
+        .arg("--out-trust-root")
+        .arg(&em_t)
+        .arg("--ephemeral-test-key")
+        .output()
+        .map_err(|e| format!("spawn tag out: {e}"))?;
+    assert!(!tag_out.status.success());
+
+    // Duplicate artifact names in SHA256SUMS are rejected by attest --emit-release.
+    let dup_sums = tmp.join("DUP_SHA256SUMS");
+    let fake_hex = "ab".repeat(32);
+    std::fs::write(
+        &dup_sums,
+        format!("{fake_hex}  a.tar.gz\n{fake_hex}  a.tar.gz\n"),
+    )
+    .map_err(|e| format!("write dup_sums: {e}"))?;
+    let sbom = tmp.join("sbom.json");
+    std::fs::write(&sbom, b"{}").map_err(|e| format!("write sbom: {e}"))?;
+    let dup_attest = Command::new(bin)
+        .args(["attest", "--emit-release", "--version", "0.0.1", "--sbom"])
+        .arg(&sbom)
+        .arg("--sha256sums")
+        .arg(&dup_sums)
+        .arg("--out")
+        .arg(tmp.join("bundle.json"))
+        .arg("--ephemeral-test-key")
+        .output()
+        .map_err(|e| format!("spawn dup attest: {e}"))?;
+    assert!(!dup_attest.status.success());
+    let dup_stderr = String::from_utf8_lossy(&dup_attest.stderr);
+    assert!(
+        dup_stderr.contains("duplicate SHA256SUMS"),
+        "expected duplicate SHA256SUMS error, got: {dup_stderr}"
+    );
+
     let _ = std::fs::remove_dir_all(&tmp);
     Ok(())
 }

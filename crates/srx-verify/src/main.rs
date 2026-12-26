@@ -50,7 +50,7 @@ use srx_verify::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -2375,6 +2375,26 @@ fn is_unsafe_pqc_cli_char(c: char) -> bool {
         )
 }
 
+fn normalize_cli_out_path(path: &Path) -> PathBuf {
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+        let base = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        if let Ok(canon) = fs::canonicalize(base) {
+            return canon.join(name);
+        }
+    }
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        if !matches!(comp, Component::CurDir) {
+            out.push(comp);
+        }
+    }
+    out
+}
+
 fn is_valid_env_var_name(name: &str) -> bool {
     let bytes = name.as_bytes();
     if bytes.is_empty() || bytes.len() > 128 {
@@ -2705,7 +2725,23 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
             out_signer_key.ok_or_else(|| "--emit-manifest requires --out-signer-key".to_owned())?;
         let trust_out =
             out_trust_root.ok_or_else(|| "--emit-manifest requires --out-trust-root".to_owned())?;
-        if manifest_out == signer_out || manifest_out == trust_out || signer_out == trust_out {
+        for (label, path) in [
+            ("--artifacts-dir", &art_dir),
+            ("--sha256sums", &sums_file),
+            ("--out-manifest", &manifest_out),
+            ("--out-signer-key", &signer_out),
+            ("--out-trust-root", &trust_out),
+        ] {
+            let text = path.to_string_lossy();
+            if text.is_empty() || text.chars().any(is_unsafe_pqc_cli_char) {
+                return Err(format!("invalid {label} path"));
+            }
+        }
+        let norm_manifest = normalize_cli_out_path(&manifest_out);
+        let norm_signer = normalize_cli_out_path(&signer_out);
+        let norm_trust = normalize_cli_out_path(&trust_out);
+        if norm_manifest == norm_signer || norm_manifest == norm_trust || norm_signer == norm_trust
+        {
             return Err(
                 "--out-manifest, --out-signer-key, and --out-trust-root must be distinct paths"
                     .to_owned(),
@@ -2727,6 +2763,12 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
                     return Err(format!(
                         "invalid --mldsa65-seed-env variable name '{ml_var}'"
                     ));
+                }
+                if ed_var == ml_var {
+                    return Err(
+                        "--ed25519-seed-env and --mldsa65-seed-env must name distinct environment variables"
+                            .to_owned(),
+                    );
                 }
                 true
             }
@@ -2824,6 +2866,9 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
                     return Err(format!(
                         "signing seed env var '{ml_var}' must not be all zeros"
                     ));
+                }
+                if ed_bytes == ml_bytes {
+                    return Err("ed25519 and mldsa65 signing seeds must be distinct".to_owned());
                 }
                 (ed_bytes, ml_bytes, "release@sharbh.dev".to_owned())
             } else {
@@ -3160,6 +3205,7 @@ fn decode_hex_32(hex: &str, label: &str) -> Result<[u8; 32], String> {
 
 fn parse_sha256sums_file(text: &str) -> Result<Vec<ReleaseArtifactDigest>, String> {
     let mut out = Vec::new();
+    let mut seen_names = BTreeSet::new();
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -3175,6 +3221,18 @@ fn parse_sha256sums_file(text: &str) -> Result<Vec<ReleaseArtifactDigest>, Strin
         let name = rest.trim().trim_start_matches('*').trim();
         if name.is_empty() || hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(format!("invalid SHA256SUMS entry: '{line}'"));
+        }
+        if name.chars().any(is_unsafe_pqc_cli_char)
+            || name.starts_with('/')
+            || name.contains('\\')
+            || Path::new(name)
+                .components()
+                .any(|c| matches!(c, Component::ParentDir))
+        {
+            return Err(format!("unsafe SHA256SUMS path: '{name}'"));
+        }
+        if !seen_names.insert(name.to_owned()) {
+            return Err(format!("duplicate SHA256SUMS entry: '{name}'"));
         }
         out.push(ReleaseArtifactDigest {
             name: name.to_owned(),
