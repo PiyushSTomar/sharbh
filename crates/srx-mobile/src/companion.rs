@@ -4177,40 +4177,115 @@ pub const MAX_TERMINAL_GRID_ROWS: usize = 200;
 pub const MAX_TERMINAL_GRID_ROW_BYTES: usize = 1_024;
 /// Maximum byte length of a single SSE v2 line before dropping overflow.
 pub const MAX_SSE_LINE_BYTES: usize = 64 * 1024;
+/// Maximum byte length of a single SSE v2 `event:` topic name.
+pub const MAX_SSE_EVENT_BYTES: usize = 64;
 /// Maximum buffered incomplete SSE bytes retained between chunks.
 pub const MAX_SSE_BUFFER_BYTES: usize = 256 * 1024;
 
-/// Strips `OSC 52` clipboard sequences (`ESC ] 52 ; ... BEL|ST`), removes control/BiDi chars, and redacts secrets.
+fn skip_control_string(bytes: &[u8], mut i: usize, allow_bel: bool) -> usize {
+    while i < bytes.len() {
+        if allow_bel && bytes[i] == 0x07 {
+            return i + 1;
+        }
+        if bytes[i] == 0x1B && i + 1 < bytes.len() && bytes[i + 1] == b'\\' {
+            return i + 2;
+        }
+        // 8-bit C1 ST (`U+009C`, UTF-8 `[0xC2, 0x9C]`).
+        if bytes[i] == 0xC2 && i + 1 < bytes.len() && bytes[i + 1] == 0x9C {
+            return i + 2;
+        }
+        i += 1;
+    }
+    i
+}
+
+fn skip_csi_sequence(bytes: &[u8], mut i: usize) -> usize {
+    while i < bytes.len() {
+        let b = bytes[i];
+        i += 1;
+        if (0x40..=0x7E).contains(&b) {
+            break;
+        }
+        if !(0x20..=0x3F).contains(&b) {
+            // Unexpected byte outside CSI parameter/intermediate range; rewind one if non-control.
+            if !b.is_ascii_control() {
+                return i - 1;
+            }
+            break;
+        }
+    }
+    i
+}
+
+/// Strips terminal escape sequences (`OSC`, `DCS`/`SOS`/`PM`/`APC`, `CSI`, 2-byte `ESC`), removes
+/// control/BiDi chars, and redacts secrets.
 pub fn strip_osc52_and_sanitize(
     raw: &str,
     matcher: &LinearSecretMatcher,
     max_bytes: usize,
 ) -> String {
     let bytes = raw.as_bytes();
-    let mut cleaned = String::with_capacity(raw.len().min(max_bytes.saturating_mul(2)));
+    let cleaned_cap = max_bytes.saturating_mul(4).max(4_096);
+    let mut cleaned = String::with_capacity(raw.len().min(cleaned_cap));
     let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] == 0x1B && i + 4 < bytes.len() && &bytes[i + 1..i + 5] == b"]52;" {
-            i += 5;
-            while i < bytes.len() {
-                if bytes[i] == 0x07 {
-                    i += 1;
-                    break;
-                }
-                if bytes[i] == 0x1B && i + 1 < bytes.len() && bytes[i + 1] == b'\\' {
-                    i += 2;
-                    break;
-                }
-                i += 1;
+    while i < bytes.len() && cleaned.len() < cleaned_cap {
+        if bytes[i] == 0x1B {
+            if i + 1 >= bytes.len() {
+                break;
             }
-            continue;
+            match bytes[i + 1] {
+                // 7-bit OSC (`ESC ] ... BEL|ST`).
+                b']' => {
+                    i = skip_control_string(bytes, i + 2, true);
+                    continue;
+                }
+                // 7-bit DCS / SOS / PM / APC (`ESC P|X|^|_ ... ST`).
+                b'P' | b'X' | b'^' | b'_' => {
+                    i = skip_control_string(bytes, i + 2, false);
+                    continue;
+                }
+                // 7-bit CSI (`ESC [ params final`).
+                b'[' => {
+                    i = skip_csi_sequence(bytes, i + 2);
+                    continue;
+                }
+                // Single-char 2-byte escape sequence (e.g., `ESC c` RIS).
+                next => {
+                    i += 2;
+                    if !next.is_ascii_control() {
+                        continue;
+                    }
+                    continue;
+                }
+            }
         }
         let Some(ch) = raw[i..].chars().next() else {
             break;
         };
         i += ch.len_utf8();
+        match ch {
+            // 8-bit C1 OSC (`U+009D`).
+            '\u{009D}' => {
+                i = skip_control_string(bytes, i, true);
+                continue;
+            }
+            // 8-bit C1 DCS / SOS / PM / APC.
+            '\u{0090}' | '\u{0098}' | '\u{009E}' | '\u{009F}' => {
+                i = skip_control_string(bytes, i, false);
+                continue;
+            }
+            // 8-bit C1 CSI (`U+009B`).
+            '\u{009B}' => {
+                i = skip_csi_sequence(bytes, i);
+                continue;
+            }
+            _ => {}
+        }
         if ch.is_control() || crate::security::is_bidi_or_invisible_control(ch) {
             continue;
+        }
+        if cleaned.len().saturating_add(ch.len_utf8()) > cleaned_cap {
+            break;
         }
         cleaned.push(ch);
     }
@@ -4248,7 +4323,7 @@ pub struct ParsedSseFrame {
 /// Bounded incremental SSE v2 chunk parser tracking monotonic `last_seq`.
 #[derive(Clone, Debug, Default)]
 pub struct SseV2ChunkParser {
-    buf: String,
+    buf: Vec<u8>,
     cur_id: Option<u64>,
     cur_event: Option<String>,
     cur_data: String,
@@ -4260,41 +4335,54 @@ impl SseV2ChunkParser {
         self.last_seq
     }
 
+    fn reset_in_progress(&mut self) {
+        self.buf.clear();
+        self.cur_id = None;
+        self.cur_event = None;
+        self.cur_data.clear();
+    }
+
     pub fn ingest(&mut self, chunk: &[u8]) -> Result<Vec<ParsedSseFrame>, MobileError> {
         if self.buf.len().saturating_add(chunk.len()) > MAX_SSE_BUFFER_BYTES {
-            self.buf.clear();
+            self.reset_in_progress();
             return Err(MobileError::Codec(
                 "SSE chunk buffer cap exceeded".to_owned(),
             ));
         }
-        let text = std::str::from_utf8(chunk)
-            .map_err(|_| MobileError::Codec("SSE chunk is not valid UTF-8".to_owned()))?;
-        self.buf.push_str(text);
+        self.buf.extend_from_slice(chunk);
 
         let mut out = Vec::new();
-        while let Some(nl) = self.buf.find('\n') {
-            let mut line = self.buf[..nl].to_owned();
-            self.buf.drain(..=nl);
-            if line.ends_with('\r') {
-                line.pop();
+        while let Some(nl) = self.buf.iter().position(|&b| b == b'\n') {
+            let mut raw_line: Vec<u8> = self.buf.drain(..=nl).collect();
+            raw_line.pop(); // remove trailing `\n`
+            if raw_line.last() == Some(&b'\r') {
+                raw_line.pop();
             }
-            if line.len() > MAX_SSE_LINE_BYTES {
+            if raw_line.len() > MAX_SSE_LINE_BYTES {
+                self.reset_in_progress();
                 return Err(MobileError::Codec("SSE line cap exceeded".to_owned()));
             }
+            let line = match std::str::from_utf8(&raw_line) {
+                Ok(s) => s,
+                Err(_) => {
+                    self.reset_in_progress();
+                    return Err(MobileError::Codec("SSE line is not valid UTF-8".to_owned()));
+                }
+            };
             if line.is_empty() {
-                if self.cur_event.is_some() || !self.cur_data.is_empty() {
-                    if let Some(seq) = self.cur_id
+                let id = self.cur_id.take();
+                let event = self.cur_event.take();
+                let data = std::mem::take(&mut self.cur_data);
+                if event.is_some() || !data.is_empty() {
+                    if let Some(seq) = id
                         && seq > self.last_seq
                     {
                         self.last_seq = seq;
                     }
                     out.push(ParsedSseFrame {
-                        id: self.cur_id.take(),
-                        event: self
-                            .cur_event
-                            .take()
-                            .unwrap_or_else(|| "message".to_owned()),
-                        data: std::mem::take(&mut self.cur_data),
+                        id,
+                        event: event.unwrap_or_else(|| "message".to_owned()),
+                        data,
                     });
                 }
                 continue;
@@ -4305,9 +4393,23 @@ impl SseV2ChunkParser {
             if let Some(val) = line.strip_prefix("id:") {
                 self.cur_id = val.trim().parse::<u64>().ok();
             } else if let Some(val) = line.strip_prefix("event:") {
-                self.cur_event = Some(val.trim().to_owned());
+                let trimmed = val.trim();
+                if trimmed.len() > MAX_SSE_EVENT_BYTES
+                    || trimmed
+                        .chars()
+                        .any(|c| c.is_control() || crate::security::is_bidi_or_invisible_control(c))
+                {
+                    self.reset_in_progress();
+                    return Err(MobileError::Codec("SSE event name invalid".to_owned()));
+                }
+                self.cur_event = Some(trimmed.to_owned());
             } else if let Some(val) = line.strip_prefix("data:") {
                 let trimmed = val.strip_prefix(' ').unwrap_or(val);
+                let extra = usize::from(!self.cur_data.is_empty()).saturating_add(trimmed.len());
+                if self.cur_data.len().saturating_add(extra) > MAX_SSE_LINE_BYTES {
+                    self.reset_in_progress();
+                    return Err(MobileError::Codec("SSE data cap exceeded".to_owned()));
+                }
                 if !self.cur_data.is_empty() {
                     self.cur_data.push('\n');
                 }
@@ -4315,5 +4417,71 @@ impl SseV2ChunkParser {
             }
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod sse_and_escape_tests {
+    use super::*;
+
+    #[test]
+    fn strip_osc52_strips_c1_osc8_csi_bidi_and_redacts_secrets() {
+        let matcher = LinearSecretMatcher::new();
+        let raw = concat!(
+            "pre",
+            "\u{009D}52;c;ZXZpbA==\u{009C}",
+            "\x1b]8;;https://evil.test\x07link\x1b]8;;\x07",
+            "\x1b[31mred\x1b[0m",
+            "\u{202E}bidi",
+            " tok=ghp_1234567890abcdef1234"
+        );
+        let clean = strip_osc52_and_sanitize(raw, &matcher, MAX_TERMINAL_GRID_ROW_BYTES);
+        assert!(clean.starts_with("prelinkredbidi tok="));
+        assert!(!clean.contains("ZXZpbA=="));
+        assert!(!clean.contains("evil.test"));
+        assert!(!clean.contains("[31m"));
+        assert!(!clean.contains('\u{202E}'));
+        assert!(!clean.contains("ghp_1234567890abcdef1234"));
+    }
+
+    #[test]
+    fn sse_v2_parser_handles_split_utf8_caps_data_and_clears_stale_id() {
+        let mut parser = SseV2ChunkParser::default();
+        let full = "id: 4\nevent: chat.node\ndata: hi 🚀\n\n".as_bytes();
+        let split = full.iter().position(|&b| b == 0xF0).unwrap_or(0) + 2;
+        let first = parser.ingest(&full[..split]);
+        assert_eq!(first.ok(), Some(Vec::new()));
+        let second = parser
+            .ingest(&full[split..])
+            .unwrap_or_else(|e| panic!("split utf8 failed: {e}"));
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].id, Some(4));
+        assert_eq!(second[0].data, "hi 🚀");
+        assert_eq!(parser.last_seq(), 4);
+
+        // Stale id-only block must not bleed into next frame.
+        let stale = parser
+            .ingest(b"id: 99\n\nevent: chat.node\ndata: ok\n\n")
+            .unwrap_or_else(|e| panic!("stale id failed: {e}"));
+        assert_eq!(stale.len(), 1);
+        assert_eq!(stale[0].id, None);
+        assert_eq!(stale[0].data, "ok");
+        assert_eq!(parser.last_seq(), 4);
+
+        // Multi-line data exceeding MAX_SSE_LINE_BYTES fails and resets cleanly.
+        let line_payload = "a".repeat(MAX_SSE_LINE_BYTES - 10);
+        let overflow = format!("event: chat.node\ndata: {line_payload}\ndata: {line_payload}\n\n");
+        assert!(parser.ingest(overflow.as_bytes()).is_err());
+
+        // Invalid event names with control chars fail and reset cleanly.
+        assert!(parser.ingest(b"event: bad\x07name\ndata: x\n\n").is_err());
+
+        // Parser remains usable after error resets.
+        let recovered = parser
+            .ingest(b"id: 5\nevent: chat.node\ndata: recovered\n\n")
+            .unwrap_or_else(|e| panic!("recovery failed: {e}"));
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].id, Some(5));
+        assert_eq!(recovered[0].data, "recovered");
     }
 }

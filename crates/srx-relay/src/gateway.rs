@@ -37,12 +37,11 @@ use srx_proto::{
     CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT,
     CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD,
     ChatSessionListReq, DaemonEventFrame, DiffCommentListReq, EventsSubscribeReq, GateListReq,
-    McpGrantsListReq, MediaStatRangeReq,
-    PairedDeviceRecord, PinSyncReq, PlanGetRequest, PluginActionReq, PluginApproveReq,
-    QuotaSummaryResp, SessionReadReq, SessionReadResp, SessionResizeReq, SessionWriteReq,
-    SurfaceKind, SwarmPushEvent, TaskListReq, ThreadCheckpointListReq, ThreadQueueListReq,
-    WorkspaceFileListReq, WorkspaceFileReadReq, WorktreeDiffFileReq, WorktreeDiffSummaryReq,
-    WorktreeRecord, rpc_kind,
+    McpGrantsListReq, MediaStatRangeReq, PairedDeviceRecord, PinSyncReq, PlanGetRequest,
+    PluginActionReq, PluginApproveReq, QuotaSummaryResp, SessionReadReq, SessionReadResp,
+    SessionResizeReq, SessionWriteReq, SurfaceKind, SwarmPushEvent, TaskListReq,
+    ThreadCheckpointListReq, ThreadQueueListReq, WorkspaceFileListReq, WorkspaceFileReadReq,
+    WorktreeDiffFileReq, WorktreeDiffSummaryReq, WorktreeRecord, rpc_kind,
 };
 #[cfg(unix)]
 use srx_proto::{LocalRpcClient, SocketPlane, SwarmEventSubscribeRequest};
@@ -288,8 +287,18 @@ fn gateway_now_ns() -> i64 {
 }
 
 const MAX_SSE_V2_RING_EVENTS: usize = 256;
+const MAX_SSE_V2_TOPIC_BYTES: usize = 64;
+const MAX_SSE_V2_PAYLOAD_BYTES: usize = 64 * 1024;
 const MAX_MOBILE_MEDIA_BLOB_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_SVG_VALIDATE_BYTES: u64 = 1024 * 1024;
+
+fn is_valid_sse_v2_topic(topic: &str) -> bool {
+    !topic.is_empty()
+        && topic.len() <= MAX_SSE_V2_TOPIC_BYTES
+        && topic
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
 
 fn format_sse_v2_frame(ev: &DaemonEventFrame) -> String {
     let clean_topic: String = ev.topic.chars().filter(|c| !c.is_control()).collect();
@@ -450,6 +459,11 @@ impl DaemonEventBroker {
     }
 
     fn publish(&self, frame: DaemonEventFrame) {
+        if !is_valid_sse_v2_topic(&frame.topic)
+            || frame.payload_json.len() > MAX_SSE_V2_PAYLOAD_BYTES
+        {
+            return;
+        }
         if let Ok(mut ring) = self.ring.lock() {
             if let Some(last) = ring.back()
                 && frame.seq > 0
@@ -939,9 +953,11 @@ async fn handle_client(
         if is_v2 {
             return handle_sse_v2(
                 stream,
+                config,
                 broker,
                 shutdown,
                 origin.as_deref(),
+                token,
                 last_event_id,
                 deprecated_token,
             )
@@ -2297,13 +2313,42 @@ fn verify_p256_approval(req: &ApprovalDecideSignedReq) -> Result<(), &'static st
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_sse_v2(
-    mut stream: TcpStream,
+    stream: TcpStream,
+    config: Arc<GatewayConfig>,
     broker: Arc<DaemonEventBroker>,
     shutdown: Arc<Notify>,
     origin: Option<&str>,
+    token: Zeroizing<String>,
     last_event_id: u64,
     deprecated_token: bool,
+) -> Result<(), RelayError> {
+    handle_sse_v2_with_keepalive(
+        stream,
+        config,
+        broker,
+        shutdown,
+        origin,
+        token,
+        last_event_id,
+        deprecated_token,
+        Duration::from_secs(15),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn handle_sse_v2_with_keepalive(
+    mut stream: TcpStream,
+    config: Arc<GatewayConfig>,
+    broker: Arc<DaemonEventBroker>,
+    shutdown: Arc<Notify>,
+    origin: Option<&str>,
+    token: Zeroizing<String>,
+    last_event_id: u64,
+    deprecated_token: bool,
+    keepalive_interval: Duration,
 ) -> Result<(), RelayError> {
     let cors_hdr = origin
         .map(|o| format!("Access-Control-Allow-Origin: {o}\r\nVary: Origin\r\n"))
@@ -2325,6 +2370,9 @@ async fn handle_sse_v2(
     }
     let mut max_seen = last_event_id;
     for ev in backlog {
+        if !is_valid_sse_v2_topic(&ev.topic) || ev.payload_json.len() > MAX_SSE_V2_PAYLOAD_BYTES {
+            continue;
+        }
         let frame = format_sse_v2_frame(&ev);
         if write_all_timeout(&mut stream, frame.as_bytes())
             .await
@@ -2335,12 +2383,15 @@ async fn handle_sse_v2(
         max_seen = max_seen.max(ev.seq);
     }
 
-    let mut keepalive = tokio::time::interval(Duration::from_secs(15));
+    let mut keepalive = tokio::time::interval(keepalive_interval);
     keepalive.tick().await;
     loop {
         tokio::select! {
             _ = shutdown.notified() => break,
             _ = keepalive.tick() => {
+                if authorize_token(&config, &token).await.is_none() {
+                    break;
+                }
                 if write_all_timeout(&mut stream, b": keepalive\n\n").await.is_err() {
                     break;
                 }
@@ -2349,6 +2400,11 @@ async fn handle_sse_v2(
                 match recv_res {
                     Ok(ev) => {
                         if ev.seq > 0 && ev.seq <= max_seen {
+                            continue;
+                        }
+                        if !is_valid_sse_v2_topic(&ev.topic)
+                            || ev.payload_json.len() > MAX_SSE_V2_PAYLOAD_BYTES
+                        {
                             continue;
                         }
                         let frame = format_sse_v2_frame(&ev);
@@ -3151,6 +3207,35 @@ fn media_content_type(path: &Path) -> &'static str {
     }
 }
 
+fn has_svg_event_handler_attr(lower: &str) -> bool {
+    let bytes = lower.as_bytes();
+    let mut i = 0usize;
+    while i + 3 < bytes.len() {
+        if bytes[i] == b'o' && bytes[i + 1] == b'n' {
+            let at_boundary = i == 0
+                || bytes[i - 1].is_ascii_whitespace()
+                || matches!(bytes[i - 1], b'/' | b'<' | b'"' | b'\'');
+            if at_boundary {
+                let mut j = i + 2;
+                let name_start = j;
+                while j < bytes.len() && bytes[j].is_ascii_lowercase() {
+                    j += 1;
+                }
+                if j > name_start {
+                    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    if j < bytes.len() && bytes[j] == b'=' {
+                        return true;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
 fn is_safe_svg(bytes: &[u8]) -> bool {
     let Ok(text) = std::str::from_utf8(bytes) else {
         return false;
@@ -3167,28 +3252,21 @@ fn is_safe_svg(bytes: &[u8]) -> bool {
         "javascript:",
         "vbscript:",
         "data:text/html",
+        "data:image/svg",
+        "<!entity",
         "http://",
         "https://",
         "<iframe",
         "<object",
         "<embed",
+        "<animate",
+        "<set",
+        "<handler",
     ];
     if FORBIDDEN.iter().any(|needle| lower.contains(needle)) {
         return false;
     }
-    for attr in [
-        "onload=",
-        "onerror=",
-        "onclick=",
-        "onmouseover=",
-        "onfocus=",
-        "onanimationstart=",
-    ] {
-        if lower.contains(attr) {
-            return false;
-        }
-    }
-    true
+    !has_svg_event_handler_attr(&lower)
 }
 
 fn parse_http_byte_range(
@@ -4490,6 +4568,9 @@ mod opencode_tests {
             .local_addr()
             .unwrap_or_else(|e| panic!("addr: {e}"));
         let shutdown = Arc::new(Notify::new());
+        let mut cfg = GatewayConfig::loopback(tmp.clone());
+        cfg.bearer_token = Some("sse-v2-test-token".to_owned());
+        let cfg = Arc::new(cfg);
         let br_srv = Arc::clone(&broker);
         let sd_srv = Arc::clone(&shutdown);
         let srv = tokio::spawn(async move {
@@ -4497,7 +4578,17 @@ mod opencode_tests {
                 .accept()
                 .await
                 .unwrap_or_else(|e| panic!("acc: {e}"));
-            let _ = handle_sse_v2(stream, br_srv, sd_srv, None, 1, true).await;
+            let _ = handle_sse_v2(
+                stream,
+                cfg,
+                br_srv,
+                sd_srv,
+                None,
+                Zeroizing::new("sse-v2-test-token".to_owned()),
+                1,
+                true,
+            )
+            .await;
         });
         let mut client = TcpStream::connect(addr)
             .await
@@ -4590,5 +4681,114 @@ mod opencode_tests {
         ));
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn sse_v2_blocks_crlf_injection_oversized_frames_and_revoked_tokens() {
+        let broker = Arc::new(DaemonEventBroker::new());
+        for bad_topic in [
+            "".to_owned(),
+            "approval\nevent: fake".to_owned(),
+            "bad topic".to_owned(),
+            "a".repeat(MAX_SSE_V2_TOPIC_BYTES + 1),
+        ] {
+            assert!(!is_valid_sse_v2_topic(&bad_topic));
+            broker.publish(DaemonEventFrame {
+                seq: 1,
+                topic: bad_topic,
+                payload_json: "{}".to_owned(),
+            });
+        }
+        assert!(is_valid_sse_v2_topic("chat.node"));
+        broker.publish(DaemonEventFrame {
+            seq: 2,
+            topic: "chat.node".to_owned(),
+            payload_json: "x".repeat(MAX_SSE_V2_PAYLOAD_BYTES + 1),
+        });
+        let (empty_backlog, _rx, _resync) = broker.subscribe(0);
+        assert!(empty_backlog.is_empty());
+
+        let injected = DaemonEventFrame {
+            seq: 5,
+            topic: "chat.node".to_owned(),
+            payload_json: "line1\nevent: approval\r\nid: 99\rline4".to_owned(),
+        };
+        let frame = format_sse_v2_frame(&injected);
+        assert_eq!(
+            frame,
+            "id: 5\nevent: chat.node\ndata: line1\ndata: event: approval\ndata: id: 99\ndata: line4\n\n"
+        );
+
+        let tmp = std::env::temp_dir().join(format!("srx-gw-sse-revoked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let mut cfg = GatewayConfig::loopback(tmp.clone());
+        cfg.bearer_token = Some("active-token".to_owned());
+        let cfg = Arc::new(cfg);
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| panic!("bind: {e}"));
+        let addr = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("addr: {e}"));
+        let shutdown = Arc::new(Notify::new());
+        let br_srv = Arc::clone(&broker);
+        let sd_srv = Arc::clone(&shutdown);
+        let srv = tokio::spawn(async move {
+            let (stream, _) = listener
+                .accept()
+                .await
+                .unwrap_or_else(|e| panic!("acc: {e}"));
+            let _ = handle_sse_v2_with_keepalive(
+                stream,
+                cfg,
+                br_srv,
+                sd_srv,
+                None,
+                Zeroizing::new("revoked-token".to_owned()),
+                0,
+                false,
+                Duration::from_millis(20),
+            )
+            .await;
+        });
+        let mut client = TcpStream::connect(addr)
+            .await
+            .unwrap_or_else(|e| panic!("conn: {e}"));
+        let mut all = Vec::new();
+        let read_res = tokio::time::timeout(Duration::from_secs(2), client.read_to_end(&mut all))
+            .await
+            .unwrap_or_else(|e| panic!("timeout: {e}"));
+        assert!(read_res.is_ok());
+        let text = String::from_utf8_lossy(&all);
+        assert!(text.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(!text.contains(": keepalive"));
+        shutdown.notify_waiters();
+        let _ = srv.await;
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn media_blob_enforces_hardened_svg_sanitizer() {
+        let clean = br#"<svg xmlns="http://www.w3.org/2000/svg" version="1.1"><polygon points="0,0 10,10 0,10"/></svg>"#;
+        assert!(is_safe_svg(clean));
+
+        for bad in [
+            br#"<svg xmlns="http://www.w3.org/2000/svg" onload = "alert(1)"></svg>"#.as_slice(),
+            br#"<svg xmlns="http://www.w3.org/2000/svg" onbegin="alert(1)"></svg>"#.as_slice(),
+            br#"<svg/onpointerover=alert(1)></svg>"#.as_slice(),
+            br#"<!DOCTYPE svg [<!ENTITY xxe "evil">]><svg/>"#.as_slice(),
+            br#"<svg><animate attributeName="x" from="0" to="1"/></svg>"#.as_slice(),
+            br#"<svg><image href="data:image/svg+xml;base64,PHN2Zy8+"/></svg>"#.as_slice(),
+            br#"<svg><set attributeName="fill" to="red"/></svg>"#.as_slice(),
+            br#"<svg><handler ev:event="click"/></svg>"#.as_slice(),
+        ] {
+            assert!(
+                !is_safe_svg(bad),
+                "expected SVG to be rejected: {}",
+                String::from_utf8_lossy(bad)
+            );
+        }
     }
 }

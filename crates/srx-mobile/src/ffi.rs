@@ -44,6 +44,49 @@ fn sanitize_last_error(raw: String) -> String {
     }
 }
 
+fn decode_hex_16(raw: &str) -> Option<[u8; 16]> {
+    if raw.len() != 32 || !raw.is_ascii() {
+        return None;
+    }
+    let bytes = raw.as_bytes();
+    let mut out = [0u8; 16];
+    let (pairs, rem) = bytes.as_chunks::<2>();
+    if !rem.is_empty() {
+        return None;
+    }
+    for (idx, chunk) in pairs.iter().enumerate() {
+        let hi = (chunk[0] as char).to_digit(16)?;
+        let lo = (chunk[1] as char).to_digit(16)?;
+        out[idx] = u8::try_from((hi << 4) | lo).ok()?;
+    }
+    Some(out)
+}
+
+fn derive_sse_session_id(data: &str, fallback_zero: bool) -> [u8; 16] {
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(data)
+        && let Some(sid_str) = val
+            .as_object()
+            .and_then(|obj| obj.get("session_id"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+    {
+        if let Some(decoded) = decode_hex_16(sid_str) {
+            return decoded;
+        }
+        let digest = sha2::Sha256::digest(sid_str.as_bytes());
+        let mut out = [0u8; 16];
+        out.copy_from_slice(&digest[..16]);
+        return out;
+    }
+    if fallback_zero {
+        return [0u8; 16];
+    }
+    let digest = sha2::Sha256::digest(data.as_bytes());
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&digest[..16]);
+    out
+}
+
 fn is_control_event(ev: &MobileEvent) -> bool {
     match ev {
         MobileEvent::EditorViewportUpdated { .. }
@@ -199,7 +242,25 @@ impl MobileSession {
 
     fn push_event(&mut self, ev: MobileEvent) {
         if is_control_event(&ev) {
-            // Non-droppable lane: control and `ApprovalReady` events are never evicted by deltas.
+            if let MobileEvent::ApprovalReady { request_id } = ev
+                && self.control_events.iter().any(|existing| {
+                    matches!(existing, MobileEvent::ApprovalReady { request_id: r } if *r == request_id)
+                })
+            {
+                return;
+            }
+            // Non-droppable lane vs deltas: deltas live in `delta_events` and never evict here.
+            if self.control_events.len() >= MAX_PENDING_EVENTS {
+                if let Some(pos) = self
+                    .control_events
+                    .iter()
+                    .position(|existing| !matches!(existing, MobileEvent::ApprovalReady { .. }))
+                {
+                    let _ = self.control_events.remove(pos);
+                } else {
+                    let _ = self.control_events.pop_front();
+                }
+            }
             self.control_events.push_back(ev);
             return;
         }
@@ -826,23 +887,26 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                                 resync_required = true;
                             }
                             "approval" => {
+                                if session.surface == crate::SurfaceKind::TvKiosk {
+                                    continue;
+                                }
                                 let digest = sha2::Sha256::digest(frame.data.as_bytes());
                                 let mut request_id = [0u8; 16];
                                 request_id.copy_from_slice(&digest[..16]);
                                 session.push_event(MobileEvent::ApprovalReady { request_id });
                             }
                             "chat.node" | "delta" | "session.delta" => {
-                                let digest = sha2::Sha256::digest(frame.data.as_bytes());
-                                let mut session_id = [0u8; 16];
-                                session_id.copy_from_slice(&digest[..16]);
+                                let session_id = derive_sse_session_id(&frame.data, false);
+                                let (redacted, _) = session.secrets.redact(&frame.data);
                                 let seq = frame.id.unwrap_or_else(|| session.sse_parser.last_seq());
                                 session.push_event(MobileEvent::SessionDeltaBatch {
                                     session_id,
                                     seq,
-                                    ops_json: frame.data.into_bytes(),
+                                    ops_json: redacted.into_bytes(),
                                 });
                             }
                             "terminal.grid" => {
+                                let session_id = derive_sse_session_id(&frame.data, true);
                                 let row = crate::TerminalGridRow {
                                     row: 0,
                                     text: crate::strip_osc52_and_sanitize(
@@ -852,7 +916,7 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                                     ),
                                 };
                                 session.push_event(MobileEvent::TerminalGridPatch {
-                                    session_id: [0u8; 16],
+                                    session_id,
                                     rows: vec![row],
                                 });
                             }
@@ -2411,6 +2475,115 @@ mod tests {
             )
             .is_err()
         );
+
+        assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
+        Ok(())
+    }
+
+    #[test]
+    fn sse_ingest_enforces_tv_kiosk_control_bounds_coalescing_and_redaction()
+    -> Result<(), MobileError> {
+        let handle = srx_mobile_create();
+        assert_ne!(handle, 0);
+
+        // 1. Control lane deduplicates ApprovalReady and bounds total queued control events.
+        {
+            let mut map = registry()
+                .lock()
+                .map_err(|_| MobileError::Codec("registry lock poisoned".to_owned()))?;
+            let sess = map
+                .get_mut(&handle)
+                .ok_or_else(|| MobileError::Codec("missing test session".to_owned()))?;
+            let rid = [0xAA; 16];
+            sess.push_event(MobileEvent::ApprovalReady { request_id: rid });
+            sess.push_event(MobileEvent::ApprovalReady { request_id: rid });
+            assert_eq!(sess.control_events.len(), 1);
+            for rev in 0..(MAX_PENDING_EVENTS as u64 + 25) {
+                sess.push_event(MobileEvent::QuotaRevisionChanged {
+                    revision: rev,
+                    alert_active: true,
+                });
+            }
+            assert_eq!(sess.control_events.len(), MAX_PENDING_EVENTS);
+            assert!(
+                sess.control_events.iter().any(
+                    |ev| matches!(ev, MobileEvent::ApprovalReady { request_id } if *request_id == rid)
+                ),
+                "ApprovalReady must survive non-approval control flood"
+            );
+            sess.control_events.clear();
+        }
+
+        // 2. TvKiosk suppresses ApprovalReady on IngestSseChunk.
+        call_frame(
+            handle,
+            &MobileRequest::SurfaceInfo {
+                surface: crate::SurfaceKind::TvKiosk,
+            },
+        )
+        .map_err(|rc| MobileError::Codec(format!("surface info failed: {rc}")))?;
+        let _ = call_frame(
+            handle,
+            &MobileRequest::IngestSseChunk {
+                chunk: b"id: 1\nevent: approval\ndata: {\"id\":\"k1\"}\n\n".to_vec(),
+            },
+        )
+        .map_err(|rc| MobileError::Codec(format!("ingest approval failed: {rc}")))?;
+        {
+            let mut map = registry()
+                .lock()
+                .map_err(|_| MobileError::Codec("registry lock poisoned".to_owned()))?;
+            let sess = map
+                .get_mut(&handle)
+                .ok_or_else(|| MobileError::Codec("missing test session".to_owned()))?;
+            assert!(sess.control_events.is_empty());
+        }
+
+        // 3. SessionDeltaBatch coalesces by JSON session_id and redacts secrets in ops_json.
+        let sid_hex = "0102030405060708090a0b0c0d0e0f10";
+        let expected_sid: [u8; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+        let c1 = format!(
+            "id: 2\nevent: chat.node\ndata: {{\"session_id\":\"{sid_hex}\",\"msg\":\"first\"}}\n\n"
+        );
+        let c2 = format!(
+            "id: 3\nevent: chat.node\ndata: {{\"session_id\":\"{sid_hex}\",\"msg\":\"tok=ghp_1234567890abcdef1234\"}}\n\n"
+        );
+        let _ = call_frame(
+            handle,
+            &MobileRequest::IngestSseChunk {
+                chunk: c1.into_bytes(),
+            },
+        )
+        .map_err(|rc| MobileError::Codec(format!("ingest c1 failed: {rc}")))?;
+        let _ = call_frame(
+            handle,
+            &MobileRequest::IngestSseChunk {
+                chunk: c2.into_bytes(),
+            },
+        )
+        .map_err(|rc| MobileError::Codec(format!("ingest c2 failed: {rc}")))?;
+        {
+            let mut map = registry()
+                .lock()
+                .map_err(|_| MobileError::Codec("registry lock poisoned".to_owned()))?;
+            let sess = map
+                .get_mut(&handle)
+                .ok_or_else(|| MobileError::Codec("missing test session".to_owned()))?;
+            assert_eq!(sess.delta_events.len(), 1);
+            match sess.pop_event() {
+                Some(MobileEvent::SessionDeltaBatch {
+                    session_id,
+                    seq,
+                    ops_json,
+                }) => {
+                    assert_eq!(session_id, expected_sid);
+                    assert_eq!(seq, 3);
+                    let text = String::from_utf8_lossy(&ops_json);
+                    assert!(!text.contains("ghp_1234567890abcdef1234"));
+                }
+                other => return Err(MobileError::Codec(format!("unexpected event: {other:?}"))),
+            }
+        }
 
         assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
         Ok(())
