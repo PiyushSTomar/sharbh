@@ -97,46 +97,54 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 </head>
 <body>
 <h1>Sharbh Clean-Room Apache-2.0 Nerd Font Suite</h1>
-<p class="meta">Zero-dependency pure-Rust generator (crates/srx-font). All 14 deterministic TTF binaries carry Apache-2.0 License metadata and zero OFL text. Wave 9 Phase 0: 1228 Mono advance (60%), 1126 x-height (55%), 196/290 stems, cardinal extrema, unhinted gasp 0x000A baseline.</p>
+<p class="meta">Zero-dependency pure-Rust generator (crates/srx-font). All 14 deterministic TTF binaries carry Apache-2.0 License metadata and zero OFL text. Wave 9 Phase 1: declarative zero-overlap Mono &amp; 19 coding ligature masters, 1228 cell (60%), 1126 x-height (55%), 196/290 stems, cardinal extrema, unhinted gasp 0x000A.</p>
 
 <section>
 <h2>0. Side-by-Side Readability Stress Test (12 / 13 / 14 / 16 px &mdash; Dark &amp; Light)</h2>
-<p class="meta">Left: <strong>Sharbh Mono Nerd Font</strong> &middot; Right: <strong>JetBrains Mono / Geist Mono / SF Mono</strong> fallback. Inspect confusables (<code>0O 1lI rn m w {}[]() -&gt; =&gt; !== ;:,.</code>), 4 styles, and Devanagari conjuncts at actual UI sizes.</p>
+<p class="meta">Left: <strong>Sharbh Mono Nerd Font</strong> &middot; Right: <strong>JetBrains Mono / Geist Mono / SF Mono</strong> fallback. Inspect confusables (<code>0O 1lI rn m w t r f === != -&gt; =&gt; &lt;= &gt;= &amp;&amp; ;:,.</code>), 4 styles, and Devanagari conjuncts at actual UI sizes.</p>
 <div class="cmp-grid">
 <div class="cmp-card cmp-dark">
 <div class="cmp-label">Sharbh Mono &mdash; Dark (#0D1117)</div>
-<div class="mono cmp-sample" style="font-size:12px;">12px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="mono cmp-sample" style="font-size:13px;">13px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="mono cmp-sample" style="font-size:14px;">14px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="mono cmp-sample" style="font-size:16px;">16px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="mono cmp-sample" style="font-size:13px;"><strong>Bold:</strong> pub struct Arena { len: usize, cap: usize } <em>Italic:</em> let ok = a =&gt; b;</div>
+<div class="mono cmp-sample" style="font-size:12px;">12px: fn gate(x: u32) -&gt; bool { x != 0 &amp;&amp; x &lt;= 9 }</div>
+<div class="mono cmp-sample" style="font-size:13px;">13px: fn gate(x: u32) -&gt; bool { x != 0 &amp;&amp; x &lt;= 9 }</div>
+<div class="mono cmp-sample" style="font-size:14px;">14px: fn gate(x: u32) -&gt; bool { x != 0 &amp;&amp; x &lt;= 9 }</div>
+<div class="mono cmp-sample" style="font-size:16px;">16px: fn gate(x: u32) -&gt; bool { x != 0 }</div>
+<div class="mono cmp-sample" style="font-size:13px;">0O 1lI rn m w t r f === != -&gt; =&gt; &lt;= &gt;= &amp;&amp; ;:,.</div>
+<div class="mono cmp-sample" style="font-size:13px;"><strong>Bold:</strong> pub struct Arena { len: usize } <em>It:</em> a =&gt; b</div>
+<div class="mono cmp-sample" style="font-size:13px;"><strong><em>BI:</em></strong> === != -&gt; =&gt; 0O 1lI @#$%&amp;*</div>
 <div class="mono cmp-sample" style="font-size:14px;">शरभ शूलिनी प्रत्यङ्गिरा धर्में आशीर्वाद · &#x250C;&#x2500;&#x2510; &#x2502;OK&#x2502; &#x2514;&#x2500;&#x2518;</div>
 </div>
 <div class="cmp-card cmp-dark">
 <div class="cmp-label">Benchmark (JetBrains/Geist/SF Mono) &mdash; Dark (#0D1117)</div>
-<div class="cmp-ref cmp-sample" style="font-size:12px;">12px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="cmp-ref cmp-sample" style="font-size:13px;">13px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="cmp-ref cmp-sample" style="font-size:14px;">14px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="cmp-ref cmp-sample" style="font-size:16px;">16px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="cmp-ref cmp-sample" style="font-size:13px;"><strong>Bold:</strong> pub struct Arena { len: usize, cap: usize } <em>Italic:</em> let ok = a =&gt; b;</div>
+<div class="cmp-ref cmp-sample" style="font-size:12px;">12px: fn gate(x: u32) -&gt; bool { x != 0 &amp;&amp; x &lt;= 9 }</div>
+<div class="cmp-ref cmp-sample" style="font-size:13px;">13px: fn gate(x: u32) -&gt; bool { x != 0 &amp;&amp; x &lt;= 9 }</div>
+<div class="cmp-ref cmp-sample" style="font-size:14px;">14px: fn gate(x: u32) -&gt; bool { x != 0 &amp;&amp; x &lt;= 9 }</div>
+<div class="cmp-ref cmp-sample" style="font-size:16px;">16px: fn gate(x: u32) -&gt; bool { x != 0 }</div>
+<div class="cmp-ref cmp-sample" style="font-size:13px;">0O 1lI rn m w t r f === != -&gt; =&gt; &lt;= &gt;= &amp;&amp; ;:,.</div>
+<div class="cmp-ref cmp-sample" style="font-size:13px;"><strong>Bold:</strong> pub struct Arena { len: usize } <em>It:</em> a =&gt; b</div>
+<div class="cmp-ref cmp-sample" style="font-size:13px;"><strong><em>BI:</em></strong> === != -&gt; =&gt; 0O 1lI @#$%&amp;*</div>
 <div class="cmp-ref cmp-sample" style="font-size:14px;">शरभ शूलिनी प्रत्यङ्गिरा धर्में आशीर्वाद · &#x250C;&#x2500;&#x2510; &#x2502;OK&#x2502; &#x2514;&#x2500;&#x2518;</div>
 </div>
 <div class="cmp-card cmp-light">
 <div class="cmp-label">Sharbh Mono &mdash; Light (#FFFFFF)</div>
-<div class="mono cmp-sample" style="font-size:12px;">12px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="mono cmp-sample" style="font-size:13px;">13px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="mono cmp-sample" style="font-size:14px;">14px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="mono cmp-sample" style="font-size:16px;">16px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="mono cmp-sample" style="font-size:13px;"><strong>Bold:</strong> pub struct Arena { len: usize, cap: usize } <em>Italic:</em> let ok = a =&gt; b;</div>
+<div class="mono cmp-sample" style="font-size:12px;">12px: fn gate(x: u32) -&gt; bool { x != 0 &amp;&amp; x &lt;= 9 }</div>
+<div class="mono cmp-sample" style="font-size:13px;">13px: fn gate(x: u32) -&gt; bool { x != 0 &amp;&amp; x &lt;= 9 }</div>
+<div class="mono cmp-sample" style="font-size:14px;">14px: fn gate(x: u32) -&gt; bool { x != 0 &amp;&amp; x &lt;= 9 }</div>
+<div class="mono cmp-sample" style="font-size:16px;">16px: fn gate(x: u32) -&gt; bool { x != 0 }</div>
+<div class="mono cmp-sample" style="font-size:13px;">0O 1lI rn m w t r f === != -&gt; =&gt; &lt;= &gt;= &amp;&amp; ;:,.</div>
+<div class="mono cmp-sample" style="font-size:13px;"><strong>Bold:</strong> pub struct Arena { len: usize } <em>It:</em> a =&gt; b</div>
+<div class="mono cmp-sample" style="font-size:13px;"><strong><em>BI:</em></strong> === != -&gt; =&gt; 0O 1lI @#$%&amp;*</div>
 <div class="mono cmp-sample" style="font-size:14px;">शरभ शूलिनी प्रत्यङ्गिरा धर्में आशीर्वाद · &#x250C;&#x2500;&#x2510; &#x2502;OK&#x2502; &#x2514;&#x2500;&#x2518;</div>
 </div>
 <div class="cmp-card cmp-light">
 <div class="cmp-label">Benchmark (JetBrains/Geist/SF Mono) &mdash; Light (#FFFFFF)</div>
-<div class="cmp-ref cmp-sample" style="font-size:12px;">12px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="cmp-ref cmp-sample" style="font-size:13px;">13px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="cmp-ref cmp-sample" style="font-size:14px;">14px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="cmp-ref cmp-sample" style="font-size:16px;">16px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
-<div class="cmp-ref cmp-sample" style="font-size:13px;"><strong>Bold:</strong> pub struct Arena { len: usize, cap: usize } <em>Italic:</em> let ok = a =&gt; b;</div>
+<div class="cmp-ref cmp-sample" style="font-size:12px;">12px: fn gate(x: u32) -&gt; bool { x != 0 &amp;&amp; x &lt;= 9 }</div>
+<div class="cmp-ref cmp-sample" style="font-size:13px;">13px: fn gate(x: u32) -&gt; bool { x != 0 &amp;&amp; x &lt;= 9 }</div>
+<div class="cmp-ref cmp-sample" style="font-size:14px;">14px: fn gate(x: u32) -&gt; bool { x != 0 &amp;&amp; x &lt;= 9 }</div>
+<div class="cmp-ref cmp-sample" style="font-size:16px;">16px: fn gate(x: u32) -&gt; bool { x != 0 }</div>
+<div class="cmp-ref cmp-sample" style="font-size:13px;">0O 1lI rn m w t r f === != -&gt; =&gt; &lt;= &gt;= &amp;&amp; ;:,.</div>
+<div class="cmp-ref cmp-sample" style="font-size:13px;"><strong>Bold:</strong> pub struct Arena { len: usize } <em>It:</em> a =&gt; b</div>
+<div class="cmp-ref cmp-sample" style="font-size:13px;"><strong><em>BI:</em></strong> === != -&gt; =&gt; 0O 1lI @#$%&amp;*</div>
 <div class="cmp-ref cmp-sample" style="font-size:14px;">शरभ शूलिनी प्रत्यङ्गिरा धर्में आशीर्वाद · &#x250C;&#x2500;&#x2510; &#x2502;OK&#x2502; &#x2514;&#x2500;&#x2518;</div>
 </div>
 </div>

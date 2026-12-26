@@ -811,6 +811,7 @@ mod patch_hardening_tests {
                 pua_total_present: 0,
                 box_drawing_present: 0,
                 has_hinting: false,
+                has_gasp: false,
                 hinted_glyph_count: 0,
                 latin_ext_present: 0,
                 greek_math_present: 0,

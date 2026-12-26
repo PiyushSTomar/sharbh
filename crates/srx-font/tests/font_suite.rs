@@ -1751,3 +1751,381 @@ fn wave9_phase0_contour_compiler_extrema_metrics_and_unhinted_gates() {
         assert!(html.contains(needle), "specimen missing `{needle}`");
     }
 }
+
+#[test]
+fn wave9_phase1_declarative_mono_zero_overlap_point_compat_and_stems() {
+    use srx_font::masters::{
+        MonoMetrics, build_mono_ascii_master, compile_master, interpolate_master,
+        ligatures::build_mono_ligature_master,
+    };
+    use srx_font::outline::{Contour, GlyphOutline};
+
+    fn flatten_contour(c: &Contour) -> Vec<(f64, f64)> {
+        let n = c.0.len();
+        if n < 3 {
+            return Vec::new();
+        }
+        let start = c.0.iter().position(|p| p.on_curve).unwrap_or(0);
+        let mut exp: Vec<srx_font::outline::Point> = Vec::with_capacity(n + 4);
+        for i in 0..n {
+            let cur = c.0[(start + i) % n];
+            if let Some(prev) = exp.last().copied()
+                && !prev.on_curve
+                && !cur.on_curve
+            {
+                exp.push(srx_font::outline::Point::on(
+                    ((i32::from(prev.x) + i32::from(cur.x)) / 2) as i16,
+                    ((i32::from(prev.y) + i32::from(cur.y)) / 2) as i16,
+                ));
+            }
+            exp.push(cur);
+        }
+        let m = exp.len();
+        let mut poly: Vec<(f64, f64)> = Vec::with_capacity(m * 4);
+        let mut i = 0;
+        while i < m {
+            let p0 = exp[i];
+            let p1 = exp[(i + 1) % m];
+            if p1.on_curve {
+                let a = (f64::from(p0.x), f64::from(p0.y));
+                if poly
+                    .last()
+                    .is_none_or(|&(lx, ly)| (lx - a.0).abs() > 0.5 || (ly - a.1).abs() > 0.5)
+                {
+                    poly.push(a);
+                }
+                i += 1;
+            } else {
+                let p2 = exp[(i + 2) % m];
+                for s in 0..16 {
+                    let t = (s as f64) / 16.0;
+                    let mt = 1.0 - t;
+                    let x = mt * mt * f64::from(p0.x)
+                        + 2.0 * mt * t * f64::from(p1.x)
+                        + t * t * f64::from(p2.x);
+                    let y = mt * mt * f64::from(p0.y)
+                        + 2.0 * mt * t * f64::from(p1.y)
+                        + t * t * f64::from(p2.y);
+                    if poly
+                        .last()
+                        .is_none_or(|&(lx, ly)| (lx - x).abs() > 0.5 || (ly - y).abs() > 0.5)
+                    {
+                        poly.push((x, y));
+                    }
+                }
+                i += 2;
+            }
+        }
+        while poly.len() > 2 {
+            let first = poly[0];
+            let last = poly[poly.len() - 1];
+            if (first.0 - last.0).abs() <= 0.5 && (first.1 - last.1).abs() <= 0.5 {
+                poly.pop();
+            } else {
+                break;
+            }
+        }
+        poly
+    }
+
+    fn orient(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> f64 {
+        (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
+    }
+
+    fn proper_cross(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)) -> bool {
+        let eps = 1e-4;
+        let ab_x_min = a.0.min(b.0) - eps;
+        let ab_x_max = a.0.max(b.0) + eps;
+        let cd_x_min = c.0.min(d.0) - eps;
+        let cd_x_max = c.0.max(d.0) + eps;
+        if ab_x_max < cd_x_min || cd_x_max < ab_x_min {
+            return false;
+        }
+        let ab_y_min = a.1.min(b.1) - eps;
+        let ab_y_max = a.1.max(b.1) + eps;
+        let cd_y_min = c.1.min(d.1) - eps;
+        let cd_y_max = c.1.max(d.1) + eps;
+        if ab_y_max < cd_y_min || cd_y_max < ab_y_min {
+            return false;
+        }
+        let o1 = orient(a, b, c);
+        let o2 = orient(a, b, d);
+        let o3 = orient(c, d, a);
+        let o4 = orient(c, d, b);
+        (o1 * o2 < -1e-2) && (o3 * o4 < -1e-2)
+    }
+
+    fn point_in_poly(pt: (f64, f64), poly: &[(f64, f64)]) -> bool {
+        let mut inside = false;
+        let n = poly.len();
+        let mut j = n - 1;
+        for i in 0..n {
+            let (xi, yi) = poly[i];
+            let (xj, yj) = poly[j];
+            if ((yi > pt.1) != (yj > pt.1)) && (pt.0 < (xj - xi) * (pt.1 - yi) / (yj - yi) + xi) {
+                inside = !inside;
+            }
+            j = i;
+        }
+        inside
+    }
+
+    fn check_outline(label: &str, outline: &GlyphOutline) {
+        // 1. Cardinal extrema check.
+        for (ci, c) in outline.contours.iter().enumerate() {
+            let m = c.0.len();
+            for i in 0..m {
+                let p0 = c.0[i];
+                let p1 = c.0[(i + 1) % m];
+                if p0.on_curve && !p1.on_curve {
+                    let p2 = c.0[(i + 2) % m];
+                    if p2.on_curve {
+                        assert!(
+                            p1.x >= p0.x.min(p2.x) && p1.x <= p0.x.max(p2.x),
+                            "{label} c{ci} X-extremum off-curve: {}, {}, {}",
+                            p0.x,
+                            p1.x,
+                            p2.x
+                        );
+                        assert!(
+                            p1.y >= p0.y.min(p2.y) && p1.y <= p0.y.max(p2.y),
+                            "{label} c{ci} Y-extremum off-curve: {}, {}, {}",
+                            p0.y,
+                            p1.y,
+                            p2.y
+                        );
+                    }
+                }
+            }
+        }
+        // 2. Flatten and check self-intersection, contour-contour overlap, and same-winding nesting.
+        let polys: Vec<(bool, Vec<(f64, f64)>)> = outline
+            .contours
+            .iter()
+            .map(|c| (c.signed_area_2x() < 0.0, flatten_contour(c)))
+            .filter(|(_, p)| p.len() >= 3)
+            .collect();
+        for (ci, (_, poly)) in polys.iter().enumerate() {
+            let n = poly.len();
+            for i in 0..n {
+                let a = poly[i];
+                let b = poly[(i + 1) % n];
+                for j in (i + 2)..n {
+                    if i == 0 && j == n - 1 {
+                        continue;
+                    }
+                    let c = poly[j];
+                    let d = poly[(j + 1) % n];
+                    assert!(
+                        !proper_cross(a, b, c, d),
+                        "{label} c{ci} self-intersects: ({a:?}-{b:?}) x ({c:?}-{d:?})"
+                    );
+                }
+            }
+        }
+        for i in 0..polys.len() {
+            for j in (i + 1)..polys.len() {
+                let (cw_i, ref pi) = polys[i];
+                let (cw_j, ref pj) = polys[j];
+                for a_idx in 0..pi.len() {
+                    let a = pi[a_idx];
+                    let b = pi[(a_idx + 1) % pi.len()];
+                    for b_idx in 0..pj.len() {
+                        let c = pj[b_idx];
+                        let d = pj[(b_idx + 1) % pj.len()];
+                        assert!(
+                            !proper_cross(a, b, c, d),
+                            "{label} contour overlap c{i} x c{j}: ({a:?}-{b:?}) x ({c:?}-{d:?})"
+                        );
+                    }
+                }
+                if cw_i == cw_j {
+                    // Valid TrueType islands (e.g. slashed '0') place a CW contour strictly inside
+                    // an intervening CCW hole that is itself inside the outer CW contour.
+                    let nested_i_in_j = point_in_poly(pi[0], pj);
+                    let nested_j_in_i = point_in_poly(pj[0], pi);
+                    if nested_i_in_j {
+                        let has_hole = polys.iter().enumerate().any(|(k, &(cw_k, ref pk))| {
+                            k != i
+                                && k != j
+                                && cw_k != cw_i
+                                && point_in_poly(pi[0], pk)
+                                && point_in_poly(pk[0], pj)
+                        });
+                        assert!(
+                            has_hole,
+                            "{label} same-winding nesting c{i} inside c{j} (cw={cw_i}) without intervening hole"
+                        );
+                    } else if nested_j_in_i {
+                        let has_hole = polys.iter().enumerate().any(|(k, &(cw_k, ref pk))| {
+                            k != i
+                                && k != j
+                                && cw_k != cw_i
+                                && point_in_poly(pj[0], pk)
+                                && point_in_poly(pk[0], pi)
+                        });
+                        assert!(
+                            has_hole,
+                            "{label} same-winding nesting c{j} inside c{i} (cw={cw_i}) without intervening hole"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // 1. Stem-width and contrast gates.
+    let m_reg = MonoMetrics::for_weight(FontWeight::Regular);
+    let m_bold = MonoMetrics::for_weight(FontWeight::Bold);
+    assert!((186.0..=206.0).contains(&m_reg.v));
+    assert!((158.0..=178.0).contains(&m_reg.h));
+    let reg_contrast = m_reg.h / m_reg.v;
+    assert!(
+        (0.82..=0.88).contains(&reg_contrast),
+        "reg contrast {reg_contrast}"
+    );
+    assert!((276.0..=304.0).contains(&m_bold.v));
+    let bold_ratio = m_bold.v / m_reg.v;
+    assert!(
+        (1.42..=1.56).contains(&bold_ratio),
+        "bold/reg ratio {bold_ratio}"
+    );
+
+    // 2. All 94 printable Mono ASCII × 4 styles + interpolated Medium (500).
+    let mut failures = Vec::new();
+    let check_panic = |label: String, o: &GlyphOutline, failures: &mut Vec<String>| {
+        let res =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check_outline(&label, o)));
+        if let Err(payload) = res {
+            let msg = payload
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+                .unwrap_or_else(|| "unknown panic".to_owned());
+            failures.push(msg);
+        }
+    };
+
+    for cp in 0x21u32..=0x7Eu32 {
+        let ch = char::from_u32(cp).unwrap_or('?');
+        for cursive in [false, true] {
+            let reg = build_mono_ascii_master(ch, FontWeight::Regular, cursive);
+            let bold = build_mono_ascii_master(ch, FontWeight::Bold, cursive);
+            let med = match interpolate_master(&reg, &bold, 0.333) {
+                Ok(g) => g,
+                Err(e) => {
+                    failures.push(format!("ASCII '{ch}' (cursive={cursive}) interp: {e}"));
+                    continue;
+                }
+            };
+            let style = if cursive {
+                FontStyle::Italic
+            } else {
+                FontStyle::Upright
+            };
+            check_panic(
+                format!("ASCII '{ch}' reg {style:?}"),
+                &compile_master(&reg, style),
+                &mut failures,
+            );
+            check_panic(
+                format!("ASCII '{ch}' bold {style:?}"),
+                &compile_master(&bold, style),
+                &mut failures,
+            );
+            check_panic(
+                format!("ASCII '{ch}' med {style:?}"),
+                &compile_master(&med, style),
+                &mut failures,
+            );
+        }
+    }
+
+    // 3. All 19 coding ligatures × 4 styles + interpolated Medium (500).
+    let lig_seqs = [
+        "===", "<->", "..=", "->", "=>", "<-", "::", "|>", "<|", "!=", "==", "<=", ">=", "..",
+        "&&", "||", "//", "/*", "*/",
+    ];
+    for seq in lig_seqs {
+        let reg = build_mono_ligature_master(seq, m_reg);
+        let bold = build_mono_ligature_master(seq, m_bold);
+        let med = match interpolate_master(&reg, &bold, 0.333) {
+            Ok(g) => g,
+            Err(e) => {
+                failures.push(format!("lig '{seq}' interp: {e}"));
+                continue;
+            }
+        };
+        for style in [FontStyle::Upright, FontStyle::Italic] {
+            check_panic(
+                format!("lig '{seq}' reg {style:?}"),
+                &compile_master(&reg, style),
+                &mut failures,
+            );
+            check_panic(
+                format!("lig '{seq}' bold {style:?}"),
+                &compile_master(&bold, style),
+                &mut failures,
+            );
+            check_panic(
+                format!("lig '{seq}' med {style:?}"),
+                &compile_master(&med, style),
+                &mut failures,
+            );
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "Phase 1 geometry/interpolation failures ({}):\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+
+    // 4. Horizontal scanline stem checks on upright Regular H, I, l, n, o, t, 0 + 't' left crossbar.
+    let measure_spans_at_y = |ch: char, y: f64| -> Vec<(f64, f64)> {
+        let o = compile_master(
+            &build_mono_ascii_master(ch, FontWeight::Regular, false),
+            FontStyle::Upright,
+        );
+        let mut xs = Vec::new();
+        for c in &o.contours {
+            let poly = flatten_contour(c);
+            let n = poly.len();
+            for i in 0..n {
+                let (x0, y0) = poly[i];
+                let (x1, y1) = poly[(i + 1) % n];
+                if (y0 <= y && y1 > y) || (y1 <= y && y0 > y) {
+                    let t = (y - y0) / (y1 - y0);
+                    xs.push(x0 + t * (x1 - x0));
+                }
+            }
+        }
+        xs.sort_by(f64::total_cmp);
+        xs.as_chunks::<2>().0.iter().map(|&[a, b]| (a, b)).collect()
+    };
+    for (ch, y) in [
+        ('H', 400.0),
+        ('I', 700.0),
+        ('l', 700.0),
+        ('n', 400.0),
+        ('o', 560.0),
+        ('t', 450.0),
+        ('0', 750.0),
+    ] {
+        let spans = measure_spans_at_y(ch, y);
+        assert!(!spans.is_empty(), "no scanline spans for '{ch}' at y={y}");
+        let stem_w = spans[0].1 - spans[0].0;
+        assert!(
+            stem_w >= 184.0,
+            "Regular '{ch}' left stem width {stem_w:.1} < 184 at y={y} (spans={spans:?})"
+        );
+    }
+    let t_stem = measure_spans_at_y('t', 450.0);
+    let t_bar = measure_spans_at_y('t', 1050.0);
+    let t_left_ext = t_stem[0].0 - t_bar[0].0;
+    assert!(
+        t_left_ext >= 140.0,
+        "Regular 't' left crossbar extension {t_left_ext:.1} < 140 funits (stem={t_stem:?}, bar={t_bar:?})"
+    );
+}

@@ -191,8 +191,7 @@ pub fn build_latin_and_symbols(
         let (raw_w, mut o) = draw_ascii_with_master(ch, master);
         let advance = match metric_mode {
             GlyphMetricMode::Mono => {
-                // Center upright geometry optically before italic shear so heights stay aligned.
-                o.center_in_advance(MONO_ADVANCE);
+                // Phase 1 Mono masters encode intentional optical sidebearings inside [0, 1228].
                 if style.is_italic() {
                     o.shear_italic(master.slant_tan, italic_pivot);
                 }
@@ -381,6 +380,14 @@ pub(crate) fn draw_ampersand_outline(master: TypefaceMaster, w: f64) -> GlyphOut
 /// Draws one ASCII glyph driven by `TypefaceMaster` (neo-grotesque contrast, overshoot,
 /// native `1200`-Mono proportions, and true cursive italic lowercase).
 pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, GlyphOutline) {
+    if master.mono && ('\x21'..='\x7E').contains(&ch) {
+        let weight = if master.v_stem >= 240.0 {
+            FontWeight::Bold
+        } else {
+            FontWeight::Regular
+        };
+        return crate::masters::compile_mono_ascii_upright(ch, weight, master.cursive);
+    }
     let v = master.v_stem;
     let h = master.h_bar;
     let d = master.diag_stem;
