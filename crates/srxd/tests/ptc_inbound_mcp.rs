@@ -303,3 +303,86 @@ async fn inbound_mcp_scrubs_search_tools_and_rejects_bad_caller_ids()
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[tokio::test]
+async fn batch_aw_inbound_mcp_rejects_bad_caller_ids_and_schema_violations()
+-> Result<(), Box<dyn std::error::Error>> {
+    let base = std::env::temp_dir().join(format!("srxd-ptc-mcp-schema-{}", Uuid::now_v7()));
+    let ws = base.join("ws");
+    let state = base.join("state");
+    std::fs::create_dir_all(&ws)?;
+    std::fs::create_dir_all(&state)?;
+
+    for bad_id in [
+        "\r\nadmin",
+        " lead",
+        "trail ",
+        "ext\u{E0041}1",
+        "ext\u{3164}1",
+    ] {
+        let c = InboundMcpCaller {
+            caller_id: bad_id.to_owned(),
+            session_id: SessionId([0x11; 16]),
+            allow_session_writes: false,
+        };
+        assert!(c.validate().is_err(), "expected rejection for {bad_id:?}");
+    }
+
+    let cfg = PtcConfig {
+        inbound_mcp_enabled: true,
+        ..PtcConfig::default()
+    };
+    let sup = PtcSupervisor::new(cfg);
+    let adapter = PtcInboundMcpAdapter::new(&sup);
+    let policy = RwLock::new(CedarPolicyEngine::new([0x44u8; 32])?);
+    let audit = Arc::new(Mutex::new(AuditStore::open_in_memory(
+        BreakerConfig::default(),
+    )?));
+    let caller = InboundMcpCaller {
+        caller_id: "ext-schema-1".to_owned(),
+        session_id: SessionId([0x66; 16]),
+        allow_session_writes: false,
+    };
+    let make_ctx = || PtcRunCtx {
+        workspace_root: &ws,
+        state_dir: &state,
+        policy_engine: &policy,
+        axes: SecurityAxes::default(),
+        agent_mode: AgentMode::Build,
+        surface_kind: SurfaceKind::Cli,
+        mcp_scope: None,
+        kernel_db: None,
+        audit_db: &audit,
+        mcp_caller: no_mcp,
+    };
+
+    let too_many_caps: Vec<String> = (0..=srx_proto::ptc::MAX_PTC_DECLARED_CAPABILITIES)
+        .map(|i| format!("cap_{i}"))
+        .collect();
+    let bad_params = vec![
+        serde_json::json!({ "name": "search_tools", "arguments": "not-an-object" }),
+        serde_json::json!({ "name": "search_tools", "arguments": { "extra": 1 } }),
+        serde_json::json!({ "name": "search_tools", "arguments": { "query": 42 } }),
+        serde_json::json!({ "name": "execute_code", "arguments": { "script": "return 1;", "extra": true } }),
+        serde_json::json!({ "name": "execute_code", "arguments": { "script": "return 1;", "exec_id": 0 } }),
+        serde_json::json!({ "name": "execute_code", "arguments": { "script": "return 1;", "exec_id": "7" } }),
+        serde_json::json!({ "name": "execute_code", "arguments": { "script": "return 1;", "declared_capabilities": "bad" } }),
+        serde_json::json!({ "name": "execute_code", "arguments": { "script": "return 1;", "declared_capabilities": too_many_caps } }),
+        serde_json::json!({ "name": "execute_code", "arguments": { "script": "return 1;", "declared_capabilities": ["ok\u{E0041}bad"] } }),
+        serde_json::json!({ "name": "execute_code", "arguments": { "script": "return 1;", "declared_capabilities": [123] } }),
+    ];
+    for (idx, params) in bad_params.into_iter().enumerate() {
+        let req = JsonRpcRequest::new((idx as u64) + 10, McpMethod::ToolsCall, params.clone());
+        let rep = adapter
+            .handle_tools_call(&req, &caller, &[("read_file", "read")], make_ctx())
+            .await;
+        assert_eq!(
+            rep.error.as_ref().map(|e| e.code),
+            Some(-32602),
+            "expected -32602 for params={params}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}

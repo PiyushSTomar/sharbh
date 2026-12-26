@@ -19,8 +19,12 @@ use uuid::Uuid;
 
 /// Maximum byte length of an inbound MCP caller identifier.
 pub const MAX_INBOUND_MCP_CALLER_ID_BYTES: usize = 128;
+/// Maximum UTF-8 byte length accepted for inbound `search_tools` query strings.
+pub const MAX_INBOUND_SEARCH_QUERY_BYTES: usize = 512;
 /// Maximum number of tool entries returned by inbound `search_tools`.
 pub const MAX_INBOUND_SEARCH_RESULTS: usize = 64;
+/// Maximum UTF-8 byte length for scrubbed error strings returned over inbound MCP.
+const MAX_INBOUND_ERROR_BYTES: usize = 512;
 /// JSON-RPC error code returned when `ptc.inbound_mcp_enabled` is false.
 pub const JSONRPC_ERR_INBOUND_MCP_DISABLED: i32 = -32001;
 
@@ -33,15 +37,18 @@ pub struct InboundMcpCaller {
 }
 
 impl InboundMcpCaller {
-    /// Rejects empty, oversized, control-bearing, or bidi-bearing caller IDs.
+    /// Rejects empty, untrimmed, oversized, control-bearing, invisible, or bidi caller IDs.
     pub fn validate(&self) -> Result<(), String> {
-        let id = self.caller_id.trim();
-        if id.is_empty() || id.len() > MAX_INBOUND_MCP_CALLER_ID_BYTES {
+        let raw = self.caller_id.as_str();
+        if raw.is_empty() || raw.len() > MAX_INBOUND_MCP_CALLER_ID_BYTES {
             return Err(format!(
                 "caller_id length must be in 1..={MAX_INBOUND_MCP_CALLER_ID_BYTES}"
             ));
         }
-        if id.chars().any(is_control_or_bidi) {
+        if raw.trim() != raw {
+            return Err("caller_id must not have leading or trailing whitespace".to_owned());
+        }
+        if raw.chars().any(is_control_or_bidi) {
             return Err("caller_id contains forbidden control or bidi characters".to_owned());
         }
         Ok(())
@@ -151,48 +158,164 @@ impl<'a> PtcInboundMcpAdapter<'a> {
                 "ptc.inbound_mcp_enabled is false",
             );
         }
-        let Some(tool_name) = req.params.get("name").and_then(serde_json::Value::as_str) else {
+        let Some(params_obj) = req.params.as_object() else {
+            return JsonRpcResponse::err(req.id, -32602, "params must be a JSON object");
+        };
+        let Some(tool_name) = params_obj.get("name").and_then(serde_json::Value::as_str) else {
             return JsonRpcResponse::err(req.id, -32602, "missing string params.name");
         };
-        let args = req
-            .params
-            .get("arguments")
-            .cloned()
-            .unwrap_or_else(|| serde_json::json!({}));
+        if tool_name.is_empty()
+            || tool_name.len() > 64
+            || !tool_name.is_ascii()
+            || tool_name.chars().any(is_control_or_bidi)
+        {
+            return JsonRpcResponse::err(req.id, -32602, "invalid params.name");
+        }
+        let empty_args = serde_json::Map::new();
+        let args_map = match params_obj.get("arguments") {
+            None | Some(serde_json::Value::Null) => &empty_args,
+            Some(serde_json::Value::Object(map)) => map,
+            Some(_) => {
+                return JsonRpcResponse::err(
+                    req.id,
+                    -32602,
+                    "params.arguments must be a JSON object",
+                );
+            }
+        };
 
         record_inbound_mcp_audit(ctx.audit_db, caller, tool_name);
 
         match tool_name {
-            "search_tools" => handle_search_tools(req.id, &args, available_tools),
+            "search_tools" => {
+                if let Some(bad_key) = args_map.keys().find(|k| k.as_str() != "query") {
+                    return JsonRpcResponse::err(
+                        req.id,
+                        -32602,
+                        format!(
+                            "unexpected search_tools argument: {}",
+                            scrub_and_cap_err(bad_key)
+                        ),
+                    );
+                }
+                let query = match args_map.get("query") {
+                    None => "",
+                    Some(serde_json::Value::String(s)) => {
+                        if s.len() > MAX_INBOUND_SEARCH_QUERY_BYTES
+                            || s.chars().any(is_control_or_bidi)
+                        {
+                            return JsonRpcResponse::err(
+                                req.id,
+                                -32602,
+                                "search_tools query exceeds cap or contains control/bidi chars",
+                            );
+                        }
+                        s.as_str()
+                    }
+                    Some(_) => {
+                        return JsonRpcResponse::err(
+                            req.id,
+                            -32602,
+                            "search_tools arguments.query must be a string",
+                        );
+                    }
+                };
+                handle_search_tools(req.id, query, available_tools)
+            }
             "execute_code" => {
-                let Some(script) = args.get("script").and_then(serde_json::Value::as_str) else {
+                if let Some(bad_key) = args_map
+                    .keys()
+                    .find(|k| !matches!(k.as_str(), "script" | "exec_id" | "declared_capabilities"))
+                {
+                    return JsonRpcResponse::err(
+                        req.id,
+                        -32602,
+                        format!(
+                            "unexpected execute_code argument: {}",
+                            scrub_and_cap_err(bad_key)
+                        ),
+                    );
+                }
+                let Some(script) = args_map.get("script").and_then(serde_json::Value::as_str)
+                else {
                     return JsonRpcResponse::err(
                         req.id,
                         -32602,
                         "execute_code requires string arguments.script",
                     );
                 };
-                let exec_id = args
-                    .get("exec_id")
-                    .and_then(serde_json::Value::as_u64)
-                    .filter(|&id| id != 0)
-                    .unwrap_or_else(|| {
+                if script.trim().is_empty()
+                    || script.len() > srx_proto::ptc::PTC_MAX_SCRIPT_BYTES
+                    || script.contains('\0')
+                {
+                    return JsonRpcResponse::err(
+                        req.id,
+                        -32602,
+                        "execute_code script must be non-empty, <= 64 KiB, and NUL-free",
+                    );
+                }
+                let exec_id = match args_map.get("exec_id") {
+                    None => {
                         let b = *Uuid::now_v7().as_bytes();
                         let mut id_bytes = [0u8; 8];
                         id_bytes.copy_from_slice(&b[8..16]);
                         u64::from_le_bytes(id_bytes).max(1)
-                    });
-                let declared_capabilities = args
-                    .get("declared_capabilities")
-                    .and_then(serde_json::Value::as_array)
-                    .map(|arr| {
-                        arr.iter()
-                            .take(MAX_PTC_DECLARED_CAPABILITIES)
-                            .filter_map(serde_json::Value::as_str)
-                            .map(str::to_owned)
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default();
+                    }
+                    Some(v) => match v.as_u64() {
+                        Some(id) if id >= 1 => id,
+                        _ => {
+                            return JsonRpcResponse::err(
+                                req.id,
+                                -32602,
+                                "execute_code arguments.exec_id must be a positive integer",
+                            );
+                        }
+                    },
+                };
+                let declared_capabilities = match args_map.get("declared_capabilities") {
+                    None => Vec::new(),
+                    Some(serde_json::Value::Array(arr)) => {
+                        if arr.len() > MAX_PTC_DECLARED_CAPABILITIES {
+                            return JsonRpcResponse::err(
+                                req.id,
+                                -32602,
+                                format!(
+                                    "declared_capabilities count exceeds {MAX_PTC_DECLARED_CAPABILITIES}"
+                                ),
+                            );
+                        }
+                        let mut caps = Vec::with_capacity(arr.len());
+                        for item in arr {
+                            let Some(cap) = item.as_str() else {
+                                return JsonRpcResponse::err(
+                                    req.id,
+                                    -32602,
+                                    "declared_capabilities entries must be strings",
+                                );
+                            };
+                            if cap.is_empty()
+                                || cap.len() > srx_proto::ptc::MAX_PTC_CAPABILITY_NAME_BYTES
+                                || cap.trim() != cap
+                                || cap.chars().any(is_control_or_bidi)
+                            {
+                                return JsonRpcResponse::err(
+                                    req.id,
+                                    -32602,
+                                    "invalid declared_capabilities entry",
+                                );
+                            }
+                            caps.push(cap.to_owned());
+                        }
+                        caps
+                    }
+                    Some(_) => {
+                        return JsonRpcResponse::err(
+                            req.id,
+                            -32602,
+                            "execute_code arguments.declared_capabilities must be an array",
+                        );
+                    }
+                };
                 let ptc_req = PtcRunReq {
                     exec_id,
                     session_id: caller.session_id,
@@ -213,9 +336,13 @@ impl<'a> PtcInboundMcpAdapter<'a> {
                 {
                     Ok(rep) => match serde_json::to_value(&rep) {
                         Ok(val) => JsonRpcResponse::ok(req.id, val),
-                        Err(e) => JsonRpcResponse::err(req.id, -32603, e.to_string()),
+                        Err(e) => {
+                            JsonRpcResponse::err(req.id, -32603, scrub_and_cap_err(&e.to_string()))
+                        }
                     },
-                    Err(e) => JsonRpcResponse::err(req.id, -32002, e.to_string()),
+                    Err(e) => {
+                        JsonRpcResponse::err(req.id, -32002, scrub_and_cap_err(&e.to_string()))
+                    }
                 }
             }
             _ => JsonRpcResponse::err(req.id, -32601, "unknown inbound PTC MCP tool"),
@@ -225,14 +352,10 @@ impl<'a> PtcInboundMcpAdapter<'a> {
 
 fn handle_search_tools(
     req_id: u64,
-    args: &serde_json::Value,
+    query_raw: &str,
     available_tools: &[(&str, &str)],
 ) -> JsonRpcResponse {
-    let query = args
-        .get("query")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let query = query_raw.to_ascii_lowercase();
     let matches: Vec<serde_json::Value> = available_tools
         .iter()
         .filter(|(name, desc)| {
@@ -284,6 +407,18 @@ fn sanitize_inbound_mcp_text(raw: &str) -> String {
     scrub_mcp_text(&cleaned).0
 }
 
+fn scrub_and_cap_err(raw: &str) -> String {
+    let scrubbed = sanitize_inbound_mcp_text(raw);
+    if scrubbed.len() <= MAX_INBOUND_ERROR_BYTES {
+        return scrubbed;
+    }
+    let mut end = MAX_INBOUND_ERROR_BYTES;
+    while end > 0 && !scrubbed.is_char_boundary(end) {
+        end -= 1;
+    }
+    scrubbed[..end].to_owned()
+}
+
 fn is_control_or_bidi(ch: char) -> bool {
     ch.is_control()
         || matches!(
@@ -294,6 +429,9 @@ fn is_control_or_bidi(ch: char) -> bool {
                 | '\u{200B}'..='\u{200F}'
                 | '\u{202A}'..='\u{202E}'
                 | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FFA0}'
                 | '\u{FEFF}'
+                | '\u{E0000}'..='\u{E007F}'
         )
 }
