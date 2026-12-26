@@ -29,6 +29,7 @@ on:
       - "crates/srx-pitch/**"
       - ".srx/allowed_signers"
       - "crates/srx-font/**"
+      - "crates/srx-brand/**"
       - "crates/srx-icons/**"
       - "crates/srx-site/**"
       - "crates/srx-arcade/**"
@@ -223,6 +224,10 @@ jobs:
       - name: Build Sharbh Nerd Font web subsets
         shell: bash
         run: SRX_NO_PREBUILT=1 cargo xtask font web-subset --out-dir target/web-fonts
+
+      - name: Verify Sharbh brand manifest and derived assets
+        shell: bash
+        run: cargo run --release --manifest-path crates/srx-brand/Cargo.toml -- check --pillar sharbh --repo .
 
       - name: Build dedicated website (sharbh.dev)
         env:
