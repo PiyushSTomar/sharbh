@@ -3051,12 +3051,8 @@ pub fn dispatch_submitted_line(
                                 .ok()
                                 .and_then(|d| i64::try_from(d.as_nanos()).ok())
                                 .unwrap_or(0);
-                            let latest_updated_ns = q
-                                .windows
-                                .iter()
-                                .map(|w| w.updated_ns)
-                                .max()
-                                .unwrap_or(0);
+                            let latest_updated_ns =
+                                q.windows.iter().map(|w| w.updated_ns).max().unwrap_or(0);
                             let now_ns = sys_now_ns.max(latest_updated_ns);
                             for w in q.windows {
                                 let prov = match w.source.as_str() {
@@ -3101,12 +3097,8 @@ pub fn dispatch_submitted_line(
                                     .ok()
                                     .and_then(|d| i64::try_from(d.as_nanos()).ok())
                                     .unwrap_or(0);
-                                let latest_updated_ns = p
-                                    .accounts
-                                    .iter()
-                                    .map(|a| a.updated_ns)
-                                    .max()
-                                    .unwrap_or(0);
+                                let latest_updated_ns =
+                                    p.accounts.iter().map(|a| a.updated_ns).max().unwrap_or(0);
                                 let now_ns = sys_now_ns.max(latest_updated_ns);
                                 app.push_chat_line(&format!(
                                     "[accounts] rev={} count={}",
@@ -4472,6 +4464,14 @@ fn format_quota_eta(target_ns: i64, now_ns: i64) -> Option<String> {
     }
 }
 
+fn is_window_actively_exhausted(w: &srx_proto::QuotaWindowStatusDto, now_ns: i64) -> bool {
+    if w.reset_at_ns.is_some_and(|reset| reset <= now_ns) {
+        return false;
+    }
+    matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0)
+        || matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0)
+}
+
 fn format_pool_exhaustion_line(
     pool: &srx_proto::PoolStatusResp,
     summary: Option<&srx_proto::QuotaSummaryResp>,
@@ -4496,33 +4496,58 @@ fn format_pool_exhaustion_line(
                     .collect()
             })
             .unwrap_or_default();
-        let all_windows_empty = !acct_windows.is_empty()
-            && acct_windows.iter().all(|w| {
-                let req_empty = matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0);
-                let tok_empty = matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0);
-                req_empty || tok_empty
-            });
+        let any_window_exhausted = acct_windows
+            .iter()
+            .any(|w| is_window_actively_exhausted(w, now_ns));
+        let in_future_cooldown = acct.cooldown_until_ns.is_some_and(|cd| cd > now_ns);
 
-        if acct.status == "active" && !acct.draining && !all_windows_empty {
+        if acct.status == "active" && !acct.draining && !any_window_exhausted && !in_future_cooldown
+        {
             return None;
         }
-        match acct.status.as_str() {
-            "quarantined" => quarantined += 1,
-            "cooldown" => cooldown += 1,
-            "reauth_required" => reauth += 1,
-            _ if acct.draining => draining += 1,
-            _ => exhausted += 1,
-        }
-        if let Some(cd) = acct.cooldown_until_ns
-            && cd > now_ns
-        {
-            earliest_ns = Some(earliest_ns.map_or(cd, |cur| cur.min(cd)));
-        }
-        for w in acct_windows {
-            if let Some(reset) = w.reset_at_ns
-                && reset > now_ns
+        let manual_only = match acct.status.as_str() {
+            "quarantined" => {
+                quarantined += 1;
+                true
+            }
+            "reauth_required" => {
+                reauth += 1;
+                true
+            }
+            "cooldown" => {
+                cooldown += 1;
+                false
+            }
+            _ if in_future_cooldown => {
+                cooldown += 1;
+                false
+            }
+            _ if acct.draining => {
+                draining += 1;
+                true
+            }
+            _ => {
+                exhausted += 1;
+                false
+            }
+        };
+        if !manual_only {
+            let mut acct_recovery_ns: Option<i64> = None;
+            if let Some(cd) = acct.cooldown_until_ns
+                && cd > now_ns
             {
-                earliest_ns = Some(earliest_ns.map_or(reset, |cur| cur.min(reset)));
+                acct_recovery_ns = Some(acct_recovery_ns.map_or(cd, |cur| cur.max(cd)));
+            }
+            for w in &acct_windows {
+                if is_window_actively_exhausted(w, now_ns)
+                    && let Some(reset) = w.reset_at_ns
+                    && reset > now_ns
+                {
+                    acct_recovery_ns = Some(acct_recovery_ns.map_or(reset, |cur| cur.max(reset)));
+                }
+            }
+            if let Some(rec) = acct_recovery_ns {
+                earliest_ns = Some(earliest_ns.map_or(rec, |cur| cur.min(rec)));
             }
         }
     }
@@ -4680,10 +4705,22 @@ mod sublime_runtime_tests {
     #[test]
     fn quota_eta_and_pool_exhaustion_formatting() {
         assert_eq!(format_quota_eta(100, 100), None);
-        assert_eq!(format_quota_eta(46_000_000_000, 1_000_000_000).as_deref(), Some("45s"));
-        assert_eq!(format_quota_eta(253_000_000_000, 1_000_000_000).as_deref(), Some("4m 12s"));
-        assert_eq!(format_quota_eta(8_101_000_000_000, 1_000_000_000).as_deref(), Some("2h 15m"));
-        assert_eq!(format_quota_eta(273_601_000_000_000, 1_000_000_000).as_deref(), Some("3d 4h"));
+        assert_eq!(
+            format_quota_eta(46_000_000_000, 1_000_000_000).as_deref(),
+            Some("45s")
+        );
+        assert_eq!(
+            format_quota_eta(253_000_000_000, 1_000_000_000).as_deref(),
+            Some("4m 12s")
+        );
+        assert_eq!(
+            format_quota_eta(8_101_000_000_000, 1_000_000_000).as_deref(),
+            Some("2h 15m")
+        );
+        assert_eq!(
+            format_quota_eta(273_601_000_000_000, 1_000_000_000).as_deref(),
+            Some("3d 4h")
+        );
 
         let now_ns = 1_000_000_000i64;
         let healthy = srx_proto::PoolStatusResp {
@@ -4747,5 +4784,187 @@ mod sublime_runtime_tests {
         assert!(line.contains("1 cooldown"));
         assert!(line.contains("1 re-auth"));
         assert!(line.contains("14m 0s"));
+
+        let sec = 1_000_000_000i64;
+        // Single exhausted window alongside healthy window marks pool exhausted with 3h ETA (not 2m).
+        let one_acct_pool = srx_proto::PoolStatusResp {
+            quota_revision: 3,
+            accounts: vec![srx_proto::PoolAccountStatusDto {
+                account_fp: "fp_a".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "a".to_owned(),
+                auth_kind: "oauth".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                status: "active".to_owned(),
+                draining: false,
+                reason_code: None,
+                consecutive_faults: 0,
+                weight: 100,
+                token_epoch: 1,
+                cooldown_until_ns: None,
+                updated_ns: now_ns,
+            }],
+        };
+        let mixed_windows = srx_proto::QuotaSummaryResp {
+            quota_revision: 3,
+            active_provider: Some("openai".to_owned()),
+            active_account_fp: Some("fp_a".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: vec![
+                srx_proto::QuotaWindowStatusDto {
+                    account_fp: "fp_a".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "a".to_owned(),
+                    window_kind: "rolling_5h".to_owned(),
+                    billing_class: "quota_pack".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    source: "official_header".to_owned(),
+                    draining: false,
+                    limit_requests: Some(100),
+                    remaining_requests: Some(0),
+                    limit_tokens: Some(100_000),
+                    remaining_tokens: Some(0),
+                    reset_at_ns: Some(now_ns + 3 * 3600 * sec),
+                    staleness_ms: 0,
+                    updated_ns: now_ns,
+                },
+                srx_proto::QuotaWindowStatusDto {
+                    account_fp: "fp_a".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "a".to_owned(),
+                    window_kind: "rolling_7d".to_owned(),
+                    billing_class: "quota_pack".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    source: "official_header".to_owned(),
+                    draining: false,
+                    limit_requests: Some(1_000),
+                    remaining_requests: Some(500),
+                    limit_tokens: Some(1_000_000),
+                    remaining_tokens: Some(500_000),
+                    reset_at_ns: Some(now_ns + 120 * sec),
+                    staleness_ms: 0,
+                    updated_ns: now_ns,
+                },
+            ],
+        };
+        let mixed_line = format_pool_exhaustion_line(&one_acct_pool, Some(&mixed_windows), now_ns)
+            .unwrap_or_else(|| panic!("expected exhaustion for single empty window"));
+        assert!(
+            mixed_line.contains("earliest reset in 3h 0m"),
+            "got: {mixed_line}"
+        );
+
+        // Expired zero-remaining window does not mark an active account exhausted.
+        let expired_windows = srx_proto::QuotaSummaryResp {
+            windows: vec![srx_proto::QuotaWindowStatusDto {
+                reset_at_ns: Some(now_ns),
+                ..mixed_windows.windows[0].clone()
+            }],
+            ..mixed_windows.clone()
+        };
+        assert_eq!(
+            format_pool_exhaustion_line(&one_acct_pool, Some(&expired_windows), now_ns),
+            None
+        );
+
+        // Manual-only (reauth_required/quarantined) accounts must not inject misleading ETA.
+        let manual_pool = srx_proto::PoolStatusResp {
+            quota_revision: 4,
+            accounts: vec![srx_proto::PoolAccountStatusDto {
+                account_fp: "fp_m".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "m".to_owned(),
+                auth_kind: "oauth".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                status: "reauth_required".to_owned(),
+                draining: false,
+                reason_code: Some("401".to_owned()),
+                consecutive_faults: 3,
+                weight: 100,
+                token_epoch: 1,
+                cooldown_until_ns: None,
+                updated_ns: now_ns,
+            }],
+        };
+        let manual_windows = srx_proto::QuotaSummaryResp {
+            windows: vec![srx_proto::QuotaWindowStatusDto {
+                account_fp: "fp_m".to_owned(),
+                reset_at_ns: Some(now_ns + 60 * sec),
+                ..mixed_windows.windows[0].clone()
+            }],
+            ..mixed_windows.clone()
+        };
+        let manual_line = format_pool_exhaustion_line(&manual_pool, Some(&manual_windows), now_ns)
+            .unwrap_or_else(|| panic!("expected manual exhaustion line"));
+        assert!(
+            !manual_line.contains("earliest reset"),
+            "got: {manual_line}"
+        );
+
+        // Per-account max (cooldown +10m vs window +2h => 2h) folded with pool-wide min (15m => 15m).
+        let two_acct = srx_proto::PoolStatusResp {
+            quota_revision: 5,
+            accounts: vec![
+                srx_proto::PoolAccountStatusDto {
+                    account_fp: "fp_1".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "one".to_owned(),
+                    auth_kind: "oauth".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    status: "cooldown".to_owned(),
+                    draining: false,
+                    reason_code: None,
+                    consecutive_faults: 1,
+                    weight: 100,
+                    token_epoch: 1,
+                    cooldown_until_ns: Some(now_ns + 600 * sec),
+                    updated_ns: now_ns,
+                },
+                srx_proto::PoolAccountStatusDto {
+                    account_fp: "fp_2".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "two".to_owned(),
+                    auth_kind: "oauth".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    status: "cooldown".to_owned(),
+                    draining: false,
+                    reason_code: None,
+                    consecutive_faults: 1,
+                    weight: 100,
+                    token_epoch: 1,
+                    cooldown_until_ns: Some(now_ns + 900 * sec),
+                    updated_ns: now_ns,
+                },
+            ],
+        };
+        let one_win = srx_proto::QuotaSummaryResp {
+            windows: vec![srx_proto::QuotaWindowStatusDto {
+                account_fp: "fp_1".to_owned(),
+                reset_at_ns: Some(now_ns + 2 * 3600 * sec),
+                ..mixed_windows.windows[0].clone()
+            }],
+            ..mixed_windows
+        };
+        let multi_line_single = format_pool_exhaustion_line(
+            &srx_proto::PoolStatusResp {
+                quota_revision: 5,
+                accounts: vec![two_acct.accounts[0].clone()],
+            },
+            Some(&one_win),
+            now_ns,
+        )
+        .unwrap_or_else(|| panic!("expected single-acct multi-timer line"));
+        assert!(
+            multi_line_single.contains("earliest reset in 2h 0m"),
+            "got: {multi_line_single}"
+        );
+
+        let multi_line_pool = format_pool_exhaustion_line(&two_acct, Some(&one_win), now_ns)
+            .unwrap_or_else(|| panic!("expected two-acct line"));
+        assert!(
+            multi_line_pool.contains("earliest reset in 15m 0s"),
+            "got: {multi_line_pool}"
+        );
     }
 }
