@@ -360,7 +360,7 @@ Commercial `SWOT`, `Competitive Positioning and TCO`, `Jobs-to-be-Done`, and `GT
 
 ## Future Improvements
 
-* **`SharbhDev/.github` centralized CI hub (Shipped):** `reusable-provenance.yml` (`60f94c3b`) runs across all ten public repositories. Daily `org-parity-audit.yml` verifies license, 10 required files, `REUSE.toml` globs, 40-char SHA pins, top-level workflow permissions, and `.srx/allowed_signers` parity (baseline `9/9` run `51838617663`; `cagebench` remediated at `78beee3`).
+* **`SharbhDev/.github` centralized CI hub (Shipped):** `reusable-provenance.yml` (`ffc26e7`) enforces all 8 sovereignty gates on every PR across all ten public repositories. Daily `org-parity-audit.yml` verifies license, 10 required files, `REUSE.toml` globs, 40-char SHA pins, top-level workflow permissions, `.srx/allowed_signers`, `CODEOWNERS`, and `SECURITY.md` fingerprints (`10/10 PASS`, run `51853652914`). Local pure-Rust guards run inside `srx-xtask`, `sn-xtask`, and `pn-xtask`.
 * **CI-only keyed-HMAC negative-hash check:** Evaluate a blind CI service with minimum non-boilerplate span threshold `k`, `P-04` two-halves calibration, and opaque ticket responses (zero rival text in repos) plus `DSSE` context receipts.
 * **`v0.1.0` OIDC Trusted Publishing and tap automation:** Bootstrap initial `crates.io` crate records safely, then bind OIDC (`id-token: write`) and replace static `HOMEBREW_TAP_TOKEN`/`SCOOP_BUCKET_TOKEN` with short-lived GitHub App tokens.
 * **`v0.1.0` Steward-Owned Purpose Trust:** Form the anti-capture brand entity and transition to `>= 5` vetted Core Maintainers with employer-acquisition recusal, funding disclosures, and removal votes.
