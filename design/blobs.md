@@ -453,11 +453,9 @@ Config follows the `LlmConfig` / `PartialLlmConfig` pattern with `BlobConfig`, `
 
 ## Future Improvements
 
-Default-off `--features blob-bt` (`crates/srx-collab/src/bt.rs`) and headless `srx-blob --anchor` (`srx blob anchor`) are now implemented. Three follow-up items remain:
+Sharbh now implements default-off `--features blob-bt`, headless `srx-blob --anchor`, anchor deployment profiles, and private-import warnings. It also implements safetensors bundle indexing and the Windows AppContainer/WFP egress policy builder (`crates/srx-sandbox-sys/src/wfp.rs`). One follow-up item remains:
 
-* **Windows AppContainer network filters:** Upgrade Windows `srx-blob` from `EgressEnforcement::BestEffort` to kernel-level WFP or AppContainer egress rules.
-* **Container anchor profiles and warnings:** Ship NAS and CI container manifests for `srx blob anchor` and warn on `import --private` when no anchor exists.
-* **Multi-file safetensors model index:** Extend `WeightCasStore` beyond single-file `.gguf` weights so multi-shard safetensors bundles in CAS bind to local inference engines.
+* **Windows live kernel WFP verification:** Run live Win32 `CreateAppContainerProfile` and `FwpmEngineOpen0` checks on a Windows CI runner. Complete that check before `LocalSandboxProvider` upgrades from `EgressEnforcement::BestEffort` to `EgressEnforcement::Strict`.
 
 ---
 

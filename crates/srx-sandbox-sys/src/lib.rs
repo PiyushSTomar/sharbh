@@ -12,6 +12,7 @@ mod process;
 #[cfg(feature = "proximity-os")]
 pub mod proximity;
 mod sbpl;
+mod wfp;
 
 pub use env::{is_blocked_env_key, scrub_child_env};
 pub use memory::{
@@ -31,6 +32,12 @@ pub use process::{
     validate_windows_batch_args,
 };
 pub use sbpl::{SbplConfig, generate_sbpl_profile};
+pub use wfp::{
+    AppContainerCapability, WfpAction, WfpAddrScope, WfpFilterRule, WfpLayer, WfpProtocol,
+    WindowsEgressConfig, WindowsEgressPolicy, build_windows_egress_policy,
+    build_windows_egress_policy_from_plan, render_wfp_audit_summary,
+    validate_windows_egress_policy,
+};
 
 /// Returns `true` for Unicode BiDi overrides and invisible format/separator/tag characters.
 pub(crate) const fn is_bidi_or_invisible(c: char) -> bool {

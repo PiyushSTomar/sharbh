@@ -487,3 +487,211 @@ fn deep_sandbox_sys_env_sbpl_batch_spawn_and_mmap_hardening() {
         }
     }
 }
+
+#[test]
+fn windows_wfp_airgap_and_pinned_loopback_policies_fail_closed() {
+    use srx_sandbox_sys::{
+        WfpAction, WfpAddrScope, WfpLayer, WfpProtocol, WindowsEgressConfig,
+        build_windows_egress_policy, render_wfp_audit_summary, validate_windows_egress_policy,
+    };
+
+    let airgap_cfg = WindowsEgressConfig {
+        appcontainer_name: "sharbh.blob.airgap".to_owned(),
+        worktree_root: "C:\\work\\repo".to_owned(),
+        read_only_mounts: vec!["C:\\Program Files\\srx".to_owned()],
+        writable_dirs: vec!["C:\\srx\\staging".to_owned()],
+        deny_network: true,
+        allow_loopback_port: None,
+        allow_loopback_bind: false,
+        allow_network_bind: false,
+        allow_network_inbound: false,
+        allow_udp: false,
+    };
+    let airgap =
+        build_windows_egress_policy(&airgap_cfg).unwrap_or_else(|e| panic!("airgap policy: {e}"));
+    assert!(airgap.capabilities.is_empty());
+    assert!(!airgap.allow_loopback_exemption);
+    assert!(airgap.rules.iter().all(|r| r.action == WfpAction::Block));
+    assert!(
+        airgap
+            .read_only_paths
+            .contains(&"C:\\work\\repo".to_owned())
+    );
+    assert_eq!(airgap.writable_paths, vec!["C:\\srx\\staging".to_owned()]);
+    assert!(validate_windows_egress_policy(&airgap).is_ok());
+    let summary = render_wfp_audit_summary(&airgap);
+    assert!(summary.contains("appcontainer=sharbh.blob.airgap"));
+    assert!(summary.contains("loopback_exemption=false"));
+
+    let pinned_cfg = WindowsEgressConfig {
+        allow_loopback_port: Some(43_123),
+        ..airgap_cfg
+    };
+    let pinned = build_windows_egress_policy(&pinned_cfg)
+        .unwrap_or_else(|e| panic!("pinned loopback policy: {e}"));
+    assert!(pinned.capabilities.is_empty());
+    assert!(pinned.allow_loopback_exemption);
+    let permits: Vec<_> = pinned
+        .rules
+        .iter()
+        .filter(|r| r.action == WfpAction::Permit)
+        .collect();
+    assert_eq!(permits.len(), 2);
+    for rule in permits {
+        assert!(matches!(
+            rule.layer,
+            WfpLayer::AleAuthConnectV4 | WfpLayer::AleAuthConnectV6
+        ));
+        assert_eq!(rule.protocol, WfpProtocol::Tcp);
+        assert_eq!(rule.scope, WfpAddrScope::LoopbackPort(43_123));
+        assert_eq!(rule.weight, 200);
+    }
+}
+
+#[test]
+fn windows_wfp_blob_worker_and_tcp_proxy_profiles_and_validation_rejections() {
+    use srx_sandbox_sys::{
+        AppContainerCapability, JailPlan, WfpAction, WfpAddrScope, WfpLayer, WfpProtocol,
+        WindowsEgressConfig, build_windows_egress_policy, build_windows_egress_policy_from_plan,
+        validate_windows_egress_policy,
+    };
+    use std::collections::BTreeMap;
+
+    let blob_plan = JailPlan {
+        worktree_root: "C:\\work\\repo".to_owned(),
+        read_only_mounts: vec!["C:\\srx\\bin".to_owned()],
+        writable_dirs: vec!["C:\\srx\\blobs\\staging".to_owned()],
+        command: vec!["srx-blob.exe".to_owned()],
+        clean_env: BTreeMap::new(),
+        deny_network: false,
+        allow_loopback_port: None,
+        allow_loopback_bind: false,
+        allow_network_bind: true,
+        allow_network_inbound: true,
+        allow_udp: true,
+        allow_unix_socket_dir: None,
+        allow_metal: false,
+        metal_cache_dir: None,
+        restrict_socket_umask: false,
+        stdio_piped: true,
+        use_seatbelt_if_available: false,
+        inherit_handles: Vec::new(),
+    };
+    let blob_policy = build_windows_egress_policy_from_plan(&blob_plan, "sharbh.blob.iroh")
+        .unwrap_or_else(|e| panic!("blob policy: {e}"));
+    assert!(
+        blob_policy
+            .capabilities
+            .contains(&AppContainerCapability::InternetClient)
+    );
+    assert!(
+        blob_policy
+            .capabilities
+            .contains(&AppContainerCapability::PrivateNetworkClientServer)
+    );
+    assert!(
+        blob_policy
+            .capabilities
+            .contains(&AppContainerCapability::InternetClientServer)
+    );
+    assert!(
+        blob_policy
+            .read_only_paths
+            .contains(&"C:\\work\\repo".to_owned())
+    );
+    assert!(blob_policy.rules.iter().any(|r| {
+        r.layer == WfpLayer::AleAuthConnectV4
+            && r.action == WfpAction::Block
+            && r.scope == WfpAddrScope::LoopbackOnly
+            && r.weight == 250
+    }));
+    assert!(blob_policy.rules.iter().any(|r| {
+        r.layer == WfpLayer::AleAuthConnectV6
+            && r.action == WfpAction::Permit
+            && r.protocol == WfpProtocol::Udp
+            && r.scope == WfpAddrScope::NonLoopback
+    }));
+    assert!(blob_policy.rules.iter().any(|r| {
+        r.layer == WfpLayer::AleAuthBindRedirectV4
+            && r.action == WfpAction::Permit
+            && r.protocol == WfpProtocol::Udp
+    }));
+    assert!(blob_policy.rules.iter().any(|r| {
+        r.layer == WfpLayer::AleAuthRecvAcceptV4
+            && r.action == WfpAction::Permit
+            && r.protocol == WfpProtocol::Tcp
+    }));
+
+    let proxy_cfg = WindowsEgressConfig {
+        appcontainer_name: "sharbh.proxy.tcp".to_owned(),
+        worktree_root: "C:\\work\\repo".to_owned(),
+        read_only_mounts: Vec::new(),
+        writable_dirs: vec!["C:\\srx\\staging".to_owned()],
+        deny_network: false,
+        allow_loopback_port: Some(8080),
+        allow_loopback_bind: false,
+        allow_network_bind: false,
+        allow_network_inbound: false,
+        allow_udp: false,
+    };
+    let proxy_policy =
+        build_windows_egress_policy(&proxy_cfg).unwrap_or_else(|e| panic!("proxy policy: {e}"));
+    assert!(proxy_policy.rules.iter().any(|r| {
+        r.layer == WfpLayer::AleAuthConnectV4
+            && r.action == WfpAction::Block
+            && r.protocol == WfpProtocol::Udp
+            && r.weight == 250
+    }));
+    assert!(proxy_policy.rules.iter().any(|r| {
+        r.layer == WfpLayer::AleAuthConnectV4
+            && r.action == WfpAction::Permit
+            && r.protocol == WfpProtocol::Tcp
+            && r.scope == WfpAddrScope::LoopbackPort(8080)
+            && r.weight == 300
+    }));
+
+    // Validation rejections.
+    let zero_port = WindowsEgressConfig {
+        allow_loopback_port: Some(0),
+        ..proxy_cfg.clone()
+    };
+    assert!(build_windows_egress_policy(&zero_port).is_err());
+
+    let long_name = "a".repeat(65);
+    for bad_name in ["", "../evil", "-bad", long_name.as_str()] {
+        let bad = WindowsEgressConfig {
+            appcontainer_name: bad_name.to_owned(),
+            ..proxy_cfg.clone()
+        };
+        assert!(
+            build_windows_egress_policy(&bad).is_err(),
+            "expected bad AppContainer name rejected: {bad_name:?}"
+        );
+    }
+
+    for bad_path in ["C:\\work\\..\\evil", "C:\\work\\*", "C:\\work\\\u{202E}a"] {
+        let bad = WindowsEgressConfig {
+            worktree_root: bad_path.to_owned(),
+            ..proxy_cfg.clone()
+        };
+        assert!(
+            build_windows_egress_policy(&bad).is_err(),
+            "expected bad path rejected: {bad_path:?}"
+        );
+    }
+
+    // Tampered policy missing fallback block fails closed.
+    let mut missing_fallback = proxy_policy.clone();
+    missing_fallback.rules.retain(|r| {
+        !(r.layer == WfpLayer::AleAuthConnectV6
+            && r.action == WfpAction::Block
+            && r.protocol == WfpProtocol::Any
+            && r.scope == WfpAddrScope::Any)
+    });
+    assert!(validate_windows_egress_policy(&missing_fallback).is_err());
+
+    // Tampered policy permitting NonLoopback without InternetClient fails closed.
+    let mut missing_cap = proxy_policy;
+    missing_cap.capabilities.clear();
+    assert!(validate_windows_egress_policy(&missing_cap).is_err());
+}
