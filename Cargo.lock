@@ -10280,6 +10280,7 @@ name = "srx-sys"
 version = "0.0.1"
 dependencies = [
  "blake3",
+ "proptest",
  "rustix",
  "serde",
  "sha2 0.10.9",
