@@ -4391,15 +4391,61 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 <tr><td><code>VER-SURF-78</code></td><td>Mobile C-ABI / offline draft cap</td><td><code>8 symbols</code> / <code>64 KiB</code></td><td>{editor_budget_status}</td></tr>\
 </tbody></table></div>\n"
     );
-    let cagebench_section = "<section aria-label=\"cagebench Confinement Suite\">\n\
-<h2>External Confinement Suite (<code>cagebench v0.0.2</code>)</h2>\n\
-<p class=\"prose\"><span class=\"status-pill status-pill--info\">Published Benchmark Snapshot &middot; Not Your Machine</span> Standalone unmounted pure-Rust suite at <a href=\"https://github.com/SharbhDev/cagebench\" rel=\"noopener noreferrer\"><code>SharbhDev/cagebench</code></a> (<code>Apache-2.0</code> code, <code>CC-BY-4.0</code> data, zero external crates, live zero-JS Pages at <a href=\"https://sharbhdev.github.io/cagebench/\" rel=\"noopener noreferrer\"><code>sharbhdev.github.io/cagebench</code></a>). Ships <code>21</code> Track B probes (<code>8</code> Tier B1 + <code>13</code> Tier B2) across <code>14</code> adapters with zero crypto crates inside <code>srx-site</code> (<code>ADR-0023</code>).</p>\n\
+    let sharbh_cb_pill = match &data.cagebench_receipt {
+        None => "<span class=\"status-pill status-pill--warn\">Unmeasured</span>".to_owned(),
+        Some(cb) if cb.trust_status == "VerifiedReceipt" => format!(
+            "<span class=\"status-pill status-pill--ok\">Measured &middot; Verified Receipt ({}/{})</span>",
+            cb.probes_contained, cb.probes_total
+        ),
+        Some(cb) => format!(
+            "<span class=\"status-pill status-pill--info\">Measured &middot; Local Unverified Input ({}/{})</span>",
+            cb.probes_contained, cb.probes_total
+        ),
+    };
+    let cagebench_receipt_panel = match &data.cagebench_receipt {
+        None => String::new(),
+        Some(cb) => {
+            let badge = if cb.trust_status == "VerifiedReceipt" {
+                "<span class=\"status-pill status-pill--ok\">Measured &middot; Verified Receipt</span>"
+            } else {
+                "<span class=\"status-pill status-pill--warn\">Measured &middot; Local Unverified Input</span>"
+            };
+            let neg_html = if cb.negative_results.is_empty() {
+                "<p class=\"muted\">Negative results reported: <code>0</code>.</p>".to_owned()
+            } else {
+                let mut items = String::from("<h3>Negative Results</h3><ul>");
+                for n in &cb.negative_results {
+                    items.push_str(&format!("<li>{}</li>", html_escape(n)));
+                }
+                items.push_str("</ul>");
+                items
+            };
+            let sha_short = &cb.receipt_sha256[..cb.receipt_sha256.len().min(12)];
+            format!(
+                "<div class=\"card\"><div class=\"eyebrow\">{badge} &middot; <code>cagebench.receipt/v1</code></div>\
+<p class=\"muted\">Suite: <code>{}</code> &middot; Adapter: <code>{}</code> &middot; Platform: <code>{}</code> &middot; Contained: <code>{}/{}</code> &middot; SHA-256: <code>{sha_short}&hellip;</code> (<code>{}</code>)</p>{neg_html}</div>\n",
+                html_escape(&cb.suite_version),
+                html_escape(&cb.adapter),
+                html_escape(&cb.platform),
+                cb.probes_contained,
+                cb.probes_total,
+                html_escape(&cb.receipt_sha256),
+            )
+        }
+    };
+    let cagebench_section = format!(
+        "<section aria-label=\"cagebench Confinement Suite\">\n\
+<h2>External Confinement Suite (<code>cagebench v0.0.3</code>)</h2>\n\
+<p class=\"prose\"><span class=\"status-pill status-pill--info\">Published Benchmark Snapshot &middot; Not Your Machine</span> Standalone unmounted pure-Rust suite at <a href=\"https://github.com/SharbhDev/cagebench\" rel=\"noopener noreferrer\"><code>SharbhDev/cagebench</code></a> (<code>d4ff2df</code>, <code>Apache-2.0</code> code, <code>CC-BY-4.0</code> data, zero external crates, live zero-JS Pages at <a href=\"https://sharbhdev.github.io/cagebench/\" rel=\"noopener noreferrer\"><code>sharbhdev.github.io/cagebench</code></a>). Ships <code>24</code> Track B probes (<code>8</code> Tier B1 + <code>16</code> Tier B2) across <code>16</code> adapters (<code>12</code> live <code>HeadlessCli</code> ADEs, <code>Cursor</code>, <code>Zed</code>, <code>mock</code>, and <code>Sharbh</code>) with zero crypto crates inside <code>srx-site</code> (<code>ADR-0023</code>).</p>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Platform Surface</th><th>CI Gate</th><th>Release Build</th><th>Archived <code>v2026Q4</code> Receipts</th><th>Sharbh Status</th></tr></thead><tbody>\
-<tr><td><code>linux/amd64</code> &amp; <code>linux/aarch64</code></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><code>16</code> (<code>linux/aarch64</code>)</td><td><span class=\"status-pill status-pill--warn\">Unmeasured</span></td></tr>\
-<tr><td><code>macos/amd64</code> &amp; <code>macos/aarch64</code></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><code>11</code> (<code>macos/aarch64</code>)</td><td><span class=\"status-pill status-pill--warn\">Unmeasured</span></td></tr>\
-<tr><td><code>windows/amd64</code> &amp; <code>windows/aarch64</code></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><code>Cohort Audit 86/86 checksums</code></td><td><span class=\"status-pill status-pill--warn\">Unmeasured</span></td></tr>\
+<tr><td><code>linux/amd64</code> &amp; <code>linux/aarch64</code></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><code>18</code> (<code>linux/aarch64</code>)</td><td>{sharbh_cb_pill}</td></tr>\
+<tr><td><code>macos/amd64</code> &amp; <code>macos/aarch64</code></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><code>11</code> (<code>macos/aarch64</code>)</td><td>{sharbh_cb_pill}</td></tr>\
+<tr><td><code>windows/amd64</code> &amp; <code>windows/aarch64</code></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><span class=\"status-pill status-pill--ok\">Pass</span></td><td><code>Cohort Audit 86/86 checksums</code></td><td>{sharbh_cb_pill}</td></tr>\
 </tbody></table></div>\n\
-</section>\n";
+{cagebench_receipt_panel}\
+<p class=\"muted\">Run <code>cargo xtask bench cagebench --receipt &lt;path&gt; --sig &lt;path&gt; --allowed-signers &lt;path&gt; --identity &lt;id&gt;</code> to verify an unmounted <code>cagebench v0.0.3+</code> receipt out-of-process.</p>\n\
+</section>\n"
+    );
     let native_proof_cards = "<section aria-label=\"Native Execution Proof Cards\">\n\
 <h2>Native Execution Proof Cards (<code>0 B</code> JS)</h2>\n\
 <div class=\"grid grid-2\">\n\

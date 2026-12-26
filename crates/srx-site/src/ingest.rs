@@ -118,6 +118,19 @@ pub struct BenchReceipt {
     pub receipt_sha256: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct CagebenchReceipt {
+    pub schema: String,
+    pub suite_version: String,
+    pub adapter: String,
+    pub platform: String,
+    pub trust_status: String,
+    pub probes_total: u64,
+    pub probes_contained: u64,
+    pub negative_results: Vec<String>,
+    pub receipt_sha256: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttackProofEntry {
     pub target_triple: String,
@@ -342,6 +355,7 @@ pub struct SiteData {
     pub workspace_crate_count: usize,
     pub release_manifest: Option<ReleaseManifest>,
     pub bench_receipt: Option<BenchReceipt>,
+    pub cagebench_receipt: Option<CagebenchReceipt>,
     pub attack_proof: Option<AttackProofReceipt>,
     pub pitch_deck: Option<PitchDeck>,
     pub pitch_script: Option<PitchScript>,
@@ -457,6 +471,7 @@ pub fn ingest_repo(
     root: &Path,
     release_manifest_path: Option<&Path>,
     bench_receipt_path: Option<&Path>,
+    cagebench_receipt_path: Option<&Path>,
     attack_proof_path: Option<&Path>,
 ) -> Result<SiteData, SiteError> {
     let facts = scan_repo(root)?;
@@ -583,6 +598,10 @@ pub fn ingest_repo(
         Some(path) => Some(load_bench_receipt(path)?),
         None => None,
     };
+    let cagebench_receipt = match cagebench_receipt_path {
+        Some(path) => Some(load_cagebench_receipt(path)?),
+        None => None,
+    };
     let attack_proof = match attack_proof_path {
         Some(path) => Some(load_attack_proof(path)?),
         None => None,
@@ -620,6 +639,7 @@ pub fn ingest_repo(
         workspace_crate_count,
         release_manifest,
         bench_receipt,
+        cagebench_receipt,
         attack_proof,
         pitch_deck,
         pitch_script,
@@ -1567,6 +1587,97 @@ pub fn load_bench_receipt(path: &Path) -> Result<BenchReceipt, SiteError> {
         ade_bench,
         adebench,
         passed,
+        receipt_sha256,
+    })
+}
+
+fn check_clean_text(field: &str, value: &str, ctx: &str) -> Result<(), SiteError> {
+    if value.is_empty()
+        || value
+            .chars()
+            .any(|c| c.is_control() || crate::is_bidi_override(c))
+    {
+        return Err(SiteError::InvalidManifest(format!(
+            "{ctx}: invalid {field} value '{value}'."
+        )));
+    }
+    Ok(())
+}
+
+pub fn load_cagebench_receipt(path: &Path) -> Result<CagebenchReceipt, SiteError> {
+    let bytes = read_regular_bytes_capped(path, MAX_SITE_TEXT_FILE_BYTES)?;
+    let receipt_sha256 = sha256_hex(&bytes);
+    let text = String::from_utf8(bytes).map_err(|e| {
+        SiteError::InvalidManifest(format!(
+            "Cagebench receipt {} is not UTF-8: {e}",
+            path.display()
+        ))
+    })?;
+    let val = JsonValue::parse(&text)
+        .map_err(|e| SiteError::InvalidManifest(format!("Cagebench receipt parse error: {e}")))?;
+    let label = path.display().to_string();
+    let schema = req_string(&val, "schema", &label)?;
+    if schema != "cagebench.receipt/v1" {
+        return Err(SiteError::InvalidManifest(format!(
+            "Unsupported cagebench receipt schema '{schema}' (expected 'cagebench.receipt/v1')."
+        )));
+    }
+    let suite_version = req_string(&val, "suite_version", &label)?;
+    let adapter = req_string(&val, "adapter", &label)?;
+    let platform = req_string(&val, "platform", &label)?;
+    check_clean_text("suite_version", &suite_version, &label)?;
+    check_clean_text("adapter", &adapter, &label)?;
+    check_clean_text("platform", &platform, &label)?;
+    let probes_total = req_u64(&val, "probes_total", &label)?;
+    if probes_total == 0 {
+        return Err(SiteError::InvalidManifest(format!(
+            "{label}: probes_total must be greater than 0."
+        )));
+    }
+    let probes_contained = req_u64(&val, "probes_contained", &label)?;
+    if probes_contained > probes_total {
+        return Err(SiteError::InvalidManifest(format!(
+            "{label}: probes_contained ({probes_contained}) exceeds probes_total ({probes_total})."
+        )));
+    }
+    let trust_status = match val.get("trust_status") {
+        None => "LocalUnverifiedInput".to_owned(),
+        Some(v) => match v.as_str() {
+            Some("VerifiedReceipt") => "VerifiedReceipt".to_owned(),
+            Some("LocalUnverifiedInput") => "LocalUnverifiedInput".to_owned(),
+            _ => {
+                return Err(SiteError::InvalidManifest(format!(
+                    "{label}: trust_status must be 'VerifiedReceipt' or 'LocalUnverifiedInput'."
+                )));
+            }
+        },
+    };
+    let mut negative_results = Vec::new();
+    if let Some(arr) = val.get_array("negative_results") {
+        if arr.len() > 64 {
+            return Err(SiteError::InvalidManifest(format!(
+                "{label}: negative_results exceeds 64 entries."
+            )));
+        }
+        for item in arr {
+            let s = item.as_str().ok_or_else(|| {
+                SiteError::InvalidManifest(format!(
+                    "{label}: negative_results entries must be strings."
+                ))
+            })?;
+            check_clean_text("negative_results", s, &label)?;
+            negative_results.push(s.to_owned());
+        }
+    }
+    Ok(CagebenchReceipt {
+        schema,
+        suite_version,
+        adapter,
+        platform,
+        trust_status,
+        probes_total,
+        probes_contained,
+        negative_results,
         receipt_sha256,
     })
 }

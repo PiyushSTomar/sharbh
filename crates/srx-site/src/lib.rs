@@ -406,6 +406,9 @@ pub fn build_site_with_replay(
     if let Some(ref p) = opts.bench_receipt {
         crate::cli::validate_cli_path("--bench-receipt", p)?;
     }
+    if let Some(ref p) = opts.cagebench_receipt {
+        crate::cli::validate_cli_path("--cagebench-receipt", p)?;
+    }
     if let Some(ref p) = opts.attack_proof {
         crate::cli::validate_cli_path("--attack-proof", p)?;
     }
@@ -430,6 +433,7 @@ pub fn build_site_with_replay(
         &opts.repo,
         opts.release_manifest.as_deref(),
         opts.bench_receipt.as_deref(),
+        opts.cagebench_receipt.as_deref(),
         opts.attack_proof.as_deref(),
     )?;
     validate_tracks_and_scenarios(&opts.repo, &data.scenarios)?;
@@ -632,6 +636,7 @@ pub fn check_site_with_replay(
             mode: opts.mode,
             release_manifest: opts.release_manifest.clone(),
             bench_receipt: opts.bench_receipt.clone(),
+            cagebench_receipt: opts.cagebench_receipt.clone(),
             attack_proof: opts.attack_proof.clone(),
             arcade_dir: opts.arcade_dir.clone(),
             island_dir: opts.island_dir.clone(),

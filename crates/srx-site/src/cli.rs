@@ -76,6 +76,7 @@ pub struct BuildOptions {
     pub mode: BuildMode,
     pub release_manifest: Option<PathBuf>,
     pub bench_receipt: Option<PathBuf>,
+    pub cagebench_receipt: Option<PathBuf>,
     pub attack_proof: Option<PathBuf>,
     pub arcade_dir: Option<PathBuf>,
     pub island_dir: Option<PathBuf>,
@@ -92,6 +93,7 @@ pub struct CheckOptions {
     pub out: Option<PathBuf>,
     pub release_manifest: Option<PathBuf>,
     pub bench_receipt: Option<PathBuf>,
+    pub cagebench_receipt: Option<PathBuf>,
     pub attack_proof: Option<PathBuf>,
     pub arcade_dir: Option<PathBuf>,
     pub island_dir: Option<PathBuf>,
@@ -276,6 +278,7 @@ fn parse_build(args: &[String]) -> Result<Command, SiteError> {
     let mut mode = BuildMode::Slim;
     let mut release_manifest: Option<PathBuf> = None;
     let mut bench_receipt: Option<PathBuf> = None;
+    let mut cagebench_receipt: Option<PathBuf> = None;
     let mut attack_proof: Option<PathBuf> = None;
     let mut arcade_dir: Option<PathBuf> = None;
     let mut island_dir: Option<PathBuf> = None;
@@ -300,6 +303,9 @@ fn parse_build(args: &[String]) -> Result<Command, SiteError> {
             }
             "--bench-receipt" => {
                 bench_receipt = Some(PathBuf::from(next_value(args, &mut i, flag)?));
+            }
+            "--cagebench-receipt" => {
+                cagebench_receipt = Some(PathBuf::from(next_value(args, &mut i, flag)?));
             }
             "--attack-proof" => {
                 attack_proof = Some(PathBuf::from(next_value(args, &mut i, flag)?));
@@ -347,6 +353,9 @@ fn parse_build(args: &[String]) -> Result<Command, SiteError> {
     if let Some(ref p) = bench_receipt {
         validate_cli_path("--bench-receipt", p)?;
     }
+    if let Some(ref p) = cagebench_receipt {
+        validate_cli_path("--cagebench-receipt", p)?;
+    }
     if let Some(ref p) = attack_proof {
         validate_cli_path("--attack-proof", p)?;
     }
@@ -383,6 +392,7 @@ fn parse_build(args: &[String]) -> Result<Command, SiteError> {
             mode,
             release_manifest,
             bench_receipt,
+            cagebench_receipt,
             attack_proof,
             arcade_dir,
             island_dir,
@@ -401,6 +411,7 @@ fn parse_check(args: &[String]) -> Result<Command, SiteError> {
     let mut out: Option<PathBuf> = None;
     let mut release_manifest: Option<PathBuf> = None;
     let mut bench_receipt: Option<PathBuf> = None;
+    let mut cagebench_receipt: Option<PathBuf> = None;
     let mut attack_proof: Option<PathBuf> = None;
     let mut arcade_dir: Option<PathBuf> = None;
     let mut island_dir: Option<PathBuf> = None;
@@ -425,6 +436,9 @@ fn parse_check(args: &[String]) -> Result<Command, SiteError> {
             }
             "--bench-receipt" => {
                 bench_receipt = Some(PathBuf::from(next_value(args, &mut i, flag)?));
+            }
+            "--cagebench-receipt" => {
+                cagebench_receipt = Some(PathBuf::from(next_value(args, &mut i, flag)?));
             }
             "--attack-proof" => {
                 attack_proof = Some(PathBuf::from(next_value(args, &mut i, flag)?));
@@ -467,6 +481,9 @@ fn parse_check(args: &[String]) -> Result<Command, SiteError> {
     if let Some(ref p) = bench_receipt {
         validate_cli_path("--bench-receipt", p)?;
     }
+    if let Some(ref p) = cagebench_receipt {
+        validate_cli_path("--cagebench-receipt", p)?;
+    }
     if let Some(ref p) = attack_proof {
         validate_cli_path("--attack-proof", p)?;
     }
@@ -494,6 +511,7 @@ fn parse_check(args: &[String]) -> Result<Command, SiteError> {
             out,
             release_manifest,
             bench_receipt,
+            cagebench_receipt,
             attack_proof,
             arcade_dir,
             island_dir,

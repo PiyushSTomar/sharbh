@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-25
 * **Version:** `0.0.1`
-* **Status:** Implemented (Phases 3-15 merged; Wave E Phase 16 planned)
+* **Status:** Implemented (Phases 3-16 merged; Wave E complete)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -302,4 +302,4 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 
 ### Phase 16 — `cagebench v0.0.3` Sync and Real Confinement Pipeline (Wave E)
 
-36. [ ] Sync `/benchmarks/` from `cagebench v0.0.2` to `v0.0.3` (`ADR-0023`) and add opt-in clean-room Sharbh adapter recipe plus `cargo xtask bench cagebench`.
+36. [x] Sync `/benchmarks/` and `README.md` from `cagebench v0.0.2` to `v0.0.3` (`24` probes, `16` adapters, `ADR-0023`), add `ADR-0023` Track B addendum, opt-in `--cagebench-receipt`, and `cargo xtask bench cagebench`.

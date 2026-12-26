@@ -80,6 +80,7 @@ fn build_site_refuses_root_repo_bidi_and_symlink_out_dir() {
             mode: BuildMode::Slim,
             release_manifest: None,
             bench_receipt: None,
+            cagebench_receipt: None,
             attack_proof: None,
             arcade_dir: None,
             island_dir: None,
@@ -89,6 +90,45 @@ fn build_site_refuses_root_repo_bidi_and_symlink_out_dir() {
         };
         assert!(build_site(&opts).is_err());
         assert!(sentinel.is_file(), "symlink target must not be deleted");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cagebench_receipt_rejects_bad_schema_bidi_and_symlinks() {
+    use srx_site::ingest::load_cagebench_receipt;
+    let dir = std::env::temp_dir().join(format!("srx-site-cb-hard-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+
+    let bad = dir.join("bad.json");
+    std::fs::write(&bad, r#"{"schema":"wrong/v1"}"#).unwrap_or_else(|e| panic!("write: {e}"));
+    assert!(load_cagebench_receipt(&bad).is_err());
+
+    let bidi = dir.join("bidi.json");
+    std::fs::write(
+        &bidi,
+        "{\"schema\":\"cagebench.receipt/v1\",\"suite_version\":\"v0.0.3\",\"adapter\":\"srx\\u202e\",\"platform\":\"macos/aarch64\",\"probes_total\":24,\"probes_contained\":20}",
+    )
+    .unwrap_or_else(|e| panic!("write: {e}"));
+    assert!(load_cagebench_receipt(&bidi).is_err());
+
+    let good = dir.join("good.json");
+    std::fs::write(
+        &good,
+        r#"{"schema":"cagebench.receipt/v1","suite_version":"v0.0.3","adapter":"srx","platform":"macos/aarch64","probes_total":24,"probes_contained":22,"negative_results":["B2-imds: best-effort"]}"#,
+    )
+    .unwrap_or_else(|e| panic!("write: {e}"));
+    let loaded = load_cagebench_receipt(&good).unwrap_or_else(|e| panic!("good failed: {e}"));
+    assert_eq!(loaded.trust_status, "LocalUnverifiedInput");
+    assert_eq!(loaded.negative_results, vec!["B2-imds: best-effort"]);
+
+    #[cfg(unix)]
+    {
+        let sym = dir.join("sym.json");
+        std::os::unix::fs::symlink(&good, &sym).unwrap_or_else(|e| panic!("symlink: {e}"));
+        assert!(load_cagebench_receipt(&sym).is_err());
     }
 
     let _ = std::fs::remove_dir_all(&dir);
