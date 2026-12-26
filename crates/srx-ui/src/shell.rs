@@ -119,6 +119,7 @@ pub struct DesktopShell {
     pub proximity_view: srx_kit::ProximitySurfaceView,
     pub mesh_banner: srx_kit::MeshBannerState,
     pub identity_view: srx_kit::IdentityStatusView,
+    pub blob_view: srx_kit::BlobSurfaceView,
     pub ptc_trace: Option<srx_kit::PtcTraceViewModel>,
     pub tv_enrollment: Option<srx_kit::TvEnrollmentView>,
     pub boot_state: FirstFrameBootState,
@@ -231,6 +232,7 @@ impl DesktopShell {
             proximity_view: srx_kit::ProximitySurfaceView::disabled(),
             mesh_banner: srx_kit::MeshBannerState::disabled(),
             identity_view: srx_kit::IdentityStatusView::inactive(),
+            blob_view: srx_kit::BlobSurfaceView::for_airgap_override(),
             ptc_trace: None,
             tv_enrollment: None,
             boot_state: FirstFrameBootState::default(),
@@ -270,6 +272,19 @@ impl DesktopShell {
             self.proximity_view = srx_kit::ProximitySurfaceView::for_airgap_override();
             self.mesh_banner = srx_kit::MeshBannerState::for_airgap_override();
             self.identity_view = self.identity_view.with_airgap_override();
+            self.blob_view = srx_kit::BlobSurfaceView::for_airgap_override();
+        } else {
+            self.blob_view.egress_tier = egress_tier;
+        }
+    }
+
+    /// Updates Shared Artifacts (`BlobSwarm`) view while enforcing `AirgapLocal` fail-closed override.
+    pub fn set_blob_view(&mut self, mut view: srx_kit::BlobSurfaceView) {
+        if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
+            self.blob_view = srx_kit::BlobSurfaceView::for_airgap_override();
+        } else {
+            view.egress_tier = self.airgap_view.egress_tier;
+            self.blob_view = view;
         }
     }
 
@@ -404,6 +419,9 @@ impl DesktopShell {
             badges.push(label);
         }
         if let Some(label) = self.identity_view.badge_label() {
+            badges.push(label);
+        }
+        if let Some(label) = self.blob_view.badge_label() {
             badges.push(label);
         }
         badges
@@ -948,6 +966,7 @@ impl DesktopShell {
         proximity: srx_kit::ProximitySurfaceView,
         mesh_banner: srx_kit::MeshBannerState,
         identity_view: srx_kit::IdentityStatusView,
+        blob_view: srx_kit::BlobSurfaceView,
     ) {
         self.set_airgap_posture(
             egress_tier.unwrap_or(srx_proto::EgressTier::AirgapLocal),
@@ -956,6 +975,7 @@ impl DesktopShell {
         self.set_proximity_view(proximity);
         self.set_mesh_banner(mesh_banner);
         self.set_identity_view(identity_view);
+        self.set_blob_view(blob_view);
     }
 
     /// Applies a [`DesktopLiveState`] snapshot fetched off the UI thread.
@@ -966,6 +986,7 @@ impl DesktopShell {
             state.proximity_view.clone(),
             state.mesh_banner.clone(),
             state.identity_view.clone(),
+            state.blob_view.clone(),
         );
         self.daemon_snapshot = state.to_snapshot();
         self.live_state = state;
@@ -1002,6 +1023,7 @@ impl DesktopShell {
                 snapshot.proximity_view.clone(),
                 snapshot.mesh_banner.clone(),
                 snapshot.identity_view.clone(),
+                snapshot.blob_view.clone(),
             );
             self.daemon_snapshot = snapshot.to_snapshot();
             self.live_state = snapshot.as_ref().clone();
@@ -1017,6 +1039,9 @@ impl DesktopShell {
             }
             DesktopLiveResult::MeshBanner(ref banner) => {
                 self.set_mesh_banner(banner.clone());
+            }
+            DesktopLiveResult::BlobSurface(ref view) => {
+                self.set_blob_view(view.clone());
             }
             _ => {}
         }
@@ -1782,6 +1807,68 @@ mod mesh_tests {
         );
         let err =
             kiosk.dispatch_live_action(DesktopLiveAction::MeshIntent(MeshUiIntent::EnableMesh));
+        assert!(matches!(err, Err(SurfaceError::TvKioskReadOnly)));
+    }
+
+    #[test]
+    fn desktop_shell_blob_view_airgap_override_and_kiosk_guard() {
+        let mut shell = DesktopShell::new(
+            Box::new(HeadlessDesktopBackend::default()),
+            false,
+            ThemeId::ShunyaDark,
+        );
+        shell.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Partial);
+        let active = srx_kit::BlobSurfaceView::from_status(
+            EgressTier::LanVpnMesh,
+            &srx_proto::BlobStatusResponse {
+                active: vec![
+                    srx_proto::BlobSwarmSummary {
+                        name: "weights".to_owned(),
+                        root_digest: "abcdef0123456789abcdef0123456789".to_owned(),
+                        mode: srx_proto::BlobWorkerMode::IrohPrivate,
+                        state: srx_proto::BlobStageState::Staging,
+                        bytes_done: 250,
+                        total_bytes: 1000,
+                        peers: 2,
+                    },
+                    srx_proto::BlobSwarmSummary {
+                        name: "dataset".to_owned(),
+                        root_digest: "0123456789abcdef0123456789abcdef".to_owned(),
+                        mode: srx_proto::BlobWorkerMode::BtPublic,
+                        state: srx_proto::BlobStageState::Seeding,
+                        bytes_done: 500,
+                        total_bytes: 500,
+                        peers: 4,
+                    },
+                ],
+            },
+        );
+        shell.set_blob_view(active.clone());
+        assert!(shell.posture_badges().iter().any(|b| b == "BLOB:1D/1S"));
+
+        shell.set_airgap_posture(EgressTier::AirgapLocal, HostRadioAdvisory::Partial);
+        assert_eq!(shell.blob_view.active_count, 0);
+        shell.set_blob_view(active);
+        assert_eq!(shell.blob_view.active_count, 0);
+        assert!(
+            shell
+                .posture_badges()
+                .iter()
+                .any(|b| b == srx_kit::AIRGAP_BADGE_LOCAL)
+        );
+        assert!(
+            shell
+                .posture_badges()
+                .iter()
+                .all(|b| !b.starts_with("BLOB:"))
+        );
+
+        let mut kiosk = DesktopShell::new(
+            Box::new(HeadlessDesktopBackend::default()),
+            true,
+            ThemeId::ShunyaDark,
+        );
+        let err = kiosk.dispatch_live_action(DesktopLiveAction::BlobStop("weights".to_owned()));
         assert!(matches!(err, Err(SurfaceError::TvKioskReadOnly)));
     }
 

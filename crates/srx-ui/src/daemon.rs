@@ -205,6 +205,72 @@ fn fetch_identity_status(
     base.with_v040_details(fed.as_ref(), prof.as_ref())
 }
 
+fn validate_blob_filter(raw: &str) -> Result<String, SurfaceError> {
+    let clean = raw.trim();
+    if clean.is_empty()
+        || clean.len() > srx_kit::MAX_BLOB_LABEL_BYTES
+        || clean.chars().any(char::is_control)
+        || clean.contains('/')
+        || clean.contains('\\')
+        || clean.contains("..")
+    {
+        return Err(SurfaceError::Platform(
+            "Blob filter name must be 1..=128 safe bytes without path separators.".to_owned(),
+        ));
+    }
+    Ok(clean.to_owned())
+}
+
+fn validate_blob_stop_id(raw: &str) -> Result<String, SurfaceError> {
+    let clean = raw.trim();
+    if clean.is_empty()
+        || clean.len() > srx_kit::MAX_BLOB_LABEL_BYTES
+        || clean.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(SurfaceError::Platform(
+            "Blob stop id must be 1..=128 non-whitespace printable bytes.".to_owned(),
+        ));
+    }
+    Ok(clean.to_owned())
+}
+
+fn validate_blob_explain_target(raw: &str) -> Result<String, SurfaceError> {
+    let clean = raw.trim();
+    if clean.is_empty()
+        || clean.len() > 2048
+        || clean
+            .chars()
+            .any(|c| matches!(c, '\u{0000}'..='\u{001F}' | '\u{007F}'))
+    {
+        return Err(SurfaceError::Platform(
+            "Blob explain target must be 1..=2048 bytes without control characters.".to_owned(),
+        ));
+    }
+    Ok(clean.to_owned())
+}
+
+#[cfg(unix)]
+fn fetch_blob_surface(
+    client: &mut LocalRpcClient,
+    egress_tier: Option<srx_proto::EgressTier>,
+    name: Option<String>,
+) -> srx_kit::BlobSurfaceView {
+    if egress_tier == Some(srx_proto::EgressTier::AirgapLocal) {
+        return srx_kit::BlobSurfaceView::for_airgap_override();
+    }
+    let tier = egress_tier.unwrap_or(srx_proto::EgressTier::AirgapLocal);
+    let Ok(body) = serde_json::to_vec(&srx_proto::BlobStatusRequest { name }) else {
+        return srx_kit::BlobSurfaceView::empty(tier);
+    };
+    let Ok(bytes) = client.call_raw(rpc_kind::CMD_BLOB_STATUS, body) else {
+        return srx_kit::BlobSurfaceView::empty(tier);
+    };
+    let Ok(resp) = serde_json::from_slice::<srx_proto::BlobStatusResponse>(&bytes) else {
+        return srx_kit::BlobSurfaceView::empty(tier);
+    };
+    srx_kit::BlobSurfaceView::from_status(tier, &resp)
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DaemonSnapshot {
     pub connected: bool,
@@ -218,6 +284,7 @@ pub struct DaemonSnapshot {
     pub proximity_view: srx_kit::ProximitySurfaceView,
     pub mesh_banner: srx_kit::MeshBannerState,
     pub identity_view: srx_kit::IdentityStatusView,
+    pub blob_view: srx_kit::BlobSurfaceView,
 }
 
 /// Polls a local `srxd` daemon's `client.sock` for worktrees, sessions, and approvals.
@@ -362,6 +429,7 @@ impl UiDaemonBridge {
             }
             snapshot.mesh_banner = fetch_mesh_banner(client, snapshot.egress_tier);
             snapshot.identity_view = fetch_identity_status(client, snapshot.egress_tier);
+            snapshot.blob_view = fetch_blob_surface(client, snapshot.egress_tier, None);
             Ok(snapshot)
         }) else {
             return DaemonSnapshot::default();
@@ -885,6 +953,8 @@ pub struct DesktopLiveState {
     #[serde(default)]
     pub identity_view: srx_kit::IdentityStatusView,
     #[serde(default)]
+    pub blob_view: srx_kit::BlobSurfaceView,
+    #[serde(default)]
     pub plugins_safe_mode: bool,
     #[serde(default)]
     pub plugins: Vec<srx_proto::PluginSummaryDto>,
@@ -916,6 +986,7 @@ impl Default for DesktopLiveState {
             proximity_view: srx_kit::ProximitySurfaceView::disabled(),
             mesh_banner: srx_kit::MeshBannerState::disabled(),
             identity_view: srx_kit::IdentityStatusView::inactive(),
+            blob_view: srx_kit::BlobSurfaceView::for_airgap_override(),
             plugins_safe_mode: false,
             plugins: Vec::new(),
             plugin_slots: Vec::new(),
@@ -940,6 +1011,7 @@ impl DesktopLiveState {
             proximity_view: self.proximity_view.clone(),
             mesh_banner: self.mesh_banner.clone(),
             identity_view: self.identity_view.clone(),
+            blob_view: self.blob_view.clone(),
         }
     }
 }
@@ -1068,6 +1140,9 @@ pub enum DesktopLiveAction {
     SettingsUpdate(srx_proto::AntigravitySettingsUpdateReq),
     MeshIntent(srx_kit::MeshUiIntent),
     PoolAction(srx_proto::PoolActionReq),
+    BlobStatus(Option<String>),
+    BlobStop(String),
+    BlobExplain(String),
 }
 
 impl DesktopLiveAction {
@@ -1098,7 +1173,9 @@ impl DesktopLiveAction {
             | Self::BrowserLogs(_)
             | Self::SubagentList
             | Self::DraftWorktreePr(_)
-            | Self::SettingsGet => false,
+            | Self::SettingsGet
+            | Self::BlobStatus(_)
+            | Self::BlobExplain(_) => false,
             Self::ProposePlan(req) => !req.dry_run,
             Self::DispatchWork(req) => !req.dry_run,
             Self::StartLoop(req) => !req.dry_run,
@@ -1151,6 +1228,7 @@ impl DesktopLiveAction {
             | Self::SettingsUpdate(_)
             | Self::MeshIntent(_)
             | Self::PoolAction(_)
+            | Self::BlobStop(_)
             | Self::OutlinerPatchFile(_)
             | Self::GraphReindexPath(_) => true,
             Self::GraphStatus(_)
@@ -1186,7 +1264,9 @@ impl DesktopLiveAction {
             | Self::ScheduleList
             | Self::CustomizationList
             | Self::SubagentList
-            | Self::SettingsGet => IpcLane::BackgroundSheddable,
+            | Self::SettingsGet
+            | Self::BlobStatus(_)
+            | Self::BlobExplain(_) => IpcLane::BackgroundSheddable,
             Self::ResizeSession(_)
             | Self::ReadSession(_)
             | Self::WorktreeDiff(_)
@@ -1510,6 +1590,9 @@ pub enum DesktopLiveResult {
     Settings(srx_proto::AntigravitySettingsDto),
     MeshBanner(srx_kit::MeshBannerState),
     PoolAction(srx_proto::PoolActionResp),
+    BlobSurface(srx_kit::BlobSurfaceView),
+    BlobStopped { id: String, stopped: bool },
+    BlobExplain(srx_kit::BlobExplainView),
     Ack,
 }
 
@@ -2013,6 +2096,7 @@ fn refresh_on_client(client: &mut LocalRpcClient) -> Result<DesktopLiveState, Su
     };
     let mesh_banner = fetch_mesh_banner(client, egress_tier);
     let identity_view = fetch_identity_status(client, egress_tier);
+    let blob_view = fetch_blob_surface(client, egress_tier, None);
     let (plugins_safe_mode, plugins) = client
         .call_raw(rpc_kind::PLUGIN_LIST, Vec::new())
         .ok()
@@ -2048,6 +2132,7 @@ fn refresh_on_client(client: &mut LocalRpcClient) -> Result<DesktopLiveState, Su
         proximity_view,
         mesh_banner,
         identity_view,
+        blob_view,
         plugins_safe_mode,
         plugins,
         plugin_slots,
@@ -2505,6 +2590,53 @@ fn execute_on_client(
             rpc_kind::CMD_POOL_ACTION,
             &req,
         )?)),
+        DesktopLiveAction::BlobStatus(name) => {
+            let clean_name = match name {
+                Some(raw) => Some(validate_blob_filter(raw)?),
+                None => None,
+            };
+            let ping_bytes = client.call_raw(CMD_PING, Vec::new()).ok();
+            let egress_tier = ping_bytes
+                .as_deref()
+                .and_then(|b| serde_json::from_slice::<PingEgressWire>(b).ok())
+                .and_then(|p| p.egress_tier);
+            Ok(DesktopLiveResult::BlobSurface(fetch_blob_surface(
+                client,
+                egress_tier,
+                clean_name,
+            )))
+        }
+        DesktopLiveAction::BlobStop(id) => {
+            let clean_id = validate_blob_stop_id(id)?;
+            let val: serde_json::Value = call_json(
+                client,
+                rpc_kind::CMD_BLOB_STOP,
+                &srx_proto::BlobStopRequest {
+                    id: clean_id.clone(),
+                },
+            )?;
+            let stopped = val
+                .get("stopped")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            Ok(DesktopLiveResult::BlobStopped {
+                id: clean_id,
+                stopped,
+            })
+        }
+        DesktopLiveAction::BlobExplain(target) => {
+            let clean_target = validate_blob_explain_target(target)?;
+            let resp: srx_proto::BlobExplainResponse = call_json(
+                client,
+                rpc_kind::CMD_BLOB_EXPLAIN,
+                &srx_proto::BlobExplainRequest {
+                    target: clean_target,
+                },
+            )?;
+            Ok(DesktopLiveResult::BlobExplain(
+                srx_kit::BlobExplainView::from_response(&resp),
+            ))
+        }
     }
 }
 

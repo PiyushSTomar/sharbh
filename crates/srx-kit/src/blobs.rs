@@ -151,6 +151,12 @@ pub struct BlobSurfaceView {
     pub entries: Vec<BlobTransferRow>,
 }
 
+impl Default for BlobSurfaceView {
+    fn default() -> Self {
+        Self::for_airgap_override()
+    }
+}
+
 impl BlobSurfaceView {
     /// Returns an empty snapshot tagged with `egress_tier`.
     pub fn empty(egress_tier: EgressTier) -> Self {

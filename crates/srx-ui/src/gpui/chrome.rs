@@ -718,6 +718,8 @@ pub fn render_status_bar(
     let mesh_alert = view.shell.mesh_banner.is_alert();
     let id_badge = view.shell.identity_view.badge_label();
     let id_airgap = view.shell.identity_view.is_airgap_paused();
+    let blob_badge = view.shell.blob_view.badge_label();
+    let blob_truncated = view.shell.blob_view.truncated;
     let valid_slot_count = crate::gpui::plugins::validated_plugin_slots(&live.plugin_slots).len();
     let trust_trusted = view.shell.subsystems().workspace_trust.trusted;
     let active_profile = view
@@ -974,6 +976,39 @@ pub fn render_status_bar(
                                 "shield",
                                 11.0,
                                 if id_airgap {
+                                    chrome.status_warn
+                                } else {
+                                    chrome.accent_primary
+                                },
+                            ))
+                            .child(label),
+                    )
+                })
+                .when_some(blob_badge, |el, label| {
+                    el.child(
+                        div()
+                            .id("status-blob-badge")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .rounded(px(status_chip_r))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .text_color(rgba8(if blob_truncated {
+                                chrome.status_warn
+                            } else {
+                                chrome.accent_primary
+                            }))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_settings_section(SettingsSection::Diagnostics);
+                                cx.notify();
+                            }))
+                            .child(icon(
+                                "package",
+                                11.0,
+                                if blob_truncated {
                                     chrome.status_warn
                                 } else {
                                     chrome.accent_primary
