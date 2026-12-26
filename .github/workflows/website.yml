@@ -472,16 +472,13 @@ jobs:
             echo "ERROR: /contain/replay/ must not permit wasm-unsafe-eval"
             exit 1
           fi
-          arch_html=$(curl -fsSL "${base}/docs/guides/architecture/")
-          if echo "$arch_html" | grep -qE 'cdn-cgi/l/email-protection|\[email protected\]|email-decode\.min\.js'; then
-            echo "ERROR: Cloudflare email obfuscation leaked into /docs/guides/architecture/"
-            exit 1
-          fi
-          inv_html=$(curl -fsSL "${base}/investors/")
-          if echo "$inv_html" | grep -qE 'cdn-cgi/l/email-protection|\[email protected\]|email-decode\.min\.js|data-cfemail'; then
-            echo "ERROR: Cloudflare email obfuscation leaked into /investors/"
-            exit 1
-          fi
+          for route in "/" "/learn/studio/" "/investors/" "/docs/guides/architecture/"; do
+            route_html=$(curl -fsSL -A "Mozilla/5.0" -H "Accept: text/html" "${base}${route}")
+            if echo "$route_html" | grep -qE 'cdn-cgi/l/email-protection|\[email protected\]|email-decode\.min\.js|data-cfemail|cloudflareinsights\.com|rocket-loader'; then
+              echo "ERROR: Cloudflare script or email obfuscation injection detected on ${route}"
+              exit 1
+            fi
+          done
           inv_hdrs=$(curl -sSI "${base}/investors/")
           echo "$inv_hdrs" | grep -qi "script-src 'none'"
           echo "$inv_hdrs" | grep -qi "media-src 'self'"
