@@ -194,3 +194,53 @@ fn preserves_subcommands_with_global_flags_and_rejects_mixed_open_flags()
     assert_eq!(mixed.status.code(), Some(2));
     Ok(())
 }
+
+#[test]
+fn parses_valid_srx_ref_targets_and_rejects_hostile_ones() -> Result<(), Box<dyn std::error::Error>>
+{
+    let diff_hash = "0123456789abcdef".repeat(4);
+    let diff_arg = format!("srx-ref://diff/wt-main/src/auth.rs#{diff_hash}");
+    let out = Command::new(srx_bin())
+        .args([
+            "--output-format",
+            "json",
+            "srx-ref://file/wt-main/src/lib.rs:42:7",
+            &diff_arg,
+            "srx-ref://delta/op-123",
+            "srx-ref://thread/sess-1#3",
+            "srx-ref://pty/pty-9",
+            "srx-ref://note/journal/2026-12-26#b1",
+            "srx-ref://tool/review",
+        ])
+        .output()?;
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    assert_eq!(json["targets"][0]["kind"], "srx_ref");
+    assert_eq!(json["targets"][0]["target"]["ref_kind"], "file");
+    assert_eq!(json["targets"][0]["target"]["line"], 42);
+    assert_eq!(json["targets"][1]["target"]["ref_kind"], "diff_hunk");
+    assert_eq!(json["targets"][2]["target"]["ref_kind"], "delta_op");
+    assert_eq!(json["targets"][3]["target"]["ref_kind"], "thread_turn");
+    assert_eq!(json["targets"][4]["target"]["ref_kind"], "pty");
+    assert_eq!(json["targets"][5]["target"]["ref_kind"], "note");
+    assert_eq!(json["targets"][6]["target"]["ref_kind"], "tool");
+
+    for bad in [
+        "srx-ref://file/wt-main/../.env",
+        "srx-ref://file/wt-main/%2e/.env",
+        "srx-ref://thread/s1?relay=https://evil.example",
+        "SRX-REF://tool/review",
+        "srx-ref://file/wt-main/src/lib.rs:0",
+    ] {
+        let bad_out = Command::new(srx_bin()).arg(bad).output()?;
+        assert!(
+            !bad_out.status.success(),
+            "expected non-zero exit for hostile URI `{bad}`"
+        );
+    }
+    Ok(())
+}

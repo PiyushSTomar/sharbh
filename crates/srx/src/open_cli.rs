@@ -49,6 +49,25 @@ pub enum OpenTarget {
         col: Option<usize>,
         ssh_argv: Vec<String>,
     },
+    SrxRef {
+        uri: String,
+        target: srx_kit::SrxRefUri,
+    },
+}
+
+impl OpenTarget {
+    /// Returns `(page, block_id)` when this target is an `srx-ref://note/` reference.
+    #[cfg(test)]
+    #[must_use]
+    pub fn note_target(&self) -> Option<(&str, Option<&str>)> {
+        match self {
+            Self::SrxRef {
+                target: srx_kit::SrxRefUri::Note { page, block_id },
+                ..
+            } => Some((page.as_str(), block_id.as_deref())),
+            _ => None,
+        }
+    }
 }
 
 /// Bounded summary of UTF-8 stdin content read via `-`.
@@ -376,6 +395,7 @@ fn collect_open_request_paths(plan: &OpenDispatchPlan) -> (Vec<String>, Option<u
             }
             OpenTarget::Stdin => paths.push("-".to_owned()),
             OpenTarget::SshRemote { host, path, .. } => paths.push(format!("ssh://{host}{path}")),
+            OpenTarget::SrxRef { uri, .. } => paths.push(uri.clone()),
         }
     }
     for (left, right) in &plan.diff_pairs {
@@ -773,6 +793,17 @@ impl OpenTarget {
         if raw.starts_with("ssh://") {
             return parse_ssh_uri(raw);
         }
+        if raw
+            .to_ascii_lowercase()
+            .starts_with(srx_kit::SRX_REF_SCHEME)
+        {
+            let target = srx_kit::SrxRefUri::parse(raw)
+                .map_err(|e| format!("invalid srx-ref URI `{raw}`: {e}"))?;
+            return Ok(Self::SrxRef {
+                uri: target.to_uri(),
+                target,
+            });
+        }
         if has_uri_scheme(raw) {
             return Err(format!(
                 "unsupported URI scheme in `{raw}`; use ssh://[user@]host[:port]/path"
@@ -1129,6 +1160,15 @@ mod tests {
         assert_eq!(ok_code, ExitCode::SUCCESS);
 
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn open_target_extracts_note_target() -> Result<(), String> {
+        let note = OpenTarget::parse("srx-ref://note/journal/2026-12-26#b2")?;
+        assert_eq!(note.note_target(), Some(("journal/2026-12-26", Some("b2"))));
+        let file = OpenTarget::parse("srx-ref://file/wt1/src/lib.rs:10")?;
+        assert_eq!(file.note_target(), None);
         Ok(())
     }
 }
