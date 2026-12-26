@@ -290,6 +290,7 @@ pub enum SlashCommandResult {
     UsageCmd,
     QuotaCmd,
     AccountsCmd(String),
+    BlobsCmd(String),
     ThreadCmd(String),
     ModelCmd(String),
     HandoffCmd(String),
@@ -1000,6 +1001,7 @@ pub struct TuiApp {
     pub proximity_view: srx_kit::ProximitySurfaceView,
     pub mesh_banner: srx_kit::MeshBannerState,
     pub identity_view: srx_kit::IdentityStatusView,
+    pub blob_view: srx_kit::BlobSurfaceView,
     pub eval_gate: srx_kit::EvalGateView,
     pub ptc_trace: Option<srx_kit::PtcTraceViewModel>,
     pub threads: Vec<srx_proto::ThreadRecord>,
@@ -1092,6 +1094,7 @@ impl TuiApp {
             proximity_view: srx_kit::ProximitySurfaceView::disabled(),
             mesh_banner: srx_kit::MeshBannerState::disabled(),
             identity_view: srx_kit::IdentityStatusView::inactive(),
+            blob_view: srx_kit::BlobSurfaceView::for_airgap_override(),
             eval_gate: srx_kit::EvalGateView::default(),
             ptc_trace: None,
             threads: Vec::new(),
@@ -1251,6 +1254,19 @@ impl TuiApp {
             self.proximity_view = srx_kit::ProximitySurfaceView::for_airgap_override();
             self.mesh_banner = srx_kit::MeshBannerState::for_airgap_override();
             self.identity_view = self.identity_view.with_airgap_override();
+            self.blob_view = srx_kit::BlobSurfaceView::for_airgap_override();
+        } else {
+            self.blob_view.egress_tier = egress_tier;
+        }
+    }
+
+    /// Updates the displayed Shared Artifacts view while enforcing `AirgapLocal` precedence.
+    pub fn set_blob_view(&mut self, mut view: srx_kit::BlobSurfaceView) {
+        if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
+            self.blob_view = srx_kit::BlobSurfaceView::for_airgap_override();
+        } else {
+            view.egress_tier = self.airgap_view.egress_tier;
+            self.blob_view = view;
         }
     }
 
@@ -1873,6 +1889,7 @@ impl TuiApp {
             "/usage" => SlashCommandResult::UsageCmd,
             "/quota" => SlashCommandResult::QuotaCmd,
             "/accounts" => SlashCommandResult::AccountsCmd(rest.to_owned()),
+            "/blobs" => SlashCommandResult::BlobsCmd(rest.to_owned()),
             "/thread" => SlashCommandResult::ThreadCmd(rest.to_owned()),
             "/model" => SlashCommandResult::ModelCmd(rest.to_owned()),
             "/handoff" => SlashCommandResult::HandoffCmd(rest.to_owned()),

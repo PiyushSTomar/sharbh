@@ -263,6 +263,12 @@ fn build_header_line<'a>(
             ),
         ));
     }
+    if let Some(label) = app.blob_view.badge_label() {
+        p2_warnings.push((
+            format!("[{label}]"),
+            safety_badge_style_for_palette(spec, !app.blob_view.truncated, app.output_cap),
+        ));
+    }
 
     let mut p4_meta: Vec<(String, Style)> = Vec::new();
     if include_usage && let Some(u) = &app.usage {
@@ -1904,6 +1910,71 @@ mod plugin_render_tests {
         let airgap_text = render_text(&app);
         assert!(airgap_text.contains("[AIRGAP:LOCAL]"));
         assert!(!airgap_text.contains("[MESH:"));
+    }
+
+    #[test]
+    fn tui_blob_badge_renders_and_respects_airgap_override() {
+        let mut app = TuiApp::new();
+        app.set_airgap_posture(
+            srx_proto::EgressTier::LanVpnMesh,
+            srx_proto::HostRadioAdvisory::Partial,
+        );
+        let active = srx_kit::BlobSurfaceView::from_status(
+            srx_proto::EgressTier::LanVpnMesh,
+            &srx_proto::BlobStatusResponse {
+                active: vec![
+                    srx_proto::BlobSwarmSummary {
+                        name: "weights".to_owned(),
+                        root_digest: "abcdef0123456789abcdef0123456789".to_owned(),
+                        mode: srx_proto::BlobWorkerMode::IrohPrivate,
+                        state: srx_proto::BlobStageState::Staging,
+                        bytes_done: 250,
+                        total_bytes: 1000,
+                        peers: 2,
+                    },
+                    srx_proto::BlobSwarmSummary {
+                        name: "dataset".to_owned(),
+                        root_digest: "0123456789abcdef0123456789abcdef".to_owned(),
+                        mode: srx_proto::BlobWorkerMode::BtPublic,
+                        state: srx_proto::BlobStageState::Seeding,
+                        bytes_done: 500,
+                        total_bytes: 500,
+                        peers: 3,
+                    },
+                ],
+            },
+        );
+        app.set_blob_view(active.clone());
+
+        let render_text = |state: &TuiApp| -> String {
+            let backend = TestBackend::new(140, 24);
+            let mut terminal = match Terminal::new(backend) {
+                Ok(t) => t,
+                Err(_) => return String::new(),
+            };
+            let _ = terminal.draw(|f| render_app(f, state));
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        assert!(render_text(&app).contains("[BLOB:1D/1S]"));
+
+        app.set_airgap_posture(
+            srx_proto::EgressTier::AirgapLocal,
+            srx_proto::HostRadioAdvisory::Partial,
+        );
+        assert_eq!(app.blob_view.active_count, 0);
+        app.set_blob_view(active);
+        assert_eq!(app.blob_view.active_count, 0);
+        let airgap_text = render_text(&app);
+        assert!(airgap_text.contains("[AIRGAP:LOCAL]"));
+        assert!(!airgap_text.contains("[BLOB:"));
     }
 
     #[test]

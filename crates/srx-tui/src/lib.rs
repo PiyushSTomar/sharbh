@@ -45,7 +45,7 @@ pub use render::{
 };
 pub use report::{ReportComposerModal, ReportField};
 pub use runtime::{
-    MAX_COMPOSER_BUF_BYTES, TuiLoopAction, TuiRunOptions, apply_kkp_attach,
+    MAX_COMPOSER_BUF_BYTES, TuiLoopAction, TuiRunOptions, apply_kkp_attach, dispatch_blobs_command,
     dispatch_submitted_line, handle_key_event, handle_paste_event, resolve_esc_timeout,
     run_interactive, write_user_surface_density, write_user_surface_profile,
 };

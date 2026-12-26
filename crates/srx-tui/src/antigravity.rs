@@ -80,6 +80,10 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         summary: "List or manage credential pool accounts",
     },
     SlashCommandSpec {
+        command: "/blobs",
+        summary: "Inspect or control Shared Artifacts blob transfers (status|stop|explain)",
+    },
+    SlashCommandSpec {
         command: "/config",
         summary: "Open settings overlay",
     },
@@ -557,6 +561,15 @@ mod tests {
         assert_eq!(
             app.handle_slash_command("/accounts drain openai a1b2c3d4e5f6", ctx.clone()),
             SlashCommandResult::AccountsCmd("drain openai a1b2c3d4e5f6".to_owned())
+        );
+        assert!(
+            slash_completions("/bl")
+                .iter()
+                .any(|s| s.command == "/blobs")
+        );
+        assert_eq!(
+            app.handle_slash_command("/blobs status weights", ctx.clone()),
+            SlashCommandResult::BlobsCmd("status weights".to_owned())
         );
         assert_eq!(
             app.handle_slash_command("/help", ctx.clone()),

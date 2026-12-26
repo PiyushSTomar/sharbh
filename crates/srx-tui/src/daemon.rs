@@ -1659,6 +1659,36 @@ impl DaemonBridge {
     }
 
     #[cfg(unix)]
+    pub fn blob_status(
+        &self,
+        name: Option<String>,
+        egress: srx_proto::EgressTier,
+    ) -> Result<srx_kit::BlobSurfaceView, String> {
+        let resp: srx_proto::BlobStatusResponse = self.call_json(
+            srx_proto::rpc_kind::CMD_BLOB_STATUS,
+            &srx_proto::BlobStatusRequest { name },
+        )?;
+        Ok(srx_kit::BlobSurfaceView::from_status(egress, &resp))
+    }
+
+    #[cfg(unix)]
+    pub fn blob_stop(&self, id: String) -> Result<serde_json::Value, String> {
+        self.call_json(
+            srx_proto::rpc_kind::CMD_BLOB_STOP,
+            &srx_proto::BlobStopRequest { id },
+        )
+    }
+
+    #[cfg(unix)]
+    pub fn blob_explain(&self, target: String) -> Result<srx_kit::BlobExplainView, String> {
+        let resp: srx_proto::BlobExplainResponse = self.call_json(
+            srx_proto::rpc_kind::CMD_BLOB_EXPLAIN,
+            &srx_proto::BlobExplainRequest { target },
+        )?;
+        Ok(srx_kit::BlobExplainView::from_response(&resp))
+    }
+
+    #[cfg(unix)]
     pub fn schedule_list(&self) -> Result<Vec<srx_proto::ScheduleRecord>, String> {
         self.call_json_empty(srx_proto::CMD_SCHEDULE_LIST)
     }

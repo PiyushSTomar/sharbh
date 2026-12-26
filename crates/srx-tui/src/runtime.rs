@@ -784,6 +784,141 @@ fn resolve_active_chat_session<'a>(
     rows.first()
 }
 
+fn validate_blob_filter(raw: &str) -> Result<String, &'static str> {
+    let clean = raw.trim();
+    if clean.is_empty()
+        || clean.len() > srx_kit::MAX_BLOB_LABEL_BYTES
+        || clean.chars().any(char::is_control)
+        || clean.contains('/')
+        || clean.contains('\\')
+        || clean.contains("..")
+    {
+        return Err("invalid filter name");
+    }
+    Ok(clean.to_owned())
+}
+
+fn validate_blob_stop_id(raw: &str) -> Result<String, &'static str> {
+    let clean = raw.trim();
+    if clean.is_empty()
+        || clean.len() > srx_kit::MAX_BLOB_LABEL_BYTES
+        || clean.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err("invalid stop id");
+    }
+    Ok(clean.to_owned())
+}
+
+fn validate_blob_explain_target(raw: &str) -> Result<String, &'static str> {
+    let clean = raw.trim();
+    if clean.is_empty()
+        || clean.len() > 2048
+        || clean
+            .chars()
+            .any(|c| matches!(c, '\u{0000}'..='\u{001F}' | '\u{007F}'))
+    {
+        return Err("invalid explain target");
+    }
+    Ok(clean.to_owned())
+}
+
+/// Dispatches `/blobs [status [name] | stop <id> | explain <target>]` against `srxd`.
+pub fn dispatch_blobs_command(app: &mut TuiApp, arg: &str, bridge: Option<&DaemonBridge>) {
+    let Some(b) = bridge else {
+        app.push_chat_line("[blobs] Standalone mode (no --state-dir configured).");
+        return;
+    };
+    #[cfg(not(unix))]
+    {
+        let _ = (b, arg);
+        app.push_chat_line("[blobs] Blob IPC is unavailable on this platform.");
+    }
+    #[cfg(unix)]
+    {
+        let trimmed = arg.trim();
+        if trimmed.is_empty() {
+            render_blob_status_into_app(app, b, None);
+            return;
+        }
+        let mut parts = trimmed.splitn(2, char::is_whitespace);
+        let sub = parts.next().unwrap_or("");
+        let rest = parts.next().map(str::trim).unwrap_or("");
+        match sub {
+            "status" => {
+                let filter = if rest.is_empty() {
+                    None
+                } else {
+                    match validate_blob_filter(rest) {
+                        Ok(clean) => Some(clean),
+                        Err(msg) => {
+                            app.push_chat_line(&format!("[blobs] {msg}"));
+                            return;
+                        }
+                    }
+                };
+                render_blob_status_into_app(app, b, filter);
+            }
+            "stop" => match validate_blob_stop_id(rest) {
+                Ok(id) => match b.blob_stop(id.clone()) {
+                    Ok(_) => {
+                        app.push_chat_line(&format!("[blobs] stopped {id}"));
+                        if let Ok(view) = b.blob_status(None, app.airgap_view.egress_tier) {
+                            app.set_blob_view(view);
+                        }
+                    }
+                    Err(e) => app.push_chat_line(&format!("[blobs] {e}")),
+                },
+                Err(msg) => app.push_chat_line(&format!("[blobs] {msg}")),
+            },
+            "explain" => match validate_blob_explain_target(rest) {
+                Ok(target) => match b.blob_explain(target) {
+                    Ok(view) => {
+                        app.push_chat_line(&format!(
+                            "[blobs] explain {}: allowed={} tier={:?} stripped_hints={} reason={}",
+                            view.target,
+                            view.allowed,
+                            view.egress_tier,
+                            view.stripped_hints,
+                            view.reason
+                        ));
+                    }
+                    Err(e) => app.push_chat_line(&format!("[blobs] {e}")),
+                },
+                Err(msg) => app.push_chat_line(&format!("[blobs] {msg}")),
+            },
+            _ => app.push_chat_line(
+                "[blobs] usage: /blobs [status [name] | stop <id> | explain <target>]",
+            ),
+        }
+    }
+}
+
+#[cfg(unix)]
+fn render_blob_status_into_app(app: &mut TuiApp, bridge: &DaemonBridge, filter: Option<String>) {
+    match bridge.blob_status(filter, app.airgap_view.egress_tier) {
+        Ok(view) => {
+            let suffix = if view.truncated { " (truncated)" } else { "" };
+            app.push_chat_line(&format!(
+                "[blobs] active={} downloading={} seeding={} tier={:?}{suffix}",
+                view.active_count, view.transferring_count, view.seeding_count, view.egress_tier
+            ));
+            for row in view.entries.iter().take(8) {
+                app.push_chat_line(&format!(
+                    "[blobs] {} ({:?}/{:?}) {}% peers={} root={}",
+                    row.name,
+                    row.mode,
+                    row.state,
+                    row.progress_bps / 100,
+                    row.peers,
+                    row.root_short
+                ));
+            }
+            app.set_blob_view(view);
+        }
+        Err(e) => app.push_chat_line(&format!("[blobs] {e}")),
+    }
+}
+
 pub fn dispatch_submitted_line(
     app: &mut TuiApp,
     text: &str,
@@ -2886,6 +3021,9 @@ pub fn dispatch_submitted_line(
                 } else {
                     app.push_chat_line("[usage] Standalone mode (no --state-dir configured).");
                 }
+            }
+            SlashCommandResult::BlobsCmd(arg) => {
+                dispatch_blobs_command(app, &arg, bridge);
             }
             SlashCommandResult::QuotaCmd =>
             {
