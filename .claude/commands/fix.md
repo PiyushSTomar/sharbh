@@ -20,7 +20,8 @@ Arguments: `$ARGUMENTS` (optional `--issue <n>`, `--pr <n>`, `--label <name>`, `
 6. **Branch B (no valid PR):**
    - Run `cargo xtask flow start fix-<n>-<slug>` to open a `<repo-prefix>-fix-<n>-<slug>` worktree.
    - Run cold EGM diagnosis (`egm-codebase-details`, `egm-design`) on root cause and invariants.
-   - Write a failing Red-First test, apply the minimal pure-Rust fix, and update `specs/`, docs, or `CHANGELOG.d/`.
+   - Write a failing Red-First test (`specs/verify.md` §5.3 adversarial templates), apply the minimal pure-Rust fix, and update `specs/`, docs, or `CHANGELOG.d/`.
+   - Escalate to a human after `2` failed retries on the same `[T1:*]` gate code; never weaken assertions or lints to pass.
    - Run `cargo xtask docs check`, `cargo xtask track check`, `cargo xtask flow agents check`, and crate `fmt`/`clippy`/`test`.
    - Run post-fix cold EGM audit (`egm-codebase-details`, `egm-design`, `egm-implementation-readiness`, `egm-style`, `egm-synthesizer`). Resolve `CONCERN` or `DAMAGING` items.
    - Deliver via `/land --reviewed-head <40-hex>`.

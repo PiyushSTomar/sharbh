@@ -12,28 +12,28 @@ Arguments: `<argument>` (optional `<key>`, `--epic <key>`, `--milestone <m>`, `-
    - Run `cargo xtask flow start feat-<key>` and claim the task with `cargo xtask backlog pick <key>`.
 3. Wave 1 (Pre-code EGM design and readiness):
    - Read `plan/tasks/<key>.md`, linked `specs/`, `adr/`, and `features/freeze.md` rows. Confirm `AGENTS.md` license and security rules.
-   - Launch parallel cold Goldfish (`egm-design`, `egm-zoom-out`, `egm-implementation-readiness`, `egm-inventive-catalyst`) compiled by `egm-synthesizer` with zero prior reasoning shared.
-   - Resolve design contradictions, lock minimal clean-room architecture, and freeze the extensive test matrix before editing code. Log `AirgapLocal` `AvailabilityHold` if offline.
-4. Implement the feature in pure Rust with extensive tests:
-   - Add unit tests for core logic, boundary inputs, and invariants.
-   - Add integration tests for happy paths, error paths, idempotency, and fail-closed security or redaction checks.
+   - Run parallel cold Goldfish (`egm-design`, `egm-zoom-out`, `egm-implementation-readiness`, `egm-inventive-catalyst`) + `egm-synthesizer` (zero shared reasoning).
+   - Resolve contradictions, lock clean-room design, and freeze the test matrix before edits. Log `AirgapLocal` `AvailabilityHold` if offline.
+4. Implement in pure Rust with Red-First tests (`specs/verify.md` §5.3 templates):
+   - Write failing unit (logic, bounds, invariants) and integration tests (happy, error, idempotency, fail-closed security/redaction) first.
    - Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `cargo check --no-default-features -p srx-proto`.
+   - Escalate to a human after `2` failed retries on the same `[T1:*]` gate code; never weaken assertions or lints to pass.
 5. Complete the task and run `Bucket D` gates:
    - Add an ASD-STE100 entry at `CHANGELOG.d/<key>.md`.
    - Run `cargo xtask backlog set-status <key> done` and `cargo xtask backlog sync`.
    - Run `cargo xtask validate`, `cargo xtask docs check`, `cargo xtask track check`, `cargo xtask backlog check`, `cargo xtask flow agents check`, and `cargo xtask package --target all --dry-run`.
 6. Wave 2 (Post-code EGM audit before guarded release):
-   - Launch parallel cold Goldfish (`egm-codebase-details`, `egm-design`, `egm-comprehension`, `egm-style`) compiled by `egm-synthesizer` on the full diff, tests, `CHANGELOG.d/<key>.md`, and release preview.
-   - Resolve every `CONCERN` or `DAMAGING` finding and re-run impacted tests (`Bucket D` governs `Bucket N`; log `AirgapLocal` `AvailabilityHold` if offline).
-   - Commit atomic feature changes inside the worktree with SSH signing and active hooks.
+   - Run parallel cold Goldfish (`egm-codebase-details`, `egm-design`, `egm-comprehension`, `egm-style`) + `egm-synthesizer` on diff, tests, `CHANGELOG.d/<key>.md`, and release preview.
+   - Resolve `CONCERN`/`DAMAGING` items and re-run tests (`Bucket D` governs `Bucket N`; log `AirgapLocal` `AvailabilityHold` if offline).
+   - Commit atomic changes in the worktree (SSH-signed, active hooks).
 7. Prepare a guarded release:
-   - Default to `--release none` during `0.0.x`; land via `/land feat-<key> --direct`.
+   - Default to `--release none` in `0.0.x`; push via `srx-flow stage-push` for `/promote` (`(tree_oid, base_oid)`). Reserve `/land --direct` for maintainer-only pushes.
    - For `>= 0.1.0-alpha.1`, pass the Usable ADE gate (`cargo xtask release status`).
-   - Run `cargo xtask release prepare --bump <tier> --dry-run` (`patch` for pre-ADE, `alpha` when gate passes).
-   - Show tests, EGM verdicts, version, changelog, and packager plan. Ask maintainer before writing, tagging, or pushing. Stop on `--dry-run`.
+   - Run `cargo xtask release prepare --bump <tier> --dry-run` (`patch` pre-ADE, `alpha` after gate).
+   - Show tests, EGM, version, changelog, and packager plan. Ask maintainer before write/tag/push. Stop on `--dry-run`.
 8. After explicit human confirmation:
-   - Run `cargo xtask release prepare --bump <tier>` and commit `chore(release): v<version>`.
-   - Rebase linearly onto `origin/main`, push with `git push origin HEAD:main`, run `git tag -s v<version> -m "Release v<version>"`, and push `git push origin v<version>`. Never force-push.
-   - Run `cargo xtask flow cleanup feat-<key>`. Report task key, test counts, EGM verdicts, version, commit SHA, and signed tag.
+   - Run `cargo xtask release prepare --bump <tier>`; commit `chore(release): v<version>`.
+   - Rebase onto `origin/main`, push `HEAD:main`, sign `git tag -s v<version> -m "Release v<version>"`, push tag. Never force-push.
+   - Run `cargo xtask flow cleanup feat-<key>`. Report key, tests, EGM, version, SHA, and tag.
 
 <!-- srx:door:generated -->

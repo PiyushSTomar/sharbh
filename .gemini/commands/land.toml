@@ -16,7 +16,7 @@ Arguments: `{{args}}` (`<slug>`, optional `--direct` or `--refinery`, optional `
    Do not pass `--no-verify`. Do not pass `--no-gpg-sign` for maintainer commits.
 6. Choose landing mode:
    - **External fork PR:** Push your feature branch to your fork and open a pull request.
-   - **Parallel worker mode:** Run `cargo xtask flow enqueue <slug>` and `cargo xtask flow step`. Advance `refinery/verified` and hand off to `/promote`.
+   - **Parallel worker mode (default):** Run `cargo xtask flow enqueue <slug>`, `cargo xtask flow step`, and `cargo xtask flow stage-push` onto `refs/heads/refinery/verified`. Hand off `(tree_oid, base_oid)` to `/promote`.
    - **Direct maintainer mode (`--direct`):** Run `git fetch origin`, `git rebase origin/main`, re-run checks if `origin/main` moved, and push with `git push origin HEAD:main`. Never force-push.
 7. For direct maintainer pushes, verify signature and email `sarvex.jatasra@gmail.com` with `git log -n 1 --format=fuller --show-signature`.
 8. Remove any finished worktree with `cargo xtask flow cleanup <slug>`. Report commit SHA, test results, and EGM status.
