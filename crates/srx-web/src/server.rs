@@ -11,7 +11,7 @@ use crate::daemon::{
     create_daemon_worktree, decide_daemon_approval, delete_daemon_chat, delete_daemon_schedule,
     disable_daemon_plugin, disable_daemon_proximity, dispatch_daemon_mesh_intent,
     dispatch_daemon_work, draft_daemon_learn, draft_daemon_worktree_pr, enable_daemon_plugin,
-    enable_daemon_proximity, explain_daemon_plugin, export_daemon_chat,
+    enable_daemon_proximity, explain_daemon_blob_target, explain_daemon_plugin, export_daemon_chat,
     fetch_daemon_delta_snapshot, fetch_daemon_pool_status, fetch_daemon_quota_summary,
     fetch_daemon_usage, fetch_daemon_worktree_diff, fork_daemon_delta_worktree,
     fork_daemon_session, get_daemon_chat_session, get_daemon_plan_item, get_daemon_settings,
@@ -25,19 +25,20 @@ use crate::daemon::{
     list_daemon_schedules, list_daemon_subagents, list_daemon_thread_checkpoints,
     list_daemon_thread_queue, list_daemon_threads, manage_daemon_machine, message_daemon_subagent,
     move_daemon_chat, mutate_daemon_plan, push_daemon_thread_queue, push_daemon_worktree,
-    query_daemon_identity_status, query_daemon_mcp_grants, query_daemon_mcp_status,
-    query_daemon_mesh_banner, query_daemon_proximity_view, query_daemon_snapshot,
-    query_daemon_swarm_events, read_daemon_session, record_daemon_delta_op, remove_daemon_plugin,
-    remove_daemon_worktree, resolve_daemon_diff_comment, resolve_daemon_gate,
+    query_daemon_blob_surface, query_daemon_identity_status, query_daemon_mcp_grants,
+    query_daemon_mcp_status, query_daemon_mesh_banner, query_daemon_proximity_view,
+    query_daemon_snapshot, query_daemon_swarm_events, read_daemon_session, record_daemon_delta_op,
+    remove_daemon_plugin, remove_daemon_worktree, resolve_daemon_diff_comment, resolve_daemon_gate,
     restart_daemon_webview, revert_daemon_chat, revert_daemon_thread_checkpoint,
     revoke_daemon_mcp_tool, revoke_daemon_pair, revoke_daemon_plugin, rewind_daemon_delta,
     run_daemon_mcp_probe, run_daemon_pool_action, run_daemon_relay_probe, run_daemon_schedule_now,
     run_daemon_verify_self_test, sanitize_terminal_output, search_daemon_marketplace,
     send_daemon_chat_prompt, share_daemon_delta, spawn_daemon_session, spawn_daemon_subagent,
-    start_daemon_loop, stat_daemon_media_range, stream_daemon_swarm_events,
-    switch_daemon_delta_worktree, switch_daemon_thread_model, sync_daemon_pins,
-    toggle_daemon_schedule, update_daemon_chat_session, update_daemon_run, update_daemon_settings,
-    update_daemon_worktree_card, validate_mesh_intent, voice_daemon_session, write_daemon_session,
+    start_daemon_loop, stat_daemon_media_range, stop_daemon_blob_transfer,
+    stream_daemon_swarm_events, switch_daemon_delta_worktree, switch_daemon_thread_model,
+    sync_daemon_pins, toggle_daemon_schedule, update_daemon_chat_session, update_daemon_run,
+    update_daemon_settings, update_daemon_worktree_card, validate_blob_filter_name,
+    validate_mesh_intent, voice_daemon_session, write_daemon_session,
 };
 use crate::error::WebError;
 use crate::market::{
@@ -115,6 +116,8 @@ const MAX_STATIC_ASSET_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_IDE_IMPORT_FILE_BYTES: u64 = 256 * 1024;
 /// Maximum accepted body size for `/api/v1/daemon/proximity/{enable,disable}` (`4 KiB`).
 const MAX_PROXIMITY_MUTATE_BODY_BYTES: usize = 4 * 1024;
+/// Maximum accepted body size for `/api/v1/daemon/blobs/{stop,explain}` (`4 KiB`).
+const MAX_BLOB_ACTION_BODY_BYTES: usize = 4 * 1024;
 
 #[cfg(unix)]
 const fn unix_o_nofollow() -> i32 {
@@ -5780,6 +5783,174 @@ fn dispatch(
                 ));
             }
             HttpResponse::json(200, json!(load_daemon(cfg)))
+        }
+        ("GET", "/api/v1/daemon/blobs") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let active = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+                .is_some();
+            if !active {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            }
+            let validated_name = match req.query.get("name").map(String::as_str) {
+                Some(raw) => match validate_blob_filter_name(raw) {
+                    Ok(clean) => Some(clean),
+                    Err(err) => return HttpResponse::err_json(&err),
+                },
+                None => None,
+            };
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::json(200, json!(srx_kit::BlobSurfaceView::empty(cfg.egress)));
+            };
+            match query_daemon_blob_surface(sd, cfg.egress, validated_name.as_deref()) {
+                Ok(view) => HttpResponse::json(200, json!(view)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/daemon/blobs/stop") => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct BlobStopBody {
+                id: String,
+            }
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_blob_stop",
+                    &session.role,
+                    "api",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can stop blob transfers.".to_owned(),
+                ));
+            }
+            if req.body.len() > MAX_BLOB_ACTION_BODY_BYTES {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "Blob stop request body exceeds 4 KiB cap.".to_owned(),
+                ));
+            }
+            let parsed: Result<BlobStopBody, WebError> = serde_json::from_slice(&req.body)
+                .map_err(|e| WebError::BadRequest(format!("Invalid blob stop JSON: {e}")));
+            let res = parsed.and_then(|body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                stop_daemon_blob_transfer(sd, &body.id)
+            });
+            match res {
+                Ok(val) => {
+                    record_audit(auth, now_ns, "daemon_blob_stop", &session.role, "api", "OK");
+                    HttpResponse::json(200, val)
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_blob_stop",
+                        &session.role,
+                        "api",
+                        "ERR",
+                    );
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
+        ("POST", "/api/v1/daemon/blobs/explain") => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct BlobExplainBody {
+                target: String,
+            }
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role == "KioskViewer" || session.role == "Kiosk" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_blob_explain",
+                    &session.role,
+                    "kiosk",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "TV kiosk sessions cannot run blob policy explanations.".to_owned(),
+                ));
+            }
+            if req.body.len() > MAX_BLOB_ACTION_BODY_BYTES {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "Blob explain request body exceeds 4 KiB cap.".to_owned(),
+                ));
+            }
+            let parsed: Result<BlobExplainBody, WebError> = serde_json::from_slice(&req.body)
+                .map_err(|e| WebError::BadRequest(format!("Invalid blob explain JSON: {e}")));
+            let res = parsed.and_then(|body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                explain_daemon_blob_target(sd, &body.target)
+            });
+            match res {
+                Ok(view) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_blob_explain",
+                        &session.role,
+                        "api",
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(view))
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_blob_explain",
+                        &session.role,
+                        "api",
+                        "ERR",
+                    );
+                    HttpResponse::err_json(&err)
+                }
+            }
         }
         ("GET", "/api/v1/daemon/mesh") => {
             let Some(token) = bearer_token(&req.headers) else {

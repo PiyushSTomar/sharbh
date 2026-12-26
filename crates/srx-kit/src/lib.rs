@@ -4,6 +4,7 @@
 //! Headless `wasm32`-clean UI models, layout, TV grid, plan DAG, MCP host, and `.srxcap`.
 
 pub mod airgap;
+pub mod blobs;
 pub mod breakpoints;
 pub mod density;
 pub mod eval;
@@ -46,6 +47,10 @@ pub use airgap::{
     PROXIMITY_CONTROLLER_POWER_DISCLOSURE, PROXIMITY_HOSTNAME_EXPOSURE_WARNING,
     PROXIMITY_OVERSIZE_FALLBACK_HINT, ProximityPairingSheetView, ProximitySurfaceView,
     sanitize_lane_b_display,
+};
+pub use blobs::{
+    BlobExplainView, BlobSurfaceView, BlobTransferRow, BlobUiIntent, MAX_BLOB_LABEL_BYTES,
+    MAX_BLOB_REASON_BYTES, MAX_BLOB_SURFACE_ENTRIES, sanitize_blob_display,
 };
 pub use breakpoints::{BreakpointClass, LayoutMetrics, LayoutPane, LayoutTree};
 pub use density::{

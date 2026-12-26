@@ -1864,6 +1864,38 @@ mod unix {
         Ok(parse_mesh_banner_from_json(&status, &peers_val))
     }
 
+    pub fn query_blob_surface(
+        state_dir: &Path,
+        egress: super::EgressTier,
+        name: Option<String>,
+    ) -> Result<srx_kit::BlobSurfaceView, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(&srx_proto::BlobStatusRequest { name })
+            .map_err(|e| WebError::BadRequest(format!("Invalid blob status payload: {e}")))?;
+        let resp: srx_proto::BlobStatusResponse =
+            call_json(&mut client, rpc_kind::CMD_BLOB_STATUS, &body)?;
+        Ok(srx_kit::BlobSurfaceView::from_status(egress, &resp))
+    }
+
+    pub fn stop_blob_transfer(state_dir: &Path, id: String) -> Result<serde_json::Value, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(&srx_proto::BlobStopRequest { id })
+            .map_err(|e| WebError::BadRequest(format!("Invalid blob stop payload: {e}")))?;
+        call_json(&mut client, rpc_kind::CMD_BLOB_STOP, &body)
+    }
+
+    pub fn explain_blob_target(
+        state_dir: &Path,
+        target: String,
+    ) -> Result<srx_kit::BlobExplainView, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(&srx_proto::BlobExplainRequest { target })
+            .map_err(|e| WebError::BadRequest(format!("Invalid blob explain payload: {e}")))?;
+        let resp: srx_proto::BlobExplainResponse =
+            call_json(&mut client, rpc_kind::CMD_BLOB_EXPLAIN, &body)?;
+        Ok(srx_kit::BlobExplainView::from_response(&resp))
+    }
+
     pub fn query_proximity_view(state_dir: &Path) -> Result<super::ProximitySurfaceView, WebError> {
         let mut client = connect(state_dir)?;
         let bytes = client
@@ -3611,6 +3643,112 @@ pub fn validate_mesh_intent(intent: &MeshUiIntent) -> Result<(), WebError> {
         )));
     }
     Ok(())
+}
+
+/// Validates a blob status filter name (`1..=128` bytes, no controls, slashes, or `..`).
+pub fn validate_blob_filter_name(name: &str) -> Result<String, WebError> {
+    let clean = name.trim();
+    if clean.is_empty()
+        || clean.len() > srx_kit::MAX_BLOB_LABEL_BYTES
+        || clean.chars().any(char::is_control)
+        || clean.contains('/')
+        || clean.contains('\\')
+        || clean.contains("..")
+    {
+        return Err(WebError::BadRequest(
+            "Blob filter name must be 1..=128 safe bytes without path separators.".to_owned(),
+        ));
+    }
+    Ok(clean.to_owned())
+}
+
+/// Validates a blob stop identifier (`1..=128` bytes, no controls or whitespace).
+pub fn validate_blob_stop_id(id: &str) -> Result<String, WebError> {
+    let clean = id.trim();
+    if clean.is_empty()
+        || clean.len() > srx_kit::MAX_BLOB_LABEL_BYTES
+        || clean.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(WebError::BadRequest(
+            "Blob stop id must be 1..=128 non-whitespace printable bytes.".to_owned(),
+        ));
+    }
+    Ok(clean.to_owned())
+}
+
+/// Validates a blob explain target (`1..=2048` bytes, no ASCII control characters).
+pub fn validate_blob_explain_target(target: &str) -> Result<String, WebError> {
+    let clean = target.trim();
+    if clean.is_empty()
+        || clean.len() > 2048
+        || clean
+            .chars()
+            .any(|c| matches!(c, '\u{0000}'..='\u{001F}' | '\u{007F}'))
+    {
+        return Err(WebError::BadRequest(
+            "Blob explain target must be 1..=2048 bytes without control characters.".to_owned(),
+        ));
+    }
+    Ok(clean.to_owned())
+}
+
+/// Queries live Shared Artifacts (`BlobSwarm`) status from `srxd`.
+pub fn query_daemon_blob_surface(
+    state_dir: &Path,
+    egress: EgressTier,
+    name: Option<&str>,
+) -> Result<srx_kit::BlobSurfaceView, WebError> {
+    let filter = match name {
+        Some(raw) => Some(validate_blob_filter_name(raw)?),
+        None => None,
+    };
+    #[cfg(unix)]
+    {
+        unix::query_blob_surface(state_dir, egress, filter)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, filter);
+        Ok(srx_kit::BlobSurfaceView::empty(egress))
+    }
+}
+
+/// Stops an active or seeding blob transfer via `srxd` (`CMD_BLOB_STOP`).
+pub fn stop_daemon_blob_transfer(
+    state_dir: &Path,
+    id: &str,
+) -> Result<serde_json::Value, WebError> {
+    let clean_id = validate_blob_stop_id(id)?;
+    #[cfg(unix)]
+    {
+        unix::stop_blob_transfer(state_dir, clean_id)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, clean_id);
+        Err(WebError::BadRequest(
+            "Blob stop IPC is unavailable on this platform.".to_owned(),
+        ))
+    }
+}
+
+/// Explains egress policy and hint stripping for a blob target via `srxd` (`CMD_BLOB_EXPLAIN`).
+pub fn explain_daemon_blob_target(
+    state_dir: &Path,
+    target: &str,
+) -> Result<srx_kit::BlobExplainView, WebError> {
+    let clean_target = validate_blob_explain_target(target)?;
+    #[cfg(unix)]
+    {
+        unix::explain_blob_target(state_dir, clean_target)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, clean_target);
+        Err(WebError::BadRequest(
+            "Blob explain IPC is unavailable on this platform.".to_owned(),
+        ))
+    }
 }
 
 /// Queries live compute-mesh status and peer badges from `srxd`, failing closed under `AirgapLocal`.
