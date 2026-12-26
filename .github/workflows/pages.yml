@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths:
+      - "Cargo.toml"
+      - "AGENTS.md"
       - "README.md"
       - "VERSION"
       - "CHANGELOG.md"
@@ -15,8 +17,14 @@ on:
       - "features/**"
       - "research/**"
       - "brand/**"
+      - "journeys/**"
+      - "catalog/**"
       - "learn/**"
       - "scenarios/**"
+      - "crates/srx-docgen/**"
+      - "crates/srx-research/**"
+      - "crates/srx-track/**"
+      - "crates/srx-policy/policies/**"
       - "crates/srx-font/**"
       - "crates/srx-icons/**"
       - "crates/srx-site/**"

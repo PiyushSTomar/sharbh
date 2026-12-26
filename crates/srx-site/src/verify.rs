@@ -614,6 +614,7 @@ pub fn verify_site_all(
     }
 
     verify_route_og_cards(out_dir, target)?;
+    verify_corpus_propagation(repo_root, out_dir, target)?;
 
     if target == SiteTarget::Website {
         let narrative_path = repo_root.join("brand/narrative.yaml");
@@ -1643,6 +1644,147 @@ fn check_external_assets(path: &Path, html: &str) -> Result<(), SiteError> {
             }
         }
     }
+    Ok(())
+}
+
+fn verify_corpus_propagation(
+    repo_root: &Path,
+    out_dir: &Path,
+    target: SiteTarget,
+) -> Result<(), SiteError> {
+    let (
+        guides_prefix,
+        specs_prefix,
+        adr_prefix,
+        principles_prefix,
+        features_prefix,
+        research_prefix,
+        games_prefix,
+    ) = match target {
+        SiteTarget::Website => (
+            "docs/guides",
+            "docs/specs",
+            "docs/adr",
+            "docs/principles",
+            "docs/features",
+            "docs/research",
+            "learn/play",
+        ),
+        SiteTarget::GhPages => (
+            "guides",
+            "specs",
+            "adr",
+            "principles",
+            "features",
+            "research",
+            "games",
+        ),
+    };
+
+    let check_md_dir = |subdir: &str, prefix: &str, only_numbered: bool| -> Result<(), SiteError> {
+        let dir = repo_root.join(subdir);
+        if !dir.is_dir() {
+            return Ok(());
+        }
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let ft = entry.file_type()?;
+            if ft.is_symlink() || !ft.is_file() {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if !name.ends_with(".md") || name == "README.md" {
+                continue;
+            }
+            if only_numbered && !name.starts_with('0') {
+                continue;
+            }
+            if subdir == "design" && crate::ingest::OVERSIZED_DESIGN_DOCS.contains(&name.as_str()) {
+                continue;
+            }
+            if subdir == "features" && name == "unified.md" {
+                continue;
+            }
+            let slug = name.trim_end_matches(".md");
+            let expected =
+                if target == SiteTarget::Website && subdir == "features" && slug == "matrix" {
+                    out_dir.join("matrix/index.html")
+                } else if target == SiteTarget::Website && subdir == "design" && slug == "roadmap" {
+                    out_dir.join("roadmap/index.html")
+                } else if subdir == "design" && slug == "font" {
+                    out_dir.join(format!("{prefix}/font-suite/index.html"))
+                } else {
+                    out_dir.join(format!("{prefix}/{slug}/index.html"))
+                };
+            if !expected.is_file() {
+                return Err(SiteError::BrokenLink(format!(
+                    "Missing propagated page '{}' for source '{subdir}/{name}'.",
+                    expected.display()
+                )));
+            }
+        }
+        Ok(())
+    };
+
+    check_md_dir("design", guides_prefix, false)?;
+    check_md_dir("specs", specs_prefix, false)?;
+    check_md_dir("adr", adr_prefix, true)?;
+    check_md_dir("principles", principles_prefix, false)?;
+    check_md_dir("features", features_prefix, false)?;
+    check_md_dir("research", research_prefix, false)?;
+
+    let scenarios_dir = repo_root.join("crates/srx-site/scenarios");
+    if scenarios_dir.is_dir() {
+        for entry in fs::read_dir(&scenarios_dir)? {
+            let entry = entry?;
+            let ft = entry.file_type()?;
+            if ft.is_symlink() || !ft.is_file() {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if let Some(slug) = name.strip_suffix(".json") {
+                let expected = out_dir.join(format!("{games_prefix}/{slug}/index.html"));
+                if !expected.is_file() {
+                    return Err(SiteError::BrokenLink(format!(
+                        "Missing propagated drill page '{}' for scenario '{name}'.",
+                        expected.display()
+                    )));
+                }
+            }
+        }
+    }
+
+    let journey_svgs = repo_root.join("journeys/generated/svg");
+    if journey_svgs.is_dir() {
+        if !out_dir.join("journeys/index.html").is_file() {
+            return Err(SiteError::BrokenLink(
+                "Missing propagated '/journeys/index.html' page.".to_owned(),
+            ));
+        }
+        for entry in fs::read_dir(&journey_svgs)? {
+            let entry = entry?;
+            let ft = entry.file_type()?;
+            if ft.is_symlink() || !ft.is_file() {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if name.ends_with(".svg") {
+                let expected = out_dir.join("assets/journeys").join(&name);
+                if !expected.is_file() {
+                    return Err(SiteError::BrokenLink(format!(
+                        "Missing staged journey wireframe SVG 'assets/journeys/{name}'."
+                    )));
+                }
+            }
+        }
+    }
+
     Ok(())
 }
 

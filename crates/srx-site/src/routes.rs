@@ -234,6 +234,7 @@ fn build_doc_route_map(
     map.insert("adr/README.md".to_owned(), format!("{}/", p.adr));
     map.insert("features/README.md".to_owned(), format!("{}/", p.features));
     map.insert("research/README.md".to_owned(), format!("{}/", p.research));
+    map.insert("journeys/README.md".to_owned(), "/journeys/".to_owned());
     if target == SiteTarget::Website {
         map.insert("features/matrix.md".to_owned(), "/matrix/".to_owned());
         map.insert("design/roadmap.md".to_owned(), "/roadmap/".to_owned());
@@ -1944,8 +1945,14 @@ fn render_docs_hub(
     ];
     for (badge, base, roles, docs) in sections {
         for d in *docs {
+            let dynamic_eyebrow;
             let eyebrow = if *badge == "Guide" {
-                guide_eyebrow(d.slug.as_str()).unwrap_or(badge)
+                if let Some(known) = guide_eyebrow(d.slug.as_str()) {
+                    known
+                } else {
+                    dynamic_eyebrow = format!("Guide &middot; {}", humanize_slug(&d.slug));
+                    dynamic_eyebrow.as_str()
+                }
             } else {
                 badge
             };
@@ -1971,6 +1978,7 @@ fn render_docs_hub(
 }
 
 pub(crate) const PARITY_HUB_LINKS: &[(&str, &str)] = &[
+    ("/journeys/", "6-Surface Journeys"),
     ("/models/", "42-Provider Models"),
     ("/workflows/", "Multi-Surface Workflows"),
     ("/config/", "Settings &amp; DX"),
@@ -2062,9 +2070,100 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "voice-kit" => Some("Guide &middot; Verbal Identity Kit"),
         "fonts" => Some("Guide &middot; Nerd Font Guide"),
         "font-suite" => Some("Guide &middot; Font Suite Spec"),
+        "codemode" => Some("Guide &middot; Code Mode v0.2"),
+        "outliner" => Some("Guide &middot; Logseq Outliner"),
+        "quota" => Some("Guide &middot; Quota &amp; Rotation"),
+        "landscape" => Some("Guide &middot; Landscape Matrix"),
+        "principles" => Some("Guide &middot; Principles Record"),
+        "gui" => Some("Guide &middot; GUI Pointer"),
+        "shulini" => Some("Guide &middot; Two-Track Pointer"),
         "agents" => Some("Guide &middot; Workspace Rules"),
         _ => None,
     }
+}
+
+fn humanize_slug(slug: &str) -> String {
+    slug.split(['-', '_'])
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            match chars.next() {
+                Some(c) => format!("{}{}", c.to_ascii_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn render_journeys_page(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> String {
+    let total_screens: usize = data
+        .journeys
+        .surfaces
+        .iter()
+        .map(|s| s.screen_titles.len())
+        .sum();
+    let flow_count = data.journeys.flow_slugs.len();
+    let surface_count = data.journeys.surfaces.len();
+    let mut flow_chips = String::new();
+    for slug in &data.journeys.flow_slugs {
+        flow_chips.push_str(&format!(
+            "<span class=\"status-pill status-pill--info\"><code>{}</code></span> ",
+            html_escape(slug)
+        ));
+    }
+    let mut cards = String::new();
+    for s in &data.journeys.surfaces {
+        let title = humanize_slug(&s.id);
+        let svg_html = if let Some(ref file) = s.svg_filename {
+            let url = html_escape(&resolver.asset(&format!("journeys/{file}")));
+            format!(
+                "<figure class=\"gallery-card\"><div class=\"carousel-media carousel-media--contain\"><span class=\"carousel-badge\">{}&times;{} &middot; SVG</span><img src=\"{url}\" alt=\"{} wireframe atlas\" width=\"{}\" height=\"{}\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>{}</span><a class=\"carousel-btn\" href=\"{url}\">{file}</a></figcaption></figure>",
+                s.canvas_width,
+                s.canvas_height,
+                html_escape(&title),
+                s.canvas_width,
+                s.canvas_height,
+                html_escape(&title),
+                file = html_escape(file),
+            )
+        } else {
+            String::new()
+        };
+        let mut screen_list = String::new();
+        for scr in &s.screen_titles {
+            screen_list.push_str(&format!("<li>{}</li>", html_escape(scr)));
+        }
+        cards.push_str(&format!(
+            "<article class=\"card\"><div class=\"eyebrow\">{} &middot; {} SCREENS</div><h3>{}</h3>{svg_html}<ul>{screen_list}</ul></article>\n",
+            html_escape(&s.id.to_ascii_uppercase()),
+            s.screen_titles.len(),
+            html_escape(&title),
+        ));
+    }
+    format!(
+        "<p class=\"breadcrumb\"><a href=\"{}\">Home</a> / Journeys</p>\n\
+<div class=\"eyebrow\">{} EXECUTABLE WIREFRAMES &amp; FLOWS</div>\n\
+<h1>Developer Journeys &amp; Six-Surface Wireframes</h1>\n\
+<p class=\"lead\">Generated straight from <code>journeys/flows/*.yaml</code>, <code>journeys/generated/contracts.json</code>, and <code>journeys/generated/svg/*.svg</code> with zero JavaScript.</p>\n\
+<div class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Journeys Synthesis Guide {}</a><a class=\"btn\" href=\"{}\">Surfaces Spec {}</a></div>\n\
+<section class=\"telemetry-rail\"><div class=\"rail-grid\">\
+<div class=\"rail-cell\"><span class=\"rail-num\">{flow_count}</span><span class=\"rail-lbl\">Flow Specs</span></div>\
+<div class=\"rail-cell\"><span class=\"rail-num\">{surface_count}</span><span class=\"rail-lbl\">Wireframe Surfaces</span></div>\
+<div class=\"rail-cell\"><span class=\"rail-num\">{total_screens}</span><span class=\"rail-lbl\">Contract Screens</span></div>\
+<div class=\"rail-cell\"><span class=\"rail-num\">0 B</span><span class=\"rail-lbl\">Client JS</span></div>\
+</div></section>\n\
+<h2>Executable Flow Specifications</h2>\n\
+<p class=\"prose\">{flow_chips}</p>\n\
+<h2>Surface Wireframe Atlases</h2>\n\
+<div class=\"grid grid-2\">\n{cards}</div>\n",
+        html_escape(&resolver.href("/")),
+        icon("layout"),
+        html_escape(&resolver.href(&format!("{}/journeys/", p.guides))),
+        icon("arrow-right"),
+        html_escape(&resolver.href(&format!("{}/surfaces/", p.specs))),
+        icon("arrow-right"),
+    )
 }
 
 fn render_doc_index_table(
@@ -2209,6 +2308,7 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
     }
     llms.push_str("\n## Product Pages\n");
     for (route, label) in [
+        ("/journeys/", "Six-Surface Journeys & Wireframe Atlases"),
         ("/models/", "42-Provider Model Catalog"),
         ("/workflows/", "Multi-Surface Workflows"),
         ("/showcase/", "Morph Fidelity Showcase"),
@@ -2783,13 +2883,23 @@ fn build_gh_pages(
     let ref_body = format!(
         "<h1>Repository Reference and Governance</h1>\n<ul>\n\
 <li><a href=\"{}\">AGENTS.md (in-site)</a> — Workspace rules and ASD-STE100 standard.</li>\n\
-<li><a href=\"{}\">Brand Design System (in-site)</a> — 7 polarity themes and CVD floors.</li>\n\
+<li><a href=\"{}\">Brand Design System (in-site)</a> — {} Trika families ({} polarity themes, {} CVD states) and {} community packs.</li>\n\
 {full_links}\
 <li><a href=\"https://github.com/SharbhDev/sharbh/blob/main/CONTRIBUTING.md\">CONTRIBUTING.md</a> — Signed commit policy.</li>\n\
 <li><a href=\"https://github.com/SharbhDev/sharbh/blob/main/SECURITY.md\">SECURITY.md</a> — Disclosure policy.</li>\n\
 </ul>\n",
         resolver.href("/guides/agents/"),
-        resolver.href("/guides/design-system/")
+        resolver.href("/guides/design-system/"),
+        THEME_FAMILIES.len(),
+        THEME_FAMILIES.len() * 2,
+        THEME_FAMILIES.len() * 4,
+        data.community_themes.len(),
+    );
+    insert(
+        "/journeys/",
+        "Journeys",
+        "Executable developer journey flows and six-surface wireframe atlases.",
+        &render_journeys_page(data, &p, resolver),
     );
     insert(
         "/reference/",
@@ -4415,15 +4525,25 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         &benchmarks_body,
     );
 
+    let prangri_blurb = data
+        .trinity_messaging
+        .as_ref()
+        .map(|m| m.prangri.as_str())
+        .unwrap_or("Security-hardened Apache-2.0 Shulni (.sn) UI toolkit (ADR-0003) for 512 MiB ARM boards, mobile, tablet, desktop, web, and TV with Safety Capsules across 20 gates.");
+    let shulni_blurb = data
+        .trinity_messaging
+        .as_ref()
+        .map(|m| m.shulni.as_str())
+        .unwrap_or("Shulni compiles explicit effects and lexical arenas to strict ISO C11 and WASI 0.3. It powers Prangri UIs, constrained boards, MCUs, and local AI workflows.");
     let labs_body = format!(
         "<h1>Sharbh Labs (Act-2 R&amp;D)</h1>\n\
 <p class=\"lead\">Sharbh follows a 90/10 Trika boundary: Act-1 <code>Sharbh</code> owns primary delivery, while gated Act-2 submodules stay isolated behind strict stop-loss gates.</p>\n\
 <h2>Act-1 Permanent Pure-Rust Core (<code>Sharbh</code>)</h2>\n\
-<p class=\"prose\">The <code>44</code>-crate <code>SharbhDev/sharbh</code> workspace stays permanently in stable Rust (<code>ADR-0009</code>, <code>P-11</code>). Host security crates (<code>srxd</code>, <code>srx-kernel</code>, <code>srx-sandbox</code>, <code>srx-pty</code>, and <code>srx-mobile</code>) keep zero Cargo edges to Track B, enforced by the blocking CI <code>K-INV-15</code> check.</p>\n\
+<p class=\"prose\">The <code>{ws_crates}</code>-crate <code>SharbhDev/sharbh</code> workspace stays permanently in stable Rust (<code>ADR-0009</code>, <code>P-11</code>). Host security crates (<code>srxd</code>, <code>srx-kernel</code>, <code>srx-sandbox</code>, <code>srx-pty</code>, and <code>srx-mobile</code>) keep zero Cargo edges to Track B, enforced by the blocking CI <code>K-INV-15</code> check.</p>\n\
 <h2>Gated Act-2 Submodules</h2>\n\
 <div class=\"grid grid-2\">\n\
-<article class=\"card\"><h3>Prangri (<code>pn</code>)</h3><p class=\"muted\"><code>SharbhDev/prangri</code> &mdash; Security-hardened Apache-2.0 Shulni (<code>.sn</code>) UI toolkit (<code>ADR-0003</code>) for <code>512 MiB</code> ARM boards, mobile, tablet, desktop, web, and TV with Safety Capsules across <code>20</code> gates. Zero Track A Cargo edges.</p><p><a class=\"btn\" href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">prangri.dev {}</a></p></article>\n\
-<article class=\"card\"><h3>Shulni (<code>sn</code> / <code>.sn</code>)</h3><p class=\"muted\"><code>SharbhDev/shulni</code> &mdash; Shulni compiles explicit effects and lexical arenas to strict ISO C11 and <code>WASI 0.3</code>. It powers Prangri UIs, constrained boards, MCUs, and local AI workflows (<code>ADR-0009</code>, <code>G0</code>&ndash;<code>G17</code>). Zero Track A Cargo edges.</p><p><a class=\"btn\" href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">shulni.dev {}</a></p></article>\n\
+<article class=\"card\"><h3>Prangri (<code>pn</code>)</h3><p class=\"muted\"><code>SharbhDev/prangri</code> &mdash; {prangri_esc} Zero Track A Cargo edges.</p><p><a class=\"btn\" href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">prangri.dev {}</a></p></article>\n\
+<article class=\"card\"><h3>Shulni (<code>sn</code> / <code>.sn</code>)</h3><p class=\"muted\"><code>SharbhDev/shulni</code> &mdash; {shulni_esc} Zero Track A Cargo edges.</p><p><a class=\"btn\" href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">shulni.dev {}</a></p></article>\n\
 </div>\n\
 <h2>Wave 0 Stop-Loss and Tri-State Gates</h2>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Gate</th><th>Scope</th><th>Strict Runner Command</th><th>Tri-State Output</th></tr></thead><tbody>\
@@ -4442,12 +4562,21 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         icon("arrow-right"),
         resolver.href("/docs/guides/venture/"),
         icon("arrow-right"),
+        ws_crates = data.workspace_crate_count,
+        prangri_esc = html_escape(prangri_blurb),
+        shulni_esc = html_escape(shulni_blurb),
     );
     insert(
         "/labs/",
         "Sharbh Labs (Act-2)",
         "90/10 Trika posture, permanent Track A Rust boundary, and Wave 0 stop-loss gates.",
         &labs_body,
+    );
+    insert(
+        "/journeys/",
+        "Journeys",
+        "Executable developer journey flows and six-surface wireframe atlases.",
+        &render_journeys_page(data, &p, resolver),
     );
 
     let investors_meta_html = data.pitch_deck.as_ref().map(|deck| {
@@ -4465,7 +4594,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         )
     });
 
-    let brand_body = render_brand_page(resolver, &p, ctx.target, &data.wallpapers);
+    let brand_body = render_brand_page(resolver, &p, ctx.target, data);
     insert(
         "/brand/",
         "Brand Kit",
@@ -6748,8 +6877,9 @@ fn render_brand_page(
     resolver: &UrlResolver,
     p: &DocPrefix,
     target: SiteTarget,
-    wallpapers: &[crate::ingest::WallpaperEntry],
+    data: &SiteData,
 ) -> String {
+    let wallpapers = &data.wallpapers;
     let tokens = [
         (
             "obsidian-canvas",
@@ -7237,5 +7367,50 @@ fn render_brand_page(
 <div class=\"card prose\"><p>In classical Indian iconography, <strong>Sharabha</strong> (<em>Sharabheshwara</em>) is an eight-armed winged guardian that calms unchecked force. In the Sharbh Trika, Sharbh governs parallel workers through one calm, fail-closed Rust kernel.</p>\
 <p class=\"muted\">Trika brand kits: <a href=\"https://shulni.dev/brand/\" rel=\"noopener noreferrer\">shulni.dev/brand/</a> &middot; <a href=\"https://prangri.dev/brand/\" rel=\"noopener noreferrer\">prangri.dev/brand/</a>. Exploration drafts and social media packs are excluded from public site builds.</p></div>\n"
     ));
+    if !data.community_themes.is_empty() {
+        let mut rows = String::new();
+        for theme in &data.community_themes {
+            rows.push_str(&format!(
+                "<tr><td><code>{}</code></td><td>{}</td><td><code>{}</code></td><td><code>{}</code></td></tr>\n",
+                html_escape(&theme.slug),
+                html_escape(&theme.name),
+                html_escape(&theme.family),
+                html_escape(&theme.spdx),
+            ));
+        }
+        s.push_str(&format!(
+            "<h2 id=\"community-themes\">Community Theme Packs ({})</h2>\n\
+<p class=\"muted\">Auto-discovered from <code>brand/community/*.toml</code>. Permissive upstream palettes ship alongside the first-party Trika families.</p>\n\
+<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>File Slug</th><th>Display Name</th><th>Family</th><th>SPDX</th></tr></thead><tbody>\n{rows}</tbody></table></div>\n",
+            data.community_themes.len(),
+        ));
+    }
+    if let Some(ref shop) = data.shop_catalog
+        && !shop.skus.is_empty()
+    {
+        let mut rows = String::new();
+        for sku in &shop.skus {
+            let asset_cell = if let Some(file) = sku.master_svg.strip_prefix("brand/print/") {
+                let url = html_escape(&resolver.asset(&format!("print/{file}")));
+                format!("<a href=\"{url}\">{}</a>", html_escape(file))
+            } else {
+                format!("<code>{}</code>", html_escape(&sku.master_svg))
+            };
+            rows.push_str(&format!(
+                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td><td><code>{}</code></td><td>{asset_cell}</td></tr>\n",
+                html_escape(&sku.title),
+                html_escape(&sku.pillar),
+                html_escape(&sku.register),
+                html_escape(&sku.substrate),
+            ));
+        }
+        s.push_str(&format!(
+            "<h2 id=\"merch-catalog\">Staged Print Pack &amp; Merch Catalog</h2>\n\
+<p class=\"muted\">Auto-discovered from <code>brand/shop/catalog.yaml</code> (state: <code>{}</code>, gate: <code>{}</code>). Paid storefront <code>sharbh.shop</code> remains unlinked until post-milestone launch.</p>\n\
+<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Item</th><th>Pillar</th><th>Register</th><th>Substrate</th><th>Vector Master</th></tr></thead><tbody>\n{rows}</tbody></table></div>\n",
+            html_escape(&shop.launch_state),
+            html_escape(&shop.milestone),
+        ));
+    }
     s
 }

@@ -18,6 +18,7 @@ pub fn run(repo_root: &Path) -> Result<(), String> {
     check_gitmodules_allowlist(repo_root, &mut errors);
     check_zero_entitlement_boundary(repo_root, &mut errors);
     check_trinity_nx_parity(repo_root, &mut errors);
+    check_website_propagation_triggers(repo_root, &mut errors);
     match crate::release::check_version_consistency(repo_root) {
         Ok(ver_errors) => errors.extend(ver_errors),
         Err(e) => errors.push(e),
@@ -33,6 +34,56 @@ pub fn run(repo_root: &Path) -> Result<(), String> {
         "OK: pure-Rust layout, TOML configs, workspace hygiene, clean-room assets, WiX manifest, brand SVGs, shop catalog, hooks, and zero-entitlement boundary validated."
     );
     Ok(())
+}
+
+fn check_website_propagation_triggers(repo_root: &Path, errors: &mut Vec<String>) {
+    const REQUIRED_PATHS: &[&str] = &[
+        "\"Cargo.toml\"",
+        "\"AGENTS.md\"",
+        "\"README.md\"",
+        "\"VERSION\"",
+        "\"CHANGELOG.md\"",
+        "\"design/**\"",
+        "\"dossiers/**\"",
+        "\"specs/**\"",
+        "\"adr/**\"",
+        "\"principles/**\"",
+        "\"features/**\"",
+        "\"research/**\"",
+        "\"brand/**\"",
+        "\"journeys/**\"",
+        "\"catalog/**\"",
+        "\"learn/**\"",
+        "\"scenarios/**\"",
+        "\"crates/srx-docgen/**\"",
+        "\"crates/srx-research/**\"",
+        "\"crates/srx-track/**\"",
+        "\"crates/srx-policy/policies/**\"",
+        "\"crates/srx-font/**\"",
+        "\"crates/srx-icons/**\"",
+        "\"crates/srx-site/**\"",
+        "\"crates/srx-xtask/**\"",
+    ];
+    for rel in [
+        ".github/workflows/website.yml",
+        ".github/workflows/pages.yml",
+    ] {
+        let path = repo_root.join(rel);
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            errors.push(format!("Cannot read workflow '{rel}'."));
+            continue;
+        };
+        for required in REQUIRED_PATHS {
+            if !text.contains(required) {
+                errors.push(format!(
+                    "Workflow '{rel}' is missing site-propagation path trigger {required}."
+                ));
+            }
+        }
+    }
 }
 
 const MAX_WALK_DEPTH: usize = 64;

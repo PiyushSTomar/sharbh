@@ -267,6 +267,56 @@ pub struct WallpaperEntry {
     pub label: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JourneySurfaceSummary {
+    pub id: String,
+    pub canvas_width: u32,
+    pub canvas_height: u32,
+    pub screen_titles: Vec<String>,
+    pub svg_filename: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct JourneyCatalog {
+    pub flow_slugs: Vec<String>,
+    pub surfaces: Vec<JourneySurfaceSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommunityTheme {
+    pub slug: String,
+    pub name: String,
+    pub family: String,
+    pub spdx: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShopSku {
+    pub id: String,
+    pub pillar: String,
+    pub title: String,
+    pub register: String,
+    pub master_svg: String,
+    pub substrate: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShopCatalog {
+    pub launch_state: String,
+    pub milestone: String,
+    pub skus: Vec<ShopSku>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrinityMessaging {
+    pub sharbh: String,
+    pub shulni: String,
+    pub prangri: String,
+}
+
+/// Design documents intentionally excluded from single-page HTML emission (e.g., if oversized).
+pub const OVERSIZED_DESIGN_DOCS: &[&str] = &[];
+
 #[derive(Debug, Clone)]
 pub struct SiteData {
     pub repo_root: PathBuf,
@@ -297,6 +347,10 @@ pub struct SiteData {
     pub pitch_script: Option<PitchScript>,
     pub pitch_release: Option<PitchReleaseManifest>,
     pub wallpapers: Vec<WallpaperEntry>,
+    pub journeys: JourneyCatalog,
+    pub community_themes: Vec<CommunityTheme>,
+    pub shop_catalog: Option<ShopCatalog>,
+    pub trinity_messaging: Option<TrinityMessaging>,
 }
 
 fn is_safe_slug(slug: &str) -> bool {
@@ -537,6 +591,10 @@ pub fn ingest_repo(
     let pitch_script = load_pitch_script(root)?;
     let pitch_release = load_pitch_release(root)?;
     let wallpapers = discover_wallpapers(root);
+    let journeys = load_journeys(root)?;
+    let community_themes = load_community_themes(root)?;
+    let shop_catalog = load_shop_catalog(root)?;
+    let trinity_messaging = load_trinity_messaging(root)?;
 
     Ok(SiteData {
         repo_root: root.to_path_buf(),
@@ -567,7 +625,274 @@ pub fn ingest_repo(
         pitch_script,
         pitch_release,
         wallpapers,
+        journeys,
+        community_themes,
+        shop_catalog,
+        trinity_messaging,
     })
+}
+
+fn title_case_slug(slug: &str) -> String {
+    slug.split(['-', '_'])
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            match chars.next() {
+                Some(c) => format!("{}{}", c.to_ascii_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn load_journeys(root: &Path) -> Result<JourneyCatalog, SiteError> {
+    let mut flow_slugs = Vec::new();
+    let flows_dir = root.join("journeys/flows");
+    if flows_dir.is_dir() {
+        for entry in fs::read_dir(&flows_dir)? {
+            let entry = entry?;
+            let ft = entry.file_type()?;
+            if ft.is_symlink() || !ft.is_file() {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if let Some(stem) = name.strip_suffix(".yaml")
+                && is_safe_slug(stem)
+            {
+                flow_slugs.push(stem.to_owned());
+            }
+        }
+        flow_slugs.sort();
+    }
+
+    let mut surfaces = Vec::new();
+    let contracts_path = root.join("journeys/generated/contracts.json");
+    if contracts_path.is_file() {
+        let meta = fs::symlink_metadata(&contracts_path)?;
+        if !meta.file_type().is_symlink() && meta.file_type().is_file() {
+            let raw = read_regular_utf8_capped(&contracts_path, MAX_SITE_TEXT_FILE_BYTES)?;
+            let val = JsonValue::parse(&raw).map_err(|e| {
+                SiteError::InvalidManifest(format!("journeys/generated/contracts.json: {e}"))
+            })?;
+            if let Some(JsonValue::Object(entries)) = val.get("surfaces") {
+                let preferred = ["desktop", "tui", "web", "mobile", "cli", "tv"];
+                let mut map: BTreeMap<String, &JsonValue> = BTreeMap::new();
+                for (k, v) in entries {
+                    if is_safe_slug(k) {
+                        map.insert(k.clone(), v);
+                    }
+                }
+                let mut ordered_keys: Vec<String> = Vec::new();
+                for id in preferred {
+                    if map.contains_key(id) {
+                        ordered_keys.push(id.to_owned());
+                    }
+                }
+                for k in map.keys() {
+                    if !ordered_keys.iter().any(|existing| existing == k) {
+                        ordered_keys.push(k.clone());
+                    }
+                }
+                let svg_dir = root.join("journeys/generated/svg");
+                for id in ordered_keys {
+                    let Some(sv) = map.get(&id) else {
+                        continue;
+                    };
+                    let canvas_width = sv
+                        .get_u64("canvas_width")
+                        .and_then(|v| u32::try_from(v).ok())
+                        .unwrap_or(1200);
+                    let canvas_height = sv
+                        .get_u64("canvas_height")
+                        .and_then(|v| u32::try_from(v).ok())
+                        .unwrap_or(720);
+                    let mut screen_titles = Vec::new();
+                    if let Some(screens) = sv.get_array("screens") {
+                        for scr in screens {
+                            if let Some(title) = scr.get_str("title")
+                                && !title.trim().is_empty()
+                            {
+                                screen_titles.push(title.trim().to_owned());
+                            }
+                        }
+                    }
+                    let svg_candidate = svg_dir.join(format!("{id}.svg"));
+                    let svg_filename = fs::symlink_metadata(&svg_candidate)
+                        .ok()
+                        .filter(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+                        .map(|_| format!("{id}.svg"));
+                    surfaces.push(JourneySurfaceSummary {
+                        id,
+                        canvas_width,
+                        canvas_height,
+                        screen_titles,
+                        svg_filename,
+                    });
+                }
+            }
+        }
+    }
+
+    Ok(JourneyCatalog {
+        flow_slugs,
+        surfaces,
+    })
+}
+
+fn parse_toml_quoted_value(line: &str, key: &str) -> Option<String> {
+    let rest = line.trim().strip_prefix(key)?.trim_start();
+    let rest = rest.strip_prefix('=')?.trim();
+    if let Some(inner) = rest.strip_prefix('"') {
+        let end = inner.find('"')?;
+        return Some(inner[..end].to_owned());
+    }
+    None
+}
+
+fn load_community_themes(root: &Path) -> Result<Vec<CommunityTheme>, SiteError> {
+    let dir = root.join("brand/community");
+    if !dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        let ft = entry.file_type()?;
+        if ft.is_symlink() || !ft.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) == Some("toml") {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+    let mut out = Vec::with_capacity(paths.len());
+    for path in paths {
+        let Some(slug) = path.file_stem().and_then(|s| s.to_str()).map(str::to_owned) else {
+            continue;
+        };
+        if !is_safe_slug(&slug) {
+            continue;
+        }
+        let raw = read_regular_utf8_capped(&path, MAX_SITE_TEXT_FILE_BYTES)?;
+        let mut in_meta = false;
+        let mut name = None;
+        let mut family = None;
+        let mut spdx = None;
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                in_meta = trimmed == "[meta]";
+                continue;
+            }
+            if !in_meta {
+                continue;
+            }
+            if name.is_none() {
+                name = parse_toml_quoted_value(trimmed, "display_name")
+                    .or_else(|| parse_toml_quoted_value(trimmed, "name"));
+            }
+            if family.is_none() {
+                family = parse_toml_quoted_value(trimmed, "family");
+            }
+            if spdx.is_none() {
+                spdx = parse_toml_quoted_value(trimmed, "spdx");
+            }
+        }
+        out.push(CommunityTheme {
+            name: name.unwrap_or_else(|| title_case_slug(&slug)),
+            family: family.unwrap_or_else(|| slug.clone()),
+            spdx: spdx.unwrap_or_else(|| "MIT".to_owned()),
+            slug,
+        });
+    }
+    Ok(out)
+}
+
+fn load_shop_catalog(root: &Path) -> Result<Option<ShopCatalog>, SiteError> {
+    let path = root.join("brand/shop/catalog.yaml");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let meta = fs::symlink_metadata(&path)?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(SiteError::SecurityViolation(
+            "brand/shop/catalog.yaml must be a regular non-symlink file.".to_owned(),
+        ));
+    }
+    let raw = read_regular_utf8_capped(&path, MAX_SITE_TEXT_FILE_BYTES)?;
+    let val = srx_track::yaml::parse_yaml(&raw)
+        .map_err(|e| SiteError::InvalidManifest(format!("brand/shop/catalog.yaml: {e}")))?;
+    let launch_state = val
+        .get_str("launch_state")
+        .unwrap_or("staged")
+        .trim()
+        .to_owned();
+    let milestone = val
+        .get("release_gate")
+        .and_then(|rg| rg.get_str("milestone"))
+        .unwrap_or("0C")
+        .trim()
+        .to_owned();
+    let mut skus = Vec::new();
+    if let Some(arr) = val.get_array("skus") {
+        for item in arr {
+            let Some(id) = item.get_str("id").map(str::trim).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            skus.push(ShopSku {
+                id: id.to_owned(),
+                pillar: item.get_str("pillar").unwrap_or("sharbh").trim().to_owned(),
+                title: item.get_str("title").unwrap_or(id).trim().to_owned(),
+                register: item
+                    .get_str("register")
+                    .unwrap_or("Register A")
+                    .trim()
+                    .to_owned(),
+                master_svg: item.get_str("master_svg").unwrap_or("").trim().to_owned(),
+                substrate: item.get_str("substrate").unwrap_or("").trim().to_owned(),
+            });
+        }
+    }
+    Ok(Some(ShopCatalog {
+        launch_state,
+        milestone,
+        skus,
+    }))
+}
+
+fn load_trinity_messaging(root: &Path) -> Result<Option<TrinityMessaging>, SiteError> {
+    let path = root.join("brand/messaging.yaml");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let meta = fs::symlink_metadata(&path)?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(SiteError::SecurityViolation(
+            "brand/messaging.yaml must be a regular non-symlink file.".to_owned(),
+        ));
+    }
+    let raw = read_regular_utf8_capped(&path, MAX_SITE_TEXT_FILE_BYTES)?;
+    let val = srx_track::yaml::parse_yaml(&raw)
+        .map_err(|e| SiteError::InvalidManifest(format!("brand/messaging.yaml: {e}")))?;
+    let Some(trinity) = val.get("trinity") else {
+        return Ok(None);
+    };
+    let sharbh = trinity.get_str("sharbh").unwrap_or("").trim().to_owned();
+    let shulni = trinity.get_str("shulni").unwrap_or("").trim().to_owned();
+    let prangri = trinity.get_str("prangri").unwrap_or("").trim().to_owned();
+    if sharbh.is_empty() || shulni.is_empty() || prangri.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(TrinityMessaging {
+        sharbh,
+        shulni,
+        prangri,
+    }))
 }
 
 fn discover_wallpapers(repo_root: &Path) -> Vec<WallpaperEntry> {
@@ -930,6 +1255,7 @@ fn load_pitch_release(root: &Path) -> Result<Option<PitchReleaseManifest>, SiteE
 
 fn load_scenarios(root: &Path) -> Result<Vec<GameScenario>, SiteError> {
     let mut out = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
     for slug in [
         "cedar", "tokens", "lattice", "undo", "swarm", "voice", "editor",
     ] {
@@ -939,7 +1265,36 @@ fn load_scenarios(root: &Path) -> Result<Vec<GameScenario>, SiteError> {
             continue;
         }
         let text = read_regular_utf8_capped(&path, MAX_SITE_TEXT_FILE_BYTES)?;
+        seen.insert(slug.to_owned());
         out.push(parse_scenario(&rel, &text)?);
+    }
+    let dir = root.join("crates/srx-site/scenarios");
+    if dir.is_dir() {
+        let mut extras = Vec::new();
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let ft = entry.file_type()?;
+            if ft.is_symlink() || !ft.is_file() {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if let Some(slug) = name.strip_suffix(".json")
+                && is_safe_slug(slug)
+                && !seen.contains(slug)
+            {
+                extras.push(slug.to_owned());
+            }
+        }
+        extras.sort();
+        for slug in extras {
+            let rel = format!("crates/srx-site/scenarios/{slug}.json");
+            let path = root.join(&rel);
+            let text = read_regular_utf8_capped(&path, MAX_SITE_TEXT_FILE_BYTES)?;
+            seen.insert(slug);
+            out.push(parse_scenario(&rel, &text)?);
+        }
     }
     Ok(out)
 }
@@ -1745,6 +2100,8 @@ fn load_guide_docs(root: &Path) -> Result<Vec<DocPage>, SiteError> {
         ("agents", "AGENTS.md"),
     ];
     let mut out = Vec::new();
+    let mut seen_rel: BTreeSet<String> = BTreeSet::new();
+    let mut seen_slug: BTreeSet<String> = BTreeSet::new();
     for (slug, rel) in curated {
         let path = root.join(rel);
         if !path.is_file() {
@@ -1755,12 +2112,48 @@ fn load_guide_docs(root: &Path) -> Result<Vec<DocPage>, SiteError> {
             Some((dir, _)) => dir.to_owned(),
             None => String::new(),
         };
+        seen_rel.insert(rel.to_owned());
+        seen_slug.insert(slug.to_owned());
         out.push(build_doc_page(
             slug.to_owned(),
             rel.to_owned(),
             source_dir,
             text,
         ));
+    }
+    let design_dir = root.join("design");
+    if design_dir.is_dir() {
+        let mut extras: Vec<(String, String, PathBuf)> = Vec::new();
+        for entry in fs::read_dir(&design_dir)? {
+            let entry = entry?;
+            let ft = entry.file_type()?;
+            if ft.is_symlink() || !ft.is_file() {
+                continue;
+            }
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !name.ends_with(".md")
+                || name == "README.md"
+                || OVERSIZED_DESIGN_DOCS.contains(&name)
+            {
+                continue;
+            }
+            let rel = format!("design/{name}");
+            let slug = name.trim_end_matches(".md").to_owned();
+            if seen_rel.contains(&rel) || seen_slug.contains(&slug) || !is_safe_slug(&slug) {
+                continue;
+            }
+            extras.push((slug, rel, path));
+        }
+        extras.sort_by(|a, b| a.0.cmp(&b.0));
+        for (slug, rel, path) in extras {
+            let text = read_regular_utf8_capped(&path, MAX_SITE_TEXT_FILE_BYTES)?;
+            seen_rel.insert(rel.clone());
+            seen_slug.insert(slug.clone());
+            out.push(build_doc_page(slug, rel, "design".to_owned(), text));
+        }
     }
     Ok(out)
 }
@@ -1792,10 +2185,7 @@ fn scan_dir_md_docs(
         if only_numbered_adr && !name.starts_with('0') {
             continue;
         }
-        if skip_non_briefs
-            && ((subdir == "research" && name == "protocol.md")
-                || (subdir == "features" && name == "unified.md"))
-        {
+        if skip_non_briefs && subdir == "features" && name == "unified.md" {
             continue;
         }
         let slug = name.trim_end_matches(".md").to_owned();
@@ -2552,10 +2942,7 @@ mod tests {
                 if only_numbered_adr && !name.starts_with('0') {
                     continue;
                 }
-                if skip_non_briefs
-                    && ((subdir == "features" && name == "unified.md")
-                        || (subdir == "research" && name == "protocol.md"))
-                {
+                if skip_non_briefs && subdir == "features" && name == "unified.md" {
                     continue;
                 }
                 expected.push(format!("{subdir}/{name}"));

@@ -5544,3 +5544,92 @@ fn flagship_airlock_pins_sri_and_blocks_tampering() {
     let _ = fs::remove_dir_all(&stage);
     let _ = fs::remove_dir_all(&out);
 }
+
+#[test]
+fn auto_propagation_covers_design_protocol_journeys_and_brand_catalogs() {
+    let root = repo_root();
+    for (target, label, guides_prefix, research_prefix) in [
+        (
+            SiteTarget::Website,
+            "autoprog-web",
+            "docs/guides",
+            "docs/research",
+        ),
+        (SiteTarget::GhPages, "autoprog-gh", "guides", "research"),
+    ] {
+        let out = temp_dir(label);
+        let manifest = build_site(&BuildOptions {
+            target,
+            repo: root.clone(),
+            out: out.clone(),
+            origin: if target == SiteTarget::Website {
+                "https://sharbh.dev".to_owned()
+            } else {
+                "https://sharbhdev.github.io".to_owned()
+            },
+            base_path: if target == SiteTarget::Website {
+                "/".to_owned()
+            } else {
+                "/sharbh".to_owned()
+            },
+            mode: BuildMode::Slim,
+            release_manifest: None,
+            bench_receipt: None,
+            attack_proof: None,
+            arcade_dir: None,
+            island_dir: None,
+            flagship_dir: None,
+            pitch_media_dir: None,
+            fonts_dir: None,
+        })
+        .unwrap_or_else(|e| panic!("{label} build_site failed: {e}"));
+        assert_eq!(manifest.non_arcade_js_file_count, 0);
+        assert_eq!(manifest.non_arcade_wasm_file_count, 0);
+
+        for slug in [
+            "codemode",
+            "outliner",
+            "quota",
+            "principles",
+            "gui",
+            "shulini",
+            "landscape",
+        ] {
+            assert!(
+                out.join(format!("{guides_prefix}/{slug}/index.html"))
+                    .is_file(),
+                "{label} missing auto-discovered guide '{slug}'"
+            );
+        }
+        assert!(
+            out.join(format!("{research_prefix}/protocol/index.html"))
+                .is_file(),
+            "{label} missing research/protocol"
+        );
+        let journeys_html = fs::read_to_string(out.join("journeys/index.html"))
+            .unwrap_or_else(|e| panic!("read journeys/index.html failed: {e}"));
+        assert!(!journeys_html.to_ascii_lowercase().contains("<script"));
+        for surface in ["desktop", "tui", "web", "mobile", "cli", "tv"] {
+            assert!(
+                out.join(format!("assets/journeys/{surface}.svg")).is_file(),
+                "{label} missing staged assets/journeys/{surface}.svg"
+            );
+            assert!(
+                journeys_html.contains(&format!("assets/journeys/{surface}.svg")),
+                "{label} /journeys/ missing reference to {surface}.svg"
+            );
+        }
+        if target == SiteTarget::Website {
+            let brand_html = fs::read_to_string(out.join("brand/index.html"))
+                .unwrap_or_else(|e| panic!("read brand/index.html failed: {e}"));
+            assert!(brand_html.contains("Community Theme Packs ("));
+            assert!(brand_html.contains("catppuccin"));
+            assert!(brand_html.contains("Staged Print Pack &amp; Merch Catalog"));
+            assert!(
+                !brand_html.contains("href=\"https://sharbh.shop"),
+                "brand/index.html must not emit live href to staged sharbh.shop"
+            );
+        }
+        let _ = fs::remove_dir_all(&out);
+    }
+}
