@@ -2375,24 +2375,58 @@ fn is_unsafe_pqc_cli_char(c: char) -> bool {
         )
 }
 
-fn normalize_cli_out_path(path: &Path) -> PathBuf {
-    if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
-        let base = if parent.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            parent
-        };
-        if let Ok(canon) = fs::canonicalize(base) {
-            return canon.join(name);
+#[cfg(any(feature = "pqc-archive", test))]
+struct ScrubArray32([u8; 32]);
+
+#[cfg(any(feature = "pqc-archive", test))]
+impl Drop for ScrubArray32 {
+    fn drop(&mut self) {
+        for b in &mut self.0 {
+            *b = core::hint::black_box(0u8);
         }
+        core::hint::black_box(&self.0);
     }
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        if !matches!(comp, Component::CurDir) {
-            out.push(comp);
+}
+
+#[cfg(feature = "pqc-archive")]
+struct ScrubVec(Vec<u8>);
+
+#[cfg(feature = "pqc-archive")]
+impl Drop for ScrubVec {
+    fn drop(&mut self) {
+        for b in &mut self.0 {
+            *b = core::hint::black_box(0u8);
         }
+        core::hint::black_box(&self.0);
     }
-    out
+}
+
+#[cfg(any(feature = "pqc-archive", test))]
+fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    for i in 0..32 {
+        diff |= a[i] ^ b[i];
+    }
+    core::hint::black_box(diff) == 0
+}
+
+fn canonical_out_key(path: &Path) -> Result<(PathBuf, String), String> {
+    let raw = path.to_string_lossy();
+    if raw.is_empty() || raw.chars().any(is_unsafe_pqc_cli_char) {
+        return Err(format!("invalid output path '{raw}'"));
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty() && *n != "." && *n != "..")
+        .ok_or_else(|| format!("output path '{raw}' must end with a valid file name"))?
+        .to_owned();
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let canon_parent = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+    Ok((canon_parent, file_name))
 }
 
 fn is_valid_env_var_name(name: &str) -> bool {
@@ -2725,23 +2759,16 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
             out_signer_key.ok_or_else(|| "--emit-manifest requires --out-signer-key".to_owned())?;
         let trust_out =
             out_trust_root.ok_or_else(|| "--emit-manifest requires --out-trust-root".to_owned())?;
-        for (label, path) in [
-            ("--artifacts-dir", &art_dir),
-            ("--sha256sums", &sums_file),
-            ("--out-manifest", &manifest_out),
-            ("--out-signer-key", &signer_out),
-            ("--out-trust-root", &trust_out),
-        ] {
+        for (label, path) in [("--artifacts-dir", &art_dir), ("--sha256sums", &sums_file)] {
             let text = path.to_string_lossy();
             if text.is_empty() || text.chars().any(is_unsafe_pqc_cli_char) {
                 return Err(format!("invalid {label} path"));
             }
         }
-        let norm_manifest = normalize_cli_out_path(&manifest_out);
-        let norm_signer = normalize_cli_out_path(&signer_out);
-        let norm_trust = normalize_cli_out_path(&trust_out);
-        if norm_manifest == norm_signer || norm_manifest == norm_trust || norm_signer == norm_trust
-        {
+        let m_key = canonical_out_key(&manifest_out)?;
+        let s_key = canonical_out_key(&signer_out)?;
+        let t_key = canonical_out_key(&trust_out)?;
+        if m_key == s_key || m_key == t_key || s_key == t_key {
             return Err(
                 "--out-manifest, --out-signer-key, and --out-trust-root must be distinct paths"
                     .to_owned(),
@@ -2794,14 +2821,19 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
                 "sharbh-ephemeral-pqc-k1".to_owned()
             }
         });
-        if key_id.is_empty() || key_id.len() > 256 || key_id.chars().any(is_unsafe_pqc_cli_char) {
+        if key_id.is_empty()
+            || key_id.len() > 256
+            || key_id != key_id.trim()
+            || key_id.chars().any(is_unsafe_pqc_cli_char)
+        {
             return Err("invalid --key-id value".to_owned());
         }
         let context = context_arg.unwrap_or_else(|| "srx-release".to_owned());
         if context.len() > 255 || context.chars().any(is_unsafe_pqc_cli_char) {
             return Err("invalid --context value".to_owned());
         }
-        let nonce = nonce_arg.unwrap_or_else(|| format!("pqc-rel-{now_ns}"));
+        let nonce =
+            nonce_arg.unwrap_or_else(|| format!("pqc-rel-{now_ns}-{}", uuid::Uuid::now_v7()));
         if nonce.is_empty()
             || nonce.len() > 256
             || nonce
@@ -2851,30 +2883,40 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
                 let ml_var = mldsa65_seed_env
                     .as_deref()
                     .ok_or_else(|| "missing --mldsa65-seed-env".to_owned())?;
-                let ed_raw = env::var(ed_var)
-                    .map_err(|_| format!("signing seed env var '{ed_var}' is not set"))?;
-                let ml_raw = env::var(ml_var)
-                    .map_err(|_| format!("signing seed env var '{ml_var}' is not set"))?;
-                let ed_bytes = decode_hex_32(&ed_raw, ed_var)?;
-                let ml_bytes = decode_hex_32(&ml_raw, ml_var)?;
-                if is_all_zero_32(&ed_bytes) {
+                let ed_raw = ScrubVec(
+                    env::var(ed_var)
+                        .map_err(|_| format!("signing seed env var '{ed_var}' is not set"))?
+                        .into_bytes(),
+                );
+                let ml_raw = ScrubVec(
+                    env::var(ml_var)
+                        .map_err(|_| format!("signing seed env var '{ml_var}' is not set"))?
+                        .into_bytes(),
+                );
+                let ed_str = std::str::from_utf8(&ed_raw.0)
+                    .map_err(|_| format!("signing seed env var '{ed_var}' is not valid UTF-8"))?;
+                let ml_str = std::str::from_utf8(&ml_raw.0)
+                    .map_err(|_| format!("signing seed env var '{ml_var}' is not valid UTF-8"))?;
+                let ed_bytes = ScrubArray32(decode_hex_32(ed_str, ed_var)?);
+                let ml_bytes = ScrubArray32(decode_hex_32(ml_str, ml_var)?);
+                if is_all_zero_32(&ed_bytes.0) {
                     return Err(format!(
                         "signing seed env var '{ed_var}' must not be all zeros"
                     ));
                 }
-                if is_all_zero_32(&ml_bytes) {
+                if is_all_zero_32(&ml_bytes.0) {
                     return Err(format!(
                         "signing seed env var '{ml_var}' must not be all zeros"
                     ));
                 }
-                if ed_bytes == ml_bytes {
-                    return Err("ed25519 and mldsa65 signing seeds must be distinct".to_owned());
+                if ct_eq_32(&ed_bytes.0, &ml_bytes.0) {
+                    return Err("Ed25519 and ML-DSA-65 signing seeds must be distinct".to_owned());
                 }
                 (ed_bytes, ml_bytes, "release@sharbh.dev".to_owned())
             } else {
                 (
-                    [0x41u8; 32],
-                    [0x42u8; 32],
+                    ScrubArray32([0x41u8; 32]),
+                    ScrubArray32([0x42u8; 32]),
                     "ephemeral-test@sharbh.dev".to_owned(),
                 )
             };
@@ -2900,10 +2942,11 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
                 )?);
             }
 
-            let ed_sk = SigningKey::from_bytes(&ed_seed);
+            let ed_sk = SigningKey::from_bytes(&ed_seed.0);
             let ed_vk = ed_sk.verifying_key().to_bytes();
-            let (mldsa_vk, mldsa_sk) = srx_sandbox_sys::pqc::mldsa65_keypair(&mldsa_seed)
+            let (mldsa_vk, mldsa_sk_raw) = srx_sandbox_sys::pqc::mldsa65_keypair(&mldsa_seed.0)
                 .map_err(|e| format!("ML-DSA-65 keypair failed: {e}"))?;
+            let mldsa_sk = ScrubVec(mldsa_sk_raw);
 
             let mut manifest = HybridReleaseManifest {
                 schema_version: PQC_RELEASE_MANIFEST_SCHEMA_V1.to_owned(),
@@ -2925,23 +2968,23 @@ fn run_cli_pqc(args: &[String]) -> Result<ExitCode, String> {
             let m_prime = composite_mldsa65_ed25519_prehash(context.as_bytes(), &canonical)
                 .map_err(|e| format!("composite prehash failed: {e}"))?;
 
-            let mldsa_rand32: [u8; 32] = {
+            let mldsa_rand32 = ScrubArray32({
                 use sha2::{Digest, Sha256};
                 let mut h = Sha256::new();
                 h.update(b"srx-pqc-manifest-hedge-v1");
-                h.update(mldsa_seed);
+                h.update(mldsa_seed.0);
                 h.update(&m_prime);
                 let d = h.finalize();
                 let mut r = [0u8; 32];
                 r.copy_from_slice(&d);
                 r
-            };
+            });
             let ed_sig = ed_sk.sign(&m_prime).to_bytes();
             let mldsa_sig = srx_sandbox_sys::pqc::mldsa65_sign(
-                &mldsa_sk,
+                &mldsa_sk.0,
                 &m_prime,
                 context.as_bytes(),
-                &mldsa_rand32,
+                &mldsa_rand32.0,
             )
             .map_err(|e| format!("ML-DSA-65 signing failed: {e}"))?;
             manifest.ed25519_sig_b64 = encode_base64(&ed_sig);
@@ -3219,20 +3262,27 @@ fn parse_sha256sums_file(text: &str) -> Result<Vec<ReleaseArtifactDigest>, Strin
             return Err(format!("invalid SHA256SUMS line: '{line}'"));
         };
         let name = rest.trim().trim_start_matches('*').trim();
-        if name.is_empty() || hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if name.is_empty()
+            || hex.len() != 64
+            || !hex.bytes().all(|b| b.is_ascii_hexdigit())
+            || name.starts_with('/')
+            || name.starts_with('\\')
+            || name.as_bytes().get(1) == Some(&b':')
+            || name.chars().any(is_unsafe_pqc_cli_char)
+            || name.split(['/', '\\']).any(|seg| seg == "..")
+        {
             return Err(format!("invalid SHA256SUMS entry: '{line}'"));
         }
-        if name.chars().any(is_unsafe_pqc_cli_char)
-            || name.starts_with('/')
-            || name.contains('\\')
+        if name.contains('\\')
             || Path::new(name)
                 .components()
                 .any(|c| matches!(c, Component::ParentDir))
         {
             return Err(format!("unsafe SHA256SUMS path: '{name}'"));
         }
-        if !seen_names.insert(name.to_owned()) {
-            return Err(format!("duplicate SHA256SUMS entry: '{name}'"));
+        let norm_name = name.strip_prefix("./").unwrap_or(name);
+        if norm_name.is_empty() || !seen_names.insert(norm_name.to_owned()) {
+            return Err(format!("duplicate SHA256SUMS artifact entry: '{name}'"));
         }
         out.push(ReleaseArtifactDigest {
             name: name.to_owned(),
@@ -4023,5 +4073,33 @@ mod batch_af_tests {
         assert!(collect_rs_files_under(&dir.join("deep"), &mut deep_out).is_err());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_sha256sums_scrub_and_ct_eq_hardening() {
+        let good_hex = "ab".repeat(32);
+        let ok =
+            parse_sha256sums_file(&format!("{good_hex}  bin/srx\n{good_hex} *share/doc.txt\n"));
+        assert!(ok.is_ok());
+        assert_eq!(ok.map(|v| v.len()).unwrap_or(0), 2);
+
+        for bad in [
+            format!("{good_hex}  foo.tar.gz\n{good_hex}  ./foo.tar.gz\n"),
+            format!("{good_hex}  ../escape.bin\n"),
+            format!("{good_hex}  /abs/path.bin\n"),
+            format!("{good_hex}  C:drive.bin\n"),
+            format!("{good_hex}  bad\u{202E}name.bin\n"),
+        ] {
+            assert!(
+                parse_sha256sums_file(&bad).is_err(),
+                "expected SHA256SUMS rejection for {bad:?}"
+            );
+        }
+
+        assert!(ct_eq_32(&[0x5Au8; 32], &[0x5Au8; 32]));
+        assert!(!ct_eq_32(&[0x5Au8; 32], &[0x5Bu8; 32]));
+        let s = ScrubArray32([0x42u8; 32]);
+        assert_eq!(s.0, [0x42u8; 32]);
+        drop(s);
     }
 }

@@ -463,6 +463,11 @@ pub fn run_attest(repo_root: &Path, args: &[String]) -> Result<(), String> {
             "--pqc with --signing-key-hex-env also requires --mldsa65-seed-env.".to_owned(),
         );
     }
+    if use_pqc && signing_key_env.is_some() && signing_key_env == mldsa65_seed_env {
+        return Err(
+            "--signing-key-hex-env and --mldsa65-seed-env must name distinct variables.".to_owned(),
+        );
+    }
     if !verify_only && !dry_run {
         match (
             signing_key_env.is_some(),
@@ -498,7 +503,7 @@ pub fn run_attest(repo_root: &Path, args: &[String]) -> Result<(), String> {
     if verify_only {
         verify_release_attestation_in_dir(repo_root, &out_dir, &version)?;
         let pqc_manifest = out_dir.join(format!("sharbh-v{version}.pqc.manifest.json"));
-        if use_pqc || pqc_manifest.is_file() {
+        if use_pqc || fs::symlink_metadata(&pqc_manifest).is_ok() {
             verify_pqc_release_manifest_in_dir(
                 repo_root,
                 &out_dir,
@@ -757,6 +762,15 @@ pub fn verify_pqc_release_manifest_in_dir(
     ensure_regular_non_symlink(&manifest_path, "PQC release manifest")?;
     ensure_regular_non_symlink(&signer_path, "PQC signer key")?;
     ensure_regular_non_symlink(&trust_path, "PQC trust root")?;
+    if let Some(db_path) = replay_db
+        && let Ok(meta) = fs::symlink_metadata(db_path)
+        && meta.file_type().is_symlink()
+    {
+        return Err(format!(
+            "PQC replay DB path must not be a symlink: {}",
+            db_path.display()
+        ));
+    }
     let (lib_dir, _) = crate::pqc::ensure_non_lto_archive(repo_root)?;
     let target_dir = repo_root.join("target/pqc-linked");
 
@@ -941,6 +955,15 @@ mod tests {
                 b"{}",
             );
             assert!(verify_pqc_release_manifest_in_dir(&dir, &dir, ver, None).is_err());
+
+            // Symlinked replay_db must fail closed even when manifest files are regular files.
+            let _ = fs::remove_file(dir.join(format!("sharbh-v{ver}.pqc.manifest.json")));
+            let _ = fs::write(dir.join(format!("sharbh-v{ver}.pqc.manifest.json")), b"{}");
+            let db_real = dir.join("replay.real.db");
+            let db_link = dir.join("replay.link.db");
+            let _ = fs::write(&db_real, b"");
+            let _ = symlink(&db_real, &db_link);
+            assert!(verify_pqc_release_manifest_in_dir(&dir, &dir, ver, Some(&db_link)).is_err());
         }
 
         let _ = fs::remove_dir_all(&dir);
@@ -1031,6 +1054,20 @@ mod tests {
                     "--ephemeral-test-key".to_owned(),
                     "--signing-key-hex-env".to_owned(),
                     "ED_SEED".to_owned(),
+                ],
+            )
+            .is_err()
+        );
+        assert!(
+            run_attest(
+                &dir,
+                &[
+                    "--dry-run".to_owned(),
+                    "--pqc".to_owned(),
+                    "--signing-key-hex-env".to_owned(),
+                    "SAME_SEED".to_owned(),
+                    "--mldsa65-seed-env".to_owned(),
+                    "SAME_SEED".to_owned(),
                 ],
             )
             .is_err()

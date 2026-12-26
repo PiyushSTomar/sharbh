@@ -63,6 +63,8 @@ const MAX_AUDIT_TRACKER_HOSTS: usize = 32;
 const MAX_SINGLE_FILE_MERKLE_MEM_BYTES: usize = 64 * 1024 * 1024;
 const MAX_SAFETENSORS_STAGED_FILES: usize = 517;
 const MAX_SAFETENSORS_STAGED_FILENAME_BYTES: usize = 128;
+const MIN_SAFETENSORS_SHARD_BYTES: u64 = 8;
+const MAX_SAFETENSORS_JSON_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_TORRENT_META_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_WEBSEED_PIECE_LENGTH: u32 = 4 * 1024 * 1024;
 const MAX_PROXY_IO_BYTES: u64 = 64 * 1024;
@@ -3675,8 +3677,11 @@ impl BlobRuntime {
             let _ = validate_hex_field(s, "file_sha256")?;
         }
 
-        let is_safetensors_bundle =
-            report.files.len() > 1 || report.files[0].rel_path.ends_with(".safetensors");
+        let is_safetensors_bundle = report.files.len() > 1
+            || report.files[0]
+                .rel_path
+                .to_ascii_lowercase()
+                .ends_with(".safetensors");
         if !is_safetensors_bundle {
             let sf = &report.files[0];
             let clean_rel = validate_torrent_rel_path(&sf.rel_path)
@@ -3815,6 +3820,13 @@ impl BlobRuntime {
         let mut whole_sha = Sha256::new();
         let mut total_bytes = 0u64;
         let single_file = report.files.len() == 1;
+        if !single_file
+            && expected_bep52_files.is_none()
+            && !verify_aggregate_blake3
+            && report.manifest.digests.file_sha256.is_none()
+        {
+            return Err(BlobError::PointerEquivocation);
+        }
         let piece_len = report.manifest.piece_length as usize;
 
         let cleanup_verified = |items: &[VerifiedModelFile]| {
@@ -3952,6 +3964,20 @@ impl BlobRuntime {
                 cleanup_verified(&verified);
                 return Err(BlobError::PointerEquivocation);
             }
+            if leaf_name.ends_with(".safetensors") && file_bytes < MIN_SAFETENSORS_SHARD_BYTES {
+                let _ = fs::remove_file(&slot_path);
+                cleanup_verified(&verified);
+                return Err(BlobError::InvalidPath(
+                    "safetensors shard must be at least 8 bytes".to_owned(),
+                ));
+            }
+            if leaf_name.ends_with(".json") && file_bytes > MAX_SAFETENSORS_JSON_BYTES {
+                let _ = fs::remove_file(&slot_path);
+                cleanup_verified(&verified);
+                return Err(BlobError::InvalidPath(format!(
+                    "safetensors metadata file {leaf_name} exceeds 64 MiB cap"
+                )));
+            }
             if let Some(exp) = expected_entry {
                 let root_ok = if file_bytes == 0 {
                     exp.pieces_root.is_none() && file_piece_hashes.is_empty()
@@ -4002,15 +4028,18 @@ impl BlobRuntime {
             return Err(BlobError::PointerEquivocation);
         }
         if verify_aggregate_blake3 {
-            let agg_b3 = hex_lower(whole_b3.finalize().as_bytes());
-            if agg_b3 != report.manifest.digests.iroh_blake3 {
+            let expected_b3 = decode_hex_32(&report.manifest.digests.iroh_blake3)?;
+            let actual_b3 = *whole_b3.finalize().as_bytes();
+            if !ct_eq_32(&actual_b3, &expected_b3) {
                 cleanup_verified(&verified);
                 return Err(BlobError::PointerEquivocation);
             }
         }
-        if let Some(expected_sha) = &report.manifest.digests.file_sha256 {
-            let agg_sha = hex_lower(&whole_sha.finalize());
-            if &agg_sha != expected_sha {
+        if let Some(expected_sha_hex) = &report.manifest.digests.file_sha256 {
+            let expected_sha = decode_hex_32(expected_sha_hex)?;
+            let mut actual_sha = [0u8; 32];
+            actual_sha.copy_from_slice(&whole_sha.finalize());
+            if !ct_eq_32(&actual_sha, &expected_sha) {
                 cleanup_verified(&verified);
                 return Err(BlobError::PointerEquivocation);
             }
@@ -4022,43 +4051,38 @@ impl BlobRuntime {
             "verified-bundle-{}",
             report.manifest.digests.iroh_blake3
         ));
-        if let Ok(meta) = fs::symlink_metadata(&bundle_dir) {
-            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                cleanup_verified(&verified);
-                return Err(BlobError::InvalidPath(
-                    "verified bundle dir must be a regular non-symlink directory".to_owned(),
-                ));
-            }
-            if let Err(e) = fs::remove_dir_all(&bundle_dir) {
-                cleanup_verified(&verified);
-                return Err(BlobError::Io(format!(
-                    "clear stale verified bundle dir: {e}"
-                )));
-            }
-        }
-        if let Err(e) = ensure_non_symlink_dir(&bundle_dir, "verified bundle dir") {
+        let tmp_bundle = staging_root.join(format!(
+            ".verified-bundle-{}-{}.tmp",
+            report.manifest.digests.iroh_blake3,
+            Uuid::now_v7()
+        ));
+        if let Err(e) = ensure_non_symlink_dir(&tmp_bundle, "temp verified bundle dir") {
             cleanup_verified(&verified);
             return Err(e);
         }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            if let Err(e) = fs::set_permissions(&bundle_dir, fs::Permissions::from_mode(0o700)) {
-                let _ = fs::remove_dir_all(&bundle_dir);
+            if let Err(e) = fs::set_permissions(&tmp_bundle, fs::Permissions::from_mode(0o700)) {
+                let _ = fs::remove_dir_all(&tmp_bundle);
                 cleanup_verified(&verified);
-                return Err(BlobError::Io(format!("chmod verified bundle dir: {e}")));
+                return Err(BlobError::Io(format!(
+                    "chmod temp verified bundle dir: {e}"
+                )));
             }
         }
 
         let mut checkout_files = Vec::with_capacity(verified.len());
-        for v in &verified {
+        for (idx, v) in verified.iter().enumerate() {
             if let Err(e) = move_verified_slot_to_dest(
                 &v.slot_path,
-                &bundle_dir.join(&v.leaf_name),
+                &tmp_bundle.join(&v.leaf_name),
                 "staged model bundle file",
             ) {
-                let _ = fs::remove_dir_all(&bundle_dir);
-                cleanup_verified(&verified);
+                for rem in &verified[idx..] {
+                    let _ = fs::remove_file(&rem.slot_path);
+                }
+                let _ = fs::remove_dir_all(&tmp_bundle);
                 return Err(e);
             }
             checkout_files.push(BlobCheckoutFile {
@@ -4066,6 +4090,24 @@ impl BlobRuntime {
                 cas_digest: v.file_b3_hex.clone(),
                 byte_len: v.file_bytes,
             });
+        }
+        if let Ok(meta) = fs::symlink_metadata(&bundle_dir) {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                let _ = fs::remove_dir_all(&tmp_bundle);
+                return Err(BlobError::InvalidPath(
+                    "verified bundle dir must be a regular non-symlink directory".to_owned(),
+                ));
+            }
+            if let Err(e) = fs::remove_dir_all(&bundle_dir) {
+                let _ = fs::remove_dir_all(&tmp_bundle);
+                return Err(BlobError::Io(format!(
+                    "clear stale verified bundle dir: {e}"
+                )));
+            }
+        }
+        if let Err(e) = fs::rename(&tmp_bundle, &bundle_dir) {
+            let _ = fs::remove_dir_all(&tmp_bundle);
+            return Err(BlobError::Io(format!("commit verified bundle dir: {e}")));
         }
 
         let ext_val = serde_json::json!({

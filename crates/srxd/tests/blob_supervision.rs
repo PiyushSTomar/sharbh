@@ -3576,3 +3576,169 @@ fn verify_staged_to_model_stages_multifile_safetensors_bundle_with_bep52_checks(
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn verify_staged_to_model_rejects_unverified_multifile_tiny_shard_and_uppercase_safetensors() {
+    use sha2::{Digest, Sha256};
+    use srx_collab::bencode::Bep52FileEntry;
+
+    let dir = unique_temp_dir("blob-verify-bundle-hardening");
+    let cfg = BlobConfig {
+        enabled: true,
+        ..BlobConfig::default()
+    };
+    let rt = BlobRuntime::open(dir.clone(), cfg).unwrap_or_else(|e| panic!("open rt: {e}"));
+    let audit = AuditStore::open(&dir.join("srx-audit.db"), BreakerConfig::default())
+        .unwrap_or_else(|e| panic!("open audit: {e}"));
+    let now_ns = 1_735_000_000_000_000_100i64;
+    let piece_len = MIN_BLOB_PIECE_LENGTH as usize;
+
+    let make_report = |files_spec: &[(&str, Vec<u8>)]| {
+        let job_dir = rt.staging_root().join(format!(
+            "job-st-h-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        assert!(fs::create_dir_all(&job_dir).is_ok());
+        let mut whole_b3 = blake3::Hasher::new();
+        let mut whole_sha = Sha256::new();
+        let mut total_bytes = 0u64;
+        let mut staged_files = Vec::new();
+        let mut bep52_files = Vec::new();
+        for (idx, (rel, bytes)) in files_spec.iter().enumerate() {
+            let slot = job_dir.join(format!("{idx}.part"));
+            assert!(fs::write(&slot, bytes).is_ok());
+            whole_b3.update(bytes);
+            whole_sha.update(bytes);
+            total_bytes += bytes.len() as u64;
+            let root = compute_bep52_merkle_root(bytes, piece_len);
+            bep52_files.push(Bep52FileEntry {
+                rel_path: (*rel).to_owned(),
+                byte_len: bytes.len() as u64,
+                pieces_root: if bytes.is_empty() { None } else { Some(root) },
+            });
+            staged_files.push(StagedBlobFile {
+                file_idx: idx as u32,
+                rel_path: (*rel).to_owned(),
+                staging_slot: slot.to_string_lossy().into_owned(),
+                byte_len: bytes.len() as u64,
+            });
+        }
+        let btmh_hex = files_spec
+            .first()
+            .map(|(_, b)| {
+                compute_bep52_merkle_root(b, piece_len)
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
+        let sha_hex: String = whole_sha
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let manifest = BlobPointerManifest {
+            schema_version: BLOB_POINTER_SCHEMA_VERSION,
+            name: "qwen-safetensors-hardening".to_owned(),
+            private: true,
+            total_bytes,
+            piece_length: MIN_BLOB_PIECE_LENGTH,
+            file_count: files_spec.len() as u32,
+            artifact_kind: BlobArtifactKind::ModelGguf,
+            digests: BlobDigestSet {
+                btmh_sha256: btmh_hex,
+                iroh_blake3: whole_b3.finalize().to_hex().to_string(),
+                btih_sha1: None,
+                file_sha256: Some(sha_hex),
+            },
+            torrent_meta_blake3: None,
+            hints: BlobHints::default(),
+            sshsig: None,
+        };
+        let report = StagedBlobReport {
+            transfer_id: [2u8; 16],
+            manifest,
+            staging_dir: job_dir.to_string_lossy().into_owned(),
+            files: staged_files,
+            audit: BlobAuditCounters {
+                dht_packets_sent: 0,
+                pex_peers_exchanged: 0,
+                lsd_packets_sent: 0,
+                ssrf_tracker_blocks: 0,
+                byzantine_pieces_dropped: 0,
+                egress_enforcement: "strict_test".to_owned(),
+                tracker_hosts_sanitized: Vec::new(),
+            },
+        };
+        (report, bep52_files)
+    };
+
+    // 1. Multi-file bundle with zero cryptographic anchors must fail closed.
+    let multi_specs = vec![
+        ("qwen/model-00001-of-00002.safetensors", vec![0x11u8; 128]),
+        ("qwen/model-00002-of-00002.safetensors", vec![0x22u8; 128]),
+        (
+            "qwen/model.safetensors.index.json",
+            br#"{"weight_map":{"a":"model-00001-of-00002.safetensors","b":"model-00002-of-00002.safetensors"}}"#.to_vec(),
+        ),
+    ];
+    let (mut unanchored_report, _) = make_report(&multi_specs);
+    unanchored_report.manifest.digests.file_sha256 = None;
+    assert!(matches!(
+        rt.verify_staged_to_model_path(&unanchored_report, None, false, &audit, now_ns),
+        Err(BlobError::PointerEquivocation)
+    ));
+
+    // 2. Single-file uppercase .SAFETENSORS routes to bundle validation (not .gguf).
+    let upper_specs = vec![("MODEL.SAFETENSORS", vec![0x11u8; 128])];
+    let (upper_report, upper_bep52) = make_report(&upper_specs);
+    assert!(matches!(
+        rt.verify_staged_to_model_path(&upper_report, Some(&upper_bep52), true, &audit, now_ns + 1),
+        Err(BlobError::InvalidPath(_))
+    ));
+
+    // 3. Tiny (< 8-byte) .safetensors shard rejected.
+    let tiny_specs = vec![("qwen/model.safetensors", vec![0x11u8; 4])];
+    let (tiny_report, tiny_bep52) = make_report(&tiny_specs);
+    assert!(matches!(
+        rt.verify_staged_to_model_path(&tiny_report, Some(&tiny_bep52), true, &audit, now_ns + 2),
+        Err(BlobError::InvalidPath(_))
+    ));
+
+    // 4. Stale verified-bundle-<blake3> dir is replaced atomically with zero leftover temp dirs.
+    let valid_specs = vec![
+        ("qwen/model.safetensors", vec![0x33u8; 256]),
+        ("qwen/config.json", br#"{"model_type":"qwen2"}"#.to_vec()),
+    ];
+    let (valid_report, valid_bep52) = make_report(&valid_specs);
+    let expected_bundle = rt.staging_root().join(format!(
+        "verified-bundle-{}",
+        valid_report.manifest.digests.iroh_blake3
+    ));
+    assert!(fs::create_dir_all(&expected_bundle).is_ok());
+    let stale_file = expected_bundle.join("stale.bin");
+    assert!(fs::write(&stale_file, b"stale").is_ok());
+    let (staged_dir, checkout_files) = rt
+        .verify_staged_to_model_path(&valid_report, Some(&valid_bep52), true, &audit, now_ns + 3)
+        .unwrap_or_else(|e| panic!("verify_staged_to_model_path atomic replace: {e:?}"));
+    assert_eq!(staged_dir, expected_bundle);
+    assert_eq!(checkout_files.len(), 2);
+    assert!(!stale_file.exists());
+    assert!(staged_dir.join("model.safetensors").is_file());
+    assert!(staged_dir.join("config.json").is_file());
+    let leftover_temps = fs::read_dir(rt.staging_root())
+        .unwrap_or_else(|e| panic!("read staging root: {e}"))
+        .filter_map(Result::ok)
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with(".verified-bundle-")
+        })
+        .count();
+    assert_eq!(leftover_temps, 0);
+
+    let _ = fs::remove_dir_all(&dir);
+}

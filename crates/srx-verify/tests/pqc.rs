@@ -2040,6 +2040,81 @@ fn pqc_cli_emit_manifest_validates_flags_and_fails_closed_when_unlinked() -> Res
         .map_err(|e| format!("spawn mix mode: {e}"))?;
     assert!(!mix_mode.status.success());
 
+    // Identical signing env var names fail closed.
+    let same_env = Command::new(bin)
+        .args([
+            "pqc",
+            "--emit-manifest",
+            "--release-version",
+            "0.0.1",
+            "--artifacts-dir",
+        ])
+        .arg(&tmp)
+        .arg("--sha256sums")
+        .arg(&sums)
+        .arg("--out-manifest")
+        .arg(&em_m)
+        .arg("--out-signer-key")
+        .arg(&em_k)
+        .arg("--out-trust-root")
+        .arg(&em_t)
+        .args([
+            "--ed25519-seed-env",
+            "SAME_VAR",
+            "--mldsa65-seed-env",
+            "SAME_VAR",
+        ])
+        .output()
+        .map_err(|e| format!("spawn same env: {e}"))?;
+    assert!(!same_env.status.success());
+
+    // Aliased output paths (./m.json vs m.json) fail closed.
+    let aliased_m = tmp.join(".").join("manifest.json");
+    let alias_out = Command::new(bin)
+        .args([
+            "pqc",
+            "--emit-manifest",
+            "--release-version",
+            "0.0.1",
+            "--artifacts-dir",
+        ])
+        .arg(&tmp)
+        .arg("--sha256sums")
+        .arg(&sums)
+        .arg("--out-manifest")
+        .arg(&em_m)
+        .arg("--out-signer-key")
+        .arg(&aliased_m)
+        .arg("--out-trust-root")
+        .arg(&em_t)
+        .arg("--ephemeral-test-key")
+        .output()
+        .map_err(|e| format!("spawn alias out: {e}"))?;
+    assert!(!alias_out.status.success());
+
+    // Leading/trailing whitespace in --key-id fails closed.
+    let bad_kid = Command::new(bin)
+        .args([
+            "pqc",
+            "--emit-manifest",
+            "--release-version",
+            "0.0.1",
+            "--artifacts-dir",
+        ])
+        .arg(&tmp)
+        .arg("--sha256sums")
+        .arg(&sums)
+        .arg("--out-manifest")
+        .arg(&em_m)
+        .arg("--out-signer-key")
+        .arg(&em_k)
+        .arg("--out-trust-root")
+        .arg(&em_t)
+        .args(["--ephemeral-test-key", "--key-id", " padded-kid "])
+        .output()
+        .map_err(|e| format!("spawn bad kid: {e}"))?;
+    assert!(!bad_kid.status.success());
+
     // Without pqc-archive feature, a valid invocation fails closed and writes no files.
     #[cfg(not(feature = "pqc-archive"))]
     {
