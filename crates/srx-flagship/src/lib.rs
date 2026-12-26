@@ -292,5 +292,10 @@ mod tests {
         assert!(boot.contains("dual-rumble"));
         assert!(boot.contains("dv.setUint8(21,"));
         assert!(boot.contains("dv.setUint8(22,"));
+
+        // 7. Phase 5 HDR IBL / bloom balance stays calibrated after RGBM decode fix.
+        assert!(crate::core::scene::PostFxParams::default().bloom_threshold >= 1.1);
+        assert!(FS_GEM.contains("fres*0.52"));
+        assert!(FS_PBR.contains("ibl*F*0.55"));
     }
 }
