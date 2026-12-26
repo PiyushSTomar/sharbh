@@ -21,7 +21,7 @@ workspace = true
 [dependencies]
 srx-proto = { workspace = true, features = ["std"] }
 srx-policy = { workspace = true }
-srx-editor = { path = "../srx-editor", default-features = false }
+srx-editor = { workspace = true }
 srx-sys = { workspace = true }
 srx-index-sys = { workspace = true }
 srx-onnx = { workspace = true }
