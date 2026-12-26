@@ -103,7 +103,7 @@ const REQUIRED_MAIN_CALLS: [&str; 25] = [
 
 fn print_usage() {
     println!(
-        "Usage: cargo xtask pqc <check|test|kat|ct|deny|verify-archive|linked-e2e|cross-track>"
+        "Usage: cargo xtask pqc <check|test|kat|ct|deny|verify-archive|linked-e2e|cross-track|all>"
     );
     println!("  check           Run cargo check on excluded crates/srx-pqc-sys");
     println!("  test            Run cargo test on excluded crates/srx-pqc-sys");
@@ -123,6 +123,87 @@ fn print_usage() {
     println!(
         "  cross-track     Verify bit-for-bit ADR-0010 wire parity between Track A srx-pqc-sys and Track B shulni/crates/sn-sys"
     );
+    println!(
+        "  all             Run full Track A PQC gate (check, test, verify-archive, linked-e2e, kat, ct --track-a) [--skip-ct]"
+    );
+}
+
+fn run_check(repo_root: &Path) -> Result<(), String> {
+    run_cargo(repo_root, &["check", "--manifest-path", PQC_MANIFEST], None)?;
+    run_cargo(
+        repo_root,
+        &[
+            "check",
+            "--manifest-path",
+            PQC_MANIFEST,
+            "--features",
+            "rustls-provider",
+        ],
+        None,
+    )
+}
+
+fn run_test(repo_root: &Path) -> Result<(), String> {
+    run_cargo(repo_root, &["test", "--manifest-path", PQC_MANIFEST], None)?;
+    run_cargo(
+        repo_root,
+        &[
+            "test",
+            "--manifest-path",
+            PQC_MANIFEST,
+            "--features",
+            "rustls-provider",
+        ],
+        None,
+    )
+}
+
+fn run_kat(repo_root: &Path) -> Result<(), String> {
+    run_cargo(
+        repo_root,
+        &[
+            "test",
+            "--release",
+            "--manifest-path",
+            PQC_MANIFEST,
+            "--test",
+            "kat_g17_1",
+            "--",
+            "--include-ignored",
+        ],
+        None,
+    )
+}
+
+fn parse_all_flags(args: &[String]) -> Result<bool, String> {
+    match args {
+        [] => Ok(false),
+        [flag] if flag == "--skip-ct" => Ok(true),
+        [other] => Err(format!(
+            "Unknown pqc all flag '{other}'. Valid options: [--skip-ct]."
+        )),
+        _ => Err("Too many arguments for `pqc all`. Valid options: [--skip-ct].".to_owned()),
+    }
+}
+
+fn run_all(repo_root: &Path, args: &[String]) -> Result<(), String> {
+    let skip_ct = parse_all_flags(args)?;
+    run_check(repo_root)?;
+    run_test(repo_root)?;
+    verify_archive(repo_root)?;
+    run_linked_e2e(repo_root)?;
+    run_kat(repo_root)?;
+    if skip_ct {
+        println!(
+            "OK: Track A PQC gate passed (check, test, verify-archive, linked-e2e, kat; ct skipped)."
+        );
+    } else {
+        run_ct(repo_root, &["--track-a".to_owned()])?;
+        println!(
+            "OK: Track A PQC gate passed (check, test, verify-archive, linked-e2e, kat, ct --track-a)."
+        );
+    }
+    Ok(())
 }
 
 pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
@@ -131,53 +212,15 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
         return Err("Missing pqc subcommand.".to_owned());
     };
     match sub {
-        "check" => {
-            run_cargo(repo_root, &["check", "--manifest-path", PQC_MANIFEST], None)?;
-            run_cargo(
-                repo_root,
-                &[
-                    "check",
-                    "--manifest-path",
-                    PQC_MANIFEST,
-                    "--features",
-                    "rustls-provider",
-                ],
-                None,
-            )
-        }
-        "test" => {
-            run_cargo(repo_root, &["test", "--manifest-path", PQC_MANIFEST], None)?;
-            run_cargo(
-                repo_root,
-                &[
-                    "test",
-                    "--manifest-path",
-                    PQC_MANIFEST,
-                    "--features",
-                    "rustls-provider",
-                ],
-                None,
-            )
-        }
-        "kat" => run_cargo(
-            repo_root,
-            &[
-                "test",
-                "--release",
-                "--manifest-path",
-                PQC_MANIFEST,
-                "--test",
-                "kat_g17_1",
-                "--",
-                "--include-ignored",
-            ],
-            None,
-        ),
+        "check" => run_check(repo_root),
+        "test" => run_test(repo_root),
+        "kat" => run_kat(repo_root),
         "ct" => run_ct(repo_root, &args[1..]),
         "deny" => run_deny(repo_root),
         "verify-archive" => verify_archive(repo_root),
         "linked-e2e" => run_linked_e2e(repo_root),
         "cross-track" => run_cross_track(repo_root),
+        "all" => run_all(repo_root, &args[1..]),
         "-h" | "--help" | "help" => {
             print_usage();
             Ok(())
@@ -240,6 +283,8 @@ fn run_ct(repo_root: &Path, args: &[String]) -> Result<(), String> {
                 "--release",
                 "--manifest-path",
                 PQC_MANIFEST,
+                "--features",
+                "rustls-provider",
                 "--test",
                 "ct_g17_2",
                 "--",
@@ -1541,6 +1586,15 @@ Contents of section .rodata:
         assert_eq!(parse_ct_scope(&["--all".to_owned()])?, CtScope::All);
         assert!(parse_ct_scope(&["--bogus".to_owned()]).is_err());
         assert!(parse_ct_scope(&["--track-a".to_owned(), "--track-b".to_owned()]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn parses_all_flags() -> Result<(), String> {
+        assert!(!parse_all_flags(&[])?);
+        assert!(parse_all_flags(&["--skip-ct".to_owned()])?);
+        assert!(parse_all_flags(&["--bogus".to_owned()]).is_err());
+        assert!(parse_all_flags(&["--skip-ct".to_owned(), "--extra".to_owned()]).is_err());
         Ok(())
     }
 

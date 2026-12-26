@@ -68,7 +68,7 @@ fn print_usage() {
         "  journeys <sync|check|verify>  Compile, validate, render, and verify 16 journeys and 6-surface wireframes"
     );
     println!(
-        "  pqc <check|test|kat|ct|deny|verify-archive|linked-e2e|cross-track>  Run Track A srx-pqc-sys archive checks (ADR-0010)"
+        "  pqc <check|test|kat|ct|deny|verify-archive|linked-e2e|cross-track|all>  Run Track A srx-pqc-sys archive checks (ADR-0010)"
     );
     println!(
         "  sn <check|test|deny|probe|bench>  Run Track B srx-sn checks (probe --require-hardware, bench --require-models)"

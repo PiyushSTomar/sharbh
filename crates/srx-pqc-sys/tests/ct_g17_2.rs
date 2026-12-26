@@ -478,3 +478,77 @@ fn g17_2_compsig_verify_non_short_circuit_constant_time() {
         "G17.2 compsig_verify non-short-circuit check exceeded constant-time threshold |t| < {T_THRESHOLD} (median |t|={med:.3})"
     );
 }
+
+#[cfg(feature = "rustls-provider")]
+#[test]
+#[ignore = "G17.2 release constant-time Welch t-test; run via cargo xtask pqc ct"]
+fn g17_2_x25519mlkem768_decap_implicit_reject_constant_time() {
+    use srx_pqc_sys::rustls_provider::X25519MLKEM768;
+
+    let client = match X25519MLKEM768.start() {
+        Ok(c) => c,
+        Err(e) => panic!("X25519MLKEM768::start failed: {e}"),
+    };
+    let server = match X25519MLKEM768.start_and_complete(client.pub_key()) {
+        Ok(s) => s,
+        Err(e) => panic!("X25519MLKEM768::start_and_complete failed: {e}"),
+    };
+    let client_ss = match client.complete(&server.pub_key) {
+        Ok(ss) => ss,
+        Err(e) => panic!("X25519MLKEM768::complete failed: {e}"),
+    };
+    assert_eq!(client_ss.secret_bytes(), server.secret.secret_bytes());
+
+    let client2 = match X25519MLKEM768.start() {
+        Ok(c) => c,
+        Err(e) => panic!("X25519MLKEM768::start (tamper) failed: {e}"),
+    };
+    let server2 = match X25519MLKEM768.start_and_complete(client2.pub_key()) {
+        Ok(s) => s,
+        Err(e) => panic!("X25519MLKEM768::start_and_complete (tamper) failed: {e}"),
+    };
+    let mut tampered = server2.pub_key.clone();
+    tampered[0] ^= 0x01;
+    let ss2 = match client2.complete(&tampered) {
+        Ok(ss) => ss,
+        Err(e) => panic!("X25519MLKEM768 implicit reject returned error: {e}"),
+    };
+    assert_ne!(ss2.secret_bytes(), server2.secret.secret_bytes());
+
+    let samples = samples_per_class();
+    let mut state: (Option<Box<dyn rustls::crypto::ActiveKeyExchange>>, Vec<u8>) =
+        (None, Vec::new());
+
+    let med = median_abs_t(
+        "x25519mlkem768_decap_implicit_reject",
+        samples,
+        1,
+        &mut state,
+        |(client_slot, share_buf), is_a| {
+            let client = match X25519MLKEM768.start() {
+                Ok(c) => c,
+                Err(e) => panic!("X25519MLKEM768::start failed: {e}"),
+            };
+            let server = match X25519MLKEM768.start_and_complete(client.pub_key()) {
+                Ok(s) => s,
+                Err(e) => panic!("X25519MLKEM768::start_and_complete failed: {e}"),
+            };
+            let mut share = server.pub_key;
+            if !is_a {
+                share[0] ^= 0x01;
+            }
+            *client_slot = Some(client);
+            *share_buf = share;
+        },
+        |(client_slot, share_buf)| {
+            let Some(client) = client_slot.take() else {
+                panic!("missing active X25519MLKEM768 exchange");
+            };
+            let _ = black_box(client.complete(black_box(share_buf.as_slice())));
+        },
+    );
+    assert!(
+        med < T_THRESHOLD,
+        "G17.2 x25519mlkem768_decap_implicit_reject exceeded constant-time threshold |t| < {T_THRESHOLD} (median |t|={med:.3})"
+    );
+}
