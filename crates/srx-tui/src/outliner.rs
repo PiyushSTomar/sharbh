@@ -14,6 +14,7 @@ use srx_editor::outliner::{
     BlockPreview, BlockTree, DocumentGrammar, InlineSpan, indent_block_edit,
     live_preview_for_block, outdent_block_edit, parse_outliner, toggle_task_edit,
 };
+use srx_icons::theme::OutputCapability;
 use srx_kit::{BlockStackState, NeighborTreeModel};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::GraphBacklinkHit;
@@ -327,8 +328,18 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         "j/k:Move Tab/S-Tab:Indent Space:Task Enter:Fold r:Raw b:Stack Esc:Back",
     ));
 
+    let ascii_only = app.output_cap == OutputCapability::NoColor;
     let main_widget = Paragraph::new(lines)
-        .block(Block::default().title(title).borders(Borders::ALL))
+        .block(
+            Block::default()
+                .title(title)
+                .borders(Borders::ALL)
+                .border_type(crate::render::tui_border_type_for_morph(
+                    app.morph_slider.active_profile,
+                    !state.block_stack_modal_open,
+                    ascii_only,
+                )),
+        )
         .wrap(Wrap { trim: false });
     frame.render_widget(main_widget, main_area);
 
@@ -337,7 +348,12 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             .block(
                 Block::default()
                     .title(" BlockStack & Neighbors ")
-                    .borders(Borders::ALL),
+                    .borders(Borders::ALL)
+                    .border_type(crate::render::tui_border_type_for_morph(
+                        app.morph_slider.active_profile,
+                        false,
+                        ascii_only,
+                    )),
             )
             .wrap(Wrap { trim: false });
         frame.render_widget(sb_widget, sb);
@@ -355,7 +371,12 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             .block(
                 Block::default()
                     .title(" BlockStack & Neighbors (b/Esc close) ")
-                    .borders(Borders::ALL),
+                    .borders(Borders::ALL)
+                    .border_type(crate::render::tui_border_type_for_morph(
+                        app.morph_slider.active_profile,
+                        true,
+                        ascii_only,
+                    )),
             )
             .wrap(Wrap { trim: false });
         frame.render_widget(modal_widget, modal_area);
@@ -439,5 +460,49 @@ mod tests {
         assert!(err.is_err());
         assert!(st.status_banner.is_some());
         assert_eq!(st.source_text, before);
+    }
+
+    #[test]
+    fn outliner_borders_morph_between_rounded_and_plain() {
+        let mut app = TuiApp::new();
+        app.outliner.active = true;
+        app.outliner
+            .load_document("journals/morph.md", "- TODO Check border morph\n");
+
+        app.morph_slider.active_profile = srx_proto::FidelityProfile::Full;
+        app.output_cap = OutputCapability::TrueColor;
+        let full = render_text(&app, 120, 30);
+        assert!(full.contains('╭'), "expected rounded corners for F4 Full");
+
+        app.output_cap = OutputCapability::NoColor;
+        let nocolor = render_text(&app, 120, 30);
+        assert!(
+            nocolor.contains('┌'),
+            "expected plain corners for NoColor ASCII mode"
+        );
+        assert!(
+            !nocolor.contains('╭'),
+            "did not expect rounded corners in NoColor mode"
+        );
+
+        app.output_cap = OutputCapability::TrueColor;
+        app.morph_slider.active_profile = srx_proto::FidelityProfile::Flat;
+        let flat = render_text(&app, 120, 30);
+        assert!(
+            flat.contains('┌'),
+            "expected plain corners for F2 Flat profile"
+        );
+        assert!(
+            !flat.contains('╭'),
+            "did not expect rounded corners for F2 Flat profile"
+        );
+
+        app.morph_slider.active_profile = srx_proto::FidelityProfile::Full;
+        app.outliner.toggle_block_stack_modal();
+        let modal_full = render_text(&app, 80, 24);
+        assert!(
+            modal_full.contains('╭'),
+            "expected rounded corners for F4 modal"
+        );
     }
 }

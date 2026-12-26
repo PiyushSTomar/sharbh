@@ -1441,7 +1441,7 @@ pub fn render_settings(
                                             .id(id)
                                             .px(px(dm.row_px as f32))
                                             .py(px(dm.row_py as f32))
-                                            .rounded_sm()
+                                            .rounded(px(chip_r))
                                             .bg(rgba8(if active {
                                                 chrome.accent_primary
                                             } else {
@@ -1489,7 +1489,7 @@ pub fn render_settings(
                             .id("set-content-width-toggle")
                             .px(px(dm.row_px as f32))
                             .py(px(dm.row_py as f32))
-                            .rounded_md()
+                            .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))

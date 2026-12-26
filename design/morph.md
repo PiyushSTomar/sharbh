@@ -143,15 +143,15 @@ Three Phase-0 empirical checks must close before Phase-B tuning or final princip
 
 ### Phase-0 Headless Reference Baseline (`macOS aarch64`)
 
-Measured with `cargo xtask morph bench --frames 60`:
+Measured with `cargo xtask morph bench --frames 120 --json` after `TumblingHistogram` (`56fb7b39`):
 
 | Profile | `elapsed_ms` | `p50_us` | `p95_us` | `p99_us` | `rss_mib` | `transitions` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `flat` | `1` | `6` | `21` | `37` | `3.9` | `1` |
-| `balanced` | `1` | `7` | `27` | `42` | `4.0` | `0` |
-| `full` | `1` | `6` | `22` | `27` | `3.9` | `0` |
+| `flat` | `1` | `12` | `13` | `16` | `3.9` | `1` |
+| `balanced` | `1` | `13` | `13` | `17` | `3.9` | `1` |
+| `full` | `1` | `12` | `13` | `15` | `3.9` | `1` |
 
-Cross-OS `1440p`/`4K` GPU VRAM deltas and Windows 11 `Mica` `144 Hz`/`240 Hz` measurements remain open before `ADR-0021` promotion.
+The headless `full` run reports effective fidelity `balanced` because `gpu`, `thermal`, and `accessibility` probes report `unsupported` and fail closed. Cross-OS `1440p`/`4K` GPU VRAM deltas and Windows 11 `Mica` `144 Hz`/`240 Hz` measurements remain open before `ADR-0021` promotion.
 
 ---
 
@@ -700,11 +700,12 @@ Do not edit these items during Phase 0 or Phase A:
 
 * **Standard Commands:** `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` on touched workspace crates, `cargo test --manifest-path crates/srx-docgen/Cargo.toml`, `cargo test --manifest-path crates/srx-site/Cargo.toml`, `cargo check --manifest-path vendor/gpui_platform_apple/Cargo.toml` (macOS), `cargo deny check --features srx-ui/gpui-native`, `cargo xtask site check --verify-target gh-pages --verify-target website`, `cargo xtask docs sync` (when regenerating synced blocks/tokens), `cargo xtask docs check`, `cargo xtask track check`, and `cargo xtask validate`.
 
-### Completed Implementation Coverage (Batches 21–36)
+### Completed Implementation Coverage (Batches 21–38)
 
-* **GPUI desktop and kiosk (`srx-ui`):** `chrome.rs`, `rail.rs`, `inspector.rs`, `code.rs`, `thread.rs`, `pty.rs`, `plugins.rs`, `palette.rs`, and `kiosk.rs` apply `morph_card_radius_px`, `morph_chip_radius_px`, `morph_chrome_bg`, and `zone1_accent_border` across `F0`–`F4`. Zone-0 `cedar_capsule` and `tv_capsule` surfaces stay opaque.
+* **Allocation-free policy engine (`srx-kit`, Batch 37):** `56fb7b39` replaces `VecDeque` buffers and per-frame sort calls in `MorphPolicyEngine` with a `64 B` `32`-bin `TumblingHistogram`. It uses fixed `[u64; 4]` backoff timestamps and an inline `10`-entry transition ring with clock-regression reset.
+* **GPUI desktop and kiosk (`srx-ui`):** `chrome.rs`, `rail.rs`, `inspector.rs`, `code.rs`, `thread.rs`, `pty.rs`, `plugins.rs`, `outliner.rs`, `neighbors.rs`, `palette.rs`, and `kiosk.rs` apply morph radii and colors across `F0`–`F4`. Zone-0 `cedar_capsule` and `tv_capsule` surfaces stay opaque.
 * **Headless GPUI E2E (`gpui_headless_e2e.rs`):** `morph_popover_renders_persists_surface_config_and_restores_focus_in_headless_gpui` sweeps `F0`–`F4` across `ThreadFirst`, `IdeFull`, and inspector tabs `Diff`, `Plan`, `Agents`, and `Plugins`. `live_critical_pressure_push_triggers_gpui_yield_reclaim_and_flat_render` verifies non-blocking yield reclaim and `Flat` render stability.
-* **Terminal UI (`srx-tui`):** `render.rs` applies `tui_border_type_for_morph` (`Plain`, `Rounded`, `Double`) across `F0`–`F4` and clamps `NoColor` ASCII borders to `Plain`.
+* **Terminal UI (`srx-tui`):** `render.rs` and `outliner.rs` apply `tui_border_type_for_morph` (`Plain` for `F0`–`F2`, `Rounded` for `F3`–`F4`). `NoColor` ASCII mode clamps all borders to `Plain`.
 * **Apple SwiftUI (`app/apple`):** `SharbhRootView.swift` suppresses animations when `animationsEnabled` is false and shows a read-only `FX` badge on `TvWallboardView`. `Screens.swift` applies `SrxMorphSurfaceModifier` to `TerminalScreen`, `DiffScreen`, and the Settings preview card. `SrxMobileKitTests.swift` verifies all five profile token rows.
 * **Android Compose (`app/android`, Batch 29):** `Morph.kt` defines `SrxMorphPolicy` across `F0`–`F4` with uncapped VRR above `120 Hz`. `MainActivity.kt` reads display refresh, battery saver, thermal status, and reduce-motion. `SharbhApp.kt` adds a Settings selector hidden on TV kiosks, leaves `ApprovalsScreen` opaque, and shows a read-only TV `FX` badge. `MorphPolicyTest.kt` covers all policy rules on Ubuntu CI.
 * **Live `srxd` SSR web (`srx-web`, Batch 36):** `ui.rs` renders zero-JS live tier badges, tier captions, dashed `F0` wireframes, and specular `F4` glass across cards and the 7-tool CSS drawer (`.ws-kbd-pop`). Zone-0 badges stay solid and unblurred across all tiers.
