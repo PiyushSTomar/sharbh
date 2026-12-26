@@ -7,6 +7,8 @@ pub mod code;
 pub mod input;
 pub mod inspector;
 pub mod kiosk;
+pub mod neighbors;
+pub mod outliner;
 pub mod palette;
 pub mod plugins;
 pub mod pty;

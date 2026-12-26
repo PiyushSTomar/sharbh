@@ -72,6 +72,7 @@ pub use security::{
     DEEP_LINK_MIN_DWELL_MS, DeepLinkAction, DeepLinkGuard, DropPasteGuard, DropPastePayload,
     MAX_DEEP_LINK_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_DIM, MAX_MARKDOWN_PREVIEW_BYTES, Osc8LinkGuard,
     Osc8LinkKind, Osc8LinkResult, PreviewRenderOutput, PreviewRenderer, PreviewUrlGuard,
+    validate_outliner_asset_bytes,
 };
 pub use shell::{
     DesktopShell, FirstFrameBootState, IDLE_PSS_EVICT_THRESHOLD_KIB, SmokeSummary, parse_theme_slug,

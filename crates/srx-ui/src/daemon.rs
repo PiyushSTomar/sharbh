@@ -5,11 +5,14 @@ use serde::{Deserialize, Serialize};
 use srx_kit::SurfaceError;
 use srx_proto::{
     ApprovalDecideReq, GateCreateReq, GateListReq, GateRecord, GateResolveReq, GateResolveResp,
-    IndexStatusResp, LiveSessionInfo, LoopStartRequest, LoopStartResponse, MapRpcRequest,
-    MapRpcResponse, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq,
-    McpGrantsListResp, McpProbeReq, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
-    PairCreateReq, PairRevokeReq, PairedDeviceRecord, PendingApprovalRecord, PlanGetRequest,
-    PlanGetResponse, PlanListResponse, PlanMutationOp, PlanMutationResponse,
+    GraphBacklinksReq, GraphBacklinksResp, GraphNeighborsReq, GraphNeighborsResp, GraphPageListReq,
+    GraphPageListResp, GraphQueryReq, GraphQueryResp, GraphReindexPathReq, GraphReindexPathResp,
+    GraphResolveRefReq, GraphResolveRefResp, GraphStatusReq, GraphStatusResp, IndexStatusResp,
+    LiveSessionInfo, LoopStartRequest, LoopStartResponse, MapRpcRequest, MapRpcResponse,
+    McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp,
+    McpProbeReq, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp, OutlinerPatchFileReq,
+    OutlinerPatchFileResp, PairCreateReq, PairRevokeReq, PairedDeviceRecord, PendingApprovalRecord,
+    PlanGetRequest, PlanGetResponse, PlanListResponse, PlanMutationOp, PlanMutationResponse,
     PlanProposalApplyRequest, PlanProposalApplyResponse, PlanProposeRequest, PlanProposeResponse,
     ProtoVersion, RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq,
     SessionKillReq, SessionReadReq, SessionReadResp, SessionResizeReq, SessionSpawnReq,
@@ -23,14 +26,16 @@ use srx_proto::{
     CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_BROWSER_ACT, CMD_BROWSER_ADD_TO_CHAT,
     CMD_BROWSER_LOGS, CMD_BROWSER_NAVIGATE, CMD_BROWSER_OPEN, CMD_BROWSER_SNAPSHOT,
     CMD_CUSTOMIZATION_LIST, CMD_EDITOR_AUDIT_SAVE, CMD_EDITOR_OPEN, CMD_EDITOR_WAIT_EVENT,
-    CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_ID_STATUS, CMD_INDEX_STATUS,
-    CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST,
-    CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_PAIR_APPROVE, CMD_PAIR_CREATE,
-    CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
-    CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE,
-    CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK,
-    CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN,
-    CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
+    CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_GRAPH_BACKLINKS, CMD_GRAPH_NEIGHBORS,
+    CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF,
+    CMD_GRAPH_STATUS, CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
+    CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
+    CMD_MCP_STATUS, CMD_OUTLINER_PATCH_FILE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_LIST,
+    CMD_PAIR_REVOKE, CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE,
+    CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
+    CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
+    CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
+    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
     CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_THREAD_ARCHIVE,
     CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
     CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
@@ -997,6 +1002,14 @@ pub enum DesktopLiveAction {
     StartLoop(LoopStartRequest),
     SubscribeSwarmEvents(SwarmEventSubscribeRequest),
     IndexStatus,
+    GraphStatus(GraphStatusReq),
+    GraphReindexPath(GraphReindexPathReq),
+    GraphPageList(GraphPageListReq),
+    GraphBacklinks(GraphBacklinksReq),
+    GraphResolveRef(GraphResolveRefReq),
+    GraphQuery(GraphQueryReq),
+    GraphNeighbors(GraphNeighborsReq),
+    OutlinerPatchFile(OutlinerPatchFileReq),
     VerifyStatus,
     VerifySelfTest,
     RelayStatus,
@@ -1124,7 +1137,15 @@ impl DesktopLiveAction {
             | Self::ApprovePairDevice(_)
             | Self::SettingsUpdate(_)
             | Self::MeshIntent(_)
-            | Self::PoolAction(_) => true,
+            | Self::PoolAction(_)
+            | Self::OutlinerPatchFile(_)
+            | Self::GraphReindexPath(_) => true,
+            Self::GraphStatus(_)
+            | Self::GraphPageList(_)
+            | Self::GraphBacklinks(_)
+            | Self::GraphResolveRef(_)
+            | Self::GraphQuery(_)
+            | Self::GraphNeighbors(_) => false,
         }
     }
 
@@ -1179,6 +1200,7 @@ impl DesktopLiveAction {
             Self::SettingsGet => Some("settings".to_owned()),
             Self::CustomizationList => Some("customizations".to_owned()),
             Self::IndexStatus => Some("index_status".to_owned()),
+            Self::GraphStatus(_) => Some("graph_status".to_owned()),
             Self::VerifyStatus => Some("verify_status".to_owned()),
             Self::RelayStatus => Some("relay_status".to_owned()),
             Self::McpStatus => Some("mcp_status".to_owned()),
@@ -1430,6 +1452,14 @@ pub enum DesktopLiveResult {
     LoopStarted(LoopStartResponse),
     SwarmEvents(Vec<SwarmPushEvent>),
     IndexStatus(IndexStatusResp),
+    GraphStatus(GraphStatusResp),
+    GraphReindexPath(GraphReindexPathResp),
+    GraphPageList(GraphPageListResp),
+    GraphBacklinks(GraphBacklinksResp),
+    GraphResolveRef(GraphResolveRefResp),
+    GraphQuery(GraphQueryResp),
+    GraphNeighbors(GraphNeighborsResp),
+    OutlinerPatchFile(OutlinerPatchFileResp),
     VerifyStatus(VerifyStatusResp),
     VerifySelfTest(VerifySelfTestResp),
     RelayStatus(RelayStatusResp),
@@ -2204,6 +2234,40 @@ fn execute_on_client(
             client,
             CMD_INDEX_STATUS,
         )?)),
+        DesktopLiveAction::GraphStatus(req) => Ok(DesktopLiveResult::GraphStatus(call_json(
+            client,
+            CMD_GRAPH_STATUS,
+            &req,
+        )?)),
+        DesktopLiveAction::GraphReindexPath(req) => Ok(DesktopLiveResult::GraphReindexPath(
+            call_json(client, CMD_GRAPH_REINDEX_PATH, &req)?,
+        )),
+        DesktopLiveAction::GraphPageList(req) => Ok(DesktopLiveResult::GraphPageList(call_json(
+            client,
+            CMD_GRAPH_PAGE_LIST,
+            &req,
+        )?)),
+        DesktopLiveAction::GraphBacklinks(req) => Ok(DesktopLiveResult::GraphBacklinks(call_json(
+            client,
+            CMD_GRAPH_BACKLINKS,
+            &req,
+        )?)),
+        DesktopLiveAction::GraphResolveRef(req) => Ok(DesktopLiveResult::GraphResolveRef(
+            call_json(client, CMD_GRAPH_RESOLVE_REF, &req)?,
+        )),
+        DesktopLiveAction::GraphQuery(req) => Ok(DesktopLiveResult::GraphQuery(call_json(
+            client,
+            CMD_GRAPH_QUERY,
+            &req,
+        )?)),
+        DesktopLiveAction::GraphNeighbors(req) => Ok(DesktopLiveResult::GraphNeighbors(call_json(
+            client,
+            CMD_GRAPH_NEIGHBORS,
+            &req,
+        )?)),
+        DesktopLiveAction::OutlinerPatchFile(req) => Ok(DesktopLiveResult::OutlinerPatchFile(
+            call_json(client, CMD_OUTLINER_PATCH_FILE, &req)?,
+        )),
         DesktopLiveAction::VerifyStatus => Ok(DesktopLiveResult::VerifyStatus(call_empty(
             client,
             CMD_VERIFY_STATUS,

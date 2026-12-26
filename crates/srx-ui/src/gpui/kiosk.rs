@@ -99,7 +99,14 @@ pub fn build_tv_wallboard_model(
                 "Runs & Plan",
                 if active_runs > 0 { "RUNNING" } else { "READY" },
                 format!("{active_runs} active / {total_runs} runs"),
-                format!("{plan_count} plan items · read-only"),
+                if view.outliner.graph_status.is_some() {
+                    format!(
+                        "{plan_count} plan · {} tasks · read-only",
+                        view.outliner.open_task_count
+                    )
+                } else {
+                    format!("{plan_count} plan items · Graph Dormant · read-only")
+                },
             ),
             3 => (
                 "Safety & Approvals",

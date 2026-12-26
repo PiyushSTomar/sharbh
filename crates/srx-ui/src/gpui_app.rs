@@ -346,6 +346,7 @@ pub enum InspectorTab {
     Tests,
     Notebooks,
     Plugins,
+    BlockStack,
 }
 
 /// Active tab inside the bottom workbench drawer (`Terminal`, `Problems`, `Output`, `Debug Console`, `Tasks`, `Processes`).
@@ -553,6 +554,7 @@ pub struct SharbhDesktopView {
     pub selected_plan_key: Option<String>,
     pub selected_plan_detail: Option<PlanGetResponse>,
     pub last_index_status: Option<IndexStatusResp>,
+    pub outliner: crate::gpui::outliner::DesktopOutlinerState,
     pub last_verify_status: Option<VerifyStatusResp>,
     pub last_verify_self_test: Option<VerifySelfTestResp>,
     pub last_relay_status: Option<RelayStatusResp>,
@@ -735,6 +737,7 @@ impl SharbhDesktopView {
         let inspector_tab = match layout_v2.active_drawer_tool.as_str() {
             "plugins" => InspectorTab::Plugins,
             "background_tasks" => InspectorTab::Agents,
+            "block_stack" => InspectorTab::BlockStack,
             _ => InspectorTab::Diff,
         };
         let bottom_drawer_tab = BottomDrawerTab::Terminal;
@@ -939,6 +942,7 @@ impl SharbhDesktopView {
             selected_plan_key: None,
             selected_plan_detail: None,
             last_index_status: None,
+            outliner: crate::gpui::outliner::DesktopOutlinerState::default(),
             last_verify_status: None,
             last_verify_self_test: None,
             last_relay_status: None,
@@ -2961,6 +2965,7 @@ impl SharbhDesktopView {
             InspectorTab::Tests => "tests",
             InspectorTab::Notebooks => "notebooks",
             InspectorTab::Plugins => "plugins",
+            InspectorTab::BlockStack => "block_stack",
         };
         let center_split = match self.center_split {
             CenterSplitMode::SideBySide => "side_by_side",
@@ -3223,6 +3228,7 @@ impl SharbhDesktopView {
         let active_drawer_tool = match self.inspector_tab {
             InspectorTab::Plugins => "plugins",
             InspectorTab::Agents => "background_tasks",
+            InspectorTab::BlockStack => "block_stack",
             _ => "review",
         };
         WorkbenchLayoutV2 {
@@ -8140,6 +8146,69 @@ impl SharbhDesktopView {
     }
 
     /// Queries read-only status from `srx-index`, `srx-verify`, and `srx-relay` via `srxd`.
+    /// Toggles the peer `MainStage` Outliner view without mutating `WorkspaceMode`.
+    pub fn toggle_outliner_view(&mut self) {
+        self.outliner.active = !self.outliner.active;
+        if self.outliner.active && self.outliner.active_rel_path.is_empty() {
+            self.open_journal_view();
+        } else {
+            self.mark_region_dirty(PartRegion::MainStage);
+        }
+    }
+
+    /// Activates the peer `MainStage` Outliner view on the daily journal buffer.
+    pub fn open_journal_view(&mut self) {
+        self.outliner.active = true;
+        if self.outliner.active_rel_path.is_empty() {
+            self.outliner.load_document(
+                "journals/today.md",
+                "- Today\n  - Use Cmd+Shift+J to toggle the peer Outliner view.\n",
+            );
+        }
+        self.mark_region_dirty(PartRegion::MainStage);
+    }
+
+    /// Applies an Outliner graph or patch RPC result onto [`Self::outliner`].
+    pub fn apply_outliner_live_result(&mut self, result: DesktopLiveResult) -> bool {
+        match result {
+            DesktopLiveResult::GraphStatus(resp) => {
+                self.outliner.graph_status = Some(resp);
+                true
+            }
+            DesktopLiveResult::GraphBacklinks(resp) => {
+                self.outliner.backlinks = resp.hits;
+                true
+            }
+            DesktopLiveResult::GraphNeighbors(resp) => {
+                let center = self.outliner.active_slug.clone();
+                self.outliner.neighbors =
+                    Some(srx_kit::NeighborTreeModel::from_proto(&resp, center, 2));
+                true
+            }
+            DesktopLiveResult::GraphQuery(resp) => {
+                self.outliner
+                    .cache_query_result(resp.graph_rev, String::new(), resp);
+                true
+            }
+            DesktopLiveResult::OutlinerPatchFile(resp) => {
+                if resp.conflict {
+                    self.outliner.conflict_banner = resp.diagnostic;
+                } else if let Some(diag) = resp.diagnostic {
+                    self.outliner.auto_save_paused_reason = Some(diag);
+                } else {
+                    self.outliner.source_blake3 = resp.new_blake3;
+                    self.outliner.conflict_banner = None;
+                    self.outliner.auto_save_paused_reason = None;
+                }
+                true
+            }
+            DesktopLiveResult::GraphReindexPath(_)
+            | DesktopLiveResult::GraphPageList(_)
+            | DesktopLiveResult::GraphResolveRef(_) => true,
+            _ => false,
+        }
+    }
+
     pub fn refresh_worker_diagnostics(&mut self) -> Result<(), SurfaceError> {
         let index = match self
             .shell
@@ -8977,6 +9046,12 @@ impl SharbhDesktopView {
             if !is_read_only_search {
                 return false;
             }
+        }
+
+        // Cmd+Shift+J / Ctrl+Shift+J toggles the peer MainStage Outliner view (`PaneKind::DocsOutline`).
+        if (ctrl || platform) && shift && !alt && lower_key == "j" {
+            self.toggle_outliner_view();
+            return true;
         }
 
         // Alt+A opens or minimizes the non-stealing Cedar approval capsule without deciding.
@@ -12899,6 +12974,14 @@ impl Render for SharbhDesktopView {
         let chrome = chrome.chrome();
         let sash_line = crate::gpui::tokens::chrome_border_ref(theme_id, chrome);
         let center = match self.active_tab {
+            DesktopTab::Editor | DesktopTab::Sessions if self.outliner.active => div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .min_h_0()
+                .flex_1()
+                .child(crate::gpui::outliner::render_outliner_stage(self, cx))
+                .into_any_element(),
             DesktopTab::Editor | DesktopTab::Sessions
                 if self.shell.layout.mode == WorkspaceMode::ThreadFirst =>
             {

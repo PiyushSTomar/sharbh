@@ -1,0 +1,646 @@
+//! Peer `MainStage` Outliner view (`PaneKind::DocsOutline`, `design/outliner.md` Wave 2B).
+//!
+//! Virtualizes dual-grammar `BlockTree` rendering via `FenwickHeightIndex`, renders static
+//! click-to-focus embed cards (zero shell/PTY execution), caches flat queries (`<= 64` entries),
+//! and pauses auto-save when `LinearSecretMatcher` flags a secret or `expected_blake3` conflicts.
+
+use crate::gpui::tokens::{chrome_border_ref, morph_card_radius_px, morph_chip_radius_px, rgba8};
+use crate::gpui_app::{InspectorTab, SharbhDesktopView};
+use gpui::{
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
+};
+use srx_editor::outliner::{
+    BlockPreview, BlockTree, DocumentGrammar, InlineSpan, live_preview_for_block, parse_outliner,
+};
+use srx_editor::{FenwickHeightIndex, TextEdit};
+use srx_kit::{BlockStackRef, BlockStackState, NeighborTreeModel};
+use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
+use srx_proto::{GraphBacklinkHit, GraphQueryResp, GraphStatusResp};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+/// Maximum cached flat `{{query ...}}` responses keyed by `(graph_rev, expr)`.
+pub const MAX_OUTLINER_QUERY_CACHE: usize = 64;
+
+/// State held by [`SharbhDesktopView`] for the peer Outliner view.
+///
+/// Starts dormant (`active: false`) so `ThreadFirst` cold-start spawns zero `srx-index` workers.
+pub struct DesktopOutlinerState {
+    pub active: bool,
+    pub vault_root: Option<PathBuf>,
+    pub active_rel_path: String,
+    pub active_slug: String,
+    pub source_text: String,
+    pub source_blake3: [u8; 32],
+    pub block_tree: BlockTree,
+    pub focused_block_idx: usize,
+    pub raw_source_mode: bool,
+    pub collapsed_blocks: BTreeSet<usize>,
+    pub heights: FenwickHeightIndex,
+    pub block_stack: BlockStackState,
+    pub neighbors: Option<NeighborTreeModel>,
+    pub backlinks: Vec<GraphBacklinkHit>,
+    pub query_cache: BTreeMap<(u64, String), GraphQueryResp>,
+    pub graph_status: Option<GraphStatusResp>,
+    pub open_task_count: usize,
+    pub auto_save_paused_reason: Option<String>,
+    pub conflict_banner: Option<String>,
+    pub embed_focus_target: Option<String>,
+}
+
+impl Default for DesktopOutlinerState {
+    fn default() -> Self {
+        let empty = parse_outliner("", false, "");
+        Self {
+            active: false,
+            vault_root: None,
+            active_rel_path: String::new(),
+            active_slug: String::new(),
+            source_text: String::new(),
+            source_blake3: *blake3::hash(b"").as_bytes(),
+            block_tree: empty,
+            focused_block_idx: 0,
+            raw_source_mode: false,
+            collapsed_blocks: BTreeSet::new(),
+            heights: FenwickHeightIndex::new(0, 1),
+            block_stack: BlockStackState::new(),
+            neighbors: None,
+            backlinks: Vec::new(),
+            query_cache: BTreeMap::new(),
+            graph_status: None,
+            open_task_count: 0,
+            auto_save_paused_reason: None,
+            conflict_banner: None,
+            embed_focus_target: None,
+        }
+    }
+}
+
+impl DesktopOutlinerState {
+    /// Loads Markdown source into the dual-grammar `BlockTree` and refreshes `FenwickHeightIndex`.
+    pub fn load_document(&mut self, rel_path: impl Into<String>, text: impl Into<String>) {
+        let rel = rel_path.into();
+        let src = text.into();
+        let slug = rel
+            .rsplit('/')
+            .next()
+            .unwrap_or(&rel)
+            .strip_suffix(".md")
+            .unwrap_or(&rel)
+            .to_ascii_lowercase();
+        let tree = parse_outliner(&rel, true, &src);
+        let open_tasks = tree
+            .blocks
+            .iter()
+            .filter(|b| {
+                b.task_state.is_some_and(|t| {
+                    matches!(
+                        t.as_keyword(),
+                        "TODO" | "DOING" | "NOW" | "LATER" | "WAITING"
+                    )
+                })
+            })
+            .count();
+        self.source_blake3 = *blake3::hash(src.as_bytes()).as_bytes();
+        self.active_rel_path = rel;
+        self.active_slug = slug;
+        self.source_text = src;
+        self.block_tree = tree;
+        self.open_task_count = open_tasks;
+        self.focused_block_idx = self
+            .focused_block_idx
+            .min(self.block_tree.blocks.len().saturating_sub(1));
+        self.rebuild_heights();
+    }
+
+    /// Rebuilds per-block heights (`0` for descendants of a collapsed block, `1` otherwise).
+    pub fn rebuild_heights(&mut self) {
+        let mut hidden_below_depth: Option<u16> = None;
+        let mut heights = Vec::with_capacity(self.block_tree.blocks.len());
+        for (idx, block) in self.block_tree.blocks.iter().enumerate() {
+            if let Some(d) = hidden_below_depth {
+                if block.depth > d {
+                    heights.push(0);
+                    continue;
+                }
+                hidden_below_depth = None;
+            }
+            heights.push(1);
+            if self.collapsed_blocks.contains(&idx) {
+                hidden_below_depth = Some(block.depth);
+            }
+        }
+        self.heights.rebuild_from_heights(&heights);
+    }
+
+    /// Toggles collapse state on block `idx` and updates `FenwickHeightIndex`.
+    pub fn toggle_collapse(&mut self, idx: usize) {
+        if idx >= self.block_tree.blocks.len() {
+            return;
+        }
+        if !self.collapsed_blocks.remove(&idx) {
+            self.collapsed_blocks.insert(idx);
+        }
+        self.rebuild_heights();
+    }
+
+    /// Applies a UTF-8 byte-range edit while pausing auto-save if `LinearSecretMatcher` hits.
+    pub fn apply_outliner_edit(&mut self, edit: TextEdit) -> Result<(), String> {
+        let start = edit.range.start.0 as usize;
+        let end = edit.range.end.0 as usize;
+        if start > end || end > self.source_text.len() {
+            return Err("outliner edit byte range out of bounds".to_owned());
+        }
+        if !self.source_text.is_char_boundary(start) || !self.source_text.is_char_boundary(end) {
+            return Err("outliner edit splits UTF-8 code point".to_owned());
+        }
+        let mut next = self.source_text.clone();
+        next.replace_range(start..end, &edit.replacement);
+        if matches!(
+            LinearSecretMatcher::default().scan(next.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            self.auto_save_paused_reason =
+                Some("Secret detected; auto-save paused until removed.".to_owned());
+            return Err("secret_detected".to_owned());
+        }
+        self.auto_save_paused_reason = None;
+        self.conflict_banner = None;
+        let rel = self.active_rel_path.clone();
+        self.load_document(rel, next);
+        Ok(())
+    }
+
+    /// Detects static click-to-focus embed cards (never spawns shells or PTYs directly).
+    pub fn classify_static_embed(body: &str) -> Option<(&'static str, String)> {
+        let trimmed = body.trim();
+        for (prefix, label) in [
+            ("{{embed-code ", "Code Embed"),
+            ("{{embed-thread ", "Thread Embed"),
+            ("{{embed-terminal ", "Terminal Embed"),
+        ] {
+            if let Some(rest) = trimmed.strip_prefix(prefix)
+                && let Some(target) = rest.strip_suffix("}}")
+            {
+                return Some((label, target.trim().to_owned()));
+            }
+        }
+        None
+    }
+
+    /// Inserts a flat query response into the bounded 64-entry cache keyed by `(graph_rev, expr)`.
+    pub fn cache_query_result(&mut self, graph_rev: u64, expr: String, resp: GraphQueryResp) {
+        if self.query_cache.len() >= MAX_OUTLINER_QUERY_CACHE
+            && let Some(oldest) = self.query_cache.keys().next().cloned()
+        {
+            self.query_cache.remove(&oldest);
+        }
+        self.query_cache.insert((graph_rev, expr), resp);
+    }
+
+    /// Pins a page or block reference at the top of `ToolId::BlockStack`.
+    pub fn push_block_stack(&mut self, item: BlockStackRef) {
+        self.block_stack.push_dedup(item);
+    }
+}
+
+/// Formats styled inline spans into compact plain text for Live-Preview display.
+fn render_spans_plain(spans: &[InlineSpan]) -> String {
+    let mut out = String::new();
+    for span in spans {
+        match span {
+            InlineSpan::Text(s)
+            | InlineSpan::Bold(s)
+            | InlineSpan::Italic(s)
+            | InlineSpan::Code(s)
+            | InlineSpan::Url(s) => out.push_str(s),
+            InlineSpan::WikiLink(s) => {
+                out.push_str("[[");
+                out.push_str(s);
+                out.push_str("]]");
+            }
+            InlineSpan::Tag(s) => {
+                out.push('#');
+                out.push_str(s);
+            }
+            InlineSpan::BlockRef(s) => {
+                out.push_str("((");
+                out.push_str(s);
+                out.push_str("))");
+            }
+            InlineSpan::EmbedCode(s) => {
+                out.push_str("[code: ");
+                out.push_str(s);
+                out.push(']');
+            }
+            InlineSpan::EmbedThread(s) => {
+                out.push_str("[thread: ");
+                out.push_str(s);
+                out.push(']');
+            }
+            InlineSpan::EmbedTerminal(s) => {
+                out.push_str("[terminal: ");
+                out.push_str(s);
+                out.push(']');
+            }
+        }
+    }
+    out
+}
+
+/// Renders the peer `MainStage` Outliner view (`PaneKind::DocsOutline`).
+pub fn render_outliner_stage(
+    view: &SharbhDesktopView,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> impl IntoElement {
+    let theme_id = view.shell.theme_ref();
+    let palette = view.shell.active_palette();
+    let chrome = palette.chrome();
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let chip_r = morph_chip_radius_px(intent);
+    let border = chrome_border_ref(theme_id, chrome);
+    let state = &view.outliner;
+    let grammar_label = match state.block_tree.grammar {
+        DocumentGrammar::BulletOutliner => "BulletOutliner",
+        DocumentGrammar::ProseSections => "ProseSections",
+    };
+
+    let header = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded(px(card_r))
+        .bg(rgba8(chrome.bg_recessed))
+        .border_1()
+        .border_color(rgba8(border))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(if state.active_rel_path.is_empty() {
+                            "Daily Journal".to_owned()
+                        } else {
+                            state.active_rel_path.clone()
+                        }),
+                )
+                .child(
+                    div()
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_selection))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child(grammar_label),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .id("outliner-raw-toggle")
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.outliner.raw_source_mode = !this.outliner.raw_source_mode;
+                            cx.notify();
+                        }))
+                        .child(if state.raw_source_mode { "Live" } else { "Raw" }),
+                )
+                .child(
+                    div()
+                        .id("outliner-blockstack-btn")
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.inspector_open = true;
+                            this.inspector_tab = InspectorTab::BlockStack;
+                            cx.notify();
+                        }))
+                        .child(format!("BlockStack ({})", state.block_stack.refs.len())),
+                )
+                .child(
+                    div()
+                        .id("outliner-back-thread")
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_muted))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.outliner.active = false;
+                            cx.notify();
+                        }))
+                        .child("Thread"),
+                ),
+        );
+
+    let mut body = div().flex().flex_col().gap_2().flex_1().min_h_0().p_3();
+    body = body.child(header);
+
+    if let Some(reason) = &state.auto_save_paused_reason {
+        body = body.child(
+            div()
+                .px_3()
+                .py_2()
+                .rounded(px(card_r))
+                .bg(rgba8(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8(chrome.accent_primary))
+                .text_xs()
+                .text_color(rgba8(chrome.fg_primary))
+                .child(format!("AUTO-SAVE PAUSED: {reason}")),
+        );
+    }
+    if let Some(conflict) = &state.conflict_banner {
+        body = body.child(
+            div()
+                .px_3()
+                .py_2()
+                .rounded(px(card_r))
+                .bg(rgba8(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8(chrome.accent_primary))
+                .text_xs()
+                .text_color(rgba8(chrome.fg_primary))
+                .child(format!("CONFLICT: {conflict}")),
+        );
+    }
+
+    let mut blocks_col = div().flex().flex_col().gap_1().flex_1().min_h_0();
+    if state.raw_source_mode {
+        blocks_col = blocks_col.child(
+            div()
+                .p_3()
+                .rounded(px(card_r))
+                .bg(rgba8(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8(border))
+                .text_xs()
+                .text_color(rgba8(chrome.fg_primary))
+                .child(state.source_text.clone()),
+        );
+    } else if state.block_tree.blocks.is_empty() {
+        blocks_col = blocks_col.child(
+            div()
+                .p_3()
+                .text_xs()
+                .text_color(rgba8(chrome.fg_muted))
+                .child("Empty page. Open a marked vault or press Cmd+Shift+J to return."),
+        );
+    } else {
+        let mut hidden_below_depth: Option<u16> = None;
+        for (idx, block) in state.block_tree.blocks.iter().enumerate() {
+            if let Some(d) = hidden_below_depth {
+                if block.depth > d {
+                    continue;
+                }
+                hidden_below_depth = None;
+            }
+            let collapsed = state.collapsed_blocks.contains(&idx);
+            if collapsed {
+                hidden_below_depth = Some(block.depth);
+            }
+            let focused = idx == state.focused_block_idx;
+            let raw_start = block.content_range.start.0 as usize;
+            let raw_end = (block.content_range.end.0 as usize).min(state.source_text.len());
+            let raw_body = state
+                .source_text
+                .get(raw_start..raw_end)
+                .unwrap_or("")
+                .to_owned();
+            let display = match live_preview_for_block(&state.source_text, block, focused, false) {
+                BlockPreview::Raw(s) => s.to_owned(),
+                BlockPreview::Rendered(spans) => render_spans_plain(spans),
+            };
+            let indent_px = f32::from(block.depth.min(8)) * 16.0;
+            let embed = DesktopOutlinerState::classify_static_embed(&raw_body);
+
+            let mut row = div()
+                .id(SharedString::from(format!("outliner-block-{idx}")))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .pl(px(8.0 + indent_px))
+                .pr_2()
+                .py_1()
+                .rounded(px(chip_r))
+                .when(focused, |el| {
+                    el.bg(rgba8(chrome.bg_selection))
+                        .border_1()
+                        .border_color(rgba8(chrome.accent_primary))
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.outliner.focused_block_idx = idx;
+                    cx.notify();
+                }));
+
+            let mut line = div().flex().flex_row().items_center().gap_2();
+            line = line.child(
+                div()
+                    .id(SharedString::from(format!("outliner-fold-{idx}")))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.outliner.toggle_collapse(idx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }))
+                    .child(if collapsed { "▸" } else { "▾" }),
+            );
+            line = line.child(
+                div()
+                    .flex_1()
+                    .text_sm()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .child(display),
+            );
+            row = row.child(line);
+
+            if !block.properties.is_empty() {
+                let mut prop_bar = div().flex().flex_row().flex_wrap().gap_1().pl_4();
+                for prop in &block.properties {
+                    prop_bar = prop_bar.child(
+                        div()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .child(format!("{}: {}", prop.key, prop.value)),
+                    );
+                }
+                row = row.child(prop_bar);
+            }
+
+            if let Some((label, target)) = embed {
+                let target_clone = target.clone();
+                row = row.child(
+                    div()
+                        .id(SharedString::from(format!("outliner-embed-{idx}")))
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.outliner.embed_focus_target = Some(target_clone.clone());
+                            this.status_message = format!("Focused {label}: {target_clone}");
+                            cx.stop_propagation();
+                            cx.notify();
+                        }))
+                        .child(format!("[{label}] {target} (click to focus)")),
+                );
+            }
+
+            blocks_col = blocks_col.child(row);
+        }
+    }
+
+    body = body.child(blocks_col);
+
+    if !state.backlinks.is_empty() {
+        let mut bl = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_2()
+            .rounded(px(card_r))
+            .bg(rgba8(chrome.bg_recessed))
+            .border_1()
+            .border_color(rgba8(border))
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgba8(chrome.fg_primary))
+                    .child(format!("Backlinks ({})", state.backlinks.len())),
+            );
+        for hit in state.backlinks.iter().take(8) {
+            bl = bl.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .child(format!("{} — {}", hit.src_slug, hit.snippet_redacted)),
+            );
+        }
+        body = body.child(bl);
+    }
+
+    body.child(crate::gpui::neighbors::render_neighbors_strip(view, cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use srx_editor::{ByteOffset, HeightIndex};
+    use srx_proto::TrustRank;
+
+    #[test]
+    fn loads_dual_grammar_folds_heights_pauses_secrets_and_caps_query_cache() {
+        let mut st = DesktopOutlinerState::default();
+        st.load_document(
+            "journals/2026_12_26.md",
+            "- TODO Ship outliner #core\n  - Child note\n    owner:: sarvex\n- DONE Old item\n",
+        );
+        assert_eq!(st.block_tree.grammar, DocumentGrammar::BulletOutliner);
+        assert_eq!(st.open_task_count, 1);
+        assert_eq!(
+            st.heights.total_height_px(),
+            st.block_tree.blocks.len() as u64
+        );
+
+        st.toggle_collapse(0);
+        assert!(st.heights.total_height_px() < st.block_tree.blocks.len() as u64);
+
+        // Secret pauses auto-save and leaves source unchanged.
+        let before = st.source_text.clone();
+        let res = st.apply_outliner_edit(TextEdit {
+            range: ByteOffset(0)..ByteOffset(0),
+            replacement: "ghp_1234567890abcdef1234567890abcdef1234\n".to_owned(),
+        });
+        assert!(res.is_err());
+        assert!(st.auto_save_paused_reason.is_some());
+        assert_eq!(st.source_text, before);
+
+        // Static embeds classify without execution.
+        assert_eq!(
+            DesktopOutlinerState::classify_static_embed("{{embed-code src/lib.rs}}"),
+            Some(("Code Embed", "src/lib.rs".to_owned()))
+        );
+        assert_eq!(
+            DesktopOutlinerState::classify_static_embed("{{embed-thread t-42}}"),
+            Some(("Thread Embed", "t-42".to_owned()))
+        );
+        assert_eq!(
+            DesktopOutlinerState::classify_static_embed("{{embed-terminal pty-1}}"),
+            Some(("Terminal Embed", "pty-1".to_owned()))
+        );
+        assert_eq!(
+            DesktopOutlinerState::classify_static_embed("plain bullet"),
+            None
+        );
+
+        // Query cache stays bounded at 64 entries.
+        for i in 0..(MAX_OUTLINER_QUERY_CACHE + 10) {
+            st.cache_query_result(
+                1,
+                format!("{{{{query (tag t{i})}}}}"),
+                GraphQueryResp {
+                    graph_rev: 1,
+                    rows: Vec::new(),
+                    next_cursor: None,
+                    has_more: false,
+                    cas_overflow_digest: None,
+                    diagnostic: None,
+                },
+            );
+        }
+        assert_eq!(st.query_cache.len(), MAX_OUTLINER_QUERY_CACHE);
+
+        let _ = TrustRank::OperatorSigned;
+    }
+}

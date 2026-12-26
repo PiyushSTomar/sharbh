@@ -338,6 +338,29 @@ impl DropPasteGuard {
     }
 }
 
+/// Validates an embedded Outliner media asset, rejecting `.svg`/`.svgz` in `v0.1.0`
+/// and enforcing `MAX_IMAGE_BYTES` (`10 MiB`) and `MAX_IMAGE_DIM` (`4096`).
+pub fn validate_outliner_asset_bytes(
+    rel_path: &str,
+    bytes: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<DropPastePayload, SurfaceError> {
+    let lower = rel_path.trim().to_ascii_lowercase();
+    if lower.ends_with(".svg") || lower.ends_with(".svgz") {
+        return Err(SurfaceError::Platform(
+            "SVG embeds are disabled in v0.1.0 outliner".to_owned(),
+        ));
+    }
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(64)]).to_ascii_lowercase();
+    if head.trim_start().starts_with("<svg") || head.contains("<svg") {
+        return Err(SurfaceError::Platform(
+            "SVG embeds are disabled in v0.1.0 outliner".to_owned(),
+        ));
+    }
+    DropPasteGuard.sanitize_image(bytes, width, height)
+}
+
 /// Classification of an approved OSC 8 hyperlink (`INV-SURF-24`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Osc8LinkKind {
@@ -948,5 +971,28 @@ mod browser_url_policy_tests {
                 )
                 .is_err()
         );
+    }
+
+    #[test]
+    fn sanitize_image_rejects_svg_and_oversized_assets() {
+        assert!(
+            validate_outliner_asset_bytes("assets/diagram.svg", b"<svg></svg>", 100, 100).is_err()
+        );
+        assert!(
+            validate_outliner_asset_bytes("assets/diagram.svgz", b"\x1f\x8b", 100, 100).is_err()
+        );
+        assert!(
+            validate_outliner_asset_bytes("assets/sneaky.png", b"<svg xmlns='x'/>", 10, 10)
+                .is_err()
+        );
+        let mut png = Vec::from(&b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"[..]);
+        png.extend_from_slice(&16u32.to_be_bytes());
+        png.extend_from_slice(&16u32.to_be_bytes());
+        assert!(validate_outliner_asset_bytes("assets/ok.png", &png, 16, 16).is_ok());
+        assert!(
+            validate_outliner_asset_bytes("assets/big.png", &png, MAX_IMAGE_DIM + 1, 16).is_err()
+        );
+        let huge = vec![0u8; MAX_IMAGE_BYTES + 1];
+        assert!(validate_outliner_asset_bytes("assets/huge.png", &huge, 16, 16).is_err());
     }
 }

@@ -3413,3 +3413,50 @@ fn desktop_view_records_boot_and_drawer_perf_telemetry_in_srxcap() {
             .any(|l| l.starts_with("[shell_perf] memory.pss_kib="))
     );
 }
+
+#[test]
+fn outliner_peer_view_block_stack_and_kiosk_dormant() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    assert_eq!(srx_kit::PART_REGION_COUNT, 6);
+    assert_eq!(view.shell.layout.mode, WorkspaceMode::ThreadFirst);
+    assert!(!view.outliner.active);
+
+    // Cmd+Shift+J toggles peer MainStage Outliner without changing WorkspaceMode.
+    assert!(view.handle_key_input_full("j", None, false, true, true, false));
+    assert!(view.outliner.active);
+    assert_eq!(view.shell.layout.mode, WorkspaceMode::ThreadFirst);
+
+    // BlockStack mounts inside InspectorTab (ToolDrawer).
+    view.inspector_open = true;
+    view.inspector_tab = InspectorTab::BlockStack;
+    view.outliner.push_block_stack(srx_kit::BlockStackRef {
+        slug: "alpha".to_owned(),
+        rel_path: "pages/Alpha.md".to_owned(),
+        ord: 0,
+        explicit_uuid: None,
+        title: "Alpha".to_owned(),
+        preview_redacted: "Summary".to_owned(),
+    });
+    assert_eq!(view.outliner.block_stack.refs.len(), 1);
+    assert_eq!(
+        view.workbench_layout_v2_snapshot().active_drawer_tool,
+        "block_stack"
+    );
+
+    // TV kiosk reports Dormant graph status without spawning srx-index.
+    let model = crate::gpui::kiosk::build_tv_wallboard_model(&view, 1920, 1080, 0, 0);
+    let tile2 = model
+        .tiles
+        .iter()
+        .find(|t| t.tile_id == 2)
+        .unwrap_or_else(|| panic!("missing tile 2"));
+    assert!(
+        tile2.detail_line.contains("Graph Dormant"),
+        "unexpected tile 2 detail: {}",
+        tile2.detail_line
+    );
+
+    // Second Cmd+Shift+J returns to ThreadFirst peer view.
+    assert!(view.handle_key_input_full("j", None, false, true, true, false));
+    assert!(!view.outliner.active);
+}

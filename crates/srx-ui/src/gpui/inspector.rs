@@ -35,7 +35,7 @@ pub fn render_inspector(
     let item_gap = dm.item_gap_px as f32;
     let card_pad = dm.card_pad_px as f32;
 
-    let tabs: [(InspectorTab, &str, &str); 8] = [
+    let tabs: [(InspectorTab, &str, &str); 9] = [
         (InspectorTab::Approvals, "shield", "Approvals"),
         (InspectorTab::Diff, "diff", "Diff"),
         (InspectorTab::Plan, "layers", "Plan"),
@@ -44,6 +44,7 @@ pub fn render_inspector(
         (InspectorTab::Tests, "check", "Tests"),
         (InspectorTab::Notebooks, "code", "Notebooks"),
         (InspectorTab::Plugins, "layers", "Plugins"),
+        (InspectorTab::BlockStack, "layers", "BlockStack"),
     ];
 
     let mut seg = div()
@@ -112,6 +113,7 @@ pub fn render_inspector(
         InspectorTab::Tests => render_tests_body(view, cx).into_any_element(),
         InspectorTab::Notebooks => render_notebooks_body(view, cx).into_any_element(),
         InspectorTab::Plugins => render_plugins_body(view, cx).into_any_element(),
+        InspectorTab::BlockStack => render_block_stack_body(view, cx).into_any_element(),
     };
 
     div()
@@ -1797,6 +1799,118 @@ fn render_notebooks_body(
                     .child("No notebook open. Open an .ipynb file read-only to inspect cells."),
             );
         }
+    }
+    col
+}
+
+fn render_block_stack_body(
+    view: &SharbhDesktopView,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> impl IntoElement {
+    let chrome = view.shell.active_palette();
+    let chrome = chrome.chrome();
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let chip_r = morph_chip_radius_px(intent);
+    let border = chrome_border_ref(view.shell.theme_ref(), chrome);
+    let refs = &view.outliner.block_stack.refs;
+
+    let mut col = div().flex().flex_col().gap_2().child(
+        div()
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgba8(chrome.fg_primary))
+            .child(format!("BlockStack ({})", refs.len())),
+    );
+    if refs.is_empty() {
+        return col.child(
+            div()
+                .text_xs()
+                .text_color(rgba8(chrome.fg_muted))
+                .child("Pin pages or blocks here for side-by-side reference."),
+        );
+    }
+    for (idx, item) in refs.iter().enumerate() {
+        let slug = item.slug.clone();
+        col = col.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_2()
+                .rounded(px(card_r))
+                .bg(rgba8(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8(border))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba8(chrome.fg_primary))
+                                .child(item.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("bstack-focus-{idx}")))
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_canvas))
+                                        .text_xs()
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.outliner.active = true;
+                                            this.outliner.active_slug = slug.clone();
+                                            cx.notify();
+                                        }))
+                                        .child("Open"),
+                                )
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("bstack-up-{idx}")))
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .text_xs()
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.outliner.block_stack.move_up(idx);
+                                            cx.notify();
+                                        }))
+                                        .child("↑"),
+                                )
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("bstack-rm-{idx}")))
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .text_xs()
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let _ = this.outliner.block_stack.remove(idx);
+                                            cx.notify();
+                                        }))
+                                        .child("×"),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_muted))
+                        .child(item.preview_redacted.clone()),
+                ),
+        );
     }
     col
 }
