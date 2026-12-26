@@ -153,7 +153,30 @@ impl GlyphGrid {
         false
     }
 
-    /// Writes UTF-8 text horizontally from `(col, row)`, clipping cleanly at the row edge.
+    /// Resizes the grid, preserving existing cells within the overlapping rectangle.
+    pub fn resize(&mut self, cols: u16, rows: u16) {
+        let new_cols = cols.clamp(1, MAX_GLYPH_GRID_COLS);
+        let new_rows = rows.clamp(1, MAX_GLYPH_GRID_ROWS);
+        if new_cols == self.cols && new_rows == self.rows {
+            return;
+        }
+        let mut next = vec![GlyphCell::default(); usize::from(new_cols) * usize::from(new_rows)];
+        let copy_rows = self.rows.min(new_rows);
+        let copy_cols = self.cols.min(new_cols);
+        for r in 0..copy_rows {
+            let src_start = usize::from(r) * usize::from(self.cols);
+            let dst_start = usize::from(r) * usize::from(new_cols);
+            let len = usize::from(copy_cols);
+            next[dst_start..dst_start + len]
+                .clone_from_slice(&self.cells[src_start..src_start + len]);
+        }
+        self.cols = new_cols;
+        self.rows = new_rows;
+        self.cells = next;
+        self.dirty_rows = vec![true; usize::from(new_rows)];
+    }
+
+    /// Writes UTF-8 text horizontally from `(col, row)`, stepping by Unicode display width.
     pub fn write_str_at(&mut self, col: u16, row: u16, text: &str, fg_rgba: [u8; 4]) -> u16 {
         if row >= self.rows || col >= self.cols {
             return 0;
@@ -161,18 +184,36 @@ impl GlyphGrid {
         let mut cur_col = col;
         let mut written = 0u16;
         for ch in text.chars() {
-            if cur_col >= self.cols {
+            let w = srx_kit::text::char_display_width(ch) as u16;
+            if w == 0 {
+                continue;
+            }
+            if cur_col.saturating_add(w) > self.cols {
                 break;
             }
+            let bg = GlyphCell::default().bg_rgba;
             let cell = GlyphCell {
                 ch,
                 fg_rgba,
+                bg_rgba: bg,
                 ..GlyphCell::default()
             };
             if self.set_cell(cur_col, row, cell) {
-                written = written.saturating_add(1);
+                written = written.saturating_add(w);
             }
-            cur_col = cur_col.saturating_add(1);
+            if w == 2 && cur_col + 1 < self.cols {
+                self.set_cell(
+                    cur_col + 1,
+                    row,
+                    GlyphCell {
+                        ch: ' ',
+                        fg_rgba,
+                        bg_rgba: bg,
+                        ..GlyphCell::default()
+                    },
+                );
+            }
+            cur_col = cur_col.saturating_add(w);
         }
         written
     }
@@ -180,6 +221,7 @@ impl GlyphGrid {
     /// Packs dirty rows (or all rows if none are marked dirty) into 24-byte WebGPU instance records.
     pub fn pack_webgpu_glyph_instances(&self) -> Vec<u8> {
         let include_all = self.dirty_row_count() == 0;
+        let default_bg = GlyphCell::default().bg_rgba;
         let mut out = Vec::new();
         for row in 0..self.rows {
             if !include_all
@@ -196,7 +238,7 @@ impl GlyphGrid {
                 let Some(cell) = self.cells.get(idx) else {
                     continue;
                 };
-                if cell.ch == ' ' {
+                if cell.ch == ' ' && cell.bg_rgba == default_bg && !cell.underline {
                     continue;
                 }
                 let mut flags = 0u32;
@@ -223,6 +265,7 @@ impl GlyphGrid {
 
     /// Builds deterministic `Canvas2D` fallback draw operations for the active grid.
     pub fn build_canvas2d_commands(&self) -> Vec<Canvas2dDrawOp> {
+        let default_bg = GlyphCell::default().bg_rgba;
         let mut ops = Vec::new();
         for row in 0..self.rows {
             let start = usize::from(row) * usize::from(self.cols);
@@ -231,7 +274,8 @@ impl GlyphGrid {
                 let Some(cell) = self.cells.get(start + usize::from(col)) else {
                     break;
                 };
-                if cell.ch == ' ' {
+                let styled_space = cell.ch == ' ' && (cell.bg_rgba != default_bg || cell.underline);
+                if cell.ch == ' ' && !styled_space {
                     col = col.saturating_add(1);
                     continue;
                 }
@@ -243,7 +287,10 @@ impl GlyphGrid {
                     let Some(next) = self.cells.get(start + usize::from(col)) else {
                         break;
                     };
-                    if next.ch == ' ' || next.fg_rgba != fg || next.bg_rgba != bg {
+                    let next_styled =
+                        next.ch == ' ' && (next.bg_rgba != default_bg || next.underline);
+                    if (next.ch == ' ' && !next_styled) || next.fg_rgba != fg || next.bg_rgba != bg
+                    {
                         break;
                     }
                     text.push(next.ch);
@@ -256,12 +303,14 @@ impl GlyphGrid {
                     width_cols,
                     rgba: bg,
                 });
-                ops.push(Canvas2dDrawOp::DrawGlyphRun {
-                    col: run_col,
-                    row,
-                    text,
-                    fg_rgba: fg,
-                });
+                if text.chars().any(|c| c != ' ') || cell.underline {
+                    ops.push(Canvas2dDrawOp::DrawGlyphRun {
+                        col: run_col,
+                        row,
+                        text,
+                        fg_rgba: fg,
+                    });
+                }
             }
         }
         ops
@@ -578,6 +627,15 @@ impl WebEditorIsland {
                 .session
                 .apply_edits("regex-replace-all", edits, after, ts, false)
                 .map_err(|e| FindError::InvalidRegex(e.to_string()))?;
+            let max_char = self.session.buffer.len_chars();
+            for sel in &mut self.session.cursors.selections {
+                if sel.anchor > max_char {
+                    sel.anchor = max_char;
+                }
+                if sel.head > max_char {
+                    sel.head = max_char;
+                }
+            }
             self.dirty = true;
         }
         Ok(count)
@@ -607,6 +665,7 @@ pub struct WebClientRuntime {
     pub morph_slider: MorphSliderState,
     pub host_snapshot: HostCapabilitySnapshot,
     pub effect_intent: EffectIntent,
+    last_morph_now_ms: u64,
 }
 
 impl WebClientRuntime {
@@ -673,22 +732,37 @@ impl WebClientRuntime {
             morph_slider,
             host_snapshot,
             effect_intent,
+            last_morph_now_ms: 0,
         }
     }
 
-    /// Updates viewport dimensions, responsive breakpoint, and TV overscan safe viewport.
+    /// Updates viewport dimensions, glyph grid, responsive breakpoint, and TV overscan viewport.
     pub fn resize(&mut self, width_px: u32, height_px: u32) {
         self.viewport_width_px = width_px;
         self.viewport_height_px = height_px;
         self.breakpoint = BreakpointClass::from_width_px(width_px);
+        let grid_cols = (width_px / 8).clamp(20, 240) as u16;
+        let grid_rows = (height_px / 16).clamp(10, 120) as u16;
+        self.grid.resize(grid_cols, grid_rows);
         if let Some(profile) = self.tv_focus.as_mut() {
             profile.screen_w = width_px;
             profile.screen_h = height_px;
         }
     }
 
-    /// Handles `GPUDevice.lost` and returns the active render backend after failover policy runs.
+    /// Handles `GPUDevice.lost` using an accumulated monotonic timestamp.
     pub fn on_gpu_device_lost(&mut self, reinit_elapsed_ms: u64) -> WebRenderBackend {
+        let now_ms = self.last_morph_now_ms.saturating_add(reinit_elapsed_ms);
+        self.on_gpu_device_lost_at(reinit_elapsed_ms, now_ms)
+    }
+
+    /// Handles `GPUDevice.lost` with an explicit monotonic `now_ms` separated from `reinit_elapsed_ms`.
+    pub fn on_gpu_device_lost_at(
+        &mut self,
+        reinit_elapsed_ms: u64,
+        now_ms: u64,
+    ) -> WebRenderBackend {
+        self.last_morph_now_ms = self.last_morph_now_ms.max(now_ms);
         let _ = self.failover.on_device_lost(reinit_elapsed_ms);
         if self.failover.backend != WebRenderBackend::WebGpu {
             self.host_snapshot.gpu_kind = GpuAdapterKind::Software;
@@ -698,7 +772,7 @@ impl WebClientRuntime {
                 &self.host_snapshot,
                 &self.morph_slider,
                 &[],
-                reinit_elapsed_ms,
+                self.last_morph_now_ms,
             );
             self.morph_slider.active_profile = self.effect_intent.profile;
         }
@@ -707,6 +781,7 @@ impl WebClientRuntime {
 
     /// Re-evaluates adaptive fidelity policy with the supplied monotonic millisecond timestamp.
     pub fn evaluate_morph(&mut self, now_ms: u64) -> EffectIntent {
+        self.last_morph_now_ms = self.last_morph_now_ms.max(now_ms);
         let intent =
             self.morph_engine
                 .evaluate(&self.host_snapshot, &self.morph_slider, &[], now_ms);

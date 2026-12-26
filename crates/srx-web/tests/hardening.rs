@@ -411,3 +411,148 @@ fn phase1_web_structural_harness_baseline() {
         "<svg><rect width=\"10\" height=\"10\"/></svg>"
     ));
 }
+
+#[test]
+fn red_first_phase2a_web_css_theme_diff_focus_and_escaping() {
+    use srx_kit::UiDensity;
+    use srx_proto::EgressTier;
+    use srx_web::daemon::DaemonSnapshot;
+    use srx_web::security::WebSessionSummary;
+    use srx_web::ui::{
+        PolicyProbeInput, WorkspaceView, build_app_css, render_workspace_page_for_view,
+        url_percent_encode,
+    };
+    use srx_web::workspace::WorkspacePlanBoard;
+
+    let css = build_app_css();
+    // #1290: Sharbh light overrides must be scoped to #fam-sharbh so community themes win.
+    assert!(css.contains(":root:has(#fam-sharbh:checked):has(#mode-auto:checked)"));
+    assert!(css.contains(":root:has(#fam-sharbh:checked):has(#mode-day:checked)"));
+    assert!(css.contains("color-mix(in srgb, var(--panel)"));
+    assert!(!css.contains("background: rgba(16,18,24,0.88);"));
+    assert!(css.contains("min-height: 30px;"));
+    assert!(css.contains("minmax(88px, auto)"));
+    assert!(css.contains("--header-h:"));
+    assert!(css.contains("top: var(--header-h);"));
+
+    // #1291: Zone-0 approval beacon target reveal and keyboard focus rings.
+    assert!(css.contains(":root:has(#srx-approvals:target) .ws-view[data-view=\"control\"]"));
+    assert!(!css.contains(".term-prompt-row input[type=\"text\"]:focus { outline: none; }"));
+    assert!(css.contains("#view-workbench:focus-visible"));
+    assert!(css.contains("#mode-day:focus-visible"));
+
+    // Query percent encoding.
+    assert_eq!(
+        url_percent_encode("wt&evil=1#frag+x"),
+        "wt%26evil%3D1%23frag%2Bx"
+    );
+
+    let session = WebSessionSummary {
+        session_token: "tok".to_owned(),
+        sas_code: "123456".to_owned(),
+        role: "Operator".to_owned(),
+        expires_ns: 1_000_000_000,
+        gpu_backend: "Software".to_owned(),
+        theme_family: "dracula".to_owned(),
+        theme_slug: "dracula".to_owned(),
+        cvd_safe: true,
+        ui_density: UiDensity::Normal,
+        morph_profile: "f2".to_owned(),
+    };
+    let daemon = DaemonSnapshot::default();
+    let probe = PolicyProbeInput::default();
+    let board = WorkspacePlanBoard::default();
+    let wd = srx_proto::WorktreeDiffResp {
+        worktree_id: "wt1".to_owned(),
+        diff_utf8: "diff --git a/a.rs b/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n+    let x = 1;\n"
+            .to_owned(),
+        truncated: false,
+    };
+    let view = WorkspaceView {
+        egress: EgressTier::AirgapLocal,
+        session: &session,
+        active_sessions: 1,
+        workspace_label: "ws",
+        current_dir: "src",
+        entries: &[],
+        open_file: None,
+        highlight_line: None,
+        diff_view: None,
+        search_query: "foo",
+        search_scope_dir: false,
+        search_hits: &[],
+        plan_board: &board,
+        daemon: &daemon,
+        active_session_output: None,
+        worktree_diff: Some(&wd),
+        audit_events: &[],
+        probe_form: &probe,
+        decision: None,
+        minted_invite: None,
+        notice: Some(("alert-ok\" data-x=\"1", "hi")),
+        browser_snapshot: None,
+    };
+    let html = render_workspace_page_for_view(&view, "threads");
+    // Community theme must not check #fam-sharbh or leave #mode-auto checked on workspace.
+    assert!(!html.contains("id=\"fam-sharbh\" checked"));
+    assert!(html.contains("id=\"mode-night\" checked"));
+    // Diff classes, no stray backslash, Explorer open, popover hide button, escaped notice class.
+    assert!(!html.contains("code-src"));
+    assert!(html.contains("class=\"code-table\""));
+    assert!(html.contains("class=\"code-txt\""));
+    assert!(!html.contains("</div>\n\\\n</section>"));
+    assert!(html.contains("<details class=\"card ws-collapse\" open>"));
+    assert!(html.contains("popovertargetaction=\"hide\""));
+    assert!(!html.contains("data-x=\"1\""));
+    assert!(html.contains("alert-ok&quot; data-x=&quot;1"));
+}
+
+#[test]
+fn red_first_phase2a_wasm_grid_resize_device_lost_and_cursor_clamp() {
+    use srx_web::wasm_client::{
+        Canvas2dDrawOp, GlyphCell, GlyphGrid, WebClientRuntime, WebEditorIsland,
+    };
+
+    let mut grid = GlyphGrid::new(10, 2);
+    let written = grid.write_str_at(0, 0, "a日b", [255, 255, 255, 255]);
+    assert_eq!(written, 4);
+    let lines = grid.render_dom_accessibility_lines();
+    assert!(lines[0].starts_with("a日 b"));
+
+    // Styled whitespace must emit WebGPU instance & Canvas2D FillRect.
+    let mut bg_grid = GlyphGrid::new(4, 1);
+    bg_grid.set_cell(
+        1,
+        0,
+        GlyphCell {
+            ch: ' ',
+            bg_rgba: [200, 10, 10, 255],
+            ..GlyphCell::default()
+        },
+    );
+    assert!(!bg_grid.pack_webgpu_glyph_instances().is_empty());
+    assert!(
+        bg_grid
+            .build_canvas2d_commands()
+            .iter()
+            .any(|op| matches!(op, Canvas2dDrawOp::FillRect { col: 1, .. }))
+    );
+
+    let mut rt = WebClientRuntime::new(800, 600, true, false);
+    rt.resize(1920, 1080);
+    assert_eq!(rt.grid.cols(), 240);
+    assert_eq!(rt.grid.rows(), 67);
+    let _ = rt.on_gpu_device_lost_at(15, 5_000);
+    assert!(rt.effect_intent.profile != srx_proto::FidelityProfile::Optical);
+
+    let mut island = WebEditorIsland::open_text("a.rs", "");
+    assert!(island.insert_text("1234567890").is_ok());
+    assert!(island.replace_regex_all("[0-9]+", "x", false).is_ok());
+    let head = island
+        .session
+        .cursors
+        .selections
+        .first()
+        .map_or(0, |s| s.head.0);
+    assert!(head <= 1, "expected clamped cursor <= 1, got {head}");
+}

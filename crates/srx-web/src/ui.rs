@@ -156,11 +156,14 @@ const BASE_APP_CSS: &str = r#"/* Sharbh Web Workspace (app.sharbh.dev) — 0 B J
   --info: #38BDF8; --info-soft: rgba(56,189,248,0.12);
   --shadow-card: 0 1px 0 rgba(255,255,255,0.04) inset, 0 12px 32px rgba(0,0,0,0.32);
   --r-xs: 6px; --r-sm: 8px; --r-ctrl: 10px; --r-md: 12px; --r-lg: 14px; --r-pill: 999px;
+  --header-h: 56px;
   --font-sans: "SF Pro Display", "Segoe UI Variable", system-ui, -apple-system, sans-serif;
   --font-mono: "Sharbh Mono Nerd Font", "Sharbh Symbols Nerd Font", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 }
+@media (max-width: 1023px) { :root { --header-h: 96px; } }
+@media (max-width: 599px) { :root { --header-h: 128px; } }
 @media (prefers-color-scheme: light) {
-  :root:has(#mode-auto:checked) {
+  :root:has(#fam-sharbh:checked):has(#mode-auto:checked) {
     color-scheme: light;
     --bg: #F4F5F7; --panel: #FFFFFF; --elev: #F8F9FB; --term-bg: #111319; --border: rgba(0,0,0,0.09);
     --border-hi: rgba(138,102,66,0.45); --ink: #14151A; --prose: #42454E; --muted: #6C707B;
@@ -173,7 +176,7 @@ const BASE_APP_CSS: &str = r#"/* Sharbh Web Workspace (app.sharbh.dev) — 0 B J
   }
 }
 :root:has(#mode-night:checked) { color-scheme: dark; }
-:root:has(#mode-day:checked) {
+:root:has(#fam-sharbh:checked):has(#mode-day:checked) {
   color-scheme: light;
   --bg: #F4F5F7; --panel: #FFFFFF; --elev: #F8F9FB; --term-bg: #111319; --border: rgba(0,0,0,0.09);
   --border-hi: rgba(138,102,66,0.45); --ink: #14151A; --prose: #42454E; --muted: #6C707B;
@@ -199,11 +202,8 @@ body {
 }
 .site-header {
   position: sticky; top: 0; z-index: 40; border-bottom: 1px solid var(--border);
-  background: rgba(16,18,24,0.88); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
-}
-:root:has(#mode-day:checked) .site-header { background: rgba(255,255,255,0.90); }
-@media (prefers-color-scheme: light) {
-  :root:has(#mode-auto:checked) .site-header { background: rgba(255,255,255,0.90); }
+  background: var(--panel); background: color-mix(in srgb, var(--panel) 88%, transparent);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
 }
 .header-inner, .wrap { max-width: 1440px; margin: 0 auto; padding: 0 20px; }
 .header-inner { display: flex; align-items: center; justify-content: space-between; min-height: 52px; gap: 0.75rem; flex-wrap: wrap; }
@@ -220,7 +220,7 @@ body {
 .badge-bad { border-color: rgba(255,69,58,0.42); background: var(--bad-soft); color: var(--bad); }
 .badge-info { border-color: rgba(56,189,248,0.42); background: var(--info-soft); color: var(--info); }
 .mode-switch {
-  display: inline-flex; align-items: center; gap: 2px; height: 30px; padding: 2px;
+  display: inline-flex; align-items: center; gap: 2px; min-height: 30px; padding: 2px;
   border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--elev);
 }
 .mode-opt {
@@ -330,7 +330,7 @@ p { margin: 0 0 0.65rem; color: var(--prose); font-size: 0.9rem; }
 .term-prompt-row input[type="text"] {
   border: 0; background: transparent; padding: 0.25rem 0.2rem; color: #F8FAFC; font-size: 0.82rem; flex: 1;
 }
-.term-prompt-row input[type="text"]:focus { outline: none; }
+.term-prompt-row input[type="text"]:focus { outline: 2px solid var(--border-hi); outline-offset: -2px; }
 .term-sessions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
 .term-sess-pill {
   display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.3rem 0.6rem;
@@ -490,7 +490,7 @@ textarea { min-height: 112px; resize: vertical; }
 .scope-chk { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.74rem; color: var(--muted); cursor: pointer; }
 .audit-list { display: flex; flex-direction: column; gap: 0.28rem; max-height: 260px; overflow-y: auto; margin-top: 0.55rem; }
 .audit-row {
-  display: grid; grid-template-columns: 124px 88px minmax(0, 1fr) auto; gap: 0.55rem; align-items: center;
+  display: grid; grid-template-columns: minmax(96px, 124px) minmax(88px, auto) minmax(0, 1fr) auto; gap: 0.55rem; align-items: center;
   padding: 0.36rem 0.6rem; border-radius: 8px; border: 1px solid var(--border); background: var(--bg);
   font-family: var(--font-mono); font-size: 0.74rem; color: var(--prose);
 }
@@ -533,7 +533,7 @@ textarea { min-height: 112px; resize: vertical; }
 .tv-stat { font-size: clamp(2rem, 3.8vw, 3rem); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; color: var(--ink); }
 .tv-label { font-size: 0.86rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; margin-top: 0.35rem; }
 .tv-grid { display: grid; gap: 1.1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (max-width: 720px) { .tv-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 767px) { .tv-grid { grid-template-columns: minmax(0, 1fr); } }
 .tv-card { background: var(--panel); border: 1px solid var(--border); border-radius: 18px; padding: 1.25rem 1.4rem; min-width: 0; }
 .tv-card.tv-focused { outline: 3px solid var(--accent-hi); outline-offset: 2px; border-color: var(--accent-hi); }
 .tv-dpad-nav { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
@@ -895,14 +895,14 @@ pub fn build_app_css() -> String {
     emit_syntax_vars(&mut out, ":root", ThemeId::SharbhDark, false);
     emit_syntax_vars(
         &mut out,
-        ":root:has(#mode-day:checked)",
+        ":root:has(#fam-sharbh:checked):has(#mode-day:checked)",
         ThemeId::SharbhLight,
         false,
     );
     out.push_str("@media (prefers-color-scheme: light) {\n");
     emit_syntax_vars(
         &mut out,
-        "  :root:has(#mode-auto:checked)",
+        "  :root:has(#fam-sharbh:checked):has(#mode-auto:checked)",
         ThemeId::SharbhLight,
         false,
     );
@@ -1003,7 +1003,7 @@ pub fn build_app_css() -> String {
 .srx-ft-prop { color: var(--syn-prop); }\n\
 .srx-ft-op { color: var(--syn-op); }\n\
 /* --- Pure-CSS 7-View Workspace Switcher, Minimal Thread Shell, Density & DX Styles --- */\n\
-.ws-nav { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin: var(--sp-section-gap) 0; padding: 3px; border-radius: var(--r-ctrl); border: 1px solid var(--border); background: color-mix(in srgb, var(--ink) 7%, var(--panel)); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08); position: sticky; top: 56px; z-index: 30; }\n\
+.ws-nav { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin: var(--sp-section-gap) 0; padding: 3px; border-radius: var(--r-ctrl); border: 1px solid var(--border); background: color-mix(in srgb, var(--ink) 7%, var(--panel)); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08); position: sticky; top: var(--header-h); z-index: 30; }\n\
 .ws-tab { display: inline-flex; align-items: center; gap: 0.36rem; min-height: var(--sp-tab-h); padding: var(--sp-row-py) var(--sp-row-px); border-radius: calc(var(--r-ctrl) - 3px); border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 0.78rem; font-weight: 650; cursor: pointer; white-space: nowrap; transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease; }\n\
 .ws-tab:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }\n\
 .ws-view { display: none; }\n\
@@ -1039,7 +1039,27 @@ pub fn build_app_css() -> String {
 .ws-collapse > summary { cursor: pointer; font-size: 0.78rem; font-weight: 650; color: var(--muted); list-style: none; }\n\
 .ws-collapse > summary::-webkit-details-marker { display: none; }\n\
 .ws-collapse[open] { padding: var(--sp-card-pad); }\n\
-.ws-pop { margin: 0; inset: auto 1rem auto auto; top: 64px; width: min(360px, calc(100vw - 2rem)); padding: var(--sp-card-pad); border-radius: 12px; border: 1px solid var(--border-hi); background: var(--panel); color: var(--ink); box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42); }\n\
+:root:has(#srx-approvals:target) .ws-view[data-view=\"control\"] { display: block; }\n\
+:root:has(#view-workbench:focus-visible) .ws-tab[for=\"view-workbench\"],\n\
+:root:has(#view-threads:focus-visible) .ws-tab[for=\"view-threads\"],\n\
+:root:has(#view-workflows:focus-visible) .ws-tab[for=\"view-workflows\"],\n\
+:root:has(#view-diff:focus-visible) .ws-tab[for=\"view-diff\"],\n\
+:root:has(#view-control:focus-visible) .ws-tab[for=\"view-control\"],\n\
+:root:has(#view-plugins:focus-visible) .ws-tab[for=\"view-plugins\"],\n\
+:root:has(#view-settings:focus-visible) .ws-tab[for=\"view-settings\"],\n\
+:root:has(#view-all:focus-visible) .ws-tab[for=\"view-all\"],\n\
+:root:has(#mode-day:focus-visible) .mode-opt[for=\"mode-day\"],\n\
+:root:has(#mode-auto:focus-visible) .mode-opt[for=\"mode-auto\"],\n\
+:root:has(#mode-night:focus-visible) .mode-opt[for=\"mode-night\"],\n\
+:root:has(#density-compact:focus-visible) .density-pill[for=\"density-compact\"],\n\
+:root:has(#density-normal:focus-visible) .density-pill[for=\"density-normal\"],\n\
+:root:has(#density-comfortable:focus-visible) .density-pill[for=\"density-comfortable\"],\n\
+:root:has(#cvd-safe:focus-visible) .cvd-pill,\n\
+:root:has(#plan-all:focus-visible) .plan-tab[for=\"plan-all\"],\n\
+:root:has(#plan-done:focus-visible) .plan-tab[for=\"plan-done\"],\n\
+:root:has(#plan-todo:focus-visible) .plan-tab[for=\"plan-todo\"],\n\
+:root:has(#plan-backlog:focus-visible) .plan-tab[for=\"plan-backlog\"] { outline: 2px solid var(--border-hi); outline-offset: 2px; }\n\
+.ws-pop { margin: 0; inset: auto 1rem auto auto; top: calc(var(--header-h) + 8px); width: min(360px, calc(100vw - 2rem)); padding: var(--sp-card-pad); border-radius: 12px; border: 1px solid var(--border-hi); background: var(--panel); color: var(--ink); box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42); }\n\
 .ws-pop::backdrop { background: transparent; }\n\
 .card { padding: var(--sp-card-pad); }\n\
 .card-spacer { margin-top: var(--sp-section-gap); }\n\
@@ -1068,7 +1088,7 @@ pub fn build_app_css() -> String {
 :root:has(#morph-f4:checked) .morph-trigger-val::after { content: \"F4\"; color: var(--accent-hi); }\n\
 :root:has(#morph-f5:checked) .morph-trigger-val::after { content: \"F5\"; color: var(--accent-hi); }\n\
 :root:has(#morph-f4:checked) .morph-trigger, :root:has(#morph-f5:checked) .morph-trigger { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 28%, transparent); }\n\
-.morph-pop { margin: 0; inset: auto 1rem auto auto; top: 56px; width: min(312px, calc(100vw - 2rem)); padding: 0.75rem; border-radius: 12px; border: 1px solid var(--border-hi); background: var(--panel); color: var(--ink); box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42); }\n\
+.morph-pop { margin: 0; inset: auto 1rem auto auto; top: var(--header-h); width: min(312px, calc(100vw - 2rem)); padding: 0.75rem; border-radius: 12px; border: 1px solid var(--border-hi); background: var(--panel); color: var(--ink); box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42); }\n\
 .morph-pop::backdrop { background: transparent; }\n\
 .morph-pop-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.03em; color: var(--muted); }\n\
 .morph-auto-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; }\n\
@@ -1256,7 +1276,9 @@ fn render_plan_dag_svg(board: &WorkspacePlanBoard) -> String {
             ));
         }
     }
-    for node in &model.nodes {
+    let mut defs = String::from("<defs>");
+    let mut node_svg = String::new();
+    for (idx, node) in model.nodes.iter().enumerate() {
         let Some(&(x, y)) = positions.get(node.id.as_str()) else {
             continue;
         };
@@ -1265,19 +1287,32 @@ fn render_plan_dag_svg(board: &WorkspacePlanBoard) -> String {
             "backlog" => "dag-node dag-node--backlog",
             _ => "dag-node dag-node--todo",
         };
-        let short_lbl: String = node.label.chars().take(20).collect();
-        out.push_str(&format!(
+        let short_id = srx_kit::text::truncate_to_display_width(&node.id, 20);
+        let short_lbl = srx_kit::text::truncate_to_display_width(&node.label, 20);
+        let clip_id = format!("dag-clip-{idx}");
+        defs.push_str(&format!(
+            "<clipPath id=\"{clip_id}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"4\"></rect></clipPath>",
+            x + 6,
+            y + 2,
+            node_w - 12,
+            node_h - 4,
+        ));
+        node_svg.push_str(&format!(
             "<g class=\"{cls}\"><rect x=\"{x}\" y=\"{y}\" width=\"{node_w}\" height=\"{node_h}\" rx=\"8\"></rect>\
+<g clip-path=\"url(#{clip_id})\">\
 <text class=\"dag-node-key\" x=\"{}\" y=\"{}\">{}</text>\
-<text class=\"dag-node-lbl\" x=\"{}\" y=\"{}\">{}</text></g>",
+<text class=\"dag-node-lbl\" x=\"{}\" y=\"{}\">{}</text></g></g>",
             x + 10,
             y + 18,
-            html_escape(&node.id),
+            html_escape(&short_id),
             x + 10,
             y + 34,
             html_escape(&short_lbl),
         ));
     }
+    defs.push_str("</defs>");
+    out.push_str(&defs);
+    out.push_str(&node_svg);
     out.push_str("</svg>");
     out.push_str(&format!(
         "<details class=\"plan-mermaid-box\"><summary>Mermaid Source ({} nodes, {} edges{})</summary>\
@@ -1310,18 +1345,31 @@ pub fn html_escape(input: &str) -> String {
     out
 }
 
+/// Percent-encodes a URL query component per RFC 3986 unreserved bytes.
+#[must_use]
+pub fn url_percent_encode(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for &b in input.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            const HEX: &[u8; 16] = b"0123456789ABCDEF";
+            out.push('%');
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0F) as usize] as char);
+        }
+    }
+    out
+}
+
 fn family_radios(selected_family: &str) -> String {
     let mut out = String::new();
-    let effective = if TRINITY_FAMILIES
-        .iter()
-        .any(|&(slug, _, _, _)| slug == selected_family)
-    {
-        selected_family
-    } else {
-        "sharbh"
-    };
     for &(slug, _, _, _) in TRINITY_FAMILIES {
-        let chk = if slug == effective { " checked" } else { "" };
+        let chk = if slug == selected_family {
+            " checked"
+        } else {
+            ""
+        };
         out.push_str(&format!(
             "<input class=\"sr-only\" type=\"radio\" name=\"srx-fam\" id=\"fam-{slug}\"{chk}>"
         ));
@@ -1911,6 +1959,18 @@ fn render_shell(
         }
     };
     let cvd_chk = if appearance.cvd_safe { " checked" } else { "" };
+    let (mode_auto_chk, mode_day_chk, mode_night_chk) = if kind == ShellKind::Workspace {
+        let (theme_ref, _) = validate_theme_slug(appearance.theme_slug).unwrap_or((
+            srx_icons::community::ThemeRef::Builtin(ThemeId::SharbhDark),
+            "sharbh-dark",
+        ));
+        match theme_ref.polarity() {
+            ThemePolarity::Light => ("", " checked", ""),
+            ThemePolarity::Dark => ("", "", " checked"),
+        }
+    } else {
+        (" checked", "", "")
+    };
     let theme_link = if kind == ShellKind::Workspace {
         let href = theme_css_href(appearance.theme_slug, appearance.cvd_safe);
         format!("<link rel=\"stylesheet\" href=\"{href}\">\n")
@@ -1991,9 +2051,9 @@ fn render_shell(
 <link rel=\"stylesheet\" href=\"/assets/app.css\">\n\
 {theme_link}</head>\n\
 <body>\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-mode\" id=\"mode-auto\" checked>\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-mode\" id=\"mode-day\">\n\
-<input class=\"sr-only\" type=\"radio\" name=\"srx-mode\" id=\"mode-night\">\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-mode\" id=\"mode-auto\"{mode_auto_chk}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-mode\" id=\"mode-day\"{mode_day_chk}>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-mode\" id=\"mode-night\"{mode_night_chk}>\n\
 <input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-compact\"{d_compact}>\n\
 <input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-normal\"{d_normal}>\n\
 <input class=\"sr-only\" type=\"radio\" name=\"srx-density\" id=\"density-comfortable\"{d_comfortable}>\n\
@@ -2155,7 +2215,8 @@ pub fn render_slug_page(egress: EgressTier, slug: &str) -> String {
 
 fn select_opt(val: &str, current: &str) -> String {
     let sel = if val == current { " selected" } else { "" };
-    format!("<option value=\"{val}\"{sel}>{val}</option>")
+    let val_esc = html_escape(val);
+    format!("<option value=\"{val_esc}\"{sel}>{val_esc}</option>")
 }
 
 fn render_diff_table_rows(
@@ -2181,7 +2242,7 @@ fn render_diff_table_rows(
             ("diff-ctx", " ")
         };
         rows.push_str(&format!(
-            "<tr class=\"{cls}\"><td class=\"code-ln\">{}</td><td class=\"diff-sig\">{sig}</td><td class=\"code-src\">{}</td></tr>",
+            "<tr class=\"{cls}\"><td class=\"code-ln\">{}</td><td class=\"diff-sig\">{sig}</td><td class=\"code-txt\">{}</td></tr>",
             start_ln + count + 1,
             html_escape(line),
         ));
@@ -2250,7 +2311,7 @@ fn render_worktree_diff_html(wd: &WorktreeDiffResp) -> String {
         let (mut rows, _, lines_truncated) =
             render_diff_table_rows(&all_lines, 0, MAX_WORKTREE_DIFF_LINES);
         if rows.is_empty() {
-            rows.push_str("<tr class=\"diff-ctx\"><td class=\"code-ln\">0</td><td class=\"diff-sig\"> </td><td class=\"code-src\">Clean worktree (no diff).</td></tr>");
+            rows.push_str("<tr class=\"diff-ctx\"><td class=\"code-ln\">0</td><td class=\"diff-sig\"> </td><td class=\"code-txt\">Clean worktree (no diff).</td></tr>");
         }
         let trunc_badge = if wd.truncated || lines_truncated {
             " <span class=\"badge badge-warn\">Truncated</span>"
@@ -2259,7 +2320,7 @@ fn render_worktree_diff_html(wd: &WorktreeDiffResp) -> String {
         };
         return format!(
             "<div class=\"card-spacer\"><h4>Worktree Diff: <code>{}</code>{trunc_badge}</h4>\
-<div class=\"code-view\"><table>{rows}</table></div></div>",
+<div class=\"code-view\"><table class=\"code-table\">{rows}</table></div></div>",
             html_escape(&wd.worktree_id),
         );
     }
@@ -2313,13 +2374,13 @@ fn render_worktree_diff_html(wd: &WorktreeDiffResp) -> String {
         let line_count = s.lines.len();
         match s.risk {
             DiffHunkRisk::High => body_html.push_str(&format!(
-                "<div class=\"diff-section diff-section--high\"><div class=\"diff-section-head\"><span><span class=\"badge badge-bad\">[HIGH]</span> <code>{path_esc}</code></span><span class=\"badge\">{line_count} lines</span></div><div class=\"code-view\"><table>{rows}</table></div></div>"
+                "<div class=\"diff-section diff-section--high\"><div class=\"diff-section-head\"><span><span class=\"badge badge-bad\">[HIGH]</span> <code>{path_esc}</code></span><span class=\"badge\">{line_count} lines</span></div><div class=\"code-view\"><table class=\"code-table\">{rows}</table></div></div>"
             )),
             DiffHunkRisk::Normal => body_html.push_str(&format!(
-                "<div class=\"diff-section\"><div class=\"diff-section-head\"><code>{path_esc}</code><span class=\"badge\">{line_count} lines</span></div><div class=\"code-view\"><table>{rows}</table></div></div>"
+                "<div class=\"diff-section\"><div class=\"diff-section-head\"><code>{path_esc}</code><span class=\"badge\">{line_count} lines</span></div><div class=\"code-view\"><table class=\"code-table\">{rows}</table></div></div>"
             )),
             DiffHunkRisk::Boilerplate => body_html.push_str(&format!(
-                "<details class=\"diff-fold\"><summary><span><span class=\"badge\">[AUTO-FOLD]</span> <code>{path_esc}</code></span><span class=\"badge\">{line_count} lines</span></summary><div class=\"code-view\"><table>{rows}</table></div></details>"
+                "<details class=\"diff-fold\"><summary><span><span class=\"badge\">[AUTO-FOLD]</span> <code>{path_esc}</code></span><span class=\"badge\">{line_count} lines</span></summary><div class=\"code-view\"><table class=\"code-table\">{rows}</table></div></details>"
             )),
         }
     }
@@ -2403,12 +2464,22 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 
     let notice_html = match view.notice {
         Some((cls, msg)) => format!(
-            "<div class=\"alert {cls}\"><strong>{}</strong></div>\n",
+            "<div class=\"alert {}\"><strong>{}</strong></div>\n",
+            html_escape(cls),
             html_escape(msg)
         ),
         None => String::new(),
     };
 
+    let explorer_open = if !view.search_query.is_empty()
+        || !view.search_hits.is_empty()
+        || view.open_file.is_some()
+        || !view.current_dir.is_empty()
+    {
+        " open"
+    } else {
+        ""
+    };
     let decision_html = match view.decision {
         Some((summary, dec)) => {
             let (cls, label) = if dec.cedar_allow && !dec.cedar_forbid {
@@ -2423,10 +2494,11 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
                 dec.determining_policy_ids.join(", ")
             };
             format!(
-                "<div class=\"alert {cls}\">\
+                "<div class=\"alert {}\">\
 <strong>{label}</strong> — {}<br>\
 <small>Verdict: <code>{:?}</code> · Reason: {} · Policies: <code>{}</code></small>\
 </div>\n",
+                html_escape(cls),
                 html_escape(summary),
                 dec.verdict,
                 html_escape(reason),
@@ -3749,12 +3821,12 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <div id=\"srx-pop-diffs\" class=\"ws-pop\" popover=\"auto\" role=\"dialog\" aria-label=\"Diff summary\">\
 <h3>Diff Summary</h3>\
 <p>{diff_summary}</p>\
-<label class=\"btn\" for=\"view-diff\">Open Diff View</label>\
+<div class=\"pills\"><label class=\"btn\" for=\"view-diff\">Open Diff View</label><button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-diffs\" popovertargetaction=\"hide\">Close</button></div>\
 </div>\n\
 <div id=\"srx-pop-term\" class=\"ws-pop\" popover=\"auto\" role=\"dialog\" aria-label=\"Terminal summary\">\
 <h3>Terminal Sessions</h3>\
 <p>Live PTY sessions: {live_pty_count}</p>\
-<label class=\"btn\" for=\"view-workbench\">Open Workbench</label>\
+<div class=\"pills\"><label class=\"btn\" for=\"view-workbench\">Open Workbench</label><button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-term\" popovertargetaction=\"hide\">Close</button></div>\
 </div>\n\
 <div id=\"srx-pop-inspector\" class=\"ws-pop\" popover=\"auto\" role=\"dialog\" aria-label=\"Session inspector\">\
 <h3>Session Inspector</h3>\
@@ -3765,7 +3837,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <dt>density</dt><dd>{active_density_lbl}</dd>\
 <dt>morph</dt><dd>{active_morph_esc}</dd>\
 </dl>\
-<label class=\"btn\" for=\"view-settings\">Open Settings</label>\
+<div class=\"pills\"><label class=\"btn\" for=\"view-settings\">Open Settings</label><button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-inspector\" popovertargetaction=\"hide\">Close</button></div>\
 </div>\n\
 <nav class=\"ws-nav\" aria-label=\"Workspace Views\">\
 <label class=\"ws-tab\" for=\"view-workbench\" accesskey=\"1\">{ic_tab_wb}Workbench</label>\
@@ -3782,7 +3854,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <div id=\"ws-main\">\n\
 <section class=\"ws-view\" data-view=\"workbench\">\n\
 <div class=\"ws-grid\">\n\
-<details class=\"card ws-collapse\">\
+<details class=\"card ws-collapse\"{explorer_open}>\
 <summary>{ic_explorer}Explorer <span class=\"badge\">{dir_esc}</span></summary>\
 <form class=\"search-wrap\" method=\"post\" action=\"/workspace/search\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
@@ -3811,7 +3883,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 </div>\
 {t3_hub_html}\
 </div>\
-</div>\n\\
+</div>\n\
 </section>\n\
 <section class=\"ws-view\" data-view=\"workflows\">\n\
 {plan_html}\
@@ -5740,6 +5812,7 @@ pub fn render_marketplace_page_for_tap(
     };
     let is_default_tap = effective_tap == srx_proto::HUB_DEFAULT_TAP_ID;
     let escaped_tap = html_escape(effective_tap);
+    let encoded_tap = url_percent_encode(effective_tap);
     let tap_input = if is_default_tap {
         String::new()
     } else {
@@ -5748,7 +5821,7 @@ pub fn render_marketplace_page_for_tap(
     let reset_href = if is_default_tap {
         "/marketplace".to_owned()
     } else {
-        format!("/marketplace?tap={escaped_tap}")
+        format!("/marketplace?tap={encoded_tap}")
     };
     let shard_input = active_shard
         .map(|s| {
@@ -5782,7 +5855,7 @@ pub fn render_marketplace_page_for_tap(
         srx_proto::HUB_DEFAULT_TAP_ID | "shulni" | "prangri"
     ) {
         tap_pills.push_str(&format!(
-            "<a class=\"badge badge-ok\" href=\"/marketplace?tap={escaped_tap}\">tap: {escaped_tap}</a>"
+            "<a class=\"badge badge-ok\" href=\"/marketplace?tap={encoded_tap}\">tap: {escaped_tap}</a>"
         ));
     }
     tap_pills.push_str("</div>");
@@ -5816,11 +5889,11 @@ pub fn render_marketplace_page_for_tap(
                     "badge"
                 };
                 let shard_href = if is_default_tap {
-                    format!("/marketplace?shard={}", html_escape(&shard.shard_id))
+                    format!("/marketplace?shard={}", url_percent_encode(&shard.shard_id))
                 } else {
                     format!(
-                        "/marketplace?tap={escaped_tap}&amp;shard={}",
-                        html_escape(&shard.shard_id)
+                        "/marketplace?tap={encoded_tap}&amp;shard={}",
+                        url_percent_encode(&shard.shard_id)
                     )
                 };
                 shard_pills.push_str(&format!(
@@ -6224,7 +6297,7 @@ pub fn render_delta_thread_page(egress: EgressTier, summary: &DeltaWebSummary) -
         }
         for w in &summary.worktrees {
             let wt_id = w.split_whitespace().next().unwrap_or(w.as_str());
-            let href = format!("/delta?worktree={}", html_escape(wt_id));
+            let href = format!("/delta?worktree={}", url_percent_encode(wt_id));
             let active = summary.selected_worktree.as_deref() == Some(wt_id);
             if active {
                 items.push(format!(
