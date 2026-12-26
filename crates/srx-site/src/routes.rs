@@ -2920,7 +2920,7 @@ fn render_ide_parity_body(resolver: &UrlResolver, target: SiteTarget, p: &DocPre
 <div class=\"alert alert-info\"><strong>Epistemic Honesty:</strong> Sharbh runtime memory and startup numbers stay <code>Unmeasured (Pre-Receipt)</code> until Checkpoint <code>0C</code> emits a signed <code>bench-hooks</code> receipt.</div>\n\
 <h2>Six-Surface Native IDE Coverage</h2>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Surface</th><th>IDE Capabilities</th><th>Security Posture</th></tr></thead><tbody>\
-<tr><td>Desktop GPUI (<code>srx-ui</code>)</td><td>Minimal Antigravity resting canvas (<code>tool_drawer = Closed</code>), one-action Workspace Morph (<code>Cmd+Shift+M</code>), <code>0 Hz</code> idle pacing, editor grid, pinned tabs, Zen Mode, breadcrumbs, minimap, sticky scroll, Quick Diff, on-demand 7-tool drawer, 6-tab bottom drawer, Debug/Tests/Notebooks/Plugins inspector, 10-section Settings modal</td><td>Zero in-process OS WebViews; fail-closed <code>WorkspaceTrustStore</code></td></tr>\
+<tr><td>Desktop GPUI (<code>srx-ui</code>)</td><td>Minimal Antigravity resting canvas (<code>tool_drawer = Closed</code>), one-action Workspace Morph (<code>Cmd+Alt+M</code> / <code>Ctrl+Alt+M</code>), <code>0 Hz</code> idle pacing, editor grid, pinned tabs, Zen Mode, breadcrumbs, minimap, sticky scroll, Quick Diff, on-demand 8-tool router (incl. <code>BlockStack</code>), orthogonal bottom <code>TerminalDock</code> (<code>Cmd+J</code>), Debug/Tests/Notebooks/Plugins inspector, 10-section Settings modal</td><td>Zero in-process OS WebViews; fail-closed <code>WorkspaceTrustStore</code></td></tr>\
 <tr><td>CLI (<code>srx ide</code>)</td><td><code>status</code>, <code>import-vscode</code>, <code>tasks list|plan</code>, <code>settings</code>, <code>keybindings</code>, <code>profiles</code>, <code>trust</code>, <code>i18n</code></td><td>Dry-run default; <code>auto_run_denied = true</code>; <code>0600</code> writes</td></tr>\
 <tr><td>TUI (<code>srx-tui</code>)</td><td><code>/tools</code>, <code>/ide</code>, <code>/tasks</code>, <code>/problems</code>, <code>/settings</code>, <code>/keybindings</code>, <code>/trust</code>, <code>/import-vscode</code>, <code>/zen</code></td><td>Pure Ratatui; zero ANSI/BiDi leaks</td></tr>\
 <tr><td>Web IDE (<code>srx-web</code>)</td><td><code>GET /ide</code> (<code>wasm32</code> island), <code>0 B</code> JS <code>&lt;details&gt;</code> 7-tool CSS drawer, <code>GET /api/v1/ide/state</code>, <code>POST /api/v1/ide/import-vscode</code>, <code>GET /api/v1/tasks/summary</code>, <code>GET /api/v1/workers/health</code>, <code>POST /api/v1/workers/restart</code>, <code>POST /api/v1/media/open</code>, <code>POST /api/v1/plugins/slot-action</code></td><td>Strict CSP; zero cookies or Web Storage; <code>KioskViewer</code> <code>403</code> on mutations</td></tr>\
@@ -2933,8 +2933,8 @@ fn render_ide_parity_body(resolver: &UrlResolver, target: SiteTarget, p: &DocPre
 <tr><td>Open File</td><td>Main Stage Editor</td><td>Confined worktree reads and secret-scrubbed preview</td></tr>\
 <tr><td>Review</td><td>Right Tool Drawer</td><td>Read-only unified diffs with inline review comments</td></tr>\
 <tr><td>Terminal</td><td>Bottom Terminal Dock</td><td>Batched PTY grid with OSC 52 stripping and <code>0 Hz</code> pacing when closed</td></tr>\
-<tr><td>Browser</td><td>Right Tool Drawer</td><td>Out-of-process pure-Rust <code>srx-webview</code> <code>@eN</code> snapshots under unified <code>PreviewUrlGuard</code> policy (<code>ADR-0001</code>)</td></tr>\
-<tr><td>Media</td><td>Right Tool Drawer</td><td>Native image and PDF raster preview with path confinement and SVG/EXIF guards</td></tr>\
+<tr><td>Browser</td><td>Right Tool Drawer</td><td><code>@eN</code> snapshots over <code>LoopbackPreviewProxy</code> plus OS browser handoff in <code>v0.1.0</code>; out-of-process <code>srx-webview</code> in <code>v0.2.0</code> (<code>ADR-0001</code>)</td></tr>\
+<tr><td>Media</td><td>Right Tool Drawer</td><td>EXIF-stripped PNG, JPEG, and WebP rasters (&le;10 MiB, downscaled &le;2048&times;2048) plus OS viewer handoff for PDF, audio, and video in <code>v0.1.0</code></td></tr>\
 <tr><td>Plugins</td><td>Right Tool Drawer</td><td>Active-only <code>PLUGIN_UI_SLOT_ACTION</code> (<code>0x0F0D</code>) and deterministic capability digests</td></tr>\
 <tr><td>Background Tasks</td><td>Right Tool Drawer</td><td>Bounded <code>CMD_BG_TASKS_SUMMARY</code> (<code>0x00CB</code>) rollup and lazy worker health checks</td></tr>\
 </tbody></table></div>\n\
@@ -3790,7 +3790,7 @@ fn build_website(
 <tr><td><strong>5-Category @ Mentions</strong></td><td><code>@file</code>, <code>@conv:</code>, <code>@term:</code>, <code>@rule:</code>, <code>@mcp:</code></td><td>Context reference input</td><td>Chat context chips</td><td>TUI <code>@</code> picker</td></tr>\
 <tr><td><strong>Interactive AskQuestion</strong></td><td>Single &amp; multi-select card</td><td>Inline decision panel</td><td>Decision card model</td><td>TUI AskQuestion overlay</td></tr>\
 <tr><td><strong>IDE Modalities</strong></td><td>Tab, Supercomplete, Jump, Import, <code>Cmd+I</code>, Code Lenses, Auto-Fix</td><td>Syntax view &amp; diff review</td><td>Hash-anchored diff comments</td><td><code>srx acp</code> protocol</td></tr>\
-<tr><td><strong>Isolated Browser</strong></td><td><code>srx-webview</code> worker with <code>@eN</code> refs</td><td>Navigate &amp; Snapshot forms</td><td>Vault-blocked navigate &amp; snapshot</td><td><code>srx browser</code></td></tr>\
+<tr><td><strong>Isolated Browser</strong></td><td><code>@eN</code> snapshots + OS browser handoff (<code>srx-webview</code> in <code>v0.2.0</code>)</td><td>Navigate &amp; Snapshot forms</td><td>Vault-blocked navigate &amp; snapshot</td><td><code>srx browser</code></td></tr>\
 <tr><td><strong>Settings &amp; Usage</strong></td><td>Global/Project scope, allowlists, usage card</td><td>Persisted ADE settings form</td><td>Tighten-only settings &amp; usage</td><td><code>srx settings show|set</code></td></tr>\
 </tbody></table></div>\n\
 <h2>ACP v2 JSON-RPC Reference (29 Methods)</h2>\n\
@@ -3833,9 +3833,9 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 <p class=\"lead\">Keep your rules, skills, plugins, hooks, MCP configs, and workflows while replacing Electron and VS Code stacks with pure Rust.</p>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Area</th><th>Antigravity Stack</th><th>Sharbh Pure Rust</th></tr></thead><tbody>\
 <tr><td>Desktop Runtime</td><td>Electron App 2.0 + Chromium</td><td>Native GPUI (<code>srx-ui</code>, zero <code>libwebkit</code>)</td></tr>\
-<tr><td>Daemon</td><td>Node/Python background host</td><td><code>srxd</code> (<code>&lt;50 MB</code> idle RSS target)</td></tr>\
+<tr><td>Daemon</td><td>Node/Python background host</td><td><code>srxd</code> (<code>&lt;50 MiB</code> idle RSS target)</td></tr>\
 <tr><td>CLI</td><td><code>agy</code></td><td><code>srx</code> (<code>srx import-antigravity</code>, <code>srx workflows</code>, <code>srx settings</code>)</td></tr>\
-<tr><td>Browser Worker</td><td>Bundled Chromium</td><td>Out-of-process <code>srx-webview</code> (vault domains blocked)</td></tr>\
+<tr><td>Browser Worker</td><td>Bundled Chromium</td><td><code>@eN</code> snapshots + OS browser handoff in <code>v0.1.0</code>; out-of-process <code>srx-webview</code> in <code>v0.2.0</code> (vault domains blocked)</td></tr>\
 <tr><td>Customizations</td><td><code>.agents/</code>, <code>GEMINI.md</code>, <code>mcp_config.json</code></td><td>Native discovery with canonical deduplication</td></tr>\
 <tr><td>Untrusted Repos</td><td>Manual review</td><td>Fail-closed tighten-only policy clamping</td></tr>\
 </tbody></table></div>\n\
@@ -3899,7 +3899,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Area</th><th>ORCA Stack</th><th>Sharbh Pure Rust</th></tr></thead><tbody>\
 <tr><td>Runtime &amp; Shell</td><td>Electron + Chromium + Node.js desktop wrapper</td><td>Native GPUI desktop, Ratatui TUI, <code>0 B JS</code> web, iOS, Android, TV, and CLI</td></tr>\
 <tr><td>Worktrees &amp; PTYs</td><td>Worktree panes and terminal deck</td><td>Worktree DAG, multi-PTY <code>alacritty_terminal</code> deck, drag-resize splits, and session fork</td></tr>\
-<tr><td>Browser &amp; Preview</td><td>Embedded webview inside main shell</td><td>Isolated <code>srx-webview</code> worker with <code>@eN</code> accessibility refs and zero cookies</td></tr>\
+<tr><td>Browser &amp; Preview</td><td>Embedded webview inside main shell</td><td><code>@eN</code> accessibility snapshots + OS handoff in <code>v0.1.0</code>; isolated <code>srx-webview</code> worker in <code>v0.2.0</code> (zero cookies)</td></tr>\
 <tr><td>Mobile Companion</td><td>Hosted companion sync path</td><td>Unified <code>srx-mobile</code> core, single-use QR pairing, biometric Tier-3 approvals, and <code>AirgapLocal</code> default</td></tr>\
 <tr><td>Policy &amp; License</td><td>External runtime permissions</td><td>cvc5-verified Cedar fail-closed policy and clean-room <code>Apache-2.0</code> core (<code>ADR-0019</code>)</td></tr>\
 </tbody></table></div>\n\

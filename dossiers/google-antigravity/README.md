@@ -127,14 +127,14 @@ flowchart LR
 
 | Opportunities | Threats |
 | :--- | :--- |
-| Replicate `/swarm`, artifact review, and local conversation forking inside open `MIT` pure-Rust `srx-ui`. | Sudden quota throttling and opaque custom-agent multipliers frustrate heavy power users and teams. |
+| Replicate `/swarm`, artifact review, and local conversation forking inside open `Apache-2.0` pure-Rust `srx-ui`. | Sudden quota throttling and opaque custom-agent multipliers frustrate heavy power users and teams. |
 | Interoperate optionally via `agy acp` behind `AgentPolicyGate` for users keeping paid Google AI subscriptions. | Pure-Rust open ADEs (`zed`, Sharbh) eliminate Electron overhead and account-gated local workflows. |
 | Standardize `.agents/` (`rules`, `skills/*/SKILL.md`, `hooks.json`) cleanly across multi-agent ecosystems. | Personal-vs-Workspace account splits slow corporate IT rollouts and procurement reviews. |
 | Pair browser playtesting workflows with sandboxed `srx-webview` and deterministic `srx-oracle` assertions. | Closed-source `Turbo` mode and marketplace MCP plugins raise audit concerns in regulated industries. |
 
 ### Strategic Takeaways
 
-* **SO (Strengths + Opportunities):** Match Antigravity's multi-surface unity and `.agents/` layout inside `MIT` pure-Rust `srxd` + six native surfaces.
+* **SO (Strengths + Opportunities):** Match Antigravity's multi-surface unity and `.agents/` layout inside `Apache-2.0` pure-Rust `srxd` + six native surfaces.
 * **WO (Weaknesses + Opportunities):** Replace opaque 5-hour quota pools with exact per-task token/dollar accounting, 5 circuit breakers, and local `srx-llm`.
 * **ST (Strengths + Threats):** Allow optional `agy acp` coexistence behind `srx-sandbox` and `AgentPolicyGate` without binding Sharbh core to Google accounts.
 * **WT (Weaknesses + Threats):** Avoid closed Electron stacks and mandatory cloud auth; ship auditable `Cedar` policies and blind `srx-oracle` gates.
@@ -143,11 +143,11 @@ flowchart LR
 
 | Dimension | Google Antigravity (`2.0`) | Direct Rivals (`cursor` / `kiro`) | Sharbh (`srx` Target) |
 | :--- | :--- | :--- | :--- |
-| **Pricing / TCO** | Individual `$0`, Pro `$19.99/mo` (`5h` pool), Ultra `$99.99` (`5x`) / `$199.99` (`20x`), Enterprise `~$30+/seat`. | `cursor`: seat + usage tiers. `kiro`: `$0`–`$200/mo` credit plans (`$0.04` overage). | `MIT` pure-Rust core; \$0 license with transparent local `srx-llm` or BYO cloud keys. |
-| **Idle Footprint** | `Unmeasured` inside Sharbh harness (VS Code-derived Electron IDE + desktop control center). | Both ship Electron / VS Code-derived desktop binaries. | `<50 MB` idle `srxd` daemon + native `gpui` desktop and `Ratatui` TUI. |
+| **Pricing / TCO** | Individual `$0`, Pro `$19.99/mo` (`5h` pool), Ultra `$99.99` (`5x`) / `$199.99` (`20x`), Enterprise `~$30+/seat`. | `cursor`: seat + usage tiers. `kiro`: `$0`–`$200/mo` credit plans (`$0.04` overage). | `Apache-2.0` pure-Rust core; \$0 license with transparent local `srx-llm` or BYO cloud keys. |
+| **Idle Footprint** | `Unmeasured` inside Sharbh harness (VS Code-derived Electron IDE + desktop control center). | Both ship Electron / VS Code-derived desktop binaries. | `<50 MiB` idle `srxd` daemon + native `gpui` desktop and `Ratatui` TUI. |
 | **Offline / Air-Gap** | None for core cloud quotas (`Gemini 4` / `Claude 5.5`). | Cloud-bound primary inference loops. | Full air-gapped operation via `mistral.rs`, `llama-server`, and `mlx-lm`. |
 | **Extensibility** | `.agents/` (`rules`, `skills`, `hooks.json`), `MCP` plugins, `MCP Apps`, `agy acp`, Python SDK. | `.cursor/` rules or `.kiro/` specs, `MCP`, extensions. | Canonical `.agents/`, `MCP`, `MCP Apps`, `ACP` v2, and `WASI 0.3` plugins. |
-| **Governance / License** | Proprietary closed-source Google product; undisclosed repo. | Both proprietary closed-source products. | `MIT` pure-Rust core with strict permissive crate allowlist. |
+| **Governance / License** | Proprietary closed-source Google product; undisclosed repo. | Both proprietary closed-source products. | `Apache-2.0` pure-Rust core with strict permissive crate allowlist. |
 
 ## Jobs-to-be-Done, Personas, and Switching Costs
 
@@ -155,7 +155,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- | :--- |
 | **Full-Stack AI Builder** | Plan on a strong model, fork threads into worktrees, and visually verify web UIs with a browser agent. | Hits opaque 5-hour quota walls with no hard token counter before throttling strikes. | Low: `.agents/` rules and `SKILL.md` directories are portable Markdown standards. | Exact token/spend circuit breakers + CoW worktrees + native `srx-ui` across six surfaces. |
 | **Zed / Multi-Editor User** | Embed a strong agent panel inside existing editors and terminals over `ACP` and SSH. | Standalone Electron app duplicates editor weight; personal-account rules complicate work laptops. | Low: `agy acp` and `MCP` connectors speak open JSON-RPC 2.0 protocols. | Host `agy acp` optionally inside `srx-tui`/`srx-ui` alongside local vendor-neutral `srx-agent`. |
-| **Enterprise IT Admin** | Enforce URL allowlists, audit every tool call, and integrate with Google Workspace or Cloud IAM. | Consumer Pro/Ultra tiers block Workspace accounts; closed core limits security inspection. | Medium: admin URL policies, plugin marketplaces, and Enterprise seat contracts. | Auditable `MIT` Rust core with Z3-checked `Cedar` policies and self-hosted `AirgapLocal` support. |
+| **Enterprise IT Admin** | Enforce URL allowlists, audit every tool call, and integrate with Google Workspace or Cloud IAM. | Consumer Pro/Ultra tiers block Workspace accounts; closed core limits security inspection. | Medium: admin URL policies, plugin marketplaces, and Enterprise seat contracts. | Auditable `Apache-2.0` Rust core with cvc5-checked `Cedar` policies and self-hosted `AirgapLocal` support. |
 
 ## STRIDE Threat Model
 
@@ -177,7 +177,7 @@ flowchart LR
 | **Workspace account rejected on consumer tier** | Medium | Medium | Engineers cannot use Pro/Ultra plans with company logins. | Auth rejection during sign-in flow. | Support vendor-neutral local models and explicit org/BYO keys with zero login gate. |
 | **`Turbo` mode executes destructive shell edit** | Critical | Medium | Unintended file loss or host mutation under user UID. | Post-facto diff inspection or broken workspace build. | Isolate every `/swarm` branch inside disposable CoW worktrees and OS sandboxes. |
 | **Browser agent hits sensitive authenticated site** | High | Medium | Session cookies or vault pages exposed to prompt context. | Vault domain auto-block trigger or URL allowlist denial. | Run browser playtesting in ephemeral sandboxed profile with zero personal cookies. |
-| **Closed Electron stack delays critical patch** | High | Low | Inherited Chromium/VS Code bugs remain unpatchable locally. | Upstream advisory awaiting proprietary release cycle. | Auditable `MIT` Rust core avoids Electron renderer exposure entirely. |
+| **Closed Electron stack delays critical patch** | High | Low | Inherited Chromium/VS Code bugs remain unpatchable locally. | Upstream advisory awaiting proprietary release cycle. | Auditable `Apache-2.0` Rust core avoids Electron renderer exposure entirely. |
 
 ---
 
@@ -197,7 +197,7 @@ flowchart LR
 
 * **Displacement wedge and trigger:** Approach users hit by `5`-hour quota walls mid-`/swarm` or personal-account Pro/Ultra blocks. Also target teams rejecting closed Electron `Turbo` execution.
 * **Migration and proof-of-value:** Reuse portable `.agents/` rules and `SKILL.md` directories inside `srxd`, `srx-ui`, `srx-tui`, `srx-web`, and `srx-mobile`. Add exact token accounting, `srx-llm`, `srx-webview`, and `srx-oracle` (`ADR-0001`, `ADR-0002`).
-* **Counter-messaging:** Offer open `MIT` multi-surface unity with transparent cost circuit breakers. Keep optional `agy acp` behind `AgentPolicyGate`, free from mandatory Google accounts.
+* **Counter-messaging:** Offer open `Apache-2.0` multi-surface unity with transparent cost circuit breakers. Keep optional `agy acp` behind `AgentPolicyGate`, free from mandatory Google accounts.
 
 ---
 
@@ -210,10 +210,10 @@ flowchart LR
 
 ### How Sharbh Outperforms or Uses It
 
-* **Open `MIT` pure-Rust multi-surface stack (`srxd` + `srx-ui` + `srx-tui` + `srx-web` + `srx-mobile`):** Matches multi-surface unity across Desktop, TUI, Web, Mobile, Tablet, and TV with `<50 MB` idle RSS and zero proprietary cloud quotas (`ADR-0001`, `ADR-0002`).
+* **Open `Apache-2.0` pure-Rust multi-surface stack (`srxd` + `srx-ui` + `srx-tui` + `srx-web` + `srx-mobile`):** Matches multi-surface unity across Desktop, TUI, Web, Mobile, Tablet, and TV with `<50 MiB` idle RSS and zero proprietary cloud quotas (`ADR-0001`, `ADR-0002`, `ADR-0019`).
 * **Transparent local cost governance:** Replaces opaque 5-hour quota pools with exact per-task token/dollar accounting, five hard circuit breakers, and offline local inference routing (`srx-llm`).
-* **Auditable `Cedar` + `srx-oracle` verification:** Replaces closed browser/shell loops with OS-enforced `srx-sandbox`, Z3-verifiable `Cedar` rules, and isolated blind-holdout `srx-oracle` tests.
-* **Optional `ACP` coexistence:** Users with existing subscriptions can interoperate via `agy acp` behind `AgentPolicyGate` without tying Sharbh core to Google accounts. Core Sharbh code stays `MIT`.
+* **Auditable `Cedar` + `srx-oracle` verification:** Replaces closed browser/shell loops with OS-enforced `srx-sandbox`, cvc5-verifiable `Cedar` rules, and isolated blind-holdout `srx-oracle` tests.
+* **Optional `ACP` coexistence:** Users with existing subscriptions can interoperate via `agy acp` behind `AgentPolicyGate` without tying Sharbh core to Google accounts. Core Sharbh code stays `Apache-2.0`.
 
 ### Structural Weaknesses Sharbh Refuses to Inherit
 

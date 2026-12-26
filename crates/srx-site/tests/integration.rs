@@ -4364,6 +4364,17 @@ fn antigravity_parity_pages_and_schemas_build_zero_js() {
             assert!(ag_html.contains("schedule/toggle"));
             assert!(ag_html.contains("browser/logs"));
             assert!(ag_html.contains("srx import-antigravity"));
+            assert!(ag_html.contains("srx-webview") && ag_html.contains("v0.2.0"));
+            let migrate_ag_html = fs::read_to_string(out.join("migrate/antigravity/index.html"))
+                .unwrap_or_else(|e| panic!("read migrate/antigravity/index.html: {e}"));
+            assert!(migrate_ag_html.contains("srx-webview") && migrate_ag_html.contains("v0.2.0"));
+            let ide_html = fs::read_to_string(out.join("ide/index.html"))
+                .unwrap_or_else(|e| panic!("read ide/index.html: {e}"));
+            assert!(ide_html.contains("Cmd+Alt+M"));
+            assert!(ide_html.contains("TerminalDock"));
+            assert!(ide_html.contains("srx-webview") && ide_html.contains("v0.2.0"));
+            assert!(!ide_html.contains("Cmd+Shift+M"));
+            assert!(!ide_html.contains("6-tab bottom drawer"));
             let cust_html = fs::read_to_string(out.join("customizations/index.html"))
                 .unwrap_or_else(|e| panic!("read customizations/index.html: {e}"));
             assert!(cust_html.contains("hooks.yaml"));
