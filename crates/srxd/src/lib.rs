@@ -2431,6 +2431,20 @@ impl DaemonRuntime {
             }
             CMD_WORKER_START => {
                 let req: WorkerStartReq = decode_json(&env.body_bytes)?;
+                if let Some(raw_server) = req.target_server.as_deref() {
+                    let target = raw_server.trim();
+                    if !matches!(target, "local" | "localhost") {
+                        let registered = self.handle_machine_list()?;
+                        if !registered
+                            .iter()
+                            .any(|m| m.machine_id == target || m.label == target)
+                        {
+                            return Err(DaemonError::BadRequest(format!(
+                                "remote target server '{target}' is not a registered paired machine"
+                            )));
+                        }
+                    }
+                }
                 let session_id = if !req.command.is_empty() {
                     let cwd = match req.worktree_id.as_deref() {
                         Some(id) => Some(

@@ -224,6 +224,12 @@ pub enum SkillAction {
     },
     /// Verify a `SKILL.md` file exists as a regular non-symlink file and passes secret checks.
     Verify { path: PathBuf },
+    /// Print live-binary skill discovery documentation or a local `SKILL.md` by topic.
+    Get {
+        topic: String,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn default_state_dir(opt: Option<PathBuf>) -> PathBuf {
@@ -1004,8 +1010,112 @@ pub fn run_skill(action: SkillAction) -> Result<(), String> {
             }
             println!("OK: {} ({} bytes, 0 secrets)", path.display(), bytes.len());
         }
+        SkillAction::Get { topic, json } => {
+            let (resolved_source, body) = resolve_skill_topic(&topic)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "topic": topic,
+                        "source": resolved_source,
+                        "content": body,
+                    }))
+                    .map_err(|e| e.to_string())?
+                );
+            } else {
+                println!("{body}");
+            }
+        }
     }
     Ok(())
+}
+
+const BUILTIN_SKILL_TOPICS: &[(&str, &str)] = &[
+    (
+        "orchestration",
+        "# Sharbh Orchestration\n\nRun: `srx run create <name> --max-depth 4`\nTask: `srx task create --run <run> --title <title> --spec <spec>`\nDispatch: `srx worker start --run <run> --task <task> --worktree <wt> --on local --inject \"<prompt>\"`\nSettle: `srx worker done --task <task> --dispatch <dispatch> --outcome completed`\nMailbox: `srx inbox send|check|ask --run <run> --from <me> --to <target> ...`\n",
+    ),
+    (
+        "worktrees",
+        "# Sharbh Worktrees\n\nCreate (CoW): `srx worktree create <slug> --cow`\nList: `srx worktree list --json`\nStatus: `srx worktree status <id>`\nDiff: `srx worktree diff <id>`\nCard: `srx worktree card <id> todo|in-progress|in-review|completed`\nRemove: `srx worktree remove <id>`\n",
+    ),
+    (
+        "terminals",
+        "# Sharbh Terminals\n\nSpawn: `srx session spawn --worktree <wt>`\nList: `srx session list --json`\nSend: `srx session send <id> <text>`\nRead: `srx session read <id> --after 0`\nKill: `srx session kill <id>`\n",
+    ),
+    (
+        "gates",
+        "# Sharbh Decision Gates\n\nCreate: `srx gate create --run <run> --question \"<q>\" --option yes --option no`\nResolve (first-wins): `srx gate resolve <id> --actor <actor> --decision yes`\nList: `srx gate list --run <run>`\n",
+    ),
+    (
+        "pairing",
+        "# Sharbh Pairing\n\nCreate ticket: `srx pair create --surface mobile`\nQR card: `srx pair-qr --surface mobile`\nApprove: `srx pair approve <device_id>`\nRevoke: `srx pair revoke <device_id>`\nList: `srx pair list --json`\n",
+    ),
+    (
+        "security",
+        "# Sharbh Security Posture\n\nDefaults: `AirgapLocal`, fail-closed Cedar policy, Restricted Mode workspace trust, zero telemetry.\nApprovals: `srx approval list` / `srx approval decide <id> allow|deny --actor <actor>`\n",
+    ),
+    (
+        "import-orca",
+        "# Passive orca.yaml Import\n\nPreview (dry-run): `srx import orca [./orca.yaml] --json`\nApply safe visual keys (`0600`): `srx import orca ./orca.yaml --write --config-dir .srx`\nExecutable hooks, commands, and env directives are recorded and dropped.\n",
+    ),
+];
+
+fn validate_skill_topic(topic: &str) -> Result<(), String> {
+    if topic.is_empty()
+        || topic.len() > 64
+        || topic.contains("..")
+        || !topic
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(
+            "invalid skill topic: must be 1..=64 ASCII alphanumeric, '-', or '_' characters"
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+fn resolve_skill_topic(topic: &str) -> Result<(&'static str, String), String> {
+    validate_skill_topic(topic)?;
+    if let Some((_, doc)) = BUILTIN_SKILL_TOPICS.iter().find(|(k, _)| *k == topic) {
+        return Ok(("builtin", (*doc).to_owned()));
+    }
+    for base in [".agents/skills", ".srx/skills"] {
+        let base_path = Path::new(base);
+        let Ok(base_meta) = std::fs::symlink_metadata(base_path) else {
+            continue;
+        };
+        if base_meta.file_type().is_symlink() || !base_meta.file_type().is_dir() {
+            continue;
+        }
+        let dir_path = base_path.join(topic);
+        let Ok(dir_meta) = std::fs::symlink_metadata(&dir_path) else {
+            continue;
+        };
+        if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+            continue;
+        }
+        let skill_md = dir_path.join("SKILL.md");
+        if let Ok(meta) = std::fs::symlink_metadata(&skill_md)
+            && !meta.file_type().is_symlink()
+            && meta.file_type().is_file()
+        {
+            let bytes = crate::hub::read_regular_bounded(&skill_md, 64 * 1024, "SKILL.md")?;
+            let text =
+                String::from_utf8(bytes).map_err(|_| "SKILL.md is not valid UTF-8".to_owned())?;
+            return Ok(("local", text));
+        }
+    }
+    let names = BUILTIN_SKILL_TOPICS
+        .iter()
+        .map(|(k, _)| *k)
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(format!(
+        "unknown skill topic '{topic}' (built-in topics: {names})"
+    ))
 }
 
 /// Renders a deterministic UTF-8 block QR-style pairing card (`srx pair-qr`).
@@ -1981,7 +2091,7 @@ pub fn run_upgrade_check(manifest_path: Option<PathBuf>) -> Result<(), String> {
 mod tests {
     use super::{
         MAX_OPENCODE_IMPORT_FILE_BYTES, is_weakening_allow_rule, read_regular_bounded_utf8,
-        yaml_quote,
+        resolve_skill_topic, yaml_quote,
     };
     use std::fs;
 
@@ -2031,5 +2141,17 @@ mod tests {
 
         let _ = fs::remove_dir_all(&base);
         Ok(())
+    }
+
+    #[test]
+    fn resolve_skill_topic_serves_builtins_and_rejects_traversal() {
+        let (src, body) = resolve_skill_topic("orchestration")
+            .unwrap_or_else(|e| panic!("builtin orchestration failed: {e}"));
+        assert_eq!(src, "builtin");
+        assert!(body.contains("srx worker start"));
+        assert!(resolve_skill_topic("../etc/passwd").is_err());
+        assert!(resolve_skill_topic("a/b").is_err());
+        assert!(resolve_skill_topic("").is_err());
+        assert!(resolve_skill_topic("does-not-exist-xyz").is_err());
     }
 }

@@ -496,10 +496,14 @@ impl OrchestrationStore {
         // Run real `git worktree add` when workspace_root is a Git repository.
         let is_git_repo = self.workspace_root.join(".git").exists();
         if is_git_repo {
+            let has_submodules = self.workspace_root.join(".gitmodules").exists();
+            let use_cow_checkout = req.cow_seed && !has_submodules;
             let mut cmd = hardened_git_command(&self.workspace_root);
-            cmd.arg("worktree")
-                .arg("add")
-                .arg("-b")
+            cmd.arg("worktree").arg("add");
+            if use_cow_checkout {
+                cmd.arg("--no-checkout");
+            }
+            cmd.arg("-b")
                 .arg(&branch)
                 .arg("--")
                 .arg(&target_path)
@@ -515,6 +519,64 @@ impl OrchestrationStore {
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
                 return Err(DaemonError::Io(format!("git worktree add: {stderr}")));
+            }
+            if use_cow_checkout {
+                let cow_ok = seed_git_worktree_cow(&self.workspace_root, &target_path);
+                let mut read_tree_ok = false;
+                if cow_ok {
+                    // Populate the worktree index from HEAD so CoW-cloned files stay clean.
+                    let mut rt = hardened_git_command(&target_path);
+                    rt.args(["read-tree", "HEAD"]);
+                    read_tree_ok = run_command_bounded(
+                        &mut rt,
+                        "git read-tree",
+                        None,
+                        GIT_WRITE_TIMEOUT,
+                        MAX_GIT_STDOUT_BYTES,
+                        MAX_GIT_STDERR_BYTES,
+                    )
+                    .is_ok_and(|out| out.status.success());
+                }
+                if cow_ok && read_tree_ok {
+                    // Populate any tracked files skipped (e.g. symlinks) and refresh stat cache.
+                    let mut ci = hardened_git_command(&target_path);
+                    ci.args(["checkout-index", "-a"]);
+                    let _ = run_command_bounded(
+                        &mut ci,
+                        "git checkout-index",
+                        None,
+                        GIT_WRITE_TIMEOUT,
+                        MAX_GIT_STDOUT_BYTES,
+                        MAX_GIT_STDERR_BYTES,
+                    );
+                    let mut ui = hardened_git_command(&target_path);
+                    ui.args(["update-index", "-q", "--refresh"]);
+                    let _ = run_command_bounded(
+                        &mut ui,
+                        "git update-index",
+                        None,
+                        GIT_WRITE_TIMEOUT,
+                        MAX_GIT_STDOUT_BYTES,
+                        MAX_GIT_STDERR_BYTES,
+                    );
+                } else {
+                    let mut co = hardened_git_command(&target_path);
+                    co.args(["checkout", "-f", "HEAD"]);
+                    let co_out = run_command_bounded(
+                        &mut co,
+                        "git checkout fallback",
+                        None,
+                        GIT_WRITE_TIMEOUT,
+                        MAX_GIT_STDOUT_BYTES,
+                        MAX_GIT_STDERR_BYTES,
+                    )?;
+                    if !co_out.status.success() {
+                        let stderr = String::from_utf8_lossy(&co_out.stderr).trim().to_owned();
+                        return Err(DaemonError::Io(format!(
+                            "git checkout fallback failed: {stderr}"
+                        )));
+                    }
+                }
             }
         } else if req.cow_seed {
             NativeCowClone
@@ -1113,6 +1175,29 @@ impl OrchestrationStore {
         if req.agent.trim().is_empty() {
             return Err(DaemonError::BadRequest("agent cannot be empty".to_owned()));
         }
+        if let Some(raw_server) = req.target_server.as_deref() {
+            let trimmed = raw_server.trim();
+            if trimmed.is_empty()
+                || trimmed.len() > 128
+                || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+            {
+                return Err(DaemonError::BadRequest(
+                    "target_server must be 1..=128 non-whitespace characters".to_owned(),
+                ));
+            }
+        }
+        let scrubbed_prompt = match req.inject_prompt.as_deref() {
+            Some(raw) => {
+                if raw.trim().is_empty() || raw.len() > 16_384 {
+                    return Err(DaemonError::BadRequest(
+                        "inject_prompt must be 1..=16384 bytes".to_owned(),
+                    ));
+                }
+                let matcher = LinearSecretMatcher::new();
+                Some(matcher.redact(raw).0)
+            }
+            None => None,
+        };
         let now_ns = SystemClock.now_ns();
         let mut conn = self.conn.lock().map_err(|_| lock_err())?;
         let tx = conn
@@ -1188,6 +1273,16 @@ impl OrchestrationStore {
             params![now_ns, req.task_id],
         )
         .map_err(store_err)?;
+        if let Some(body) = scrubbed_prompt {
+            let msg_id = uuid::Uuid::now_v7().to_string();
+            let recipient = format!("@dispatch:{}", rec.dispatch_id);
+            tx.execute(
+                "INSERT INTO mailbox (id, run_id, sender, recipient, body, read, created_ns)
+                 VALUES (?1, ?2, 'coordinator', ?3, ?4, 0, ?5)",
+                params![msg_id, rec.run_id, recipient, body, now_ns],
+            )
+            .map_err(store_err)?;
+        }
         tx.commit().map_err(store_err)?;
         Ok(rec)
     }
@@ -3104,6 +3199,40 @@ fn capture_diff_stat(cwd: &Path) -> Result<String, DaemonError> {
     Ok(stat)
 }
 
+fn seed_git_worktree_cow(src_root: &Path, dst_root: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(src_root) else {
+        return false;
+    };
+    for entry in entries {
+        let Ok(entry) = entry else {
+            return false;
+        };
+        let name = entry.file_name();
+        if name == ".git" {
+            continue;
+        }
+        let src_path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&src_path) else {
+            return false;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let dst_path = dst_root.join(&name);
+        if meta.file_type().is_dir() {
+            if NativeCowClone
+                .clone_tree(&src_path.to_string_lossy(), &dst_path.to_string_lossy())
+                .is_err()
+            {
+                return false;
+            }
+        } else if meta.file_type().is_file() && std::fs::copy(&src_path, &dst_path).is_err() {
+            return false;
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3563,6 +3692,164 @@ mod tests {
             std::fs::hard_link(&blob_path, &link_path).unwrap_or_else(|e| panic!("hard_link: {e}"));
             assert!(build_inline_pill_summary(raw, Some(&dir)).is_err());
         }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn orca_parity_cow_git_worktree_inject_prompt_and_mailbox_selectors() {
+        let dir = std::env::temp_dir().join(format!(
+            "srxd-orca-w1-{}-{}",
+            std::process::id(),
+            uuid::Uuid::now_v7()
+        ));
+        let repo = dir.join("repo");
+        let state = dir.join("state");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(repo.join("sub")).unwrap_or_else(|e| panic!("mkdir repo: {e}"));
+        std::fs::create_dir_all(&state).unwrap_or_else(|e| panic!("mkdir state: {e}"));
+        std::fs::write(repo.join("README.md"), "hello orca\n")
+            .unwrap_or_else(|e| panic!("write readme: {e}"));
+        std::fs::write(repo.join("sub/file.txt"), "nested\n")
+            .unwrap_or_else(|e| panic!("write nested: {e}"));
+
+        let init_git = |args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .output()
+                .unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+            assert!(
+                out.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        init_git(&["init", "-b", "main"]);
+        init_git(&["config", "user.name", "Test"]);
+        init_git(&["config", "user.email", "test@example.com"]);
+        init_git(&["add", "."]);
+        init_git(&["-c", "commit.gpgsign=false", "commit", "-m", "init"]);
+
+        let store = OrchestrationStore::open(&state, repo.clone())
+            .unwrap_or_else(|e| panic!("open store: {e}"));
+
+        // 1. CoW Git worktree seeding produces a clean working tree with files present.
+        let wt_cow = store
+            .worktree_create(&WorktreeCreateReq {
+                slug: "cow-wt".to_owned(),
+                branch: Some("task/cow-wt".to_owned()),
+                base_ref: Some("HEAD".to_owned()),
+                cow_seed: true,
+            })
+            .unwrap_or_else(|e| panic!("cow worktree_create: {e}"));
+        assert!(Path::new(&wt_cow.path).join("README.md").is_file());
+        assert!(Path::new(&wt_cow.path).join("sub/file.txt").is_file());
+        let st = store
+            .worktree_status(&WorktreeStatusReq {
+                id: wt_cow.id.clone(),
+            })
+            .unwrap_or_else(|e| panic!("worktree_status: {e}"));
+        assert_eq!(st.dirty_files, 0);
+
+        // 2. Fallback cleanly when .gitmodules exists.
+        std::fs::write(repo.join(".gitmodules"), "").unwrap_or_else(|e| panic!("gitmodules: {e}"));
+        let wt_sub = store
+            .worktree_create(&WorktreeCreateReq {
+                slug: "sub-wt".to_owned(),
+                branch: Some("task/sub-wt".to_owned()),
+                base_ref: Some("HEAD".to_owned()),
+                cow_seed: true,
+            })
+            .unwrap_or_else(|e| panic!("sub worktree_create: {e}"));
+        assert!(Path::new(&wt_sub.path).join("README.md").is_file());
+
+        // 3. worker_start validates target_server and injects secret-scrubbed prompt into mailbox.
+        let run = store
+            .run_create(&RunCreateReq {
+                name: "orca-run".to_owned(),
+                worktree_id: Some(wt_cow.id.clone()),
+                max_depth: Some(4),
+            })
+            .unwrap_or_else(|e| panic!("run_create: {e}"));
+        let task = store
+            .task_create(&TaskCreateReq {
+                run_id: run.id.clone(),
+                title: "Verify".to_owned(),
+                spec: "spec".to_owned(),
+                depends_on: Vec::new(),
+            })
+            .unwrap_or_else(|e| panic!("task_create: {e}"));
+        assert!(
+            store
+                .worker_start(
+                    &WorkerStartReq {
+                        run_id: run.id.clone(),
+                        task_id: task.id.clone(),
+                        worktree_id: None,
+                        agent: "claude".to_owned(),
+                        command: Vec::new(),
+                        parent_depth: 0,
+                        target_server: Some("bad server".to_owned()),
+                        inject_prompt: None,
+                    },
+                    None,
+                )
+                .is_err()
+        );
+        let disp = store
+            .worker_start(
+                &WorkerStartReq {
+                    run_id: run.id.clone(),
+                    task_id: task.id,
+                    worktree_id: Some(wt_cow.id.clone()),
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: Some("local".to_owned()),
+                    inject_prompt: Some("run with sk-1234567890abcdefghijklmnop".to_owned()),
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("worker_start: {e}"));
+        let msgs = store
+            .mailbox_check(&MailboxCheckReq {
+                run_id: run.id.clone(),
+                recipient: format!("@dispatch:{}", disp.dispatch_id),
+                mark_read: true,
+            })
+            .unwrap_or_else(|e| panic!("mailbox_check dispatch: {e}"));
+        assert_eq!(msgs.len(), 1);
+        assert!(!msgs[0].body.contains("sk-1234567890abcdefghijklmnop"));
+
+        // 4. Mailbox selectors (@all, @idle, @claude, @codex, @worktree:<id>) preserve FIFO order.
+        for recipient in [
+            "@all".to_owned(),
+            "@idle".to_owned(),
+            "@claude".to_owned(),
+            "@codex".to_owned(),
+            format!("@worktree:{}", wt_cow.id),
+        ] {
+            store
+                .mailbox_send(&MailboxSendReq {
+                    run_id: run.id.clone(),
+                    sender: "coordinator".to_owned(),
+                    recipient: recipient.clone(),
+                    body: format!("hello {recipient}"),
+                })
+                .unwrap_or_else(|e| panic!("mailbox_send {recipient}: {e}"));
+        }
+        let wt_msgs = store
+            .mailbox_check(&MailboxCheckReq {
+                run_id: run.id,
+                recipient: format!("@worktree:{}", wt_cow.id),
+                mark_read: false,
+            })
+            .unwrap_or_else(|e| panic!("mailbox_check wt: {e}"));
+        assert_eq!(wt_msgs.len(), 3);
+        assert_eq!(wt_msgs[0].recipient, "@all");
+        assert_eq!(wt_msgs[1].recipient, "@idle");
+        assert_eq!(wt_msgs[2].recipient, format!("@worktree:{}", wt_cow.id));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

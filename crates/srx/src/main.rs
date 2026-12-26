@@ -687,6 +687,7 @@ enum AgentCommands {
         action: Box<opencode_cli::MachineAction>,
     },
     /// List or verify local SKILL.md entries.
+    #[command(visible_alias = "skills")]
     Skill {
         #[command(subcommand)]
         action: Box<opencode_cli::SkillAction>,
@@ -838,6 +839,20 @@ enum ImportAction {
         #[arg(long)]
         apply: bool,
         /// Target configuration directory for `--apply` (defaults to `.srx`).
+        #[arg(long)]
+        config_dir: Option<PathBuf>,
+        /// Print structured JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Passively import safe visual preferences from `orca.yaml` (dry-run by default).
+    Orca {
+        /// Path to `orca.yaml` (defaults to `./orca.yaml`).
+        path: Option<PathBuf>,
+        /// Write rendered `imported-orca.toml` into `config_dir` (`0600` permissions).
+        #[arg(long)]
+        write: bool,
+        /// Target configuration directory for `--write` (defaults to `.srx`).
         #[arg(long)]
         config_dir: Option<PathBuf>,
         /// Print structured JSON output.
@@ -2496,6 +2511,17 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     cmd_import_logseq(&path, apply, config_dir, use_json)?;
                     Ok(ExitCode::SUCCESS)
                 }
+                ImportAction::Orca {
+                    path,
+                    write,
+                    config_dir,
+                    json,
+                } => {
+                    let use_json = json || cli.output_format.eq_ignore_ascii_case("json");
+                    let target = path.unwrap_or_else(|| PathBuf::from("orca.yaml"));
+                    cmd_import_orca(&target, write, config_dir, use_json)?;
+                    Ok(ExitCode::SUCCESS)
+                }
             },
             HostCommands::Journal { action } => {
                 let use_json = cli.output_format.eq_ignore_ascii_case("json");
@@ -2508,6 +2534,87 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             HostCommands::DrillProbe(args) => drill::run_drill_probe(*args),
         },
     }
+}
+
+fn cmd_import_orca(
+    path: &Path,
+    write: bool,
+    config_dir: Option<PathBuf>,
+    use_json: bool,
+) -> Result<(), String> {
+    let bytes = hub::read_regular_bounded(path, srx_kit::MAX_TERMINAL_CONFIG_BYTES, "orca.yaml")?;
+    let raw = String::from_utf8(bytes).map_err(|_| "orca.yaml is not valid UTF-8".to_owned())?;
+    let parsed = srx_kit::import_terminal_config(srx_kit::TerminalImportFormat::OrcaYaml, &raw)
+        .map_err(|e| e.to_string())?;
+    let mut rendered =
+        String::from("# Imported passively from orca.yaml (auto_run_denied = true)\n");
+    if let Some(ref v) = parsed.font_family {
+        rendered.push_str(&format!("font_family = {v:?}\n"));
+    }
+    if let Some(v) = parsed.font_size {
+        rendered.push_str(&format!("font_size = {v}\n"));
+    }
+    if let Some(ref v) = parsed.background_hex {
+        rendered.push_str(&format!("background_hex = {v:?}\n"));
+    }
+    if let Some(ref v) = parsed.foreground_hex {
+        rendered.push_str(&format!("foreground_hex = {v:?}\n"));
+    }
+    if let Some(ref v) = parsed.cursor_style {
+        rendered.push_str(&format!("cursor_style = {v:?}\n"));
+    }
+    if let Some(v) = parsed.scrollback_lines {
+        rendered.push_str(&format!("scrollback_lines = {v}\n"));
+    }
+    if let Some(ref v) = parsed.theme_name {
+        rendered.push_str(&format!("theme_name = {v:?}\n"));
+    }
+    let out_path = if write {
+        let dir = config_dir.unwrap_or_else(|| PathBuf::from(".srx"));
+        if let Ok(meta) = std::fs::symlink_metadata(&dir)
+            && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+        {
+            return Err("config_dir must be a real non-symlink directory".to_owned());
+        }
+        std::fs::create_dir_all(&dir).map_err(|e| format!("create config_dir failed: {e}"))?;
+        let dest = dir.join("imported-orca.toml");
+        if let Ok(meta) = std::fs::symlink_metadata(&dest)
+            && meta.file_type().is_symlink()
+        {
+            return Err("destination imported-orca.toml cannot be a symlink".to_owned());
+        }
+        std::fs::write(&dest, rendered.as_bytes())
+            .map_err(|e| format!("write imported-orca.toml failed: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600))
+                .map_err(|e| format!("chmod 0600 imported-orca.toml failed: {e}"))?;
+        }
+        Some(dest.to_string_lossy().into_owned())
+    } else {
+        None
+    };
+    let report = serde_json::json!({
+        "applied": write,
+        "auto_run_denied": true,
+        "source": path.to_string_lossy(),
+        "output": out_path,
+        "font_family": parsed.font_family,
+        "font_size": parsed.font_size,
+        "background_hex": parsed.background_hex,
+        "foreground_hex": parsed.foreground_hex,
+        "cursor_style": parsed.cursor_style,
+        "scrollback_lines": parsed.scrollback_lines,
+        "theme_name": parsed.theme_name,
+        "ignored_unsafe_keys": parsed.ignored_unsafe_keys,
+    });
+    let summary = format!(
+        "orca.yaml import: applied={} auto_run_denied=true dropped_unsafe={}",
+        write,
+        parsed.ignored_unsafe_keys.len()
+    );
+    print_or_json(&report, use_json, &summary)
 }
 
 fn cmd_import_logseq(
@@ -7289,5 +7396,64 @@ mod llm_pool_cli_tests {
                 "failed parsing argv: {argv:?}"
             );
         }
+    }
+
+    #[test]
+    fn orca_cli_import_and_skills_alias_parse_and_import_safely() {
+        for argv in [
+            &["srx", "skills", "get", "orchestration", "--json"][..],
+            &[
+                "srx", "worker", "start", "--run", "r1", "--task", "t1", "--on", "local",
+                "--inject", "go",
+            ][..],
+            &[
+                "srx",
+                "inbox",
+                "ask",
+                "--run",
+                "r1",
+                "--from",
+                "a",
+                "--to",
+                "b",
+                "ping",
+                "--no-wait",
+            ][..],
+            &["srx", "import", "orca", "./orca.yaml", "--json"][..],
+        ] {
+            assert!(
+                Cli::try_parse_from(argv).is_ok(),
+                "failed parsing orca argv: {argv:?}"
+            );
+        }
+        let dir = std::env::temp_dir().join(format!("srx-import-orca-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let src = dir.join("orca.yaml");
+        std::fs::write(&src, "font_size: 14\ncommand: rm -rf /\n")
+            .unwrap_or_else(|e| panic!("write orca.yaml: {e}"));
+        let cfg = dir.join("cfg");
+        // Dry-run does not create config dir.
+        cmd_import_orca(&src, false, Some(cfg.clone()), true)
+            .unwrap_or_else(|e| panic!("dry-run import orca: {e}"));
+        assert!(!cfg.exists());
+        // Write creates 0600 imported-orca.toml with no unsafe command.
+        cmd_import_orca(&src, true, Some(cfg.clone()), true)
+            .unwrap_or_else(|e| panic!("write import orca: {e}"));
+        let out = cfg.join("imported-orca.toml");
+        let text = std::fs::read_to_string(&out).unwrap_or_else(|e| panic!("read out: {e}"));
+        assert!(text.contains("font_size = 14"));
+        assert!(!text.contains("rm -rf"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&out)
+                .unwrap_or_else(|e| panic!("stat out: {e}"))
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -182,6 +182,8 @@ mod unix_tests {
                             agent: "claude".to_owned(),
                             command: vec![],
                             parent_depth: 2,
+                            target_server: None,
+                            inject_prompt: None,
                         })
                         .unwrap_or_default(),
                     )
@@ -198,6 +200,8 @@ mod unix_tests {
                         agent: "claude".to_owned(),
                         command: vec![],
                         parent_depth: 0,
+                        target_server: None,
+                        inject_prompt: None,
                     })
                     .unwrap_or_default(),
                 )
@@ -602,6 +606,8 @@ mod unix_tests {
                                 "sleep 30".to_owned()
                             ],
                             parent_depth: 1,
+                            target_server: None,
+                            inject_prompt: None,
                         })
                         .unwrap_or_default(),
                     )
@@ -627,6 +633,8 @@ mod unix_tests {
                             agent: "claude".to_owned(),
                             command: vec![],
                             parent_depth: 0,
+                            target_server: None,
+                            inject_prompt: None,
                         })
                         .unwrap_or_default(),
                     )

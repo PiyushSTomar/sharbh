@@ -220,6 +220,12 @@ pub enum WorkerAction {
         command: Vec<String>,
         #[arg(long, default_value_t = 0)]
         parent_depth: u32,
+        /// Route dispatch to a registered remote machine (`local` or machine ID/label).
+        #[arg(long = "on")]
+        target_server: Option<String>,
+        /// Secret-scrubbed prompt injected into the worker's FIFO mailbox on dispatch.
+        #[arg(long = "inject")]
+        inject_prompt: Option<String>,
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
@@ -266,6 +272,24 @@ pub enum InboxAction {
         recipient: String,
         #[arg(long)]
         mark_read: bool,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Send a question to a recipient and optionally wait for a matching reply.
+    Ask {
+        #[arg(long)]
+        run: String,
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        to: String,
+        question: String,
+        #[arg(long, default_value_t = 15)]
+        timeout_secs: u64,
+        #[arg(long)]
+        no_wait: bool,
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
@@ -845,6 +869,8 @@ pub fn cmd_worker(action: WorkerAction) -> Result<(), String> {
             agent,
             command,
             parent_depth,
+            target_server,
+            inject_prompt,
             state_dir,
             json,
         } => {
@@ -860,6 +886,8 @@ pub fn cmd_worker(action: WorkerAction) -> Result<(), String> {
                     agent,
                     command,
                     parent_depth,
+                    target_server,
+                    inject_prompt,
                 },
             )?;
             emit(
@@ -960,6 +988,70 @@ pub fn cmd_inbox(action: InboxAction) -> Result<(), String> {
                     &human
                 },
             )
+        }
+        InboxAction::Ask {
+            run,
+            from,
+            to,
+            question,
+            timeout_secs,
+            no_wait,
+            state_dir,
+            json,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let sent: MailboxMessage = rpc_call(
+                &dir,
+                SocketPlane::Client,
+                CMD_MAILBOX_SEND,
+                &MailboxSendReq {
+                    run_id: run.clone(),
+                    sender: from.clone(),
+                    recipient: to.clone(),
+                    body: question,
+                },
+            )?;
+            if no_wait || timeout_secs == 0 {
+                return emit(
+                    &serde_json::json!({ "sent": sent, "reply": serde_json::Value::Null }),
+                    json,
+                    &format!("sent question {} to {}", sent.id, sent.recipient),
+                );
+            }
+            let deadline =
+                std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs.min(300));
+            let expected_sender = to.trim_start_matches('@');
+            loop {
+                let msgs: Vec<MailboxMessage> = rpc_call(
+                    &dir,
+                    SocketPlane::Client,
+                    CMD_MAILBOX_CHECK,
+                    &MailboxCheckReq {
+                        run_id: run.clone(),
+                        recipient: from.clone(),
+                        mark_read: true,
+                    },
+                )?;
+                if let Some(reply) = msgs
+                    .into_iter()
+                    .find(|m| m.sender == to || m.sender == expected_sender)
+                {
+                    let human = format!("[{} -> {}] {}", reply.sender, reply.recipient, reply.body);
+                    return emit(
+                        &serde_json::json!({ "sent": sent, "reply": reply }),
+                        json,
+                        &human,
+                    );
+                }
+                if std::time::Instant::now() >= deadline {
+                    return Err(format!(
+                        "timed out after {}s waiting for reply from {to} (question id={})",
+                        timeout_secs.min(300),
+                        sent.id
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
         }
     }
 }

@@ -457,6 +457,10 @@ pub struct WorkerStartReq {
     pub agent: String,
     pub command: Vec<String>,
     pub parent_depth: u32,
+    #[serde(default)]
+    pub target_server: Option<String>,
+    #[serde(default)]
+    pub inject_prompt: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -4646,6 +4650,37 @@ mod collab_live_v1_tests {
         assert_eq!(
             serde_json::from_str::<OutlinerPatchFileReq>(&patch_json).ok(),
             Some(patch)
+        );
+    }
+
+    #[test]
+    fn worker_start_req_orca_fields_are_backward_compatible_and_strict() {
+        let legacy = r#"{"run_id":"r1","task_id":"t1","worktree_id":null,"agent":"claude","command":[],"parent_depth":0}"#;
+        let parsed: WorkerStartReq =
+            serde_json::from_str(legacy).unwrap_or_else(|e| panic!("legacy WorkerStartReq: {e}"));
+        assert_eq!(parsed.target_server, None);
+        assert_eq!(parsed.inject_prompt, None);
+
+        let full = WorkerStartReq {
+            run_id: String::from("r1"),
+            task_id: String::from("t1"),
+            worktree_id: Some(String::from("wt1")),
+            agent: String::from("codex"),
+            command: alloc::vec![],
+            parent_depth: 1,
+            target_server: Some(String::from("local")),
+            inject_prompt: Some(String::from("run tests")),
+        };
+        let encoded = serde_json::to_string(&full).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<WorkerStartReq>(&encoded).ok(),
+            Some(full)
+        );
+        assert!(
+            serde_json::from_str::<WorkerStartReq>(
+                r#"{"run_id":"r1","task_id":"t1","worktree_id":null,"agent":"claude","command":[],"parent_depth":0,"extra":1}"#
+            )
+            .is_err()
         );
     }
 }
