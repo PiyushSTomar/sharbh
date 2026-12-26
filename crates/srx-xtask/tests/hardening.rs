@@ -52,7 +52,7 @@ fn seed_repo(root: &Path) {
     let _ = fs::write(root.join("brand/assets/mark.svg"), "<svg></svg>\n");
     let _ = fs::write(
         root.join("crates/a/Cargo.toml"),
-        "[package]\nname = \"a\"\nversion = \"0.0.1\"\n[lints]\nworkspace = true\n",
+        "[package]\nname = \"a\"\nversion = \"0.0.1\"\nlicense.workspace = true\n[lints]\nworkspace = true\n",
     );
     let _ = fs::write(
         root.join(".srx/allowed_signers"),
