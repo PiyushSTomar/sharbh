@@ -1857,7 +1857,6 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "sublime" => Some("Guide &middot; Sublime Parity"),
         "outliner" => Some("Guide &middot; Logseq Outliner"),
         "morph" => Some("Guide &middot; Morphing UI"),
-        "onboarding" => Some("Guide &middot; Developer Onboarding"),
         "voice" => Some("Guide &middot; Verbal Identity"),
         "t3code" => Some("Guide &middot; T3 Code Parity"),
         "zed" => Some("Guide &middot; Zed &amp; Delta Parity"),

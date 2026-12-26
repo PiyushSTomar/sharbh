@@ -372,6 +372,14 @@ pub fn compile_mermaid_layout(src: &str) -> Option<(Vec<LayoutRect>, String)> {
     for (idx, &l) in layer.iter().enumerate() {
         layers[l].push(idx);
     }
+    layers.retain(|g| !g.is_empty());
+    let num_layers = layers.len();
+    let max_layer = num_layers.saturating_sub(1);
+    for (l_idx, group) in layers.iter().enumerate() {
+        for &nid in group {
+            layer[nid] = l_idx;
+        }
+    }
     let mut pos_in_layer = vec![0usize; n];
     let refresh_pos = |ls: &[Vec<usize>], pos: &mut [usize]| {
         for group in ls {
@@ -402,16 +410,16 @@ pub fn compile_mermaid_layout(src: &str) -> Option<(Vec<LayoutRect>, String)> {
     }
 
     // 3. Dynamic sizing & guaranteed zero-overlap coordinates.
-    let max_line_chars = if is_lr { 24 } else { 32 };
+    let max_line_chars = if is_lr { 26 } else { 32 };
     let wrapped_labels: Vec<Vec<String>> = nodes
         .iter()
-        .map(|(_, l)| wrap_node_label(l, max_line_chars, 3))
+        .map(|(_, l)| wrap_node_label(l, max_line_chars, 4))
         .collect();
     let heights: Vec<usize> = wrapped_labels
         .iter()
         .map(|lines| (24 + lines.len() * 16).max(44))
         .collect();
-    let max_w = if is_lr { 280 } else { 340 };
+    let max_w = if is_lr { 300 } else { 340 };
     let widths: Vec<usize> = wrapped_labels
         .iter()
         .map(|lines| {
@@ -1062,5 +1070,18 @@ mod tests {
                 scan = &scan[close + 7..];
             }
         }
+    }
+
+    #[test]
+    fn cyclic_lr_compacts_empty_layers_to_pad() {
+        let src = "flowchart LR\nA[Start] --> B[Middle]\nB --> C[End]\nC --> A\n";
+        let Some((rects, _svg)) = compile_mermaid_layout(src) else {
+            panic!("should compile cyclic LR flowchart");
+        };
+        let min_x = rects.iter().map(|r| r.x).min().unwrap_or(usize::MAX);
+        assert_eq!(
+            min_x, 24,
+            "leftmost node must sit at pad=24 with no empty columns"
+        );
     }
 }
