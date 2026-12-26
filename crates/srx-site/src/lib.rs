@@ -503,8 +503,16 @@ pub fn build_site_with_replay(
     )?;
 
     let scenario_round_count: usize = data.scenarios.iter().map(|s| s.rounds.len()).sum();
+    let maturity = data
+        .facts
+        .narrative
+        .as_ref()
+        .and_then(|r| r.as_ref().ok())
+        .map(|n| n.maturity.stage.clone())
+        .unwrap_or_else(|| "pre_ga".to_owned());
     let manifest = BuildManifest {
         target: opts.target.as_str().to_owned(),
+        maturity,
         git_sha,
         version: data.facts.version,
         mode: opts.mode.as_str().to_owned(),

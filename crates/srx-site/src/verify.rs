@@ -533,11 +533,8 @@ pub fn verify_site_all(
                 expected_flagship_wasm_rel.as_deref(),
                 expected_flagship_wasm_sri.as_deref(),
             )?;
-        } else if lower.contains("<script") {
-            return Err(SiteError::SecurityViolation(format!(
-                "{}: forbidden token '<script' detected.",
-                path.display()
-            )));
+        } else {
+            verify_tier1_no_executable_scripts(path, &html)?;
         }
 
         check_inline_event_handlers(path, &html)?;
@@ -2212,6 +2209,51 @@ fn contains_standalone_consumer_srx(html: &str) -> bool {
     false
 }
 
+/// Permit `<script>` on Tier-1 routes strictly when it is an inert `application/ld+json` block.
+pub fn verify_tier1_no_executable_scripts(path: &Path, html: &str) -> Result<(), SiteError> {
+    const OPEN: &str = "<script type=\"application/ld+json\">";
+    const CLOSE: &str = "</script>";
+    let lower = html.to_ascii_lowercase();
+    let mut offset = 0usize;
+    while let Some(rel) = lower[offset..].find("<script") {
+        let start = offset + rel;
+        let rest_raw = &html[start..];
+        let rest_low = &lower[start..];
+        if !rest_raw.starts_with(OPEN) {
+            return Err(SiteError::SecurityViolation(format!(
+                "{}: forbidden executable or non-canonical <script> tag detected.",
+                path.display()
+            )));
+        }
+        let body_start = OPEN.len();
+        let Some(close_rel) = rest_low[body_start..].find(CLOSE) else {
+            return Err(SiteError::SecurityViolation(format!(
+                "{}: unclosed application/ld+json <script> tag.",
+                path.display()
+            )));
+        };
+        let body = rest_raw[body_start..body_start + close_rel].trim();
+        let body_low = body.to_ascii_lowercase();
+        if body.is_empty()
+            || !body.starts_with('{')
+            || !body.ends_with('}')
+            || body.contains('<')
+            || !body.contains("\"@context\"")
+            || !body.contains("https://schema.org")
+            || body_low.contains("javascript:")
+            || body_low.contains("vbscript:")
+            || body_low.contains("data:text/html")
+        {
+            return Err(SiteError::SecurityViolation(format!(
+                "{}: invalid application/ld+json payload.",
+                path.display()
+            )));
+        }
+        offset = start + body_start + close_rel + CLOSE.len();
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -2543,5 +2585,27 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn tier1_script_guard_allows_only_strict_json_ld() {
+        let p = Path::new("index.html");
+        let ok = r#"<head><script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Sharbh"}</script></head>"#;
+        assert!(super::verify_tier1_no_executable_scripts(p, ok).is_ok());
+
+        for bad in [
+            r#"<script>alert(1)</script>"#,
+            r#"<script type="module" src="x.js"></script>"#,
+            r#"<script type="application/ld+json" src="x.js">{"@context":"https://schema.org"}</script>"#,
+            r#"<script type="application/ld+json" onload="x">{"@context":"https://schema.org"}</script>"#,
+            r#"<script type="application/ld+json">alert(1)</script>"#,
+            r#"<script type="application/ld+json">{"@context":"https://schema.org","a":"</script><script>"}</script>"#,
+            r#"<script type="application/ld+json">{"@context":"https://schema.org","u":"javascript:alert(1)"}</script>"#,
+        ] {
+            assert!(
+                super::verify_tier1_no_executable_scripts(p, bad).is_err(),
+                "must reject: {bad}"
+            );
+        }
     }
 }

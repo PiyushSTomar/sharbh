@@ -372,6 +372,7 @@ struct ShellMeta<'a> {
     og_title: Option<&'a str>,
     og_description: Option<&'a str>,
     og_image: Option<&'a str>,
+    extra_head: Option<&'a str>,
     compact_footer: bool,
 }
 
@@ -794,6 +795,7 @@ fn page_shell_with_meta(
     ));
     let og_alt = html_escape(meta.og_title.unwrap_or(&page_title));
     let rss_href = html_escape(&resolver.href("/rss.xml"));
+    let extra_head = meta.extra_head.unwrap_or("");
     format!(
         "<!doctype html>\n\
 <html lang=\"en\">\n\
@@ -817,7 +819,7 @@ fn page_shell_with_meta(
 <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Sharbh Changelog\" href=\"{rss_href}\">\n\
 <link rel=\"icon\" type=\"image/svg+xml\" href=\"{}\">\n\
 <link rel=\"stylesheet\" href=\"{}\">\n\
-{studio_css_link}{pitch_css_link}{arcade_css_link}{flagship_css_link}</head>\n\
+{studio_css_link}{pitch_css_link}{arcade_css_link}{flagship_css_link}{extra_head}</head>\n\
 <body class=\"{body_cls}\">\n\
 <a class=\"skip-link\" href=\"#content\">Skip to content</a>\n\
 {theme_radios}\
@@ -2322,7 +2324,7 @@ fn emit_contain_routes(
                 og_title: Some("Attack vs. Contain — Sharbh"),
                 og_description: Some(&idx_desc),
                 og_image: Some(idx_card_rel),
-                compact_footer: false,
+                ..ShellMeta::default()
             },
         ),
     );
@@ -2353,7 +2355,7 @@ fn emit_contain_routes(
                     og_title: Some("Offline Receipt Verifier — Sharbh"),
                     og_description: Some(replay_desc),
                     og_image: Some(idx_card_rel),
-                    compact_footer: false,
+                    ..ShellMeta::default()
                 },
             ),
         );
@@ -2377,7 +2379,7 @@ fn emit_contain_routes(
                     og_title: Some(&sc.og_title),
                     og_description: Some(&sc.og_description),
                     og_image: Some(&card_rel),
-                    compact_footer: false,
+                    ..ShellMeta::default()
                 },
             ),
         );
@@ -2552,11 +2554,20 @@ fn build_gh_pages(
         resolver.asset("brand/emblem.jpg"),
         nx_sections = render_sharbh_nx_sections(SiteTarget::GhPages, resolver),
     );
-    insert(
+    let gh_home_desc =
+        "Sharbh engineering telemetry deck, specs, ADRs, research, audit, and games.";
+    let gh_home_json_ld =
+        render_home_json_ld(&data.facts.version, &resolver.canonical("/"), gh_home_desc);
+    let gh_home_html = page_shell_with_meta(
+        &ctx,
         "/",
         "Engineering Docs",
-        "Sharbh engineering telemetry deck, specs, ADRs, research, audit, and games.",
+        gh_home_desc,
         &home,
+        ShellMeta {
+            extra_head: Some(&gh_home_json_ld),
+            ..ShellMeta::default()
+        },
     );
     insert(
         "/docs/",
@@ -2732,6 +2743,7 @@ fn build_gh_pages(
         resolver.href("/games/")
     );
     insert("/404.html", "Not Found", "Page not found.", &not_found);
+    pages.insert("/".to_owned(), gh_home_html);
 
     if mode == BuildMode::Full {
         static_files.insert("llms-full.txt".to_owned(), build_llms_full_txt(data));
@@ -3354,7 +3366,22 @@ fn build_website(
             220
         ),
     );
-    insert("/", "Sharbh", &nar.positioning.tagline, &home);
+    let web_home_json_ld = render_home_json_ld(
+        &data.facts.version,
+        &resolver.canonical("/"),
+        &nar.positioning.tagline,
+    );
+    let home_meta_html = page_shell_with_meta(
+        &ctx,
+        "/",
+        "Sharbh",
+        &nar.positioning.tagline,
+        &home,
+        ShellMeta {
+            extra_head: Some(&web_home_json_ld),
+            ..ShellMeta::default()
+        },
+    );
 
     let docs_meta_html = page_shell_with_meta(
         &ctx,
@@ -4602,6 +4629,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
     );
     insert("/404.html", "Not Found", "Page not found.", &not_found);
     pages.insert("/docs/".to_owned(), docs_meta_html);
+    pages.insert("/".to_owned(), home_meta_html);
     pages.insert("/tools/".to_owned(), tools_meta_html);
     pages.insert("/learn/studio/".to_owned(), studio_meta_html);
     if let Some(html) = investors_meta_html {
@@ -5360,6 +5388,31 @@ fn xml_escape(input: &str) -> String {
         }
     }
     out
+}
+
+fn json_ld_escape(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '&' => out.push_str("\\u0026"),
+            c if (c as u32) < 0x20 => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn render_home_json_ld(version: &str, canonical_home: &str, description: &str) -> String {
+    format!(
+        "<script type=\"application/ld+json\">{{\"@context\":\"https://schema.org\",\"@type\":\"SoftwareApplication\",\"name\":\"Sharbh\",\"applicationCategory\":\"DeveloperApplication\",\"softwareVersion\":\"{}\",\"license\":\"https://www.apache.org/licenses/LICENSE-2.0\",\"url\":\"{}\",\"codeRepository\":\"https://github.com/SharbhDev/sharbh\",\"author\":{{\"@type\":\"Person\",\"name\":\"Sarvex Jatasra\"}},\"description\":\"{}\"}}</script>\n",
+        json_ld_escape(version),
+        json_ld_escape(canonical_home),
+        json_ld_escape(description),
+    )
 }
 
 fn rfc2822_date(iso: &str) -> Option<String> {

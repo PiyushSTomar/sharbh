@@ -221,7 +221,11 @@ fn t3code_parity_website_routes_and_schema_stay_zero_js() {
             html.contains("/migrate/t3code/"),
             "{rel} missing /migrate/t3code/"
         );
-        assert!(!html.to_ascii_lowercase().contains("<script"));
+        assert!(
+            srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
+                .is_ok(),
+            "executable <script> in {rel}"
+        );
     }
     let cfg_html = fs::read_to_string(out.join("config/index.html"))
         .unwrap_or_else(|e| panic!("read config/index.html: {e}"));
@@ -1338,7 +1342,17 @@ fn arcade_airlock_allows_only_cedar_and_rejects_tampering() {
     assert!(!hub_html.contains("<script"));
     let home_html =
         fs::read_to_string(out.join("index.html")).unwrap_or_else(|e| panic!("read home: {e}"));
-    assert!(!home_html.contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("index.html"),
+            &home_html
+        )
+        .is_ok()
+    );
+    assert!(home_html.contains("type=\"application/ld+json\""));
+    let manifest_json = fs::read_to_string(out.join("build-manifest.json")).unwrap_or_default();
+    assert!(manifest_json.contains("\"pillar\": \"sharbh\""));
+    assert!(manifest_json.contains("\"json_ld_enabled\": true"));
 
     // Negative 0: injecting <script> into zero-JS /learn/play/index.html fails.
     fs::write(
@@ -3170,7 +3184,13 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         assert!(html.contains("id=\"morph-popover\""));
         assert!(html.contains("class=\"morph-trigger\""));
         assert!(html.contains("popovertarget=\"morph-popover\""));
-        assert!(!html.contains("<script"));
+        assert!(
+            srx_site::verify::verify_tier1_no_executable_scripts(
+                std::path::Path::new("index.html"),
+                html
+            )
+            .is_ok()
+        );
     }
     let web_css = fs::read_to_string(web_out.join("assets/site.css"))
         .unwrap_or_else(|e| panic!("read site.css: {e}"));
@@ -3230,7 +3250,13 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         assert!(html.contains("id=\"morph-popover\""));
         assert!(html.contains("class=\"morph-trigger\""));
         assert!(html.contains("popovertarget=\"morph-popover\""));
-        assert!(!html.contains("<script"));
+        assert!(
+            srx_site::verify::verify_tier1_no_executable_scripts(
+                std::path::Path::new("index.html"),
+                html
+            )
+            .is_ok()
+        );
     }
     let gh_showcase = fs::read_to_string(gh_out.join("showcase/index.html"))
         .unwrap_or_else(|e| panic!("read gh showcase: {e}"));
@@ -3877,7 +3903,14 @@ fn standardized_nx_components_render_zero_js_on_both_targets() {
             css.contains("nx-step-enter"),
             "{name} site.css missing nx-step-enter"
         );
-        assert!(!home.to_ascii_lowercase().contains("<script"));
+        assert!(
+            srx_site::verify::verify_tier1_no_executable_scripts(
+                std::path::Path::new("index.html"),
+                &home
+            )
+            .is_ok()
+        );
+        assert!(home.contains("type=\"application/ld+json\""));
         assert!(!home.contains("style=\""));
         let _ = fs::remove_dir_all(&out);
     }
@@ -4327,7 +4360,11 @@ fn island_studio_airlock_pins_content_addressed_sri_and_blocks_tampering() {
         let html = fs::read_to_string(out.join(zero_js_rel))
             .unwrap_or_else(|e| panic!("read {zero_js_rel}: {e}"));
         assert!(
-            !html.to_ascii_lowercase().contains("<script"),
+            srx_site::verify::verify_tier1_no_executable_scripts(
+                std::path::Path::new(zero_js_rel),
+                &html
+            )
+            .is_ok(),
             "{zero_js_rel} must stay strictly zero-JS"
         );
     }
@@ -4829,7 +4866,13 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
     ] {
         assert!(home.contains(expected), "home missing '{expected}'");
     }
-    assert!(!home.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("index.html"),
+            &home
+        )
+        .is_ok()
+    );
     assert!(!home.contains("style=\""));
     assert!(!home.contains("Open Developer Proof Studio"));
     assert!(!home.contains("Offline Receipt Verifier"));
@@ -4931,7 +4974,13 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
         .unwrap_or_else(|e| panic!("read opt-in index.html failed: {e}"));
     assert!(opt_home.contains("Open Developer Proof Studio"));
     assert!(opt_home.contains("Offline Receipt Verifier"));
-    assert!(!opt_home.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("index.html"),
+            &opt_home
+        )
+        .is_ok()
+    );
     let _ = fs::remove_dir_all(&stage);
     let _ = fs::remove_dir_all(&opt_out);
 
@@ -5127,7 +5176,13 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
     assert!(def_home.contains("trinity-lockup-dark.svg"));
     assert!(def_home.contains("trinity-lockup-light.svg"));
     assert!(def_home.contains("/brand/#lockups"));
-    assert!(!def_home.to_ascii_lowercase().contains("<script"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("index.html"),
+            &def_home
+        )
+        .is_ok()
+    );
     assert!(def_brand.contains("Trika Lockup (Dark)"));
     assert!(!def_brand.contains("Trinity Lockup"));
     assert!(def_llms.contains("## Sharbh Trika Websites"));
@@ -5285,8 +5340,9 @@ fn website_parity_hubs_cover_all_parity_and_migration_routes_with_escaped_html()
         let html =
             fs::read_to_string(out.join(rel)).unwrap_or_else(|e| panic!("read {rel} failed: {e}"));
         assert!(
-            !html.to_ascii_lowercase().contains("<script"),
-            "{rel} must contain zero <script>"
+            srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
+                .is_ok(),
+            "{rel} must contain zero executable <script>"
         );
         assert!(
             !html.to_ascii_lowercase().contains("style=\""),
@@ -5789,7 +5845,14 @@ fn minimal_opencode_default_f2_and_density_modes_on_website_and_gh_pages() {
         assert!(home.contains("for=\"density-compact\">Compact</label>"));
         assert!(home.contains("for=\"density-normal\">Normal</label>"));
         assert!(home.contains("for=\"density-comfortable\">Comfortable</label>"));
-        assert!(!home.contains("<script"));
+        assert!(
+            srx_site::verify::verify_tier1_no_executable_scripts(
+                std::path::Path::new("index.html"),
+                &home
+            )
+            .is_ok()
+        );
+        assert!(home.contains("type=\"application/ld+json\""));
         let css = fs::read_to_string(out.join("assets/site.css"))
             .unwrap_or_else(|e| panic!("{label} read site.css: {e}"));
         assert!(css.contains(":root:has(#density-compact:checked)"));

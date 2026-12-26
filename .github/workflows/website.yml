@@ -366,7 +366,9 @@ jobs:
           synced=0
           for attempt in 1 2 3 4 5 6; do
             manifest=$(curl -fsSL "${base}/build-manifest.json" || true)
-            if echo "$manifest" | grep -q "\"git_sha\": \"${GITHUB_SHA}\""; then
+            if echo "$manifest" | grep -q "\"git_sha\": \"${GITHUB_SHA}\"" \
+              && echo "$manifest" | grep -q '"schema_version": 1' \
+              && echo "$manifest" | grep -q '"pillar": "sharbh"'; then
               echo "Verified git_sha=${GITHUB_SHA} on attempt ${attempt}"
               synced=1
               break

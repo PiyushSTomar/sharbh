@@ -7,6 +7,7 @@ use std::path::Path;
 #[derive(Debug, Clone)]
 pub struct BuildManifest {
     pub target: String,
+    pub maturity: String,
     pub git_sha: String,
     pub version: String,
     pub mode: String,
@@ -44,6 +45,12 @@ impl BuildManifest {
     pub fn to_json_string(&self) -> String {
         let mut obj = JsonValue::empty_object();
         obj.set("schema_version", JsonValue::Int(1));
+        obj.set("pillar", JsonValue::String("sharbh".to_owned()));
+        obj.set("license", JsonValue::String("Apache-2.0".to_owned()));
+        obj.set("maturity", JsonValue::String(self.maturity.clone()));
+        obj.set("rss_path", JsonValue::String("/rss.xml".to_owned()));
+        obj.set("llms_path", JsonValue::String("/llms.txt".to_owned()));
+        obj.set("json_ld_enabled", JsonValue::Bool(true));
         obj.set("target", JsonValue::String(self.target.clone()));
         obj.set("git_sha", JsonValue::String(self.git_sha.clone()));
         obj.set("version", JsonValue::String(self.version.clone()));
