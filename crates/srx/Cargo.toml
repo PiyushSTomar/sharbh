@@ -12,6 +12,10 @@ description = "Unified Sharbh terminal binary combining interactive Ratatui UI a
 name = "srx"
 path = "src/main.rs"
 
+[features]
+default = []
+identity-pqc = ["srx-collab/identity-pqc"]
+
 [lints]
 workspace = true
 

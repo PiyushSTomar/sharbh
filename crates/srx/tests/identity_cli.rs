@@ -810,7 +810,7 @@ fn identity_cli_v030_rotate_purge_and_policy_apply_offline_and_daemon()
     assert_eq!(applied["applied"], serde_json::json!(true));
     assert_eq!(applied["failure_code"], serde_json::Value::Null);
 
-    // 4. Reject --vault 5 while allowing --vault 2..=4 syntax check offline.
+    // 4. Reject --vault 5; Vault 2 classical sync after min_envelope_ver=2 rotation rejects downgrade.
     let bad_vault = Command::new(SRX_BIN)
         .args([
             "id",
@@ -824,17 +824,24 @@ fn identity_cli_v030_rotate_purge_and_policy_apply_offline_and_daemon()
         ])
         .output()?;
     assert!(!bad_vault.status.success());
-    let v2_sync = run_srx(&[
-        "id",
-        "sync",
-        "--vault",
-        "2",
-        "--offline",
-        "--state-dir",
-        sdir,
-        "--json",
-    ])?;
-    assert_eq!(v2_sync["code"], serde_json::json!("ID_AIRGAP_BLOCKED"));
+    let v2_sync = Command::new(SRX_BIN)
+        .args([
+            "id",
+            "sync",
+            "--vault",
+            "2",
+            "--offline",
+            "--state-dir",
+            sdir,
+            "--json",
+        ])
+        .output()?;
+    assert!(!v2_sync.status.success());
+    let v2_json: serde_json::Value = serde_json::from_slice(&v2_sync.stdout)?;
+    assert_eq!(
+        v2_json["code"],
+        serde_json::json!("ID_ENVELOPE_DOWNGRADE_REJECTED")
+    );
 
     // 5. Daemon round-trip over --via-daemon.
     #[cfg(unix)]
@@ -1143,6 +1150,90 @@ fn identity_cli_v040_federation_and_profile_isolation() -> Result<(), Box<dyn st
         "--json",
     ])?;
     assert_eq!(rev["revoked"], serde_json::json!(true));
+
+    let _ = fs::remove_dir_all(&state);
+    Ok(())
+}
+
+#[test]
+fn identity_cli_v040_pqc_rotate_and_sync_fail_closed_or_roundtrip()
+-> Result<(), Box<dyn std::error::Error>> {
+    let state = temp_dir("v040-pqc");
+    let sdir = state.to_str().ok_or("bad state dir")?;
+
+    let _init = run_srx(&["id", "init", "--offline", "--state-dir", sdir, "--json"])?;
+
+    // Conflicting --pqc --min-envelope-ver 1 must fail closed.
+    let bad_rot = Command::new(SRX_BIN)
+        .args([
+            "id",
+            "recovery",
+            "rotate",
+            "--generate-kit",
+            "--pqc",
+            "--min-envelope-ver",
+            "1",
+            "--offline",
+            "--state-dir",
+            sdir,
+        ])
+        .output()?;
+    assert!(!bad_rot.status.success());
+
+    // Rotate with --pqc raises policy to min_envelope_ver = 2.
+    let rot = run_srx(&[
+        "id",
+        "recovery",
+        "rotate",
+        "--generate-kit",
+        "--pqc",
+        "--offline",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    assert_eq!(rot["min_envelope_ver"], serde_json::json!(2));
+    assert_eq!(rot["pqc_xwing_required"], serde_json::json!(true));
+
+    // Classical sync without --pqc must fail closed with ID_ENVELOPE_DOWNGRADE_REJECTED.
+    let down = Command::new(SRX_BIN)
+        .args(["id", "sync", "--offline", "--state-dir", sdir, "--json"])
+        .output()?;
+    assert!(!down.status.success());
+    let down_json: serde_json::Value = serde_json::from_slice(&down.stdout)?;
+    assert_eq!(
+        down_json["code"],
+        serde_json::json!("ID_ENVELOPE_DOWNGRADE_REJECTED")
+    );
+
+    // Sync with --pqc either succeeds with envelope_ver = 2 (linked identity-pqc) or fails closed.
+    let pqc_out = Command::new(SRX_BIN)
+        .args([
+            "id",
+            "sync",
+            "--pqc",
+            "--offline",
+            "--state-dir",
+            sdir,
+            "--json",
+        ])
+        .output()?;
+    if cfg!(feature = "identity-pqc") && srx_sandbox_sys::pqc::is_pqc_archive_linked() {
+        assert!(
+            pqc_out.status.success(),
+            "expected live X-Wing sync ok: stdout={} stderr={}",
+            String::from_utf8_lossy(&pqc_out.stdout),
+            String::from_utf8_lossy(&pqc_out.stderr)
+        );
+        let ok_json: serde_json::Value = serde_json::from_slice(&pqc_out.stdout)?;
+        assert_eq!(ok_json["envelope_ver"], serde_json::json!(2));
+        assert_eq!(ok_json["pqc_xwing"], serde_json::json!(true));
+    } else {
+        assert!(
+            !pqc_out.status.success(),
+            "unlinked or default build must fail closed on --pqc"
+        );
+    }
 
     let _ = fs::remove_dir_all(&state);
     Ok(())

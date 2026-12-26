@@ -15,7 +15,8 @@ use srx_proto::{
     CMD_ID_FEDERATION_BIND, CMD_ID_FEDERATION_LIST, CMD_ID_FEDERATION_REVOKE, CMD_ID_INIT,
     CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY, CMD_ID_PROFILE_LIST, CMD_ID_RECOVERY_EXPORT,
     CMD_ID_RECOVERY_ROTATE, CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK,
-    CMD_ID_VAULT_SYNC, CMD_PING, FederatedAttestationRecord, IdDeviceAddReq, IdDeviceAddResp,
+    CMD_ID_VAULT_SYNC, CMD_PING, FederatedAttestationRecord, IDENTITY_ENVELOPE_VER_V2_XWING,
+    IdDeviceAddReq, IdDeviceAddResp,
     IdDeviceListResp, IdDeviceRevokeReq, IdDeviceRevokeResp, IdFederationBindReq,
     IdFederationBindResp, IdFederationListResp, IdFederationRevokeReq, IdFederationRevokeResp,
     IdInitReq, IdInitResp, IdLinkTvReq, IdLinkTvResp, IdLogKind, IdProfileListResp,
@@ -256,6 +257,12 @@ pub enum IdAction {
     Sync {
         #[arg(long)]
         vault: Option<u8>,
+        /// Require hybrid X-Wing (ML-KEM-768 + X25519, envelope_ver = 2) sealing.
+        #[arg(long)]
+        pqc: bool,
+        /// Minimum acceptable envelope version (defaults to stored policy or 1).
+        #[arg(long)]
+        min_envelope_ver: Option<u16>,
         /// Optional loopback srx-relay gateway URL (`http://127.0.0.1:<port>`).
         #[arg(long)]
         relay: Option<String>,
@@ -350,8 +357,11 @@ pub enum IdRecoveryAction {
         pk_rec_hex: Option<String>,
         #[arg(long, conflicts_with = "pk_rec_hex")]
         generate_kit: bool,
-        #[arg(long, default_value_t = 1)]
-        min_envelope_ver: u16,
+        #[arg(long)]
+        min_envelope_ver: Option<u16>,
+        /// Shortcut to enforce hybrid X-Wing (envelope_ver >= 2).
+        #[arg(long)]
+        pqc: bool,
         #[arg(long = "provider")]
         providers: Vec<String>,
         #[arg(long)]
@@ -1592,12 +1602,25 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                 pk_rec_hex,
                 generate_kit,
                 min_envelope_ver,
+                pqc,
                 providers,
                 state_dir,
                 via_daemon,
                 offline,
                 json,
             } => {
+                if pqc && matches!(min_envelope_ver, Some(v) if v < IDENTITY_ENVELOPE_VER_V2_XWING) {
+                    return Err(ste_err(
+                        "Conflicting PQC version flag",
+                        "--pqc requires envelope_ver >= 2 but a lower --min-envelope-ver was passed",
+                        "Remove --min-envelope-ver or pass --min-envelope-ver 2",
+                    ));
+                }
+                let min_envelope_ver = min_envelope_ver.unwrap_or(if pqc {
+                    IDENTITY_ENVELOPE_VER_V2_XWING
+                } else {
+                    1
+                });
                 if min_envelope_ver == 0 {
                     return Err(ste_err(
                         "Invalid min_envelope_ver",
@@ -1605,6 +1628,7 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                         "Pass --min-envelope-ver with a positive integer",
                     ));
                 }
+                let pqc_xwing_required = min_envelope_ver >= IDENTITY_ENVELOPE_VER_V2_XWING;
                 validate_rotation_providers(&providers)?;
                 let dir = state_dir.unwrap_or(default_dir);
                 validate_id_state_dir(&dir)?;
@@ -1650,6 +1674,7 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                             "entry_hash_hex": resp.entry_hash_hex,
                             "new_pk_rec_x25519_hex": resp.new_pk_rec_x25519_hex,
                             "min_envelope_ver": resp.min_envelope_ver,
+                            "pqc_xwing_required": resp.min_envelope_ver >= IDENTITY_ENVELOPE_VER_V2_XWING,
                             "rotation_checklist": resp.rotation_checklist,
                         });
                         if let Some(kit) = generated_kit {
@@ -1663,6 +1688,9 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     } else {
                         println!("pk_rec_x25519:    {}", resp.new_pk_rec_x25519_hex);
                         println!("min_envelope_ver: {}", resp.min_envelope_ver);
+                        if resp.min_envelope_ver >= IDENTITY_ENVELOPE_VER_V2_XWING {
+                            println!("pqc_xwing:        required (envelope_ver >= 2)");
+                        }
                         if let Some(kit) = generated_kit {
                             println!("recovery_kit:     {}", kit.as_str());
                         }
@@ -1705,6 +1733,7 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                         "entry_hash_hex": entry_hash_hex,
                         "new_pk_rec_x25519_hex": new_pk_hex,
                         "min_envelope_ver": min_envelope_ver,
+                        "pqc_xwing_required": pqc_xwing_required,
                         "rotation_checklist": checklist,
                     });
                     if let Some(kit) = generated_kit {
@@ -1717,6 +1746,9 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                 } else {
                     println!("pk_rec_x25519:    {new_pk_hex}");
                     println!("min_envelope_ver: {min_envelope_ver}");
+                    if pqc_xwing_required {
+                        println!("pqc_xwing:        required (envelope_ver >= 2)");
+                    }
                     if let Some(kit) = generated_kit {
                         println!("recovery_kit:     {}", kit.as_str());
                     }
@@ -2218,6 +2250,8 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
         },
         IdAction::Sync {
             vault,
+            pqc,
+            min_envelope_ver,
             relay,
             token,
             state_dir,
@@ -2232,6 +2266,20 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     "Unsupported vault ID",
                     "Valid Vault IDs are 0 through 4",
                     "Pass --vault 0, 1, 2, 3, or 4",
+                ));
+            }
+            if min_envelope_ver == Some(0) {
+                return Err(ste_err(
+                    "Invalid min_envelope_ver",
+                    "min_envelope_ver must be greater than zero",
+                    "Pass --min-envelope-ver with a positive integer",
+                ));
+            }
+            if pqc && matches!(min_envelope_ver, Some(v) if v < IDENTITY_ENVELOPE_VER_V2_XWING) {
+                return Err(ste_err(
+                    "Conflicting PQC version flag",
+                    "--pqc requires envelope_ver >= 2 but a lower --min-envelope-ver was passed",
+                    "Remove --min-envelope-ver or pass --min-envelope-ver 2",
                 ));
             }
             let validated_relay = match relay.as_deref() {
@@ -2256,6 +2304,18 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                 return Ok(());
             }
             if should_use_daemon(&dir, via_daemon, offline)? {
+                let policy_min = crate::client::rpc_call::<_, IdRecoveryExportResp>(
+                    &dir,
+                    SocketPlane::Client,
+                    CMD_ID_RECOVERY_EXPORT,
+                    &serde_json::json!({}),
+                )
+                .map(|r| r.min_envelope_ver)
+                .unwrap_or(1);
+                let required_min_ver = policy_min.max(min_envelope_ver.unwrap_or(1));
+                if !pqc && required_min_ver >= IDENTITY_ENVELOPE_VER_V2_XWING {
+                    return emit_envelope_downgrade_rejected(json, required_min_ver);
+                }
                 let vault_id = vault.and_then(VaultId::from_wire);
                 let req = IdVaultSyncReq {
                     vault_id,
@@ -2276,44 +2336,91 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     }
                     return Ok(());
                 }
-                let relay_status = if let Some((host, port)) = validated_relay {
+                let pqc_result = if pqc {
+                    require_pqc_xwing_available()?;
+                    let target_vault = vault_id.unwrap_or(VaultId::Workspace);
+                    Some(seal_and_verify_xwing_v2_envelope(
+                        &dir,
+                        target_vault,
+                        1,
+                        required_min_ver.max(IDENTITY_ENVELOPE_VER_V2_XWING),
+                    )?)
+                } else {
+                    None
+                };
+                let (relay_status, deposit_info) = if let Some((host, port)) = validated_relay {
                     let raw_bearer = token
                         .or_else(|| std::env::var("SRX_RELAY_TOKEN").ok())
                         .ok_or_else(|| {
                             ste_err(
                                 "Relay token missing",
-                                "BlindMailbox status route requires a Bearer token",
+                                "BlindMailbox routes require a Bearer token",
                                 "Pass --token <value> or set SRX_RELAY_TOKEN",
                             )
                         })?;
                     let bearer = validate_relay_token(&raw_bearer)?;
-                    Some(fetch_relay_mailbox_status(&host, port, &bearer)?)
+                    let status = fetch_relay_mailbox_status(&host, port, &bearer)?;
+                    let deposited = if let Some(ref sealed) = pqc_result {
+                        let padded = pad_mailbox_ciphertext_bucket(&sealed.bytes)?;
+                        let env_id = fill_random_16()?;
+                        let dep_resp = post_relay_mailbox_deposit(
+                            &host,
+                            port,
+                            &bearer,
+                            &env_id,
+                            &sealed.recipient_id,
+                            &sealed.sender_id,
+                            &padded,
+                        )?;
+                        Some((encode_hex(&env_id), padded.len(), dep_resp))
+                    } else {
+                        None
+                    };
+                    (Some(status), deposited)
                 } else {
-                    None
+                    (None, None)
                 };
                 if json {
                     let mut payload = serde_json::json!({
                         "ok": true,
                         "synced_vaults": resp.synced_vaults,
                     });
+                    if pqc {
+                        payload["envelope_ver"] = serde_json::json!(IDENTITY_ENVELOPE_VER_V2_XWING);
+                        payload["pqc_xwing"] = serde_json::json!(true);
+                    }
                     if let Some(status) = relay_status {
                         payload["relay"] = status;
+                    }
+                    if let Some((env_id_hex, padded_bytes, _)) = deposit_info {
+                        payload["deposited_envelope_id_hex"] = serde_json::json!(env_id_hex);
+                        payload["padded_bytes"] = serde_json::json!(padded_bytes);
                     }
                     println!(
                         "{}",
                         serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
                     );
-                } else if let Some(status) = relay_status {
-                    let pending = status
-                        .get("pending_envelopes")
-                        .and_then(serde_json::Value::as_u64)
-                        .unwrap_or(0);
-                    println!(
-                        "sync: ok ({} vaults, relay pending={pending})",
-                        resp.synced_vaults.len()
-                    );
                 } else {
-                    println!("sync: ok ({} vaults)", resp.synced_vaults.len());
+                    let pqc_suffix = if pqc { " envelope_ver=2 xwing" } else { "" };
+                    if let Some(status) = relay_status {
+                        let pending = status
+                            .get("pending_envelopes")
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or(0);
+                        if let Some((env_id_hex, padded_bytes, _)) = deposit_info {
+                            println!(
+                                "sync: ok ({} vaults, relay pending={pending}{pqc_suffix}, deposited={env_id_hex} padded={padded_bytes})",
+                                resp.synced_vaults.len()
+                            );
+                        } else {
+                            println!(
+                                "sync: ok ({} vaults, relay pending={pending}{pqc_suffix})",
+                                resp.synced_vaults.len()
+                            );
+                        }
+                    } else {
+                        println!("sync: ok ({} vaults{pqc_suffix})", resp.synced_vaults.len());
+                    }
                 }
                 return Ok(());
             }
@@ -2324,6 +2431,39 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     "srx-identity.db does not exist",
                     "Run srx id init first",
                 ));
+            }
+            let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
+            let policy_min = store
+                .root()
+                .map_err(|e| e.to_string())?
+                .map_or(1, |r| r.min_envelope_ver);
+            let required_min_ver = policy_min.max(min_envelope_ver.unwrap_or(1));
+            if !pqc && required_min_ver >= IDENTITY_ENVELOPE_VER_V2_XWING {
+                return emit_envelope_downgrade_rejected(json, required_min_ver);
+            }
+            if pqc {
+                require_pqc_xwing_available()?;
+                let target_vault = vault.and_then(VaultId::from_wire).unwrap_or(VaultId::Workspace);
+                let _ = seal_and_verify_xwing_v2_envelope(
+                    &dir,
+                    target_vault,
+                    1,
+                    required_min_ver.max(IDENTITY_ENVELOPE_VER_V2_XWING),
+                )?;
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "ok": true,
+                            "envelope_ver": IDENTITY_ENVELOPE_VER_V2_XWING,
+                            "pqc_xwing": true,
+                            "note": "Offline X-Wing v2 envelope sealed and verified locally."
+                        })
+                    );
+                } else {
+                    println!("sync: ok (offline envelope_ver=2 xwing verified)");
+                }
+                return Ok(());
             }
             if json {
                 println!(
@@ -2568,6 +2708,343 @@ fn fetch_relay_mailbox_status(
         ));
     }
     Ok(val)
+}
+
+const MAILBOX_PAD_SMALL_BYTES: usize = 4_096;
+const MAILBOX_PAD_LARGE_BYTES: usize = 65_536;
+
+fn fill_random_16() -> Result<[u8; 16], String> {
+    let mut out = [0u8; 16];
+    getrandom::fill(&mut out).map_err(|e| {
+        ste_err(
+            "CSPRNG failure",
+            &e.to_string(),
+            "Retry after verifying host entropy",
+        )
+    })?;
+    if out == [0u8; 16] {
+        out[0] = 1;
+    }
+    Ok(out)
+}
+
+fn pad_mailbox_ciphertext_bucket(raw: &[u8]) -> Result<Vec<u8>, String> {
+    if raw.is_empty() {
+        return Err(ste_err(
+            "Empty mailbox payload",
+            "Encrypted vault envelope must not be empty",
+            "Retry sealing the envelope before upload",
+        ));
+    }
+    let total = raw.len().checked_add(4).ok_or_else(|| {
+        ste_err(
+            "Mailbox payload too large",
+            "Payload length overflowed usize",
+            "Reduce vault snapshot size before sync",
+        )
+    })?;
+    let bucket = if total <= MAILBOX_PAD_SMALL_BYTES {
+        MAILBOX_PAD_SMALL_BYTES
+    } else if total <= MAILBOX_PAD_LARGE_BYTES {
+        MAILBOX_PAD_LARGE_BYTES
+    } else {
+        return Err(ste_err(
+            "Mailbox payload too large",
+            "Envelope exceeds the 64 KiB BlindMailbox bucket",
+            "Compact vault state before relay deposit",
+        ));
+    };
+    let mut padded = vec![0u8; bucket];
+    padded[..4].copy_from_slice(&(raw.len() as u32).to_le_bytes());
+    padded[4..4 + raw.len()].copy_from_slice(raw);
+    Ok(padded)
+}
+
+fn post_relay_mailbox_deposit(
+    host: &str,
+    port: u16,
+    token: &str,
+    envelope_id: &[u8; 16],
+    recipient_node_id: &[u8; 32],
+    sender_node_id: &[u8; 32],
+    padded_ciphertext: &[u8],
+) -> Result<serde_json::Value, String> {
+    use std::io::{Read, Write};
+    use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+    use std::time::Duration;
+
+    let clean_token = validate_relay_token(token)?;
+    let connect_host = host
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(host);
+    let addrs: Vec<SocketAddr> = (connect_host, port)
+        .to_socket_addrs()
+        .map_err(|e| {
+            ste_err(
+                "Relay lookup failed",
+                &e.to_string(),
+                "Check the loopback relay host and port",
+            )
+        })?
+        .collect();
+    if addrs.is_empty() || addrs.iter().any(|addr| !addr.ip().is_loopback()) {
+        return Err(ste_err(
+            "Non-loopback relay refused",
+            "Relay hostname must resolve to loopback addresses only",
+            "Use http://127.0.0.1:<port> or http://[::1]:<port>",
+        ));
+    }
+    let timeout = Duration::from_secs(10);
+    let mut connected: Option<TcpStream> = None;
+    let mut last_err: Option<std::io::Error> = None;
+    for addr in addrs {
+        match TcpStream::connect_timeout(&addr, timeout) {
+            Ok(s) => {
+                connected = Some(s);
+                break;
+            }
+            Err(e) => last_err = Some(e),
+        }
+    }
+    let mut stream = connected.ok_or_else(|| {
+        let detail = last_err
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "no loopback endpoint accepted connection".to_owned());
+        ste_err(
+            "Relay connection failed",
+            &detail,
+            "Verify srx-relay gateway is running",
+        )
+    })?;
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    let body = serde_json::json!({
+        "envelope_id_hex": encode_hex(envelope_id),
+        "recipient_node_id_hex": encode_hex(recipient_node_id),
+        "sender_node_id_hex": encode_hex(sender_node_id),
+        "ttl_secs": 300,
+        "ciphertext_hex": encode_hex(padded_ciphertext),
+    })
+    .to_string();
+    let req = format!(
+        "POST /api/v1/identity/mailbox/deposit HTTP/1.1\r\nHost: {host}:{port}\r\nAuthorization: Bearer {clean_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(req.as_bytes()).map_err(|e| {
+        ste_err(
+            "Relay write failed",
+            &e.to_string(),
+            "Retry after checking the relay process",
+        )
+    })?;
+    let mut buf = Vec::new();
+    stream
+        .take((MAX_RELAY_STATUS_RESP_BYTES + 1) as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| {
+            ste_err(
+                "Relay read failed",
+                &e.to_string(),
+                "Retry after checking the relay process",
+            )
+        })?;
+    if buf.len() > MAX_RELAY_STATUS_RESP_BYTES {
+        return Err(ste_err(
+            "Relay response too large",
+            "Relay deposit response exceeds 64 KiB cap",
+            "Verify the URL points to srx-relay gateway",
+        ));
+    }
+    let text = String::from_utf8(buf).map_err(|_| {
+        ste_err(
+            "Invalid relay response",
+            "Response was not valid UTF-8",
+            "Verify the URL points to srx-relay gateway",
+        )
+    })?;
+    let (head, resp_body) = text.split_once("\r\n\r\n").ok_or_else(|| {
+        ste_err(
+            "Invalid relay response",
+            "Missing HTTP header delimiter",
+            "Verify the URL points to srx-relay gateway",
+        )
+    })?;
+    let status_line = head.lines().next().unwrap_or("unknown status");
+    let mut parts = status_line.split_ascii_whitespace();
+    let version = parts.next().unwrap_or("");
+    let code = parts.next().unwrap_or("");
+    if (version != "HTTP/1.1" && version != "HTTP/1.0") || code != "200" {
+        let safe_status = sanitize_relay_status_line(status_line);
+        return Err(ste_err(
+            "Relay deposit rejected",
+            &safe_status,
+            "Check the Bearer token, envelope padding, and relay gateway logs",
+        ));
+    }
+    let val: serde_json::Value = serde_json::from_str(resp_body).map_err(|e| {
+        ste_err(
+            "Invalid relay JSON",
+            &e.to_string(),
+            "Verify the URL points to srx-relay gateway",
+        )
+    })?;
+    if !val.is_object() {
+        return Err(ste_err(
+            "Invalid relay JSON",
+            "Expected a JSON object from mailbox deposit endpoint",
+            "Verify the URL points to srx-relay gateway",
+        ));
+    }
+    Ok(val)
+}
+
+fn emit_envelope_downgrade_rejected(json: bool, required_min_ver: u16) -> Result<(), String> {
+    let code = IdentityFailureCode::EnvelopeDowngradeRejected.as_code();
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": false,
+                "code": code,
+                "required_min_envelope_ver": required_min_ver,
+            })
+        );
+    } else {
+        println!("sync: blocked ({code})");
+    }
+    Err(ste_err(
+        "Envelope downgrade rejected",
+        &format!("Stored policy requires envelope_ver >= {required_min_ver}"),
+        "Re-run srx id sync with --pqc using an identity-pqc build",
+    ))
+}
+
+fn require_pqc_xwing_available() -> Result<(), String> {
+    if cfg!(feature = "identity-pqc") && srx_sandbox_sys::pqc::is_pqc_archive_linked() {
+        return Ok(());
+    }
+    Err(ste_err(
+        "X-Wing PQC unavailable",
+        "envelope_ver = 2 requires srx built with --features identity-pqc and linked libsrx_pqc_sys.a",
+        "Rebuild with --features identity-pqc and SRX_PQC_SYS_LIB_DIR=<dir>",
+    ))
+}
+
+struct SealedXWingEnvelope {
+    bytes: Vec<u8>,
+    sender_id: [u8; 32],
+    recipient_id: [u8; 32],
+}
+
+#[cfg(feature = "identity-pqc")]
+fn seal_and_verify_xwing_v2_envelope(
+    dir: &Path,
+    vault_id: VaultId,
+    vault_epoch: u64,
+    required_min_ver: u16,
+) -> Result<SealedXWingEnvelope, String> {
+    let db_path = identity_db(dir);
+    let _ = ensure_identity_db_safe(&db_path)?;
+    let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
+    let root = store.root().map_err(|e| e.to_string())?.ok_or_else(|| {
+        ste_err(
+            "No local identity found",
+            "srx-identity.db has no root record",
+            "Run srx id init before syncing",
+        )
+    })?;
+    let admin_sk = load_or_create_admin_key(dir)?;
+    let node_id = admin_sk.verifying_key().to_bytes();
+    let seed = Zeroizing::new(fill_random_32()?);
+    let kp = srx_collab::derive_recovery_xwing_keypair(&seed).map_err(|e| {
+        ste_err(
+            "X-Wing key derivation failed",
+            &e.to_string(),
+            "Verify SRX_PQC_SYS_LIB_DIR points to a valid libsrx_pqc_sys.a",
+        )
+    })?;
+    let issued_entry_hash = store
+        .list_id_log()
+        .map_err(|e| e.to_string())?
+        .first()
+        .map(|entry| entry.entry_hash)
+        .unwrap_or_else(|| *blake3::hash(&root.genesis_pk).as_bytes());
+    let cert = srx_proto::DeviceCert {
+        srx_id: root.srx_id,
+        node_id,
+        device_label: "srx-cli".to_owned(),
+        surface_kind: SurfaceKind::Cli,
+        vault_mask: srx_proto::VAULT_MASK_ALL_V030,
+        role: SignerRole::DeviceAdmin,
+        issued_entry_hash,
+    };
+    let payload = serde_json::json!({
+        "srx_id": format_srx_id(&root.srx_id),
+        "vault_id": vault_id as u8,
+        "vault_epoch": vault_epoch,
+        "envelope_ver": IDENTITY_ENVELOPE_VER_V2_XWING,
+        "ts_ns": now_ns(),
+    })
+    .to_string();
+    let env = srx_collab::seal_vault_snapshot_v2_xwing(
+        root.srx_id,
+        vault_id,
+        vault_epoch,
+        &cert,
+        &admin_sk,
+        &[(node_id, kp.public_key_bytes())],
+        payload.as_bytes(),
+    )
+    .map_err(|e| {
+        ste_err(
+            "X-Wing envelope sealing failed",
+            &e.to_string(),
+            "Verify libsrx_pqc_sys.a linkage and retry",
+        )
+    })?;
+    let opened = srx_collab::open_vault_snapshot_v2_xwing(
+        &env,
+        &cert,
+        node_id,
+        &kp,
+        vault_epoch,
+        required_min_ver,
+    )
+    .map_err(|e| {
+        ste_err(
+            "X-Wing envelope verification failed",
+            &e.to_string(),
+            "Do not downgrade min_envelope_ver; verify PQC archive integrity",
+        )
+    })?;
+    if opened != payload.as_bytes() {
+        return Err(ste_err(
+            "X-Wing roundtrip mismatch",
+            "Decrypted snapshot did not match sealed plaintext",
+            "Abort sync and inspect local PQC archive build",
+        ));
+    }
+    let bytes = serde_json::to_vec(&env).map_err(|e| e.to_string())?;
+    Ok(SealedXWingEnvelope {
+        bytes,
+        sender_id: node_id,
+        recipient_id: node_id,
+    })
+}
+
+#[cfg(not(feature = "identity-pqc"))]
+fn seal_and_verify_xwing_v2_envelope(
+    _dir: &Path,
+    _vault_id: VaultId,
+    _vault_epoch: u64,
+    _required_min_ver: u16,
+) -> Result<SealedXWingEnvelope, String> {
+    Err(ste_err(
+        "X-Wing PQC unavailable",
+        "srx was built without --features identity-pqc",
+        "Rebuild with --features identity-pqc and SRX_PQC_SYS_LIB_DIR=<dir>",
+    ))
 }
 
 fn add_device(
