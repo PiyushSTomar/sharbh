@@ -2073,12 +2073,7 @@ fn check_media_elements(rel_out: &str, html: &str) -> Result<(), SiteError> {
     Ok(())
 }
 
-const PRE_GA_BLOCKED_ORIGINS: &[&str] = &[
-    "https://app.",
-    "https://hub.",
-    "https://market.",
-    "https://sharbh.shop",
-];
+const PRE_GA_BLOCKED_ORIGINS: &[&str] = &["https://app.", "https://sharbh.shop"];
 
 const ZONE1_BANNED: &[&str] = &[
     "vamacara",
@@ -2434,7 +2429,25 @@ mod tests {
                 .is_ok()
         );
         assert!(
-            check_pre_ga_markdown_links("llms.txt", "- [Hub](https://hub.sharbh.dev/)").is_err()
+            check_pre_ga_markdown_links("llms.txt", "- [App](https://app.sharbh.dev/)").is_err()
+        );
+        assert!(
+            check_pre_ga_html_links("<a href=\"https://hub.sharbh.dev/\">Hub</a>", "index.html")
+                .is_ok()
+        );
+        assert!(
+            check_pre_ga_html_links(
+                "<a href=\"https://market.sharbh.dev/\">Market</a>",
+                "index.html"
+            )
+            .is_ok()
+        );
+        assert!(
+            check_pre_ga_markdown_links("llms.txt", "- [Hub](https://hub.sharbh.dev/)").is_ok()
+        );
+        assert!(
+            check_pre_ga_markdown_links("llms.txt", "- [Market](https://market.sharbh.dev/)")
+                .is_ok()
         );
         assert!(check_zone1_terms("index.html", "Shulini systems").is_err());
         assert!(check_zone1_terms("index.html", "Shulni systems").is_ok());

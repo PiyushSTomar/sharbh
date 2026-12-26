@@ -4838,8 +4838,12 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
         && let Some((nav_body, _)) = nav_rest.split_once("</nav>")
     {
         assert!(
-            !nav_body.contains("href=\"https://market.sharbh.dev/\""),
-            "pre-GA top nav must not emit clickable market.sharbh.dev link"
+            nav_body.contains("href=\"https://market.sharbh.dev/\""),
+            "top nav must emit clickable market.sharbh.dev link"
+        );
+        assert!(
+            !nav_body.contains("href=\"https://app.sharbh.dev/\""),
+            "pre-GA top nav must not emit clickable app.sharbh.dev link"
         );
     }
 
@@ -4870,15 +4874,22 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
     assert!(llms.contains("https://sharbh.dev/"));
     assert!(llms.contains("https://prangri.dev/"));
     assert!(llms.contains("https://shulni.dev/"));
-    for staged in [
+    for live in [
         "https://hub.sharbh.dev/",
         "https://market.sharbh.dev/",
-        "https://app.sharbh.dev/",
         "https://hub.shulni.dev/",
         "https://market.shulni.dev/",
-        "https://app.shulni.dev/",
         "https://hub.prangri.dev/",
         "https://market.prangri.dev/",
+    ] {
+        assert!(
+            llms.contains(live),
+            "llms.txt must emit live origin '{live}'"
+        );
+    }
+    for staged in [
+        "https://app.sharbh.dev/",
+        "https://app.shulni.dev/",
         "https://app.prangri.dev/",
     ] {
         assert!(
