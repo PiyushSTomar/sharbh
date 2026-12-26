@@ -44,6 +44,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [workflows.md](./workflows.md) | Parallel agentic workflow brief and Refinery rules. |
 | [fix.md](./fix.md) | Lean unified `/fix` workflow and pure-Rust `srx-flow` issue and read-only PR pipeline across `sharbh`, `prangri`, and `shulni` (native Issue Types, `symptom_kind`, static profiles, single-binary `flow` and `agents` dispatch). |
 | [testing.md](./testing.md) | Trika TDD, security hardening, and defect-prevention plan (amends [ADR-0026](../adr/0026-tdd.md) via proposed `adr/0028-testing.md`: external-only PRs + `refinery/verified` staging, `srx-sys`/`clippy.toml` ratchet, `srx-verify` CLI reuse, Linux `gpui-headless`, `cdp.rs`, `sn_diff.rs`, nightly `cargo-mutants`). |
+| [reliability.md](./reliability.md) | Cross-surface UI reliability inside Track A (`srx-kit` + `srx-editor` + `srx-ui::gpui::widgets`), `CiTier 1` role-prefix `LayoutAudit`/cell-grid/HTML gates, `gpui_app.rs` split aligned with [view.md](./view.md), and golden-vector parity to `prangri` (`#1282`–`#1292`). |
 | [inference.md](./inference.md) | Local-first hybrid inference architecture design. |
 | [quota.md](./quota.md) | Subscription quota tracking (`31 d`), sticky multi-account rotation, `TrustRing` policy, and `v0.1` minimal 3-tool canvas ([ADR-0030](../adr/0030-quota.md)). |
 | [swarm.md](./swarm.md) | Multi-agent swarm execution and coordination design. |
