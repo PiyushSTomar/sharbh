@@ -208,4 +208,89 @@ mod tests {
         r.tick(0.016, InputState::default(), &mut Vec::new());
         assert!(r.score < s1 + 50, "triggered boost must not re-fire");
     }
+
+    #[test]
+    fn phase4_rgbm_decode_resize_no_reupload_selection_drop_and_gamepad() {
+        // 1. Both FS_PBR and FS_GEM must always decode RGBM texE unconditionally.
+        assert!(FS_PBR.contains("return s.rgb*(s.a*6.0)"));
+        assert!(FS_GEM.contains("return s.rgb*(s.a*6.0)"));
+
+        // 2. InputState defaults sel_row/sel_col to 255 and decodes bytes 21/22.
+        let def = InputState::default();
+        assert_eq!(def.sel_row, 255);
+        assert_eq!(def.sel_col, 255);
+        let mut raw = [0u8; 64];
+        raw[21] = 3;
+        raw[22] = 5;
+        let dec = InputState::decode(&raw);
+        assert_eq!((dec.sel_row, dec.sel_col), (3, 5));
+
+        // 3. FlagshipEngine::resize must not re-emit UploadShaders opcode 1.
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_METRO, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("init failed"),
+        };
+        assert!(eng.render().is_ok());
+        assert_eq!(eng.cmd_bytes()[32], 1);
+        assert_eq!(eng.resize(640, 360), RC_OK);
+        assert!(eng.render().is_ok());
+        assert_ne!(
+            eng.cmd_bytes()[32],
+            1,
+            "resize must not re-upload shaders/meshes"
+        );
+
+        // 4. Match3Game selection bezel + drop_y refill decay.
+        let mut m = Match3Game::new(SharbhWorld, 20_812, 0, 0);
+        let mut frame = SceneFrame::default();
+        m.build_scene(&mut frame);
+        let base_inst = frame.instances.len();
+        m.tick(
+            0.016,
+            InputState {
+                sel_row: 2,
+                sel_col: 3,
+                ..InputState::default()
+            },
+            &mut Vec::new(),
+        );
+        assert_eq!(m.sel_cell, Some((2, 3)));
+        m.build_scene(&mut frame);
+        assert_eq!(frame.instances.len(), base_inst + 1);
+        m.grid[0] = None;
+        m.apply_gravity_and_refill();
+        assert!(m.drop_y[0] > 0.5);
+        let d0 = m.drop_y[0];
+        m.tick(0.05, InputState::default(), &mut Vec::new());
+        assert!(m.drop_y[0] < d0);
+        m.tick(
+            0.016,
+            InputState {
+                options: OPT_REDUCED_MOTION,
+                ..InputState::default()
+            },
+            &mut Vec::new(),
+        );
+        assert_eq!(m.drop_y[0], 0.0);
+
+        // 5. RunnerGame emits overhead gantry arches on alternating slabs.
+        let r = RunnerGame::new(SharbhWorld, 20_812, 0);
+        r.build_scene(&mut frame);
+        assert!(
+            frame
+                .instances
+                .iter()
+                .filter(|d| d.mesh == crate::core::protocol::MeshId::BevelCube)
+                .count()
+                >= 21,
+            "expected alternating gantry pylons and crossbars"
+        );
+
+        // 6. boot.js wires gamepad polling, haptics, and context restore re-init.
+        let boot = emit_boot_js();
+        assert!(boot.contains("getGamepads"));
+        assert!(boot.contains("dual-rumble"));
+        assert!(boot.contains("dv.setUint8(21,"));
+        assert!(boot.contains("dv.setUint8(22,"));
+    }
 }
