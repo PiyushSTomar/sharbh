@@ -2956,11 +2956,15 @@ impl DriveRunner {
             && m3 == ComposerCycleMode::Manual;
 
         let resolver = KeybindingResolver::with_defaults();
-        let flags = BTreeSet::new();
+        let empty_flags = BTreeSet::new();
+        let mut focused_flags = BTreeSet::new();
+        focused_flags.insert("composer.focused".to_owned());
         let shift_tab_bound_all_modes = [KeymapMode::Cua, KeymapMode::Vim, KeymapMode::Helix]
             .into_iter()
             .all(|mode| {
-                resolver.resolve("Shift+Tab", mode, &flags) == Some("composer.cycle_safe_mode")
+                resolver.resolve("Shift+Tab", mode, &empty_flags).is_none()
+                    && resolver.resolve("Shift+Tab", mode, &focused_flags)
+                        == Some("composer.cycle_safe_mode")
             });
 
         let untrusted_url_mention_distinct = MentionKind::UrlUntrusted != MentionKind::File
