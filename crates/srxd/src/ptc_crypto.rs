@@ -136,6 +136,11 @@ pub fn derive_resume_key(
     exec_id: u64,
     resume_seq: u32,
 ) -> Result<Zeroizing<[u8; 32]>, DaemonError> {
+    if master == &[0u8; 32] {
+        return Err(DaemonError::BadRequest(
+            "PTC checkpoint master key must be non-zero".to_owned(),
+        ));
+    }
     let salt = Salt::new(HKDF_SHA256, PTC_HKDF_SALT);
     let prk = salt.extract(master);
     let exec_bytes = exec_id.to_le_bytes();
@@ -168,14 +173,17 @@ pub fn seal_checkpoint_payload(
     getrandom::fill(&mut nonce_bytes)
         .map_err(|e| DaemonError::Io(format!("CSPRNG nonce failed: {e}")))?;
     let aad_bytes = build_checkpoint_aad(meta);
-    let mut buf = plaintext.to_vec();
-    key.seal_in_place_append_tag(
-        Nonce::assume_unique_for_key(nonce_bytes),
-        Aad::from(&aad_bytes),
-        &mut buf,
-    )
-    .map_err(|_| DaemonError::Io("AES-256-GCM seal failed".to_owned()))?;
-    Ok((nonce_bytes, buf))
+    let mut buf = Zeroizing::new(plaintext.to_vec());
+    let tag = key
+        .seal_in_place_separate_tag(
+            Nonce::assume_unique_for_key(nonce_bytes),
+            Aad::from(&aad_bytes),
+            &mut buf,
+        )
+        .map_err(|_| DaemonError::Io("AES-256-GCM seal failed".to_owned()))?;
+    let mut out = std::mem::take(&mut *buf);
+    out.extend_from_slice(tag.as_ref());
+    Ok((nonce_bytes, out))
 }
 
 /// Decrypts and authenticates an `AES-256-GCM` PTC checkpoint envelope into zeroizing memory.
@@ -185,6 +193,11 @@ pub fn unseal_checkpoint_payload(
     nonce_bytes: [u8; 12],
     ciphertext: &[u8],
 ) -> Result<Zeroizing<Vec<u8>>, DaemonError> {
+    if ciphertext.len() < AES_256_GCM.tag_len() {
+        return Err(DaemonError::BadRequest(
+            "PTC checkpoint ciphertext shorter than GCM tag".to_owned(),
+        ));
+    }
     let key_bytes = derive_resume_key(master, meta.session_id, meta.exec_id, meta.resume_seq)?;
     let unbound = UnboundKey::new(&AES_256_GCM, key_bytes.as_ref())
         .map_err(|_| DaemonError::Io("AES-256-GCM key init failed".to_owned()))?;
@@ -216,102 +229,146 @@ fn reject_dir_symlink(dir: &Path) -> Result<(), DaemonError> {
     Ok(())
 }
 
+fn load_existing_seal_key(key_path: &Path) -> Result<Zeroizing<[u8; 32]>, DaemonError> {
+    let pre = std::fs::symlink_metadata(key_path)
+        .map_err(|e| DaemonError::Io(format!("stat ptc seal key: {e}")))?;
+    if pre.file_type().is_symlink() || !pre.is_file() {
+        return Err(DaemonError::Io(
+            "ptc seal key path is not a regular non-symlink file".to_owned(),
+        ));
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
+    }
+    let file = opts
+        .open(key_path)
+        .map_err(|e| DaemonError::Io(format!("open ptc seal key: {e}")))?;
+    let post = file
+        .metadata()
+        .map_err(|e| DaemonError::Io(format!("fstat ptc seal key: {e}")))?;
+    if !post.is_file() || post.len() != 32 {
+        return Err(DaemonError::Store(
+            "corrupt ptc seal key metadata".to_owned(),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if pre.dev() != post.dev() || pre.ino() != post.ino() {
+            return Err(DaemonError::Io(
+                "ptc seal key changed during open".to_owned(),
+            ));
+        }
+        if post.nlink() != 1 {
+            return Err(DaemonError::Io(
+                "ptc seal key must not have multiple hard links".to_owned(),
+            ));
+        }
+        if (post.mode() & 0o077) != 0 {
+            return Err(DaemonError::Io(
+                "ptc seal key permissions must be owner-only (0600)".to_owned(),
+            ));
+        }
+    }
+    let mut raw = Zeroizing::new(Vec::with_capacity(32));
+    file.take(33)
+        .read_to_end(&mut raw)
+        .map_err(|e| DaemonError::Io(format!("read ptc seal key: {e}")))?;
+    if raw.len() != 32 {
+        return Err(DaemonError::Store("corrupt ptc seal key length".to_owned()));
+    }
+    let mut arr = Zeroizing::new([0u8; 32]);
+    arr.copy_from_slice(&raw);
+    if *arr == [0u8; 32] {
+        return Err(DaemonError::Store(
+            "corrupt all-zero ptc seal key".to_owned(),
+        ));
+    }
+    Ok(arr)
+}
+
 fn load_or_create_seal_key(state_dir: &Path) -> Result<Zeroizing<[u8; 32]>, DaemonError> {
     reject_dir_symlink(state_dir)?;
     std::fs::create_dir_all(state_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
     let key_path = state_dir.join(PTC_SEAL_KEY_FILENAME);
     match std::fs::symlink_metadata(&key_path) {
-        Ok(pre) => {
-            if pre.file_type().is_symlink() || !pre.is_file() {
-                return Err(DaemonError::Io(
-                    "ptc seal key path is not a regular non-symlink file".to_owned(),
-                ));
-            }
-            let mut opts = std::fs::OpenOptions::new();
-            opts.read(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                opts.custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
-            }
-            let file = opts
-                .open(&key_path)
-                .map_err(|e| DaemonError::Io(format!("open ptc seal key: {e}")))?;
-            let post = file
-                .metadata()
-                .map_err(|e| DaemonError::Io(format!("fstat ptc seal key: {e}")))?;
-            if !post.is_file() || post.len() != 32 {
-                return Err(DaemonError::Store(
-                    "corrupt ptc seal key metadata".to_owned(),
-                ));
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                if pre.dev() != post.dev() || pre.ino() != post.ino() {
-                    return Err(DaemonError::Io(
-                        "ptc seal key changed during open".to_owned(),
-                    ));
-                }
-                if post.nlink() != 1 {
-                    return Err(DaemonError::Io(
-                        "ptc seal key must not have multiple hard links".to_owned(),
-                    ));
-                }
-                if (post.mode() & 0o077) != 0 {
-                    return Err(DaemonError::Io(
-                        "ptc seal key permissions must be owner-only (0600)".to_owned(),
-                    ));
-                }
-            }
-            let mut raw = Zeroizing::new(Vec::with_capacity(32));
-            file.take(33)
-                .read_to_end(&mut raw)
-                .map_err(|e| DaemonError::Io(format!("read ptc seal key: {e}")))?;
-            if raw.len() != 32 {
-                return Err(DaemonError::Store("corrupt ptc seal key length".to_owned()));
-            }
-            let mut arr = Zeroizing::new([0u8; 32]);
-            arr.copy_from_slice(&raw);
-            Ok(arr)
-        }
+        Ok(_) => load_existing_seal_key(&key_path),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let mut seed = Zeroizing::new([0u8; 32]);
             getrandom::fill(seed.as_mut())
                 .map_err(|err| DaemonError::Io(format!("CSPRNG failed: {err}")))?;
-            write_private_key(&key_path, &seed)?;
-            Ok(seed)
+            if *seed == [0u8; 32] {
+                return Err(DaemonError::Io("CSPRNG produced all-zero key".to_owned()));
+            }
+            if write_private_key_exclusive(&key_path, &seed)? {
+                Ok(seed)
+            } else {
+                load_existing_seal_key(&key_path)
+            }
         }
         Err(e) => Err(DaemonError::Io(format!("stat ptc seal key: {e}"))),
     }
 }
 
-fn write_private_key(path: &Path, seed: &[u8; 32]) -> Result<(), DaemonError> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| DaemonError::Io("ptc seal key missing parent".to_owned()))?;
-    let tmp = parent.join(format!(".ptc-seal-{}.tmp", uuid::Uuid::now_v7()));
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
+/// Returns `Ok(true)` if this caller installed `seed`, `Ok(false)` if another caller won the race.
+fn write_private_key_exclusive(path: &Path, seed: &[u8; 32]) -> Result<bool, DaemonError> {
     #[cfg(unix)]
     {
+        let parent = path
+            .parent()
+            .ok_or_else(|| DaemonError::Io("ptc seal key missing parent".to_owned()))?;
+        let tmp = parent.join(format!(".ptc-seal-{}.tmp", uuid::Uuid::now_v7()));
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
+        let mut file = opts
+            .open(&tmp)
+            .map_err(|e| DaemonError::Io(format!("create ptc seal key tmp: {e}")))?;
+        file.write_all(seed)
+            .and_then(|()| file.sync_all())
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&tmp);
+                DaemonError::Io(format!("write ptc seal key tmp: {e}"))
+            })?;
+        drop(file);
+        match std::fs::hard_link(&tmp, path) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&tmp);
+                Ok(true)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let _ = std::fs::remove_file(&tmp);
+                Ok(false)
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                Err(DaemonError::Io(format!("link ptc seal key: {e}")))
+            }
+        }
     }
-    let mut file = opts
-        .open(&tmp)
-        .map_err(|e| DaemonError::Io(format!("create ptc seal key tmp: {e}")))?;
-    file.write_all(seed)
-        .and_then(|()| file.sync_all())
-        .map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            DaemonError::Io(format!("write ptc seal key tmp: {e}"))
-        })?;
-    drop(file);
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        DaemonError::Io(format!("rename ptc seal key: {e}"))
-    })
+    #[cfg(not(unix))]
+    {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        match opts.open(path) {
+            Ok(mut file) => {
+                file.write_all(seed)
+                    .and_then(|()| file.sync_all())
+                    .map_err(|e| {
+                        let _ = std::fs::remove_file(path);
+                        DaemonError::Io(format!("write ptc seal key: {e}"))
+                    })?;
+                Ok(true)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+            Err(e) => Err(DaemonError::Io(format!("create ptc seal key: {e}"))),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -386,6 +443,64 @@ mod tests {
             assert_eq!(mode, 0o600);
         }
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_zero_master_short_ciphertext_and_concurrent_create_matches()
+    -> Result<(), DaemonError> {
+        let meta = sample_meta();
+        assert!(
+            derive_resume_key(&[0u8; 32], meta.session_id, meta.exec_id, meta.resume_seq).is_err()
+        );
+        assert!(seal_checkpoint_payload(&[0u8; 32], &meta, b"abc").is_err());
+        assert!(unseal_checkpoint_payload(&[0u8; 32], &meta, [1u8; 12], &[0u8; 32]).is_err());
+        assert!(unseal_checkpoint_payload(&[0x42u8; 32], &meta, [1u8; 12], &[0u8; 8]).is_err());
+
+        // All-zero persisted key file is rejected.
+        let zero_dir = std::env::temp_dir().join(format!("srx-ptc-zero-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&zero_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+        let zero_path = zero_dir.join(PTC_SEAL_KEY_FILENAME);
+        std::fs::write(&zero_path, [0u8; 32]).map_err(|e| DaemonError::Io(e.to_string()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&zero_path, std::fs::Permissions::from_mode(0o600));
+        }
+        assert!(
+            FileSealKeyCustody::new(zero_dir.clone())
+                .load_or_create_master_key()
+                .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&zero_dir);
+
+        // Concurrent creation across threads yields the exact same key without clobbering.
+        let race_dir = std::env::temp_dir().join(format!("srx-ptc-race-{}", uuid::Uuid::now_v7()));
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let d = race_dir.clone();
+            let b = std::sync::Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                FileSealKeyCustody::new(d)
+                    .load_or_create_master_key()
+                    .map(|k| *k)
+            }));
+        }
+        let mut keys = Vec::new();
+        for h in handles {
+            let res = h
+                .join()
+                .map_err(|_| DaemonError::Io("thread panicked".to_owned()))??;
+            keys.push(res);
+        }
+        let first = keys[0];
+        assert_ne!(first, [0u8; 32]);
+        for k in &keys {
+            assert_eq!(*k, first);
+        }
+        let _ = std::fs::remove_dir_all(&race_dir);
         Ok(())
     }
 }

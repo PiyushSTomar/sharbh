@@ -422,6 +422,7 @@ impl TurnRollbackHandle {
                 || p.chars().any(is_unsafe_ptc_char)
                 || p.starts_with('/')
                 || p.starts_with('\\')
+                || p.as_bytes().get(1) == Some(&b':')
                 || p.split(['/', '\\']).any(|seg| seg == "..")
             {
                 return Err(String::from("invalid rollback entry rel_path"));
@@ -449,16 +450,31 @@ impl PtcResumeReq {
         if self.checkpoint_id == [0u8; 16] {
             return Err(String::from("checkpoint_id must be non-zero"));
         }
+        if self.session_id.0 == [0u8; 16] {
+            return Err(String::from("session_id must be non-zero"));
+        }
         if self.approval_nonce == [0u8; 32] {
             return Err(String::from("approval_nonce must be non-zero"));
         }
-        if let Some(ref receipt) = self.approval_receipt
-            && (receipt.session_id != self.session_id
-                || receipt.challenge_nonce != self.approval_nonce)
-        {
-            return Err(String::from(
-                "approval_receipt session_id or challenge_nonce mismatch",
-            ));
+        if let Some(ref receipt) = self.approval_receipt {
+            if receipt.receipt_id == [0u8; 16] {
+                return Err(String::from("approval_receipt receipt_id must be non-zero"));
+            }
+            if receipt.request_id != self.checkpoint_id {
+                return Err(String::from("approval_receipt request_id mismatch"));
+            }
+            if receipt.session_id != self.session_id
+                || receipt.challenge_nonce != self.approval_nonce
+            {
+                return Err(String::from(
+                    "approval_receipt session_id or challenge_nonce mismatch",
+                ));
+            }
+            if self.approved && receipt.decision == crate::ApprovalDecision::Deny {
+                return Err(String::from(
+                    "approved resume cannot carry a Deny approval_receipt",
+                ));
+            }
         }
         if let Some(ref dec) = self.declassification
             && (dec.receipt_id == [0u8; 16]
@@ -1371,5 +1387,93 @@ mod tests {
         let r_dec: PtcWorkerResumeStart =
             postcard::from_bytes(&r_bytes).unwrap_or_else(|e| panic!("dec rstart: {e}"));
         assert_eq!(r_dec, resume_start);
+    }
+
+    #[test]
+    fn ptc_resume_and_rollback_reject_zero_ids_mismatched_receipt_and_drive_letter() {
+        use crate::{ApprovalDecision, HardwareSig, Sha256Digest};
+
+        let sid = SessionId([0x11; 16]);
+        let ckpt_id = [0x22; 16];
+        let nonce = [0x33; 32];
+        let base_receipt = ApprovalReceipt {
+            receipt_id: [0x44; 16],
+            host_node_id: [0x55; 32],
+            device_id: [0x66; 16],
+            session_id: sid,
+            request_id: ckpt_id,
+            challenge_nonce: nonce,
+            card_display_digest: Sha256Digest([0x77; 32]),
+            action_digest: ContentDigest([0x88; 32]),
+            decision: ApprovalDecision::ApproveOnce,
+            expires_ns: 9_999,
+            signature: HardwareSig::Ed25519([0x99; 64]),
+        };
+        let valid = PtcResumeReq {
+            checkpoint_id: ckpt_id,
+            session_id: sid,
+            approval_nonce: nonce,
+            approved: true,
+            approval_receipt: Some(base_receipt.clone()),
+            declassification: None,
+        };
+        assert!(valid.validate().is_ok());
+
+        // Zero session_id.
+        assert!(
+            PtcResumeReq {
+                session_id: SessionId([0u8; 16]),
+                ..valid.clone()
+            }
+            .validate()
+            .is_err()
+        );
+        // Zero receipt_id.
+        assert!(
+            PtcResumeReq {
+                approval_receipt: Some(ApprovalReceipt {
+                    receipt_id: [0u8; 16],
+                    ..base_receipt.clone()
+                }),
+                ..valid.clone()
+            }
+            .validate()
+            .is_err()
+        );
+        // Mismatched request_id.
+        assert!(
+            PtcResumeReq {
+                approval_receipt: Some(ApprovalReceipt {
+                    request_id: [0xEE; 16],
+                    ..base_receipt.clone()
+                }),
+                ..valid.clone()
+            }
+            .validate()
+            .is_err()
+        );
+        // Approved=true with Deny receipt.
+        assert!(
+            PtcResumeReq {
+                approval_receipt: Some(ApprovalReceipt {
+                    decision: ApprovalDecision::Deny,
+                    ..base_receipt
+                }),
+                ..valid
+            }
+            .validate()
+            .is_err()
+        );
+        // Drive-letter relative path rejected in rollback handle.
+        let bad_drive = TurnRollbackHandle {
+            exec_id: 1,
+            session_id: sid,
+            entries: vec![PtcPreimageEntry {
+                rel_path: String::from("C:foo.rs"),
+                pre_digest: None,
+                post_digest: None,
+            }],
+        };
+        assert!(bad_drive.validate().is_err());
     }
 }

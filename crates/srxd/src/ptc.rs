@@ -46,17 +46,135 @@ use srx_sys::workspace_ro::{
 use srx_sys::{ConfinedDir, NativeFs, OsClock, OsFs, SystemClock};
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, watch};
+use zeroize::Zeroizing;
 
 const PTC_CANCEL_GRACE: Duration = Duration::from_millis(200);
 const DEFAULT_READ_CAS_SPAN_MAX_BYTES: usize = 16 * 1024;
 const HARD_MAX_READ_CAS_SPAN_BYTES: usize = 32 * 1024;
 const MAX_PTC_MUTATION_FILE_BYTES: u64 = 1024 * 1024;
+const MAX_PTC_RESUME_SEQ: u32 = 64;
+const MAX_PTC_SEALED_BLOB_BYTES: u64 =
+    (srx_proto::ptc::PTC_MAX_CHECKPOINT_BYTES as u64) + 2 * 1024 * 1024;
+const MAX_GIT_REF_FILE_BYTES: u64 = 4_096;
+const MAX_GIT_PACKED_REFS_BYTES: u64 = 4 * 1024 * 1024;
+
+#[cfg(unix)]
+const UNIX_O_NOFOLLOW: i32 = {
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+    {
+        0x0100
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "freebsd")))]
+    {
+        0x20000
+    }
+};
+#[cfg(unix)]
+const UNIX_O_NONBLOCK: i32 = {
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+    {
+        0x0004
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "freebsd")))]
+    {
+        0x0800
+    }
+};
+
+fn reject_dir_symlink(dir: &Path) -> Result<(), DaemonError> {
+    if let Ok(meta) = std::fs::symlink_metadata(dir)
+        && meta.file_type().is_symlink()
+    {
+        return Err(DaemonError::BadRequest(format!(
+            "directory must not be a symlink: {}",
+            dir.display()
+        )));
+    }
+    Ok(())
+}
+
+fn read_regular_file_capped_nofollow(
+    path: &Path,
+    max_bytes: u64,
+) -> Result<Vec<u8>, std::io::Error> {
+    let pre = std::fs::symlink_metadata(path)?;
+    if pre.file_type().is_symlink() || !pre.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "path is not a regular non-symlink file",
+        ));
+    }
+    if pre.len() > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "file exceeds size cap",
+        ));
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
+    }
+    let file = opts.open(path)?;
+    let post = file.metadata()?;
+    if !post.is_file() || post.len() > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "file metadata invalid or exceeds size cap",
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if pre.dev() != post.dev() || pre.ino() != post.ino() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "file changed during open",
+            ));
+        }
+    }
+    let mut buf = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)?;
+    if buf.len() as u64 > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "file grew past size cap during read",
+        ));
+    }
+    Ok(buf)
+}
+
+fn verify_confined_no_parent_symlink(root: &Path, rel_path: &str) -> Result<(), String> {
+    let mut cur = root.to_path_buf();
+    for comp in Path::new(rel_path).components() {
+        match comp {
+            Component::Normal(seg) => {
+                cur.push(seg);
+                match std::fs::symlink_metadata(&cur) {
+                    Ok(meta) => {
+                        if meta.file_type().is_symlink() {
+                            return Err(format!("symlink component denied in '{rel_path}'"));
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                    Err(e) => return Err(format!("stat component failed for '{rel_path}': {e}")),
+                }
+            }
+            Component::CurDir => continue,
+            _ => return Err(format!("unsafe path component in '{rel_path}'")),
+        }
+    }
+    Ok(())
+}
 
 /// Authoritative per-`exec_id` slot entry kept strictly private inside `srxd`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -646,6 +764,51 @@ impl PtcSupervisor {
             });
         }
 
+        if !cfg.allow_mutations {
+            let rolled = rollback_preimages_lifo(
+                ctx.workspace_root,
+                &cas_dir,
+                ctx.kernel_db,
+                req.session_id,
+                req.exec_id,
+                &payload.preimage_entries,
+            );
+            let trace = PtcExecutionTrace {
+                exec_id: req.exec_id,
+                script_sha256: payload.script_sha256,
+                vm_ops_used: 0,
+                host_calls_used: 0,
+                peak_heap_bytes: 0,
+                wall_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                taint_rank_in: TrustRank::OperatorSigned,
+                taint_rank_out: payload.min_taint_out,
+                rule_id: Some("ptc-mutation-forbidden".to_owned()),
+                redacted_hits: payload.total_redacted_hits,
+                completed_calls: Vec::new(),
+                rolled_back_paths: rolled,
+                rollback_handle: None,
+            };
+            record_ptc_audit(ctx.audit_db, &trace, "policy_blocked", &req.session_id);
+            return Ok(PtcRunRep {
+                outcome: PtcScriptOutcome::PolicyBlocked {
+                    diagnostic: PtcDiagnostic {
+                        code: PtcDiagCode::E004MutationForbidden,
+                        line: 1,
+                        col: 1,
+                        span_len: 0,
+                        message: "ptc-mutation-forbidden".to_owned(),
+                        fix_hint: "Re-enable ptc.allow_mutations before resuming mutations."
+                            .to_owned(),
+                        batch_errors: Vec::new(),
+                        completed_calls: Vec::new(),
+                        retryable: false,
+                    },
+                },
+                log_utf8: Vec::new(),
+                trace,
+            });
+        }
+
         // Drift guard: refuse resume without clobbering external edits when HEAD or touched files moved.
         if let Err(drift_msg) =
             verify_checkpoint_drift(ctx.workspace_root, &row.head_oid, &row.touched_digests_json)
@@ -1090,6 +1253,12 @@ impl PtcSupervisor {
                                     "suspend requested without kernel_db".to_owned(),
                                 ));
                             };
+                            if resume_seq >= MAX_PTC_RESUME_SEQ {
+                                let _ = terminate_process_group(&mut child, PTC_CANCEL_GRACE);
+                                return Err(DaemonError::BadRequest(
+                                    "ptc checkpoint resume chain limit reached".to_owned(),
+                                ));
+                            }
                             let susp_msg = PtcWorkerSuspend {
                                 exec_id: req.exec_id,
                                 batch_id: suspend.pending_batch_req.batch_id,
@@ -1109,11 +1278,20 @@ impl PtcSupervisor {
                                 ));
                             };
                             let ckpt_seq = recv_seq;
-                            let (c_hdr, c_env) = tokio::task::spawn_blocking(move || {
-                                let mut s = ckpt_seq;
-                                read_wire_frame(&mut ckpt_reader, false, &mut s)
-                            })
+                            let (c_hdr, c_env) = tokio::time::timeout_at(
+                                tokio::time::Instant::from_std(deadline),
+                                tokio::task::spawn_blocking(move || {
+                                    let mut s = ckpt_seq;
+                                    read_wire_frame(&mut ckpt_reader, false, &mut s)
+                                }),
+                            )
                             .await
+                            .map_err(|_| {
+                                let _ = terminate_process_group(&mut child, PTC_CANCEL_GRACE);
+                                DaemonError::BadRequest(
+                                    "ptc suspend checkpoint timed out".to_owned(),
+                                )
+                            })?
                             .map_err(|e| {
                                 let _ = terminate_process_group(&mut child, PTC_CANCEL_GRACE);
                                 DaemonError::Io(format!("ptc suspend read panicked: {e}"))
@@ -1139,7 +1317,9 @@ impl PtcSupervisor {
                                     "ptc checkpoint exec_id mismatch".to_owned(),
                                 ));
                             }
-                            let _ = child.wait();
+                            if !matches!(child.try_wait(), Ok(Some(_))) {
+                                let _ = terminate_process_group(&mut child, PTC_CANCEL_GRACE);
+                            }
 
                             let now_ns = SystemClock.now_ns();
                             let ttl_ns = i64::try_from(cfg.checkpoint_ttl_secs)
@@ -1177,8 +1357,10 @@ impl PtcSupervisor {
                                 non_reversible: suspend.non_reversible,
                                 reason: suspend.reason.clone(),
                             };
-                            let plaintext = postcard::to_allocvec(&sealed_payload)
-                                .map_err(|e| DaemonError::Io(e.to_string()))?;
+                            let plaintext = Zeroizing::new(
+                                postcard::to_allocvec(&sealed_payload)
+                                    .map_err(|e| DaemonError::Io(e.to_string()))?,
+                            );
                             let master = self.load_master_seal_key(ctx.state_dir)?;
                             let aad_meta = CheckpointAadMeta {
                                 checkpoint_id: &checkpoint_id,
@@ -1192,6 +1374,7 @@ impl PtcSupervisor {
                             };
                             let (aead_nonce, ciphertext) =
                                 seal_checkpoint_payload(&master, &aad_meta, &plaintext)?;
+                            drop(plaintext);
                             let cas_digest = sha256_digest(&ciphertext);
                             write_cas_ckpt_blob(&cas_dir, &cas_digest.0, &ciphertext)?;
                             let row = PtcCheckpointRow {
@@ -1209,16 +1392,29 @@ impl PtcSupervisor {
                                 consumed_ns: None,
                             };
                             {
-                                let guard = kdb.lock().map_err(|_| {
-                                    DaemonError::Io("kernel_db lock poisoned".to_owned())
-                                })?;
-                                guard
-                                    .insert_ptc_checkpoint(
-                                        &row,
-                                        cfg.max_checkpoints_per_session,
-                                        now_ns,
-                                    )
-                                    .map_err(|e| DaemonError::Store(e.to_string()))?;
+                                let guard = match kdb.lock() {
+                                    Ok(g) => g,
+                                    Err(_) => {
+                                        let _ = std::fs::remove_file(cas_ckpt_path(
+                                            &cas_dir,
+                                            &cas_digest.0,
+                                        ));
+                                        return Err(DaemonError::Io(
+                                            "kernel_db lock poisoned".to_owned(),
+                                        ));
+                                    }
+                                };
+                                if let Err(e) = guard.insert_ptc_checkpoint(
+                                    &row,
+                                    cfg.max_checkpoints_per_session,
+                                    now_ns,
+                                ) {
+                                    let _ = std::fs::remove_file(cas_ckpt_path(
+                                        &cas_dir,
+                                        &cas_digest.0,
+                                    ));
+                                    return Err(DaemonError::Store(e.to_string()));
+                                }
                             }
 
                             let wall_ms =
@@ -2132,6 +2328,7 @@ fn cas_ckpt_path(cas_dir: &Path, digest: &[u8; 32]) -> PathBuf {
 }
 
 fn write_cas_ckpt_blob(cas_dir: &Path, digest: &[u8; 32], bytes: &[u8]) -> Result<(), DaemonError> {
+    reject_dir_symlink(cas_dir)?;
     std::fs::create_dir_all(cas_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
     let path = cas_ckpt_path(cas_dir, digest);
     let tmp = cas_dir.join(format!(".ptc-ckpt-{}.tmp", uuid::Uuid::now_v7()));
@@ -2158,9 +2355,14 @@ fn write_cas_ckpt_blob(cas_dir: &Path, digest: &[u8; 32], bytes: &[u8]) -> Resul
 }
 
 fn read_cas_ckpt_blob(cas_dir: &Path, digest: &[u8; 32]) -> Result<Vec<u8>, DaemonError> {
+    reject_dir_symlink(cas_dir)?;
     let path = cas_ckpt_path(cas_dir, digest);
-    let bytes = std::fs::read(&path)
-        .map_err(|e| DaemonError::BadRequest(format!("missing sealed ptc checkpoint blob: {e}")))?;
+    let bytes =
+        read_regular_file_capped_nofollow(&path, MAX_PTC_SEALED_BLOB_BYTES).map_err(|e| {
+            DaemonError::BadRequest(format!(
+                "missing or invalid sealed ptc checkpoint blob: {e}"
+            ))
+        })?;
     if sha256_digest(&bytes).0 != *digest {
         return Err(DaemonError::BadRequest(
             "sealed ptc checkpoint CAS digest mismatch".to_owned(),
@@ -2169,11 +2371,25 @@ fn read_cas_ckpt_blob(cas_dir: &Path, digest: &[u8; 32]) -> Result<Vec<u8>, Daem
     Ok(bytes)
 }
 
+fn is_unsafe_path_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
 fn validate_mutation_rel_path(rel_path: &str) -> Result<(), String> {
     if rel_path.trim().is_empty()
         || rel_path.len() > 4_096
         || rel_path.starts_with('/')
         || rel_path.starts_with('\\')
+        || rel_path.as_bytes().get(1) == Some(&b':')
+        || rel_path.chars().any(is_unsafe_path_char)
         || rel_path.split(['/', '\\']).any(|s| s == "..")
         || is_denied_ro_path(rel_path)
     {
@@ -2199,6 +2415,7 @@ fn execute_local_mutation_item(
         .ok_or_else(|| (format!("{} requires string 'path'", item.tool_name), false))?;
     validate_mutation_rel_path(rel_path).map_err(|e| (e, false))?;
     let root = ConfinedDir::open(workspace_root).map_err(|e| (e.to_string(), false))?;
+    verify_confined_no_parent_symlink(root.as_path(), rel_path).map_err(|e| (e, false))?;
     let fs = NativeFs;
     let target_path = root.as_path().join(rel_path);
 
@@ -2335,9 +2552,14 @@ fn rollback_preimages_lifo(
         }
         match entry.pre_digest {
             Some(pre) => {
+                if reject_dir_symlink(cas_dir).is_err() {
+                    continue;
+                }
                 let path = cas_blob_path(cas_dir, &pre.0);
-                if let Ok(bytes) = std::fs::read(&path)
+                if let Ok(bytes) =
+                    read_regular_file_capped_nofollow(&path, MAX_PTC_MUTATION_FILE_BYTES)
                     && sha256_digest(&bytes) == pre
+                    && verify_confined_no_parent_symlink(root.as_path(), &entry.rel_path).is_ok()
                     && fs
                         .write_atomic_under(&root, &entry.rel_path, &bytes)
                         .is_ok()
@@ -2346,6 +2568,9 @@ fn rollback_preimages_lifo(
                 }
             }
             None => {
+                if verify_confined_no_parent_symlink(root.as_path(), &entry.rel_path).is_err() {
+                    continue;
+                }
                 let target = root.as_path().join(&entry.rel_path);
                 if let Ok(meta) = std::fs::symlink_metadata(&target)
                     && !meta.file_type().is_symlink()
@@ -2361,37 +2586,71 @@ fn rollback_preimages_lifo(
     rolled
 }
 
+fn is_safe_git_ref_rel(ref_rel: &str) -> bool {
+    !ref_rel.is_empty()
+        && ref_rel.starts_with("refs/")
+        && ref_rel.len() <= 512
+        && !ref_rel.contains('\\')
+        && !ref_rel.chars().any(is_unsafe_path_char)
+        && !ref_rel.split('/').any(|s| s == ".." || s.is_empty())
+}
+
 fn read_workspace_head_oid(workspace_root: &Path) -> String {
     let dot_git = workspace_root.join(".git");
     let git_dir = match std::fs::symlink_metadata(&dot_git) {
-        Ok(meta) if meta.is_dir() => dot_git,
-        Ok(meta) if meta.is_file() => {
-            let Ok(raw) = std::fs::read_to_string(&dot_git) else {
+        Ok(meta) if !meta.file_type().is_symlink() && meta.is_dir() => dot_git,
+        Ok(meta) if !meta.file_type().is_symlink() && meta.is_file() => {
+            let Ok(raw_bytes) = read_regular_file_capped_nofollow(&dot_git, MAX_GIT_REF_FILE_BYTES)
+            else {
+                return "no-git".to_owned();
+            };
+            let Ok(raw) = String::from_utf8(raw_bytes) else {
                 return "no-git".to_owned();
             };
             let Some(rest) = raw.trim().strip_prefix("gitdir:") else {
                 return "no-git".to_owned();
             };
             let candidate = PathBuf::from(rest.trim());
-            if candidate.is_absolute() {
+            let resolved = if candidate.is_absolute() {
                 candidate
             } else {
                 workspace_root.join(candidate)
+            };
+            if reject_dir_symlink(&resolved).is_err() {
+                return "no-git".to_owned();
             }
+            resolved
         }
         _ => return "no-git".to_owned(),
     };
-    let Ok(head_raw) = std::fs::read_to_string(git_dir.join("HEAD")) else {
+    let head_path = git_dir.join("HEAD");
+    let Ok(head_bytes) = read_regular_file_capped_nofollow(&head_path, MAX_GIT_REF_FILE_BYTES)
+    else {
+        return "unborn".to_owned();
+    };
+    let Ok(head_raw) = String::from_utf8(head_bytes) else {
         return "unborn".to_owned();
     };
     let trimmed = head_raw.trim();
     if let Some(ref_name) = trimmed.strip_prefix("ref:") {
         let ref_rel = ref_name.trim();
-        let ref_path = git_dir.join(ref_rel);
-        if let Ok(oid) = std::fs::read_to_string(&ref_path) {
-            return oid.trim().to_owned();
+        if !is_safe_git_ref_rel(ref_rel) {
+            return "invalid-ref".to_owned();
         }
-        if let Ok(packed) = std::fs::read_to_string(git_dir.join("packed-refs")) {
+        if verify_confined_no_parent_symlink(&git_dir, ref_rel).is_ok() {
+            let ref_path = git_dir.join(ref_rel);
+            if let Ok(oid_bytes) =
+                read_regular_file_capped_nofollow(&ref_path, MAX_GIT_REF_FILE_BYTES)
+                && let Ok(oid) = String::from_utf8(oid_bytes)
+            {
+                return oid.trim().to_owned();
+            }
+        }
+        let packed_path = git_dir.join("packed-refs");
+        if let Ok(packed_bytes) =
+            read_regular_file_capped_nofollow(&packed_path, MAX_GIT_PACKED_REFS_BYTES)
+            && let Ok(packed) = String::from_utf8(packed_bytes)
+        {
             for line in packed.lines() {
                 let l = line.trim();
                 if l.is_empty() || l.starts_with('#') || l.starts_with('^') {
@@ -2415,20 +2674,24 @@ fn digest_file_state(workspace_root: &Path, rel_path: &str) -> String {
         || rel_path == "."
         || rel_path.starts_with('/')
         || rel_path.starts_with('\\')
+        || rel_path.as_bytes().get(1) == Some(&b':')
+        || rel_path.chars().any(is_unsafe_path_char)
         || rel_path.split(['/', '\\']).any(|s| s == "..")
     {
         return "non-file".to_owned();
     }
-    let full = workspace_root.join(rel_path);
-    match std::fs::symlink_metadata(&full) {
-        Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_file() => {
-            match std::fs::read(&full) {
-                Ok(bytes) => hex_lower(&sha256_digest(&bytes).0),
-                Err(_) => "unreadable".to_owned(),
-            }
-        }
+    let Ok(root) = ConfinedDir::open(workspace_root) else {
+        return "non-file".to_owned();
+    };
+    if verify_confined_no_parent_symlink(root.as_path(), rel_path).is_err() {
+        return "non-file".to_owned();
+    }
+    let full = root.as_path().join(rel_path);
+    match read_regular_file_capped_nofollow(&full, MAX_PTC_MUTATION_FILE_BYTES) {
+        Ok(bytes) => hex_lower(&sha256_digest(&bytes).0),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => "absent".to_owned(),
-        _ => "non-file".to_owned(),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => "non-file".to_owned(),
+        Err(_) => "unreadable".to_owned(),
     }
 }
 
@@ -2493,6 +2756,7 @@ fn hex_lower(bytes: &[u8]) -> String {
 }
 
 fn write_cas_blob(cas_dir: &Path, digest: &ContentDigest, bytes: &[u8]) -> Result<(), DaemonError> {
+    reject_dir_symlink(cas_dir)?;
     std::fs::create_dir_all(cas_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
     let path = cas_dir.join(format!("ptc-{}.blob", hex_lower(&digest.0)));
     if path.exists() {
@@ -2589,4 +2853,77 @@ fn record_ptc_audit(
         ext_jcs,
         created_ns: now_ns,
     });
+}
+
+#[cfg(test)]
+mod ptc_checkpoint_hardening_tests {
+    use super::*;
+
+    #[test]
+    fn read_workspace_head_oid_blocks_ref_traversal_and_symlinked_head() {
+        let base = std::env::temp_dir().join(format!("srx-ptc-head-{}", uuid::Uuid::now_v7()));
+        let ws = base.join("ws");
+        let git_dir = ws.join(".git");
+        let _ = std::fs::create_dir_all(&git_dir);
+        let secret = base.join("secret.txt");
+        let _ = std::fs::write(&secret, "super-secret-token");
+        let _ = std::fs::write(git_dir.join("HEAD"), "ref: ../../../secret.txt\n");
+        assert_eq!(read_workspace_head_oid(&ws), "invalid-ref");
+
+        #[cfg(unix)]
+        {
+            let _ = std::fs::remove_file(git_dir.join("HEAD"));
+            let _ = std::os::unix::fs::symlink(&secret, git_dir.join("HEAD"));
+            assert_eq!(read_workspace_head_oid(&ws), "unborn");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn digest_and_rollback_refuse_parent_dir_symlinks_and_cas_symlinks() {
+        let base = std::env::temp_dir().join(format!("srx-ptc-sym-{}", uuid::Uuid::now_v7()));
+        let ws = base.join("ws");
+        let outside = base.join("outside");
+        let cas = base.join("cas");
+        let _ = std::fs::create_dir_all(&ws);
+        let _ = std::fs::create_dir_all(&outside);
+        let _ = std::fs::create_dir_all(&cas);
+        let victim = outside.join("victim.txt");
+        let _ = std::fs::write(&victim, "keep-me");
+        let _ = std::os::unix::fs::symlink(&outside, ws.join("escape"));
+
+        assert_eq!(digest_file_state(&ws, "escape/victim.txt"), "non-file");
+        let rolled = rollback_preimages_lifo(
+            &ws,
+            &cas,
+            None,
+            SessionId([0x11; 16]),
+            1,
+            &[PtcPreimageEntry {
+                rel_path: "escape/victim.txt".to_owned(),
+                pre_digest: None,
+                post_digest: None,
+            }],
+        );
+        assert!(rolled.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(&victim).ok().as_deref(),
+            Some("keep-me")
+        );
+
+        // CAS symlink and oversize blob must be rejected.
+        let dig = [0x55u8; 32];
+        let _ = std::os::unix::fs::symlink(&victim, cas_ckpt_path(&cas, &dig));
+        assert!(read_cas_ckpt_blob(&cas, &dig).is_err());
+
+        let dig_big = [0x66u8; 32];
+        let big_path = cas_ckpt_path(&cas, &dig_big);
+        if let Ok(f) = std::fs::File::create(&big_path) {
+            let _ = f.set_len(MAX_PTC_SEALED_BLOB_BYTES + 1);
+        }
+        assert!(read_cas_ckpt_blob(&cas, &dig_big).is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

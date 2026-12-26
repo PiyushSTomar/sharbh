@@ -180,3 +180,82 @@ fn v10_to_v11_migration_creates_backup_and_enforces_checkpoint_lifecycle() -> Te
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn ptc_checkpoint_store_rejects_zero_negative_and_oversized_fields() -> TestResult {
+    let dir = std::env::temp_dir().join(format!("srx-store-v11-val-{}", Uuid::now_v7()));
+    fs::create_dir_all(&dir)?;
+    let store = KernelStore::open(&dir.join("srx-kernel.db"))?;
+    let valid = sample_row(0x21, 0x22, 10, 1_000, 10_000);
+
+    // Zero IDs, digests, and nonces.
+    let mut bad_rows = Vec::new();
+    let mut r = valid.clone();
+    r.checkpoint_id = [0u8; 16];
+    bad_rows.push(r);
+    let mut r = valid.clone();
+    r.session_id = [0u8; 16];
+    bad_rows.push(r);
+    let mut r = valid.clone();
+    r.cas_digest = [0u8; 32];
+    bad_rows.push(r);
+    let mut r = valid.clone();
+    r.aead_nonce = [0u8; 12];
+    bad_rows.push(r);
+    let mut r = valid.clone();
+    r.approval_nonce = [0u8; 32];
+    bad_rows.push(r);
+    for bad in &bad_rows {
+        assert!(store.insert_ptc_checkpoint(bad, 4, 1_000).is_err());
+    }
+
+    // Negative timestamps.
+    assert!(store.insert_ptc_checkpoint(&valid, 4, -1).is_err());
+    let mut neg_created = valid.clone();
+    neg_created.created_ns = -5;
+    assert!(store.insert_ptc_checkpoint(&neg_created, 4, 0).is_err());
+
+    // Empty and oversized head_oid.
+    let mut empty_head = valid.clone();
+    empty_head.head_oid.clear();
+    assert!(store.insert_ptc_checkpoint(&empty_head, 4, 1_000).is_err());
+    let mut huge_head = valid.clone();
+    huge_head.head_oid = "a".repeat(129);
+    assert!(store.insert_ptc_checkpoint(&huge_head, 4, 1_000).is_err());
+
+    // Oversized touched_digests_json.
+    let mut huge_json = valid.clone();
+    huge_json.touched_digests_json = "x".repeat(65 * 1024);
+    assert!(store.insert_ptc_checkpoint(&huge_json, 4, 1_000).is_err());
+
+    // Zero/negative args on consume fail closed.
+    store.insert_ptc_checkpoint(&valid, 4, 1_000)?;
+    assert!(
+        store
+            .consume_ptc_checkpoint([0u8; 16], valid.session_id, valid.approval_nonce, 2_000)?
+            .is_none()
+    );
+    assert!(
+        store
+            .consume_ptc_checkpoint(valid.checkpoint_id, [0u8; 16], valid.approval_nonce, 2_000)?
+            .is_none()
+    );
+    assert!(
+        store
+            .consume_ptc_checkpoint(valid.checkpoint_id, valid.session_id, [0u8; 32], 2_000)?
+            .is_none()
+    );
+    assert!(
+        store
+            .consume_ptc_checkpoint(
+                valid.checkpoint_id,
+                valid.session_id,
+                valid.approval_nonce,
+                -1
+            )?
+            .is_none()
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}

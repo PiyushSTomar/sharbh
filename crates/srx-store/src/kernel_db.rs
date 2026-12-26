@@ -7073,9 +7073,36 @@ impl KernelStore {
                 "max_per_session must be greater than zero".to_owned(),
             ));
         }
-        if row.expires_ns <= row.created_ns {
+        if now_ns < 0 || row.created_ns < 0 || row.expires_ns <= row.created_ns {
             return Err(KernelError::Storage(
-                "ptc checkpoint expires_ns must exceed created_ns".to_owned(),
+                "ptc checkpoint timestamps must be non-negative with expires_ns > created_ns"
+                    .to_owned(),
+            ));
+        }
+        if row.checkpoint_id == [0u8; 16]
+            || row.session_id == [0u8; 16]
+            || row.cas_digest == [0u8; 32]
+            || row.aead_nonce == [0u8; 12]
+            || row.approval_nonce == [0u8; 32]
+        {
+            return Err(KernelError::Storage(
+                "ptc checkpoint ids, digests, and nonces must be non-zero".to_owned(),
+            ));
+        }
+        if row.head_oid.is_empty()
+            || row.head_oid.len() > MAX_PTC_HEAD_OID_BYTES
+            || row
+                .head_oid
+                .chars()
+                .any(|c| c.is_control() || is_invisible_format(c))
+        {
+            return Err(KernelError::Storage(
+                "ptc checkpoint head_oid is empty, oversized, or contains unsafe chars".to_owned(),
+            ));
+        }
+        if row.touched_digests_json.len() > MAX_PTC_TOUCHED_DIGESTS_JSON_BYTES {
+            return Err(KernelError::Storage(
+                "ptc checkpoint touched_digests_json exceeds 64 KiB cap".to_owned(),
             ));
         }
         let mut conn = self.lock()?;
@@ -7175,6 +7202,13 @@ impl KernelStore {
         approval_nonce: [u8; 32],
         now_ns: i64,
     ) -> Result<Option<PtcCheckpointRow>, KernelError> {
+        if now_ns < 0
+            || checkpoint_id == [0u8; 16]
+            || session_id == [0u8; 16]
+            || approval_nonce == [0u8; 32]
+        {
+            return Ok(None);
+        }
         let mut conn = self.lock()?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -7461,6 +7495,8 @@ impl KernelStore {
 pub const PTC_CHECKPOINT_CAS_OWNER_KIND: &str = "ptc_ckpt";
 /// `cas_pins.owner_kind` tag for `v0.2.0` sequential PTC mutation pre-images.
 pub const PTC_PREIMAGE_CAS_OWNER_KIND: &str = "ptc_preimage";
+const MAX_PTC_HEAD_OID_BYTES: usize = 128;
+const MAX_PTC_TOUCHED_DIGESTS_JSON_BYTES: usize = 64 * 1024;
 
 /// Row DTO for `ptc_checkpoints` (`KERNEL_V11_DDL`).
 #[derive(Debug, Clone, PartialEq, Eq)]
