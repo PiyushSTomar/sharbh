@@ -1,6 +1,7 @@
 //! Pure bounded `srx-ptc` standard library helpers, O(1) heap/fuel meters, and streaming JSON.
 
 use crate::ptc::limits::{MAX_AST_DEPTH, PTC_MAX_LOG_BYTES};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::TrustRank;
@@ -8,7 +9,7 @@ use srx_proto::ptc::PtcOrigin;
 use std::collections::BTreeMap;
 
 /// O(1) incremental heap accounting meter enforcing `max_heap_bytes`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HeapMeter {
     pub used: u64,
     pub peak: u64,
@@ -42,7 +43,7 @@ impl HeapMeter {
 }
 
 /// Deterministic VM instruction and byte-fuel meter enforcing `max_vm_ops`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FuelMeter {
     pub used: u64,
     pub limit: u64,
@@ -73,7 +74,7 @@ impl FuelMeter {
 }
 
 /// Built-in namespace singleton identifiers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BuiltinNs {
     Object,
     Json,
@@ -82,7 +83,7 @@ pub enum BuiltinNs {
 }
 
 /// Runtime value representation with strict value semantics.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum VmVal {
     Null,
     Undefined,
@@ -96,7 +97,7 @@ pub enum VmVal {
 }
 
 /// Runtime value carrying fail-closed `Origin` and `TrustRank` taint metadata.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TaggedVal {
     pub val: VmVal,
     pub origin: PtcOrigin,

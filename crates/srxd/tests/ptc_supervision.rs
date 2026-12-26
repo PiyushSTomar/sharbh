@@ -6,7 +6,7 @@
 use srx_kernel::{BreakerConfig, PtcConfig, SecurityAxes};
 use srx_policy::CedarPolicyEngine;
 use srx_proto::ptc::{PtcDiagCode, PtcRunReq, PtcScriptLimits, PtcScriptOutcome, PtcStatusReq};
-use srx_proto::{AgentMode, SessionId};
+use srx_proto::{AgentMode, SessionId, SurfaceKind};
 use srx_store::AuditStore;
 use srxd::ptc::{PtcRunCtx, PtcSupervisor};
 use std::path::PathBuf;
@@ -97,7 +97,9 @@ return { count: res.length, errs };
                 policy_engine: &policy,
                 axes: SecurityAxes::default(),
                 agent_mode: AgentMode::Build,
+                surface_kind: SurfaceKind::Cli,
                 mcp_scope: None,
+                kernel_db: None,
                 audit_db: &audit_db,
                 mcp_caller: no_mcp,
             },
@@ -134,7 +136,9 @@ return { count: res.length, errs };
                 policy_engine: &policy,
                 axes: SecurityAxes::default(),
                 agent_mode: AgentMode::Build,
+                surface_kind: SurfaceKind::Cli,
                 mcp_scope: None,
+                kernel_db: None,
                 audit_db: &audit_db,
                 mcp_caller: no_mcp,
             },
@@ -167,7 +171,9 @@ return { spilled: r.__ptc_cas_handle, eof: span.eof, has_redacted: span.data.inc
                 policy_engine: &policy,
                 axes: SecurityAxes::default(),
                 agent_mode: AgentMode::Build,
+                surface_kind: SurfaceKind::Cli,
                 mcp_scope: None,
+                kernel_db: None,
                 audit_db: &audit_db,
                 mcp_caller: no_mcp,
             },
@@ -208,7 +214,9 @@ return await Promise.all([
                 policy_engine: &policy,
                 axes: SecurityAxes::default(),
                 agent_mode: AgentMode::Build,
+                surface_kind: SurfaceKind::Cli,
                 mcp_scope: None,
+                kernel_db: None,
                 audit_db: &audit_db,
                 mcp_caller: no_mcp,
             },
@@ -262,7 +270,9 @@ return await Promise.all([
                 policy_engine: &policy,
                 axes: SecurityAxes::default(),
                 agent_mode: AgentMode::Build,
+                surface_kind: SurfaceKind::Cli,
                 mcp_scope: None,
+                kernel_db: None,
                 audit_db: &audit_db,
                 mcp_caller: no_mcp,
             },

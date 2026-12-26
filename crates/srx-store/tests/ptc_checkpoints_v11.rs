@@ -159,6 +159,15 @@ fn v10_to_v11_migration_creates_backup_and_enforces_checkpoint_lifecycle() -> Te
         1
     );
 
+    // Global CRL revocation expires remaining active checkpoints across sessions.
+    let global_revoked = store.expire_all_ptc_checkpoints(3_500)?;
+    assert_eq!(global_revoked, vec![r_live.cas_digest]);
+    assert_eq!(
+        store.count_active_ptc_checkpoints(r_live.session_id, 3_500)?,
+        0
+    );
+    assert_eq!(cas_pin_count(&db_path, &r_live.checkpoint_id)?, 0);
+
     // Reopening a future schema version fails closed.
     drop(store);
     for future_ver in [KERNEL_SCHEMA_VERSION + 1, 99u32] {

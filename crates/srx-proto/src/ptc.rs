@@ -37,9 +37,17 @@ pub const CMD_PTC_WORKER_DONE: u16 = 0x0337;
 pub const CMD_PTC_WORKER_CANCEL: u16 = 0x0338;
 /// `srx-agent -> srxd`: query compact MCP `.d.ts` stubs for `search_tools`.
 pub const CMD_MCP_SEARCH: u16 = 0x0339;
+/// `srxd -> srx-wasm`: freeze VM at pending batch and emit a checkpoint (`v0.2.0`).
+pub const CMD_PTC_WORKER_SUSPEND: u16 = 0x033A;
+/// `srx-wasm -> srxd`: return serialized VM checkpoint bytes (`v0.2.0`).
+pub const CMD_PTC_WORKER_CHECKPOINT: u16 = 0x033B;
+/// `srxd -> srx-wasm --resume`: first frame carrying checkpoint and resolved reply (`v0.2.0`).
+pub const CMD_PTC_WORKER_RESUME: u16 = 0x033C;
 
 /// Maximum UTF-8 script size accepted by `srx-ptc` (`64 KiB`).
 pub const PTC_MAX_SCRIPT_BYTES: usize = 64 * 1024;
+/// Maximum plaintext VM checkpoint bytes carried over `SocketPlane::Worker` (`15 MiB`).
+pub const PTC_MAX_CHECKPOINT_BYTES: usize = 15 * 1024 * 1024;
 /// Aggregate inline payload budget inside one `CMD_PTC_WORKER_BATCH_REP` (`48 KiB`).
 pub const PTC_BATCH_INLINE_CAP_BYTES: usize = 48 * 1024;
 /// Maximum `log()` / `console.log()` output buffer retained per run (`4 KiB`).
@@ -711,6 +719,41 @@ pub struct PtcWorkerCancel {
     pub reason: String,
 }
 
+/// Payload for `CMD_PTC_WORKER_SUSPEND` (`0x033A`, `srxd -> srx-wasm`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcWorkerSuspend {
+    pub exec_id: u64,
+    pub batch_id: u32,
+    pub reason: String,
+}
+
+/// Payload for `CMD_PTC_WORKER_CHECKPOINT` (`0x033B`, `srx-wasm -> srxd`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcWorkerCheckpoint {
+    pub exec_id: u64,
+    pub checkpoint_bytes: Vec<u8>,
+    pub pending_call_hash: [u8; 32],
+    pub log_utf8: Vec<u8>,
+    pub vm_ops_used: u64,
+    pub peak_heap_bytes: u64,
+    pub completed_calls: Vec<PtcCallSummary>,
+}
+
+/// Payload for `CMD_PTC_WORKER_RESUME` (`0x033C`, `srxd -> srx-wasm --resume`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PtcWorkerResumeStart {
+    pub exec_id: u64,
+    pub script_utf8: Vec<u8>,
+    pub is_codemode_plan_json: bool,
+    pub limits: PtcScriptLimits,
+    pub allowed_tool_names: Vec<String>,
+    pub checkpoint_bytes: Vec<u8>,
+    pub resolved_batch_rep: PtcWorkerBatchRep,
+}
+
 /// Request payload for `CMD_MCP_SEARCH` (`0x0339`, `srx-agent -> srxd`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1283,5 +1326,50 @@ mod tests {
         let rep_dec: PtcRunRep =
             postcard::from_bytes(&rep_bytes).unwrap_or_else(|e| panic!("dec rep: {e}"));
         assert_eq!(rep_dec, rep);
+
+        let suspend = PtcWorkerSuspend {
+            exec_id: 42,
+            batch_id: 3,
+            reason: String::from("require_approval"),
+        };
+        let s_bytes = postcard::to_allocvec(&suspend).unwrap_or_else(|e| panic!("enc susp: {e}"));
+        let s_dec: PtcWorkerSuspend =
+            postcard::from_bytes(&s_bytes).unwrap_or_else(|e| panic!("dec susp: {e}"));
+        assert_eq!(s_dec, suspend);
+
+        let ckpt = PtcWorkerCheckpoint {
+            exec_id: 42,
+            checkpoint_bytes: vec![1, 2, 3, 4],
+            pending_call_hash: [0x5Au8; 32],
+            log_utf8: b"log".to_vec(),
+            vm_ops_used: 15,
+            peak_heap_bytes: 256,
+            completed_calls: Vec::new(),
+        };
+        let c_bytes = postcard::to_allocvec(&ckpt).unwrap_or_else(|e| panic!("enc ckpt: {e}"));
+        let c_dec: PtcWorkerCheckpoint =
+            postcard::from_bytes(&c_bytes).unwrap_or_else(|e| panic!("dec ckpt: {e}"));
+        assert_eq!(c_dec, ckpt);
+
+        let resume_start = PtcWorkerResumeStart {
+            exec_id: 42,
+            script_utf8: b"return 1;".to_vec(),
+            is_codemode_plan_json: false,
+            limits: PtcScriptLimits::default(),
+            allowed_tool_names: vec![String::from("write_file")],
+            checkpoint_bytes: vec![1, 2, 3, 4],
+            resolved_batch_rep: PtcWorkerBatchRep {
+                exec_id: 42,
+                batch_id: 3,
+                replies: Vec::new(),
+                redacted_hits: 0,
+                policy_abort: None,
+            },
+        };
+        let r_bytes =
+            postcard::to_allocvec(&resume_start).unwrap_or_else(|e| panic!("enc rstart: {e}"));
+        let r_dec: PtcWorkerResumeStart =
+            postcard::from_bytes(&r_bytes).unwrap_or_else(|e| panic!("dec rstart: {e}"));
+        assert_eq!(r_dec, resume_start);
     }
 }

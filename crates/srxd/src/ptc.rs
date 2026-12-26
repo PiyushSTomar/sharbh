@@ -1,8 +1,13 @@
 //! Daemon-owned disposable `srx-wasm` PTC worker supervisor, taint table, CAS spill, and audit (`FF-039`).
 
 use crate::DaemonError;
+use crate::ptc_crypto::{
+    CheckpointAadMeta, FileSealKeyCustody, PtcKeyCustody, seal_checkpoint_payload,
+    unseal_checkpoint_payload,
+};
 use crate::sup::locate_sibling_or_path;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use srx_kernel::{
     AuditCategory, AuditOutboxEntry, IdempotencyKey, MicroUsd, OutboxSeq, PtcConfig, SecurityAxes,
@@ -11,31 +16,34 @@ use srx_kernel::{
 use srx_mcp::scrub_mcp_json_value;
 use srx_policy::{
     AgentPolicyGate, AgentToolPolicyInput, CedarPolicyEngine, LinearSecretMatcher, PolicyVerdict,
-    redact_json_leaves_in_place,
+    classify_agent_tool, redact_json_leaves_in_place,
 };
 use srx_proto::ptc::{
-    CMD_PTC_WORKER_BATCH_REP, CMD_PTC_WORKER_BATCH_REQ, CMD_PTC_WORKER_CANCEL, CMD_PTC_WORKER_DONE,
-    CMD_PTC_WORKER_START, PTC_BATCH_INLINE_CAP_BYTES, PtcBatchItemError, PtcCancelReq,
-    PtcCasHandle, PtcDiagCode, PtcDiagnostic, PtcExecutionTrace, PtcOrigin, PtcRunRep, PtcRunReq,
-    PtcScriptOutcome, PtcStatusRep, PtcStatusReq, PtcWorkerBatchRep, PtcWorkerBatchReq,
-    PtcWorkerCallItem, PtcWorkerCallReply, PtcWorkerCancel, PtcWorkerDone, PtcWorkerStart,
+    CMD_PTC_WORKER_BATCH_REP, CMD_PTC_WORKER_BATCH_REQ, CMD_PTC_WORKER_CANCEL,
+    CMD_PTC_WORKER_CHECKPOINT, CMD_PTC_WORKER_DONE, CMD_PTC_WORKER_RESUME, CMD_PTC_WORKER_START,
+    CMD_PTC_WORKER_SUSPEND, PTC_BATCH_INLINE_CAP_BYTES, PtcBatchItemError, PtcCancelReq,
+    PtcCasHandle, PtcDiagCode, PtcDiagnostic, PtcExecutionTrace, PtcOrigin, PtcPreimageEntry,
+    PtcResumeReq, PtcRunRep, PtcRunReq, PtcScriptOutcome, PtcStatusRep, PtcStatusReq,
+    PtcWorkerBatchRep, PtcWorkerBatchReq, PtcWorkerCallItem, PtcWorkerCallReply, PtcWorkerCancel,
+    PtcWorkerCheckpoint, PtcWorkerDone, PtcWorkerResumeStart, PtcWorkerStart, PtcWorkerSuspend,
+    TurnRollbackHandle,
 };
 use srx_proto::{
-    AgentMode, ContentDigest, FrameFlags, INLINE_PAYLOAD_CAP, McpScopePolicy, ProtoVersion,
-    RpcEnvelope, SessionId, SocketPlane, StreamSeqTracker, SurfaceKind, TrustRank, read_wire_frame,
-    write_wire_frame,
+    ActionRisk, AgentMode, ContentDigest, FrameFlags, INLINE_PAYLOAD_CAP, MAX_FRAME_BYTES,
+    McpScopePolicy, ProtoVersion, RpcEnvelope, SessionId, SocketPlane, StreamSeqTracker,
+    SurfaceKind, TrustRank, read_wire_frame, write_wire_frame,
 };
 use srx_sandbox::{
     ChildProcessHandle, JailPlan, scrub_child_env, spawn_confined_process, terminate_process_group,
 };
-use srx_store::AuditStore;
+use srx_store::{AuditStore, KernelStore, PTC_PREIMAGE_CAS_OWNER_KIND, PtcCheckpointRow};
 use srx_sys::workspace_ro::{
     DEFAULT_RO_MAX_GLOB_RESULTS, DEFAULT_RO_MAX_GREP_MATCHES, DEFAULT_RO_MAX_LIST_ENTRIES,
     DEFAULT_RO_MAX_READ_BYTES, HARD_MAX_RO_GLOB_RESULTS, HARD_MAX_RO_GREP_MATCHES,
-    HARD_MAX_RO_LIST_ENTRIES, HARD_MAX_RO_READ_BYTES, glob_files_ro, grep_search_ro, list_dir_ro,
-    read_file_ro,
+    HARD_MAX_RO_LIST_ENTRIES, HARD_MAX_RO_READ_BYTES, glob_files_ro, grep_search_ro,
+    is_denied_ro_path, list_dir_ro, read_file_ro,
 };
-use srx_sys::{ConfinedDir, OsClock, SystemClock};
+use srx_sys::{ConfinedDir, NativeFs, OsClock, OsFs, SystemClock};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Write;
@@ -48,13 +56,47 @@ use tokio::sync::{Semaphore, watch};
 const PTC_CANCEL_GRACE: Duration = Duration::from_millis(200);
 const DEFAULT_READ_CAS_SPAN_MAX_BYTES: usize = 16 * 1024;
 const HARD_MAX_READ_CAS_SPAN_BYTES: usize = 32 * 1024;
+const MAX_PTC_MUTATION_FILE_BYTES: u64 = 1024 * 1024;
 
 /// Authoritative per-`exec_id` slot entry kept strictly private inside `srxd`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct PtcSlotEntry {
     digest: ContentDigest,
     trust_rank: TrustRank,
     exec_id: u64,
     scrubbed_bytes: Vec<u8>,
+}
+
+/// Encrypted envelope stored in `CAS` for a suspended `v0.2.0` PTC checkpoint.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PtcSealedCheckpointPayload {
+    run_req: PtcRunReq,
+    resume_seq: u32,
+    pending_batch_req: PtcWorkerBatchReq,
+    script_sha256: ContentDigest,
+    pending_call_hash: [u8; 32],
+    vm_checkpoint_bytes: Vec<u8>,
+    slot_table: BTreeMap<u32, PtcSlotEntry>,
+    next_slot_id: u32,
+    preimage_entries: Vec<PtcPreimageEntry>,
+    min_taint_out: TrustRank,
+    total_redacted_hits: u32,
+    tool_name: String,
+    server_id: Option<String>,
+    resource_path: String,
+    action_risk: ActionRisk,
+    non_reversible: bool,
+    reason: String,
+}
+
+struct SuspendRequest {
+    pending_batch_req: PtcWorkerBatchReq,
+    tool_name: String,
+    server_id: Option<String>,
+    resource_path: String,
+    action_risk: ActionRisk,
+    non_reversible: bool,
+    reason: String,
 }
 
 struct ActivePtcRun {
@@ -86,7 +128,9 @@ pub struct PtcRunCtx<'a, F> {
     pub policy_engine: &'a RwLock<CedarPolicyEngine>,
     pub axes: SecurityAxes,
     pub agent_mode: AgentMode,
+    pub surface_kind: SurfaceKind,
     pub mcp_scope: Option<&'a McpScopePolicy>,
+    pub kernel_db: Option<&'a Arc<Mutex<KernelStore>>>,
     pub audit_db: &'a Arc<Mutex<AuditStore>>,
     pub mcp_caller: F,
 }
@@ -97,6 +141,7 @@ pub struct PtcSupervisor {
     worker_sem: Arc<Semaphore>,
     max_workers: u32,
     wasm_bin_override: Mutex<Option<PathBuf>>,
+    seal_key_custody: Mutex<Option<Arc<dyn PtcKeyCustody>>>,
     active_runs: Mutex<BTreeMap<u64, ActivePtcRun>>,
 }
 
@@ -111,8 +156,62 @@ impl PtcSupervisor {
             worker_sem: Arc::new(Semaphore::new(cap as usize)),
             max_workers: cap,
             wasm_bin_override: Mutex::new(None),
+            seal_key_custody: Mutex::new(None),
             active_runs: Mutex::new(BTreeMap::new()),
         }
+    }
+
+    /// Overrides the master checkpoint seal-key custody backend (used by deterministic tests).
+    pub fn set_seal_key_custody(&self, custody: Option<Arc<dyn PtcKeyCustody>>) {
+        if let Ok(mut guard) = self.seal_key_custody.lock() {
+            *guard = custody;
+        }
+    }
+
+    fn load_master_seal_key(
+        &self,
+        state_dir: &Path,
+    ) -> Result<zeroize::Zeroizing<[u8; 32]>, DaemonError> {
+        let override_opt = self.seal_key_custody.lock().ok().and_then(|g| g.clone());
+        match override_opt {
+            Some(c) => c.load_or_create_master_key(),
+            None => FileSealKeyCustody::new(state_dir.to_path_buf()).load_or_create_master_key(),
+        }
+    }
+
+    /// Applies an explicit LIFO rollback from a completed-run [`TurnRollbackHandle`].
+    pub fn apply_turn_rollback(
+        &self,
+        workspace_root: &Path,
+        state_dir: &Path,
+        kernel_db: Option<&Arc<Mutex<KernelStore>>>,
+        handle: &TurnRollbackHandle,
+    ) -> Result<Vec<String>, DaemonError> {
+        handle.validate().map_err(DaemonError::BadRequest)?;
+        let cas_dir = state_dir.join("cas");
+        Ok(rollback_preimages_lifo(
+            workspace_root,
+            &cas_dir,
+            kernel_db,
+            handle.session_id,
+            handle.exec_id,
+            &handle.entries,
+        ))
+    }
+
+    /// Reaps expired unconsumed PTC checkpoints from `kernel_db`.
+    pub fn reap_expired_checkpoints(
+        &self,
+        _state_dir: &Path,
+        kernel_db: &Arc<Mutex<KernelStore>>,
+        now_ns: i64,
+    ) -> Result<usize, DaemonError> {
+        let count = kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?
+            .reap_expired_ptc_checkpoints(now_ns)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        Ok(count)
     }
 
     /// Overrides the `srx-wasm` binary path (used by integration tests).
@@ -253,7 +352,7 @@ impl PtcSupervisor {
         .map_err(|_| DaemonError::BadRequest("ptc worker queue timeout".to_owned()))?
         .map_err(|_| DaemonError::Io("ptc semaphore closed".to_owned()))?;
 
-        let (cancel_tx, mut cancel_rx) = watch::channel(false);
+        let (cancel_tx, cancel_rx) = watch::channel(false);
         let cancel_reason: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let vm_ops_used = Arc::new(AtomicU64::new(0));
         let host_calls_used = Arc::new(AtomicU32::new(0));
@@ -288,7 +387,7 @@ impl PtcSupervisor {
         };
 
         let (mut child, reader_file, mut writer_file) =
-            spawn_ptc_worker(&wasm_bin, ctx.workspace_root)?;
+            spawn_ptc_worker(&wasm_bin, ctx.workspace_root, false)?;
 
         // Direct CMD_PTC_WORKER_START handshake (no ClientHello).
         let start_msg = PtcWorkerStart {
@@ -307,14 +406,525 @@ impl PtcSupervisor {
         }
         send_seq = send_seq.saturating_add(1);
 
+        self.drive_worker_loop(
+            req,
+            0,
+            ctx,
+            &cfg,
+            script_sha256,
+            limits,
+            deadline,
+            started,
+            child,
+            reader_file,
+            writer_file,
+            send_seq,
+            cancel_rx,
+            cancel_reason,
+            vm_ops_used,
+            host_calls_used,
+            peak_heap_bytes,
+            BTreeMap::new(),
+            1,
+            Vec::new(),
+            0,
+            TrustRank::OperatorSigned,
+            None,
+        )
+        .await
+    }
+
+    /// Resumes a suspended `v0.2.0` PTC checkpoint (`CMD_PTC_RESUME`, `0x0331`).
+    pub async fn resume_ptc<F>(
+        &self,
+        resume_req: PtcResumeReq,
+        ctx: PtcRunCtx<'_, F>,
+    ) -> Result<PtcRunRep, DaemonError>
+    where
+        F: Fn(&str, &str, &serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync,
+    {
+        resume_req.validate().map_err(DaemonError::BadRequest)?;
+        let cfg = self.current_config();
+        if !cfg.enabled {
+            return Err(DaemonError::BadRequest(
+                "ptc=off: ptc.enabled is false".to_owned(),
+            ));
+        }
+        let kdb = ctx.kernel_db.ok_or_else(|| {
+            DaemonError::BadRequest("CMD_PTC_RESUME requires persistent kernel_db".to_owned())
+        })?;
+        let now_ns = SystemClock.now_ns();
+        let row = {
+            let guard = kdb
+                .lock()
+                .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?;
+            guard
+                .consume_ptc_checkpoint(
+                    resume_req.checkpoint_id,
+                    resume_req.session_id.0,
+                    resume_req.approval_nonce,
+                    now_ns,
+                )
+                .map_err(|e| DaemonError::Store(e.to_string()))?
+        }
+        .ok_or_else(|| {
+            DaemonError::BadRequest(
+                "ptc checkpoint missing, expired, or approval nonce replayed".to_owned(),
+            )
+        })?;
+
+        let cas_dir = ctx.state_dir.join("cas");
+        let ciphertext = read_cas_ckpt_blob(&cas_dir, &row.cas_digest)?;
+        let master = self.load_master_seal_key(ctx.state_dir)?;
+        let aad_meta = CheckpointAadMeta {
+            checkpoint_id: &row.checkpoint_id,
+            session_id: &row.session_id,
+            exec_id: row.exec_id,
+            resume_seq: row.resume_seq,
+            approval_nonce: &row.approval_nonce,
+            head_oid: &row.head_oid,
+            touched_digests_json: &row.touched_digests_json,
+            expires_ns: row.expires_ns,
+        };
+        let plaintext = unseal_checkpoint_payload(&master, &aad_meta, row.aead_nonce, &ciphertext)?;
+        let mut payload: PtcSealedCheckpointPayload = decode_exact_postcard(&plaintext)?;
+        drop(plaintext);
+        let _ = std::fs::remove_file(cas_ckpt_path(&cas_dir, &row.cas_digest));
+
+        if sha256_digest(&payload.run_req.script_utf8) != payload.script_sha256 {
+            return Err(DaemonError::BadRequest(
+                "ptc checkpoint script digest mismatch".to_owned(),
+            ));
+        }
+        let encoded_pending = postcard::to_allocvec(&payload.pending_batch_req)
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        if sha256_digest(&encoded_pending).0 != payload.pending_call_hash {
+            return Err(DaemonError::BadRequest(
+                "ptc checkpoint pending batch hash mismatch".to_owned(),
+            ));
+        }
+
+        let started = Instant::now();
+        let req = payload.run_req.clone();
+        let limits = cfg.limits.clamp(&req.limits);
+        let deadline = started + Duration::from_millis(limits.total_wall_timeout_ms);
+
+        // Validate optional receipt expiry when present.
+        if let Some(ref receipt) = resume_req.approval_receipt
+            && receipt.expires_ns <= now_ns
+        {
+            let rolled = rollback_preimages_lifo(
+                ctx.workspace_root,
+                &cas_dir,
+                ctx.kernel_db,
+                req.session_id,
+                req.exec_id,
+                &payload.preimage_entries,
+            );
+            let trace = PtcExecutionTrace {
+                exec_id: req.exec_id,
+                script_sha256: payload.script_sha256,
+                vm_ops_used: 0,
+                host_calls_used: 0,
+                peak_heap_bytes: 0,
+                wall_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                taint_rank_in: TrustRank::OperatorSigned,
+                taint_rank_out: payload.min_taint_out,
+                rule_id: Some("approval-receipt-expired".to_owned()),
+                redacted_hits: payload.total_redacted_hits,
+                completed_calls: Vec::new(),
+                rolled_back_paths: rolled,
+                rollback_handle: None,
+            };
+            record_ptc_audit(ctx.audit_db, &trace, "policy_blocked", &req.session_id);
+            return Ok(PtcRunRep {
+                outcome: PtcScriptOutcome::PolicyBlocked {
+                    diagnostic: PtcDiagnostic {
+                        code: PtcDiagCode::E009PolicyBlocked,
+                        line: 1,
+                        col: 1,
+                        span_len: 0,
+                        message: "approval receipt expired".to_owned(),
+                        fix_hint: "Re-run and approve before expiry.".to_owned(),
+                        batch_errors: Vec::new(),
+                        completed_calls: Vec::new(),
+                        retryable: false,
+                    },
+                },
+                log_utf8: Vec::new(),
+                trace,
+            });
+        }
+        if let Some(ref dec) = resume_req.declassification
+            && dec.expires_ns <= now_ns
+        {
+            let rolled = rollback_preimages_lifo(
+                ctx.workspace_root,
+                &cas_dir,
+                ctx.kernel_db,
+                req.session_id,
+                req.exec_id,
+                &payload.preimage_entries,
+            );
+            let trace = PtcExecutionTrace {
+                exec_id: req.exec_id,
+                script_sha256: payload.script_sha256,
+                vm_ops_used: 0,
+                host_calls_used: 0,
+                peak_heap_bytes: 0,
+                wall_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                taint_rank_in: TrustRank::OperatorSigned,
+                taint_rank_out: payload.min_taint_out,
+                rule_id: Some("declassification-receipt-expired".to_owned()),
+                redacted_hits: payload.total_redacted_hits,
+                completed_calls: Vec::new(),
+                rolled_back_paths: rolled,
+                rollback_handle: None,
+            };
+            record_ptc_audit(ctx.audit_db, &trace, "policy_blocked", &req.session_id);
+            return Ok(PtcRunRep {
+                outcome: PtcScriptOutcome::PolicyBlocked {
+                    diagnostic: PtcDiagnostic {
+                        code: PtcDiagCode::E010TaintViolation,
+                        line: 1,
+                        col: 1,
+                        span_len: 0,
+                        message: "declassification receipt expired".to_owned(),
+                        fix_hint: "Re-run and issue a fresh receipt.".to_owned(),
+                        batch_errors: Vec::new(),
+                        completed_calls: Vec::new(),
+                        retryable: false,
+                    },
+                },
+                log_utf8: Vec::new(),
+                trace,
+            });
+        }
+
+        // Denied approval rolls back prior local mutations cleanly in LIFO order.
+        if !resume_req.approved {
+            let rolled = rollback_preimages_lifo(
+                ctx.workspace_root,
+                &cas_dir,
+                ctx.kernel_db,
+                req.session_id,
+                req.exec_id,
+                &payload.preimage_entries,
+            );
+            let trace = PtcExecutionTrace {
+                exec_id: req.exec_id,
+                script_sha256: payload.script_sha256,
+                vm_ops_used: 0,
+                host_calls_used: 0,
+                peak_heap_bytes: 0,
+                wall_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                taint_rank_in: TrustRank::OperatorSigned,
+                taint_rank_out: payload.min_taint_out,
+                rule_id: Some("ptc-approval-denied".to_owned()),
+                redacted_hits: payload.total_redacted_hits,
+                completed_calls: Vec::new(),
+                rolled_back_paths: rolled,
+                rollback_handle: None,
+            };
+            record_ptc_audit(ctx.audit_db, &trace, "policy_blocked", &req.session_id);
+            return Ok(PtcRunRep {
+                outcome: PtcScriptOutcome::PolicyBlocked {
+                    diagnostic: PtcDiagnostic {
+                        code: PtcDiagCode::E009PolicyBlocked,
+                        line: 1,
+                        col: 1,
+                        span_len: 0,
+                        message: "operator denied suspended PTC action".to_owned(),
+                        fix_hint: "Prior local mutations were rolled back.".to_owned(),
+                        batch_errors: Vec::new(),
+                        completed_calls: Vec::new(),
+                        retryable: false,
+                    },
+                },
+                log_utf8: Vec::new(),
+                trace,
+            });
+        }
+
+        // Drift guard: refuse resume without clobbering external edits when HEAD or touched files moved.
+        if let Err(drift_msg) =
+            verify_checkpoint_drift(ctx.workspace_root, &row.head_oid, &row.touched_digests_json)
+        {
+            unpin_preimages(ctx.kernel_db, req.session_id, req.exec_id);
+            let trace = PtcExecutionTrace {
+                exec_id: req.exec_id,
+                script_sha256: payload.script_sha256,
+                vm_ops_used: 0,
+                host_calls_used: 0,
+                peak_heap_bytes: 0,
+                wall_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                taint_rank_in: TrustRank::OperatorSigned,
+                taint_rank_out: payload.min_taint_out,
+                rule_id: Some(PtcDiagCode::E011CheckpointDrift.as_str().to_owned()),
+                redacted_hits: payload.total_redacted_hits,
+                completed_calls: Vec::new(),
+                rolled_back_paths: Vec::new(),
+                rollback_handle: None,
+            };
+            record_ptc_audit(ctx.audit_db, &trace, "checkpoint_drift", &req.session_id);
+            return Ok(PtcRunRep {
+                outcome: PtcScriptOutcome::Failed {
+                    diagnostic: PtcDiagnostic {
+                        code: PtcDiagCode::E011CheckpointDrift,
+                        line: 1,
+                        col: 1,
+                        span_len: 0,
+                        message: drift_msg,
+                        fix_hint: "Re-run the script against the updated workspace state."
+                            .to_owned(),
+                        batch_errors: Vec::new(),
+                        completed_calls: Vec::new(),
+                        retryable: false,
+                    },
+                },
+                log_utf8: Vec::new(),
+                trace,
+            });
+        }
+
+        // Re-evaluate Cedar policy with human_approved = true and execute the single approved call.
+        let mut cancel_rx_dummy = {
+            let (_tx, rx) = watch::channel(false);
+            rx
+        };
+        let resolved_rep = self.handle_batch_req(
+            &req,
+            payload.pending_batch_req,
+            &ctx,
+            &cfg,
+            &mut payload.slot_table,
+            &mut payload.next_slot_id,
+            &mut payload.preimage_entries,
+            &cas_dir,
+            Duration::from_millis(limits.per_host_call_timeout_ms),
+            &mut cancel_rx_dummy,
+            true,
+            resume_req.declassification,
+        );
+        let batch_rep = match resolved_rep {
+            BatchOutcome::Reply(r) => r,
+            BatchOutcome::Suspend(s) => {
+                let rolled = rollback_preimages_lifo(
+                    ctx.workspace_root,
+                    &cas_dir,
+                    ctx.kernel_db,
+                    req.session_id,
+                    req.exec_id,
+                    &payload.preimage_entries,
+                );
+                let trace = PtcExecutionTrace {
+                    exec_id: req.exec_id,
+                    script_sha256: payload.script_sha256,
+                    vm_ops_used: 0,
+                    host_calls_used: 0,
+                    peak_heap_bytes: 0,
+                    wall_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    taint_rank_in: TrustRank::OperatorSigned,
+                    taint_rank_out: payload.min_taint_out,
+                    rule_id: Some(s.reason.clone()),
+                    redacted_hits: payload.total_redacted_hits,
+                    completed_calls: Vec::new(),
+                    rolled_back_paths: rolled,
+                    rollback_handle: None,
+                };
+                record_ptc_audit(ctx.audit_db, &trace, "policy_blocked", &req.session_id);
+                return Ok(PtcRunRep {
+                    outcome: PtcScriptOutcome::PolicyBlocked {
+                        diagnostic: PtcDiagnostic {
+                            code: PtcDiagCode::E009PolicyBlocked,
+                            line: 1,
+                            col: 1,
+                            span_len: 0,
+                            message: s.reason,
+                            fix_hint: "Approved action still failed policy re-evaluation."
+                                .to_owned(),
+                            batch_errors: Vec::new(),
+                            completed_calls: Vec::new(),
+                            retryable: false,
+                        },
+                    },
+                    log_utf8: Vec::new(),
+                    trace,
+                });
+            }
+        };
+        if let Some(diag) = batch_rep.policy_abort {
+            let rolled = rollback_preimages_lifo(
+                ctx.workspace_root,
+                &cas_dir,
+                ctx.kernel_db,
+                req.session_id,
+                req.exec_id,
+                &payload.preimage_entries,
+            );
+            let trace = PtcExecutionTrace {
+                exec_id: req.exec_id,
+                script_sha256: payload.script_sha256,
+                vm_ops_used: 0,
+                host_calls_used: 0,
+                peak_heap_bytes: 0,
+                wall_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                taint_rank_in: TrustRank::OperatorSigned,
+                taint_rank_out: payload.min_taint_out,
+                rule_id: Some(diag.message.clone()),
+                redacted_hits: payload.total_redacted_hits,
+                completed_calls: Vec::new(),
+                rolled_back_paths: rolled,
+                rollback_handle: None,
+            };
+            record_ptc_audit(ctx.audit_db, &trace, "policy_blocked", &req.session_id);
+            return Ok(PtcRunRep {
+                outcome: PtcScriptOutcome::PolicyBlocked { diagnostic: diag },
+                log_utf8: Vec::new(),
+                trace,
+            });
+        }
+        payload.total_redacted_hits = payload
+            .total_redacted_hits
+            .saturating_add(batch_rep.redacted_hits);
+        for r in &batch_rep.replies {
+            match r {
+                PtcWorkerCallReply::Inline { trust_rank, .. }
+                | PtcWorkerCallReply::Spilled { trust_rank, .. } => {
+                    if *trust_rank < payload.min_taint_out {
+                        payload.min_taint_out = *trust_rank;
+                    }
+                }
+                PtcWorkerCallReply::ToolError { .. } => {}
+            }
+        }
+
+        let wasm_bin = self.resolve_wasm_bin()?;
+        let _permit = tokio::time::timeout_at(
+            tokio::time::Instant::from_std(deadline),
+            Arc::clone(&self.worker_sem).acquire_owned(),
+        )
+        .await
+        .map_err(|_| DaemonError::BadRequest("ptc worker queue timeout".to_owned()))?
+        .map_err(|_| DaemonError::Io("ptc semaphore closed".to_owned()))?;
+
+        let (cancel_tx, cancel_rx) = watch::channel(false);
+        let cancel_reason: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let vm_ops_used = Arc::new(AtomicU64::new(0));
+        let host_calls_used = Arc::new(AtomicU32::new(0));
+        let peak_heap_bytes = Arc::new(AtomicU64::new(0));
+        {
+            let mut guard = self
+                .active_runs
+                .lock()
+                .map_err(|_| DaemonError::Io("active_runs lock poisoned".to_owned()))?;
+            if guard.contains_key(&req.exec_id) {
+                return Err(DaemonError::BadRequest(format!(
+                    "duplicate active ptc exec_id {}",
+                    req.exec_id
+                )));
+            }
+            guard.insert(
+                req.exec_id,
+                ActivePtcRun {
+                    session_id: req.session_id,
+                    cancel_tx,
+                    cancel_reason: Arc::clone(&cancel_reason),
+                    vm_ops_used: Arc::clone(&vm_ops_used),
+                    host_calls_used: Arc::clone(&host_calls_used),
+                    peak_heap_bytes: Arc::clone(&peak_heap_bytes),
+                },
+            );
+        }
+        let _guard = ActiveRunGuard {
+            runs: &self.active_runs,
+            exec_id: req.exec_id,
+        };
+
+        let (mut child, reader_file, mut writer_file) =
+            spawn_ptc_worker(&wasm_bin, ctx.workspace_root, true)?;
+
+        let resume_start = PtcWorkerResumeStart {
+            exec_id: req.exec_id,
+            script_utf8: req.script_utf8.clone(),
+            is_codemode_plan_json: req.is_codemode_plan_json,
+            limits,
+            allowed_tool_names: req.declared_capabilities.clone(),
+            checkpoint_bytes: payload.vm_checkpoint_bytes,
+            resolved_batch_rep: batch_rep,
+        };
+        let mut send_seq = 0u64;
+        if let Err(err) = write_ptc_frame_large_ok(
+            &mut writer_file,
+            send_seq,
+            CMD_PTC_WORKER_RESUME,
+            &resume_start,
+        ) {
+            let _ = terminate_process_group(&mut child, PTC_CANCEL_GRACE);
+            return Err(err);
+        }
+        send_seq = send_seq.saturating_add(1);
+
+        self.drive_worker_loop(
+            req,
+            payload.resume_seq.saturating_add(1),
+            ctx,
+            &cfg,
+            payload.script_sha256,
+            limits,
+            deadline,
+            started,
+            child,
+            reader_file,
+            writer_file,
+            send_seq,
+            cancel_rx,
+            cancel_reason,
+            vm_ops_used,
+            host_calls_used,
+            peak_heap_bytes,
+            payload.slot_table,
+            payload.next_slot_id,
+            payload.preimage_entries,
+            payload.total_redacted_hits,
+            payload.min_taint_out,
+            None,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn drive_worker_loop<F>(
+        &self,
+        req: PtcRunReq,
+        resume_seq: u32,
+        ctx: PtcRunCtx<'_, F>,
+        cfg: &PtcConfig,
+        script_sha256: ContentDigest,
+        limits: srx_proto::PtcScriptLimits,
+        deadline: Instant,
+        started: Instant,
+        mut child: ChildProcessHandle,
+        reader_file: File,
+        mut writer_file: File,
+        mut send_seq: u64,
+        mut cancel_rx: watch::Receiver<bool>,
+        cancel_reason: Arc<Mutex<Option<String>>>,
+        vm_ops_used: Arc<AtomicU64>,
+        host_calls_used: Arc<AtomicU32>,
+        peak_heap_bytes: Arc<AtomicU64>,
+        mut slot_table: BTreeMap<u32, PtcSlotEntry>,
+        mut next_slot_id: u32,
+        mut preimage_entries: Vec<PtcPreimageEntry>,
+        mut total_redacted_hits: u32,
+        mut min_taint_out: TrustRank,
+        mut last_rule_id: Option<String>,
+    ) -> Result<PtcRunRep, DaemonError>
+    where
+        F: Fn(&str, &str, &serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync,
+    {
         let mut recv_seq = StreamSeqTracker::new();
         let mut reader_slot = Some(reader_file);
-        let mut slot_table: BTreeMap<u32, PtcSlotEntry> = BTreeMap::new();
-        let mut next_slot_id = 1u32;
-        let mut total_redacted_hits = 0u32;
-        let mut min_taint_out = TrustRank::OperatorSigned;
-        let mut last_rule_id: Option<String> = None;
-
         let cas_dir = ctx.state_dir.join("cas");
         let done_result: PtcWorkerDone = loop {
             let mut reader = match reader_slot.take() {
@@ -391,6 +1001,14 @@ impl PtcSupervisor {
                 Ok(pair) => pair,
                 Err(e) => {
                     let _ = terminate_process_group(&mut child, PTC_CANCEL_GRACE);
+                    let _ = rollback_preimages_lifo(
+                        ctx.workspace_root,
+                        &cas_dir,
+                        ctx.kernel_db,
+                        req.session_id,
+                        req.exec_id,
+                        &preimage_entries,
+                    );
                     return Err(DaemonError::Io(format!(
                         "ptc worker frame read failed: {e}"
                     )));
@@ -420,45 +1038,225 @@ impl PtcSupervisor {
                         return Err(DaemonError::BadRequest(err));
                     }
                     let call_timeout = Duration::from_millis(limits.per_host_call_timeout_ms);
-                    let batch_rep = self.handle_batch_req(
+                    match self.handle_batch_req(
                         &req,
                         batch_req,
                         &ctx,
+                        cfg,
                         &mut slot_table,
                         &mut next_slot_id,
+                        &mut preimage_entries,
                         &cas_dir,
                         call_timeout,
                         &mut cancel_rx,
-                    );
-                    total_redacted_hits =
-                        total_redacted_hits.saturating_add(batch_rep.redacted_hits);
-                    if let Some(ref diag) = batch_rep.policy_abort {
-                        last_rule_id = diag
-                            .batch_errors
-                            .first()
-                            .map(|e| e.rule_id.clone())
-                            .or_else(|| Some(diag.message.clone()));
-                    }
-                    for r in &batch_rep.replies {
-                        match r {
-                            PtcWorkerCallReply::Inline { trust_rank, .. }
-                            | PtcWorkerCallReply::Spilled { trust_rank, .. } => {
-                                if *trust_rank < min_taint_out {
-                                    min_taint_out = *trust_rank;
+                        false,
+                        None,
+                    ) {
+                        BatchOutcome::Reply(batch_rep) => {
+                            total_redacted_hits =
+                                total_redacted_hits.saturating_add(batch_rep.redacted_hits);
+                            if let Some(ref diag) = batch_rep.policy_abort {
+                                last_rule_id = diag
+                                    .batch_errors
+                                    .first()
+                                    .map(|e| e.rule_id.clone())
+                                    .or_else(|| Some(diag.message.clone()));
+                            }
+                            for r in &batch_rep.replies {
+                                match r {
+                                    PtcWorkerCallReply::Inline { trust_rank, .. }
+                                    | PtcWorkerCallReply::Spilled { trust_rank, .. } => {
+                                        if *trust_rank < min_taint_out {
+                                            min_taint_out = *trust_rank;
+                                        }
+                                    }
+                                    PtcWorkerCallReply::ToolError { .. } => {}
                                 }
                             }
-                            PtcWorkerCallReply::ToolError { .. } => {}
+                            let calls_delta = u32::try_from(batch_rep.replies.len()).unwrap_or(0);
+                            host_calls_used.fetch_add(calls_delta, Ordering::Relaxed);
+                            write_ptc_frame(
+                                &mut writer_file,
+                                send_seq,
+                                CMD_PTC_WORKER_BATCH_REP,
+                                &batch_rep,
+                            )?;
+                            send_seq = send_seq.saturating_add(1);
+                        }
+                        BatchOutcome::Suspend(suspend) => {
+                            let Some(kdb) = ctx.kernel_db else {
+                                let _ = terminate_process_group(&mut child, PTC_CANCEL_GRACE);
+                                return Err(DaemonError::Io(
+                                    "suspend requested without kernel_db".to_owned(),
+                                ));
+                            };
+                            let susp_msg = PtcWorkerSuspend {
+                                exec_id: req.exec_id,
+                                batch_id: suspend.pending_batch_req.batch_id,
+                                reason: suspend.reason.clone(),
+                            };
+                            write_ptc_frame(
+                                &mut writer_file,
+                                send_seq,
+                                CMD_PTC_WORKER_SUSPEND,
+                                &susp_msg,
+                            )?;
+
+                            let Some(mut ckpt_reader) = reader_slot.take() else {
+                                let _ = terminate_process_group(&mut child, PTC_CANCEL_GRACE);
+                                return Err(DaemonError::Io(
+                                    "ptc reader missing during suspend".to_owned(),
+                                ));
+                            };
+                            let ckpt_seq = recv_seq;
+                            let (c_hdr, c_env) = tokio::task::spawn_blocking(move || {
+                                let mut s = ckpt_seq;
+                                read_wire_frame(&mut ckpt_reader, false, &mut s)
+                            })
+                            .await
+                            .map_err(|e| {
+                                let _ = terminate_process_group(&mut child, PTC_CANCEL_GRACE);
+                                DaemonError::Io(format!("ptc suspend read panicked: {e}"))
+                            })?
+                            .map_err(|e| {
+                                let _ = terminate_process_group(&mut child, PTC_CANCEL_GRACE);
+                                DaemonError::Io(format!("ptc suspend read failed: {e}"))
+                            })?;
+                            if c_hdr.plane != SocketPlane::Worker
+                                || c_hdr.payload_len as usize > MAX_FRAME_BYTES
+                                || c_env.kind != CMD_PTC_WORKER_CHECKPOINT
+                            {
+                                let _ = terminate_process_group(&mut child, PTC_CANCEL_GRACE);
+                                return Err(DaemonError::BadRequest(
+                                    "expected CMD_PTC_WORKER_CHECKPOINT after suspend".to_owned(),
+                                ));
+                            }
+                            let ckpt_msg: PtcWorkerCheckpoint =
+                                decode_exact_postcard(&c_env.body_bytes)?;
+                            if ckpt_msg.exec_id != req.exec_id {
+                                let _ = terminate_process_group(&mut child, PTC_CANCEL_GRACE);
+                                return Err(DaemonError::BadRequest(
+                                    "ptc checkpoint exec_id mismatch".to_owned(),
+                                ));
+                            }
+                            let _ = child.wait();
+
+                            let now_ns = SystemClock.now_ns();
+                            let ttl_ns = i64::try_from(cfg.checkpoint_ttl_secs)
+                                .unwrap_or(86_400)
+                                .saturating_mul(1_000_000_000);
+                            let expires_ns = now_ns.saturating_add(ttl_ns);
+                            let mut checkpoint_id = [0u8; 16];
+                            getrandom::fill(&mut checkpoint_id)
+                                .map_err(|e| DaemonError::Io(format!("CSPRNG failed: {e}")))?;
+                            let mut approval_nonce = [0u8; 32];
+                            getrandom::fill(&mut approval_nonce)
+                                .map_err(|e| DaemonError::Io(format!("CSPRNG failed: {e}")))?;
+                            let head_oid = read_workspace_head_oid(ctx.workspace_root);
+                            let touched_digests_json = compute_touched_digests_json(
+                                ctx.workspace_root,
+                                &preimage_entries,
+                                &suspend.resource_path,
+                            );
+                            let sealed_payload = PtcSealedCheckpointPayload {
+                                run_req: req.clone(),
+                                resume_seq,
+                                pending_batch_req: suspend.pending_batch_req,
+                                script_sha256,
+                                pending_call_hash: ckpt_msg.pending_call_hash,
+                                vm_checkpoint_bytes: ckpt_msg.checkpoint_bytes,
+                                slot_table,
+                                next_slot_id,
+                                preimage_entries,
+                                min_taint_out,
+                                total_redacted_hits,
+                                tool_name: suspend.tool_name.clone(),
+                                server_id: suspend.server_id.clone(),
+                                resource_path: suspend.resource_path.clone(),
+                                action_risk: suspend.action_risk,
+                                non_reversible: suspend.non_reversible,
+                                reason: suspend.reason.clone(),
+                            };
+                            let plaintext = postcard::to_allocvec(&sealed_payload)
+                                .map_err(|e| DaemonError::Io(e.to_string()))?;
+                            let master = self.load_master_seal_key(ctx.state_dir)?;
+                            let aad_meta = CheckpointAadMeta {
+                                checkpoint_id: &checkpoint_id,
+                                session_id: &req.session_id.0,
+                                exec_id: req.exec_id,
+                                resume_seq,
+                                approval_nonce: &approval_nonce,
+                                head_oid: &head_oid,
+                                touched_digests_json: &touched_digests_json,
+                                expires_ns,
+                            };
+                            let (aead_nonce, ciphertext) =
+                                seal_checkpoint_payload(&master, &aad_meta, &plaintext)?;
+                            let cas_digest = sha256_digest(&ciphertext);
+                            write_cas_ckpt_blob(&cas_dir, &cas_digest.0, &ciphertext)?;
+                            let row = PtcCheckpointRow {
+                                checkpoint_id,
+                                session_id: req.session_id.0,
+                                exec_id: req.exec_id,
+                                resume_seq,
+                                cas_digest: cas_digest.0,
+                                aead_nonce,
+                                approval_nonce,
+                                head_oid,
+                                touched_digests_json,
+                                created_ns: now_ns,
+                                expires_ns,
+                                consumed_ns: None,
+                            };
+                            {
+                                let guard = kdb.lock().map_err(|_| {
+                                    DaemonError::Io("kernel_db lock poisoned".to_owned())
+                                })?;
+                                guard
+                                    .insert_ptc_checkpoint(
+                                        &row,
+                                        cfg.max_checkpoints_per_session,
+                                        now_ns,
+                                    )
+                                    .map_err(|e| DaemonError::Store(e.to_string()))?;
+                            }
+
+                            let wall_ms =
+                                u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                            let trace = PtcExecutionTrace {
+                                exec_id: req.exec_id,
+                                script_sha256,
+                                vm_ops_used: ckpt_msg.vm_ops_used,
+                                host_calls_used: u32::try_from(ckpt_msg.completed_calls.len())
+                                    .unwrap_or(u32::MAX),
+                                peak_heap_bytes: ckpt_msg.peak_heap_bytes,
+                                wall_ms,
+                                taint_rank_in: TrustRank::OperatorSigned,
+                                taint_rank_out: min_taint_out,
+                                rule_id: Some(suspend.reason.clone()),
+                                redacted_hits: total_redacted_hits,
+                                completed_calls: ckpt_msg.completed_calls,
+                                rolled_back_paths: Vec::new(),
+                                rollback_handle: None,
+                            };
+                            record_ptc_audit(ctx.audit_db, &trace, "suspended", &req.session_id);
+                            return Ok(PtcRunRep {
+                                outcome: PtcScriptOutcome::Suspended {
+                                    checkpoint_id,
+                                    approval_nonce,
+                                    tool_name: suspend.tool_name,
+                                    server_id: suspend.server_id,
+                                    resource_path: suspend.resource_path,
+                                    action_risk: suspend.action_risk,
+                                    non_reversible: suspend.non_reversible,
+                                    reason: suspend.reason,
+                                    expires_ns,
+                                },
+                                log_utf8: ckpt_msg.log_utf8,
+                                trace,
+                            });
                         }
                     }
-                    let calls_delta = u32::try_from(batch_rep.replies.len()).unwrap_or(0);
-                    host_calls_used.fetch_add(calls_delta, Ordering::Relaxed);
-                    write_ptc_frame(
-                        &mut writer_file,
-                        send_seq,
-                        CMD_PTC_WORKER_BATCH_REP,
-                        &batch_rep,
-                    )?;
-                    send_seq = send_seq.saturating_add(1);
                 }
                 CMD_PTC_WORKER_DONE => {
                     let done: PtcWorkerDone = decode_exact_postcard(&env.body_bytes)?;
@@ -484,6 +1282,32 @@ impl PtcSupervisor {
 
         // Always clear authoritative slot table before returning.
         slot_table.clear();
+
+        let (rolled_back_paths, rollback_handle) = match &done_result.outcome {
+            PtcScriptOutcome::Completed { .. } => {
+                let handle = (!preimage_entries.is_empty()).then_some(TurnRollbackHandle {
+                    exec_id: req.exec_id,
+                    session_id: req.session_id,
+                    entries: preimage_entries,
+                });
+                (Vec::new(), handle)
+            }
+            _ => {
+                let rolled = if !preimage_entries.is_empty() {
+                    rollback_preimages_lifo(
+                        ctx.workspace_root,
+                        &cas_dir,
+                        ctx.kernel_db,
+                        req.session_id,
+                        req.exec_id,
+                        &preimage_entries,
+                    )
+                } else {
+                    Vec::new()
+                };
+                (rolled, None)
+            }
+        };
 
         let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let outcome_kind = match &done_result.outcome {
@@ -515,8 +1339,8 @@ impl PtcSupervisor {
             rule_id: last_rule_id,
             redacted_hits: total_redacted_hits,
             completed_calls: done_result.completed_calls,
-            rolled_back_paths: Vec::new(),
-            rollback_handle: None,
+            rolled_back_paths,
+            rollback_handle,
         };
 
         record_ptc_audit(ctx.audit_db, &trace, outcome_kind, &req.session_id);
@@ -534,27 +1358,33 @@ impl PtcSupervisor {
         run_req: &PtcRunReq,
         batch_req: PtcWorkerBatchReq,
         ctx: &PtcRunCtx<'_, F>,
+        cfg: &PtcConfig,
         slot_table: &mut BTreeMap<u32, PtcSlotEntry>,
         next_slot_id: &mut u32,
+        preimage_entries: &mut Vec<PtcPreimageEntry>,
         cas_dir: &Path,
         _call_timeout: Duration,
         cancel_rx: &mut watch::Receiver<bool>,
-    ) -> PtcWorkerBatchRep
+        human_approved: bool,
+        declassification: Option<srx_proto::DeclassificationReceipt>,
+    ) -> BatchOutcome
     where
         F: Fn(&str, &str, &serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync,
     {
         let mut batch_errors = Vec::new();
         let mut parsed_args = Vec::with_capacity(batch_req.calls.len());
+        let is_parallel_wave = batch_req.calls.len() > 1;
+        let can_suspend = cfg.allow_mutations && ctx.kernel_db.is_some() && !human_approved;
 
         // Preflight ALL N <= 16 items via AgentPolicyGate before dispatching any tool call.
         {
             let Ok(engine) = ctx.policy_engine.read() else {
-                return abort_rep(
+                return BatchOutcome::Reply(abort_rep(
                     batch_req.exec_id,
                     batch_req.batch_id,
                     PtcDiagCode::E009PolicyBlocked,
                     "policy engine lock poisoned",
-                );
+                ));
             };
             let gate = AgentPolicyGate::new(&*engine);
 
@@ -591,6 +1421,30 @@ impl PtcSupervisor {
                     }
                     _ => false,
                 };
+                let (_, _, classified_risk) =
+                    classify_agent_tool(&item.tool_name, item.server_id.as_deref(), pinned_match);
+                let risk_override =
+                    if item.server_id.is_some() && !pinned_match && cfg.allow_mutations {
+                        Some(ActionRisk::ExternalMutation)
+                    } else {
+                        None
+                    };
+                let effective_risk =
+                    risk_override.map_or(classified_risk, |ov| classified_risk.max(ov));
+
+                // NG-1: Promise.all stays strictly read-only even when allow_mutations = true.
+                // In read-only 0G mode (allow_mutations = false), let AgentPolicyGate emit E004.
+                if cfg.allow_mutations && is_parallel_wave && effective_risk != ActionRisk::ReadOnly
+                {
+                    batch_errors.push(PtcBatchItemError {
+                        index: idx_u32,
+                        tool_name: item.tool_name.clone(),
+                        code: PtcDiagCode::E005MixedPromiseAll,
+                        rule_id: "ptc-mixed-promise-all".to_owned(),
+                    });
+                    continue;
+                }
+
                 let resource_path = args_val
                     .get("path")
                     .and_then(|v| v.as_str())
@@ -603,19 +1457,19 @@ impl PtcSupervisor {
                     sandbox_tier: ctx.axes.sandbox,
                     egress_tier: ctx.axes.egress,
                     agent_mode: ctx.agent_mode,
-                    surface_kind: SurfaceKind::Cli,
+                    surface_kind: ctx.surface_kind,
                     tool_name: item.tool_name.clone(),
                     server_id: item.server_id.clone(),
-                    resource_path,
+                    resource_path: resource_path.clone(),
                     pinned_allowlist_match: pinned_match,
                     tainted_by_untrusted_read: tainted,
                     source_trust_rank: source_trust,
                     expected_source_digest: expected_digest,
-                    declassification: None,
-                    ptc_readonly_only: true,
+                    declassification: declassification.clone(),
+                    ptc_readonly_only: !cfg.allow_mutations,
                     multi_origin_taint: multi_origin,
-                    human_approved: false,
-                    action_risk_override: None,
+                    human_approved,
+                    action_risk_override: risk_override,
                 };
                 let now_ns = SystemClock.now_ns();
                 let decision = match gate.evaluate_tool(&input, now_ns) {
@@ -647,7 +1501,21 @@ impl PtcSupervisor {
                             rule_id,
                         });
                     }
-                    PolicyVerdict::RequireApproval { .. } => {
+                    PolicyVerdict::RequireApproval { advice_reason } => {
+                        if can_suspend && !is_parallel_wave {
+                            let non_reversible = effective_risk >= ActionRisk::ExternalMutation;
+                            let tool_name = item.tool_name.clone();
+                            let server_id = item.server_id.clone();
+                            return BatchOutcome::Suspend(SuspendRequest {
+                                pending_batch_req: batch_req,
+                                tool_name,
+                                server_id,
+                                resource_path,
+                                action_risk: effective_risk,
+                                non_reversible,
+                                reason: advice_reason,
+                            });
+                        }
                         batch_errors.push(PtcBatchItemError {
                             index: idx_u32,
                             tool_name: item.tool_name.clone(),
@@ -656,6 +1524,20 @@ impl PtcSupervisor {
                         });
                     }
                     PolicyVerdict::RequireDeclassification { rule_id, .. } => {
+                        if can_suspend && !is_parallel_wave {
+                            let non_reversible = effective_risk >= ActionRisk::ExternalMutation;
+                            let tool_name = item.tool_name.clone();
+                            let server_id = item.server_id.clone();
+                            return BatchOutcome::Suspend(SuspendRequest {
+                                pending_batch_req: batch_req,
+                                tool_name,
+                                server_id,
+                                resource_path,
+                                action_risk: effective_risk,
+                                non_reversible,
+                                reason: rule_id,
+                            });
+                        }
                         batch_errors.push(PtcBatchItemError {
                             index: idx_u32,
                             tool_name: item.tool_name.clone(),
@@ -684,13 +1566,13 @@ impl PtcSupervisor {
                 completed_calls: Vec::new(),
                 retryable: false,
             };
-            return PtcWorkerBatchRep {
+            return BatchOutcome::Reply(PtcWorkerBatchRep {
                 exec_id: batch_req.exec_id,
                 batch_id: batch_req.batch_id,
                 replies: Vec::new(),
                 redacted_hits: 0,
                 policy_abort: Some(diag),
-            };
+            });
         }
 
         let matcher = LinearSecretMatcher::new();
@@ -705,14 +1587,30 @@ impl PtcSupervisor {
                 });
                 continue;
             }
-            let exec_res = execute_readonly_item(
-                item,
-                &args_val,
-                run_req.exec_id,
-                ctx.workspace_root,
-                slot_table,
-                &ctx.mcp_caller,
-            );
+            let exec_res = if cfg.allow_mutations
+                && item.server_id.is_none()
+                && matches!(item.tool_name.as_str(), "write_file" | "edit_file")
+            {
+                execute_local_mutation_item(
+                    item,
+                    &args_val,
+                    run_req.session_id,
+                    run_req.exec_id,
+                    ctx.workspace_root,
+                    cas_dir,
+                    ctx.kernel_db,
+                    preimage_entries,
+                )
+            } else {
+                execute_readonly_item(
+                    item,
+                    &args_val,
+                    run_req.exec_id,
+                    ctx.workspace_root,
+                    slot_table,
+                    &ctx.mcp_caller,
+                )
+            };
             match exec_res {
                 Ok((mut val, trust_rank)) => {
                     let h1 = redact_json_leaves_in_place(&matcher, &mut val);
@@ -831,14 +1729,19 @@ impl PtcSupervisor {
             })
             .collect();
 
-        PtcWorkerBatchRep {
+        BatchOutcome::Reply(PtcWorkerBatchRep {
             exec_id: batch_req.exec_id,
             batch_id: batch_req.batch_id,
             replies,
             redacted_hits: total_hits,
             policy_abort: None,
-        }
+        })
     }
+}
+
+enum BatchOutcome {
+    Reply(PtcWorkerBatchRep),
+    Suspend(SuspendRequest),
 }
 
 enum PendingReply {
@@ -1041,6 +1944,7 @@ where
 fn spawn_ptc_worker(
     wasm_bin: &Path,
     workspace_root: &Path,
+    is_resume: bool,
 ) -> Result<(ChildProcessHandle, File, File), DaemonError> {
     #[cfg(unix)]
     {
@@ -1057,16 +1961,17 @@ fn spawn_ptc_worker(
             .to_str()
             .ok_or_else(|| DaemonError::BadRequest("workspace_root must be UTF-8".to_owned()))?
             .to_owned();
+        let mut command = vec![wasm_str, "--worker-ptc".to_owned()];
+        if is_resume {
+            command.push("--resume".to_owned());
+        }
+        command.push("--worker-fd".to_owned());
+        command.push(child_fd.to_string());
         let plan = JailPlan {
             worktree_root: ws_str,
             read_only_mounts: Vec::new(),
             writable_dirs: Vec::new(),
-            command: vec![
-                wasm_str,
-                "--worker-ptc".to_owned(),
-                "--worker-fd".to_owned(),
-                child_fd.to_string(),
-            ],
+            command,
             clean_env: scrub_child_env(&BTreeMap::new()),
             deny_network: true,
             allow_loopback_port: None,
@@ -1094,7 +1999,7 @@ fn spawn_ptc_worker(
     }
     #[cfg(not(unix))]
     {
-        let _ = (wasm_bin, workspace_root);
+        let _ = (wasm_bin, workspace_root, is_resume);
         Err(DaemonError::Io(
             "PTC anonymous handle spawning requires Unix in Phase 3A".to_owned(),
         ))
@@ -1177,6 +2082,399 @@ fn abort_rep(exec_id: u64, batch_id: u32, code: PtcDiagCode, msg: &str) -> PtcWo
             retryable: false,
         }),
     }
+}
+
+fn write_ptc_frame_large_ok<T: serde::Serialize>(
+    writer: &mut File,
+    seq: u64,
+    kind: u16,
+    msg: &T,
+) -> Result<(), DaemonError> {
+    let body_bytes = postcard::to_allocvec(msg).map_err(|e| DaemonError::Io(e.to_string()))?;
+    if body_bytes.len() > MAX_FRAME_BYTES {
+        return Err(DaemonError::BadRequest(format!(
+            "ptc frame 0x{kind:04x} payload {} exceeds MAX_FRAME_BYTES ({MAX_FRAME_BYTES})",
+            body_bytes.len()
+        )));
+    }
+    let flags = if body_bytes.len() > INLINE_PAYLOAD_CAP {
+        FrameFlags::WORKER_LARGE_INLINE
+    } else {
+        FrameFlags::empty()
+    };
+    let env = RpcEnvelope {
+        proto_version: ProtoVersion::CURRENT,
+        kind,
+        body_bytes,
+        ext_bytes: Vec::new(),
+    };
+    write_wire_frame(writer, SocketPlane::Worker, flags, seq, &env, false)
+        .map_err(|e| DaemonError::Io(e.to_string()))
+}
+
+fn preimage_owner_id(session_id: SessionId, exec_id: u64) -> [u8; 16] {
+    let mut hasher = Sha256::new();
+    hasher.update(b"srx:ptc:preimage:owner:v1");
+    hasher.update(session_id.0);
+    hasher.update(exec_id.to_le_bytes());
+    let out = hasher.finalize();
+    let mut id = [0u8; 16];
+    id.copy_from_slice(&out[..16]);
+    id
+}
+
+fn cas_blob_path(cas_dir: &Path, digest: &[u8; 32]) -> PathBuf {
+    cas_dir.join(format!("ptc-{}.blob", hex_lower(digest)))
+}
+
+fn cas_ckpt_path(cas_dir: &Path, digest: &[u8; 32]) -> PathBuf {
+    cas_dir.join(format!("ptc-ckpt-{}.blob", hex_lower(digest)))
+}
+
+fn write_cas_ckpt_blob(cas_dir: &Path, digest: &[u8; 32], bytes: &[u8]) -> Result<(), DaemonError> {
+    std::fs::create_dir_all(cas_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+    let path = cas_ckpt_path(cas_dir, digest);
+    let tmp = cas_dir.join(format!(".ptc-ckpt-{}.tmp", uuid::Uuid::now_v7()));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts
+        .open(&tmp)
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+    file.write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            DaemonError::Io(e.to_string())
+        })?;
+    std::fs::rename(&tmp, &path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        DaemonError::Io(e.to_string())
+    })
+}
+
+fn read_cas_ckpt_blob(cas_dir: &Path, digest: &[u8; 32]) -> Result<Vec<u8>, DaemonError> {
+    let path = cas_ckpt_path(cas_dir, digest);
+    let bytes = std::fs::read(&path)
+        .map_err(|e| DaemonError::BadRequest(format!("missing sealed ptc checkpoint blob: {e}")))?;
+    if sha256_digest(&bytes).0 != *digest {
+        return Err(DaemonError::BadRequest(
+            "sealed ptc checkpoint CAS digest mismatch".to_owned(),
+        ));
+    }
+    Ok(bytes)
+}
+
+fn validate_mutation_rel_path(rel_path: &str) -> Result<(), String> {
+    if rel_path.trim().is_empty()
+        || rel_path.len() > 4_096
+        || rel_path.starts_with('/')
+        || rel_path.starts_with('\\')
+        || rel_path.split(['/', '\\']).any(|s| s == "..")
+        || is_denied_ro_path(rel_path)
+    {
+        return Err(format!("mutation path denied: '{rel_path}'"));
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_local_mutation_item(
+    item: &PtcWorkerCallItem,
+    args: &serde_json::Value,
+    session_id: SessionId,
+    exec_id: u64,
+    workspace_root: &Path,
+    cas_dir: &Path,
+    kernel_db: Option<&Arc<Mutex<KernelStore>>>,
+    preimage_entries: &mut Vec<PtcPreimageEntry>,
+) -> Result<(serde_json::Value, TrustRank), (String, bool)> {
+    let rel_path = args
+        .get("path")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| (format!("{} requires string 'path'", item.tool_name), false))?;
+    validate_mutation_rel_path(rel_path).map_err(|e| (e, false))?;
+    let root = ConfinedDir::open(workspace_root).map_err(|e| (e.to_string(), false))?;
+    let fs = NativeFs;
+    let target_path = root.as_path().join(rel_path);
+
+    let (pre_bytes, pre_digest): (Option<Vec<u8>>, Option<ContentDigest>) =
+        match std::fs::symlink_metadata(&target_path) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                    return Err((
+                        "target must be a regular non-symlink file".to_owned(),
+                        false,
+                    ));
+                }
+                if meta.len() > MAX_PTC_MUTATION_FILE_BYTES {
+                    return Err(("target file exceeds 1 MiB mutation cap".to_owned(), false));
+                }
+                let raw = fs
+                    .read_capped_under(&root, rel_path, MAX_PTC_MUTATION_FILE_BYTES + 1)
+                    .map_err(|e| (e.to_string(), false))?;
+                let dig = sha256_digest(&raw);
+                write_cas_blob(cas_dir, &dig, &raw).map_err(|e| (e.to_string(), false))?;
+                if let Some(kdb) = kernel_db
+                    && let Ok(guard) = kdb.lock()
+                {
+                    let _ = guard.pin_cas_owner(
+                        dig,
+                        PTC_PREIMAGE_CAS_OWNER_KIND,
+                        uuid::Uuid::from_bytes(preimage_owner_id(session_id, exec_id)),
+                        SystemClock.now_ns(),
+                    );
+                }
+                (Some(raw), Some(dig))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
+            Err(e) => return Err((format!("stat target failed: {e}"), false)),
+        };
+
+    let new_bytes: Vec<u8> = match item.tool_name.as_str() {
+        "write_file" => {
+            let content = args
+                .get("content")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| ("write_file requires string 'content'".to_owned(), false))?;
+            if content.len() as u64 > MAX_PTC_MUTATION_FILE_BYTES {
+                return Err(("write_file content exceeds 1 MiB cap".to_owned(), false));
+            }
+            content.as_bytes().to_vec()
+        }
+        "edit_file" => {
+            let target = args
+                .get("target")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| ("edit_file requires string 'target'".to_owned(), false))?;
+            let replacement = args
+                .get("replacement")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| ("edit_file requires string 'replacement'".to_owned(), false))?;
+            if target.is_empty() {
+                return Err(("edit_file 'target' must be non-empty".to_owned(), false));
+            }
+            let existing = pre_bytes
+                .as_deref()
+                .ok_or_else(|| (format!("edit_file target not found: '{rel_path}'"), false))?;
+            let existing_str = std::str::from_utf8(existing)
+                .map_err(|_| ("edit_file target is not valid UTF-8".to_owned(), false))?;
+            let Some(pos) = existing_str.find(target) else {
+                return Err((
+                    format!("edit_file target snippet not found in '{rel_path}'"),
+                    false,
+                ));
+            };
+            let mut updated = String::with_capacity(existing_str.len() + replacement.len());
+            updated.push_str(&existing_str[..pos]);
+            updated.push_str(replacement);
+            updated.push_str(&existing_str[pos + target.len()..]);
+            if updated.len() as u64 > MAX_PTC_MUTATION_FILE_BYTES {
+                return Err(("edit_file result exceeds 1 MiB cap".to_owned(), false));
+            }
+            updated.into_bytes()
+        }
+        other => return Err((format!("unsupported local mutation tool '{other}'"), false)),
+    };
+
+    fs.write_atomic_under(&root, rel_path, &new_bytes)
+        .map_err(|e| (e.to_string(), false))?;
+    let post_digest = sha256_digest(&new_bytes);
+    preimage_entries.push(PtcPreimageEntry {
+        rel_path: rel_path.to_owned(),
+        pre_digest,
+        post_digest: Some(post_digest),
+    });
+
+    Ok((
+        serde_json::json!({
+            "ok": true,
+            "path": rel_path,
+            "bytes_written": new_bytes.len(),
+        }),
+        TrustRank::RepoUnverified,
+    ))
+}
+
+fn unpin_preimages(
+    kernel_db: Option<&Arc<Mutex<KernelStore>>>,
+    session_id: SessionId,
+    exec_id: u64,
+) {
+    if let Some(kdb) = kernel_db
+        && let Ok(guard) = kdb.lock()
+    {
+        let _ = guard.unpin_cas_owner(
+            PTC_PREIMAGE_CAS_OWNER_KIND,
+            uuid::Uuid::from_bytes(preimage_owner_id(session_id, exec_id)),
+        );
+    }
+}
+
+fn rollback_preimages_lifo(
+    workspace_root: &Path,
+    cas_dir: &Path,
+    kernel_db: Option<&Arc<Mutex<KernelStore>>>,
+    session_id: SessionId,
+    exec_id: u64,
+    entries: &[PtcPreimageEntry],
+) -> Vec<String> {
+    let mut rolled = Vec::new();
+    let Ok(root) = ConfinedDir::open(workspace_root) else {
+        unpin_preimages(kernel_db, session_id, exec_id);
+        return rolled;
+    };
+    let fs = NativeFs;
+    for entry in entries.iter().rev() {
+        if validate_mutation_rel_path(&entry.rel_path).is_err() {
+            continue;
+        }
+        match entry.pre_digest {
+            Some(pre) => {
+                let path = cas_blob_path(cas_dir, &pre.0);
+                if let Ok(bytes) = std::fs::read(&path)
+                    && sha256_digest(&bytes) == pre
+                    && fs
+                        .write_atomic_under(&root, &entry.rel_path, &bytes)
+                        .is_ok()
+                {
+                    rolled.push(entry.rel_path.clone());
+                }
+            }
+            None => {
+                let target = root.as_path().join(&entry.rel_path);
+                if let Ok(meta) = std::fs::symlink_metadata(&target)
+                    && !meta.file_type().is_symlink()
+                    && meta.file_type().is_file()
+                    && std::fs::remove_file(&target).is_ok()
+                {
+                    rolled.push(entry.rel_path.clone());
+                }
+            }
+        }
+    }
+    unpin_preimages(kernel_db, session_id, exec_id);
+    rolled
+}
+
+fn read_workspace_head_oid(workspace_root: &Path) -> String {
+    let dot_git = workspace_root.join(".git");
+    let git_dir = match std::fs::symlink_metadata(&dot_git) {
+        Ok(meta) if meta.is_dir() => dot_git,
+        Ok(meta) if meta.is_file() => {
+            let Ok(raw) = std::fs::read_to_string(&dot_git) else {
+                return "no-git".to_owned();
+            };
+            let Some(rest) = raw.trim().strip_prefix("gitdir:") else {
+                return "no-git".to_owned();
+            };
+            let candidate = PathBuf::from(rest.trim());
+            if candidate.is_absolute() {
+                candidate
+            } else {
+                workspace_root.join(candidate)
+            }
+        }
+        _ => return "no-git".to_owned(),
+    };
+    let Ok(head_raw) = std::fs::read_to_string(git_dir.join("HEAD")) else {
+        return "unborn".to_owned();
+    };
+    let trimmed = head_raw.trim();
+    if let Some(ref_name) = trimmed.strip_prefix("ref:") {
+        let ref_rel = ref_name.trim();
+        let ref_path = git_dir.join(ref_rel);
+        if let Ok(oid) = std::fs::read_to_string(&ref_path) {
+            return oid.trim().to_owned();
+        }
+        if let Ok(packed) = std::fs::read_to_string(git_dir.join("packed-refs")) {
+            for line in packed.lines() {
+                let l = line.trim();
+                if l.is_empty() || l.starts_with('#') || l.starts_with('^') {
+                    continue;
+                }
+                if let Some((oid, name)) = l.split_once(' ')
+                    && name.trim() == ref_rel
+                {
+                    return oid.trim().to_owned();
+                }
+            }
+        }
+        "unborn".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn digest_file_state(workspace_root: &Path, rel_path: &str) -> String {
+    if rel_path.is_empty()
+        || rel_path == "."
+        || rel_path.starts_with('/')
+        || rel_path.starts_with('\\')
+        || rel_path.split(['/', '\\']).any(|s| s == "..")
+    {
+        return "non-file".to_owned();
+    }
+    let full = workspace_root.join(rel_path);
+    match std::fs::symlink_metadata(&full) {
+        Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_file() => {
+            match std::fs::read(&full) {
+                Ok(bytes) => hex_lower(&sha256_digest(&bytes).0),
+                Err(_) => "unreadable".to_owned(),
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "absent".to_owned(),
+        _ => "non-file".to_owned(),
+    }
+}
+
+fn compute_touched_digests_json(
+    workspace_root: &Path,
+    preimage_entries: &[PtcPreimageEntry],
+    pending_path: &str,
+) -> String {
+    let mut map = BTreeMap::new();
+    for entry in preimage_entries {
+        map.insert(
+            entry.rel_path.clone(),
+            digest_file_state(workspace_root, &entry.rel_path),
+        );
+    }
+    if !pending_path.is_empty() && pending_path != "." {
+        map.insert(
+            pending_path.to_owned(),
+            digest_file_state(workspace_root, pending_path),
+        );
+    }
+    serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_owned())
+}
+
+fn verify_checkpoint_drift(
+    workspace_root: &Path,
+    expected_head_oid: &str,
+    touched_digests_json: &str,
+) -> Result<(), String> {
+    let live_head = read_workspace_head_oid(workspace_root);
+    if live_head != expected_head_oid {
+        return Err(format!(
+            "HEAD drifted from '{expected_head_oid}' to '{live_head}'"
+        ));
+    }
+    let expected: BTreeMap<String, String> = serde_json::from_str(touched_digests_json)
+        .map_err(|e| format!("corrupt touched_digests_json: {e}"))?;
+    for (rel_path, exp_digest) in expected {
+        let live_digest = digest_file_state(workspace_root, &rel_path);
+        if live_digest != exp_digest {
+            return Err(format!(
+                "file '{rel_path}' drifted while suspended (expected {exp_digest}, found {live_digest})"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn sha256_digest(bytes: &[u8]) -> ContentDigest {

@@ -20,6 +20,7 @@ pub enum PtcHostError {
     Transport(String),
     Cancelled(String),
     Protocol(String),
+    SuspendRequested,
 }
 
 /// Host dispatch trait separating the pure `srx-ptc` VM from IPC or in-process execution.

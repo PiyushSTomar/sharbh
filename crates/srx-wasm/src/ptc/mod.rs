@@ -2,6 +2,7 @@
 
 pub mod ast;
 pub mod check;
+pub mod checkpoint;
 pub mod ir;
 pub mod lex;
 pub mod limits;
@@ -16,14 +17,17 @@ use crate::codemode::{
 use crate::error::WasmError;
 use crate::ptc::ast::parse_program;
 use crate::ptc::check::check_program;
+use crate::ptc::checkpoint::compute_script_sha256;
 use crate::ptc::ir::{PtcEffectHost, PtcHostError, compile_checked, lower_codemode_plan};
 use crate::ptc::limits::{PTC_MAX_SCRIPT_BYTES, PtcScriptLimits, limits_from_legacy};
-use crate::ptc::vm::execute_program;
+use crate::ptc::vm::{
+    execute_program, execute_program_with_checkpoint, resume_program_from_checkpoint,
+};
 use serde_json::Value;
 use srx_policy::{LinearSecretMatcher, PolicyVerdict, redact_json_leaves_in_place};
 use srx_proto::ptc::{
     PtcBatchItemError, PtcDiagCode, PtcDiagnostic, PtcScriptOutcome, PtcWorkerBatchRep,
-    PtcWorkerBatchReq, PtcWorkerCallReply, PtcWorkerDone,
+    PtcWorkerBatchReq, PtcWorkerCallReply, PtcWorkerCheckpoint, PtcWorkerDone,
 };
 use srx_proto::{SessionId, TrustRank};
 use srx_wit::{CodemodePlan, CodemodeToolCall, PtcLimits, PtcOutcome, WitCapability};
@@ -37,6 +41,13 @@ pub struct PtcVmRunner {
     handler: Arc<dyn CodemodeToolHandler>,
     policy: Arc<dyn CodemodePolicyChecker>,
     enabled: bool,
+}
+
+/// Outcome returned by `PtcVmRunner::run_script_v2` and `resume_script_v2`.
+#[allow(clippy::large_enum_variant)]
+pub enum PtcV2Step {
+    Done(PtcWorkerDone),
+    Suspended(PtcWorkerCheckpoint),
 }
 
 impl PtcVmRunner {
@@ -166,6 +177,188 @@ impl PtcVmRunner {
             peak_heap_bytes: res.peak_heap_bytes,
             completed_calls: res.completed_calls,
         }
+    }
+
+    /// Runs a `v0.2.0` script that may suspend into a [`PtcWorkerCheckpoint`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_script_v2(
+        exec_id: u64,
+        script: &str,
+        is_codemode_plan_json: bool,
+        limits: &PtcScriptLimits,
+        allowed_tool_names: Option<&[String]>,
+        host: &mut dyn PtcEffectHost,
+        cancel: Arc<AtomicBool>,
+        cancel_reason: Option<Arc<Mutex<Option<String>>>>,
+    ) -> PtcV2Step {
+        let program = match compile_or_done(
+            exec_id,
+            script,
+            is_codemode_plan_json,
+            limits,
+            allowed_tool_names,
+        ) {
+            Ok(p) => p,
+            Err(done) => return PtcV2Step::Done(*done),
+        };
+        let sha = compute_script_sha256(script.as_bytes());
+        let out = execute_program_with_checkpoint(
+            exec_id,
+            &program,
+            sha,
+            limits,
+            host,
+            cancel,
+            cancel_reason,
+        );
+        map_exec_output(exec_id, out)
+    }
+
+    /// Resumes a `v0.2.0` script from a checkpoint and resolved batch reply.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resume_script_v2(
+        exec_id: u64,
+        script: &str,
+        is_codemode_plan_json: bool,
+        limits: &PtcScriptLimits,
+        allowed_tool_names: Option<&[String]>,
+        checkpoint_bytes: &[u8],
+        resolved_batch_rep: PtcWorkerBatchRep,
+        host: &mut dyn PtcEffectHost,
+        cancel: Arc<AtomicBool>,
+        cancel_reason: Option<Arc<Mutex<Option<String>>>>,
+    ) -> PtcV2Step {
+        let program = match compile_or_done(
+            exec_id,
+            script,
+            is_codemode_plan_json,
+            limits,
+            allowed_tool_names,
+        ) {
+            Ok(p) => p,
+            Err(done) => return PtcV2Step::Done(*done),
+        };
+        let sha = compute_script_sha256(script.as_bytes());
+        let out = resume_program_from_checkpoint(
+            exec_id,
+            &program,
+            sha,
+            limits,
+            checkpoint_bytes,
+            resolved_batch_rep,
+            host,
+            cancel,
+            cancel_reason,
+        );
+        map_exec_output(exec_id, out)
+    }
+}
+
+fn compile_or_done(
+    exec_id: u64,
+    script: &str,
+    is_codemode_plan_json: bool,
+    limits: &PtcScriptLimits,
+    allowed_tool_names: Option<&[String]>,
+) -> Result<crate::ptc::ir::CompiledProgram, Box<PtcWorkerDone>> {
+    if let Err(err) = limits.validate() {
+        return Err(Box::new(PtcWorkerDone {
+            exec_id,
+            outcome: PtcScriptOutcome::Failed {
+                diagnostic: limits::scrubbed_diagnostic(
+                    PtcDiagCode::E008BudgetExceeded,
+                    1,
+                    1,
+                    0,
+                    err.to_string(),
+                    "Supply valid PtcScriptLimits within HARD_MAX_PTC_* ceilings.",
+                    false,
+                ),
+            },
+            log_utf8: Vec::new(),
+            vm_ops_used: 0,
+            peak_heap_bytes: 0,
+            completed_calls: Vec::new(),
+        }));
+    }
+    if script.len() > PTC_MAX_SCRIPT_BYTES {
+        return Err(Box::new(PtcWorkerDone {
+            exec_id,
+            outcome: PtcScriptOutcome::BudgetExceeded {
+                kind: "script_bytes".to_owned(),
+            },
+            log_utf8: Vec::new(),
+            vm_ops_used: 0,
+            peak_heap_bytes: 0,
+            completed_calls: Vec::new(),
+        }));
+    }
+    let compiled = if is_codemode_plan_json {
+        match serde_json::from_str::<CodemodePlan>(script) {
+            Ok(plan) => lower_codemode_plan(&plan),
+            Err(e) => Err(limits::scrubbed_diagnostic(
+                PtcDiagCode::E001UnsupportedSyntax,
+                1,
+                1,
+                0,
+                format!("invalid CodemodePlan JSON: {e}"),
+                "Supply a valid CodemodePlan JSON object.",
+                false,
+            )),
+        }
+    } else {
+        parse_program(script)
+            .and_then(|prog| check_program(prog, allowed_tool_names, limits.max_parallel_fanout))
+            .and_then(|checked| compile_checked(&checked))
+    };
+    compiled.map_err(|diagnostic| {
+        let outcome = if matches!(
+            diagnostic.code,
+            PtcDiagCode::E004MutationForbidden
+                | PtcDiagCode::E005MixedPromiseAll
+                | PtcDiagCode::E006UndeclaredCapability
+                | PtcDiagCode::E009PolicyBlocked
+                | PtcDiagCode::E010TaintViolation
+        ) {
+            PtcScriptOutcome::PolicyBlocked { diagnostic }
+        } else if diagnostic.code == PtcDiagCode::E008BudgetExceeded {
+            PtcScriptOutcome::BudgetExceeded {
+                kind: "bytecode_bytes".to_owned(),
+            }
+        } else {
+            PtcScriptOutcome::Failed { diagnostic }
+        };
+        Box::new(PtcWorkerDone {
+            exec_id,
+            outcome,
+            log_utf8: Vec::new(),
+            vm_ops_used: 0,
+            peak_heap_bytes: 0,
+            completed_calls: Vec::new(),
+        })
+    })
+}
+
+fn map_exec_output(exec_id: u64, out: crate::ptc::vm::VmExecOutput) -> PtcV2Step {
+    if let Some((checkpoint_bytes, pending_call_hash)) = out.checkpoint {
+        PtcV2Step::Suspended(PtcWorkerCheckpoint {
+            exec_id,
+            checkpoint_bytes,
+            pending_call_hash,
+            log_utf8: out.result.log_utf8,
+            vm_ops_used: out.result.vm_ops_used,
+            peak_heap_bytes: out.result.peak_heap_bytes,
+            completed_calls: out.result.completed_calls,
+        })
+    } else {
+        PtcV2Step::Done(PtcWorkerDone {
+            exec_id,
+            outcome: out.result.outcome,
+            log_utf8: out.result.log_utf8,
+            vm_ops_used: out.result.vm_ops_used,
+            peak_heap_bytes: out.result.peak_heap_bytes,
+            completed_calls: out.result.completed_calls,
+        })
     }
 }
 

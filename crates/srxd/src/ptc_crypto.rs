@@ -1,0 +1,391 @@
+//! OS-keychain-style key custody, `HKDF-SHA256` derivation, and `AES-256-GCM` sealing for PTC checkpoints.
+
+use crate::DaemonError;
+use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use ring::hkdf::{HKDF_SHA256, KeyType, Salt};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use zeroize::Zeroizing;
+
+/// Filename storing the 32-byte owner-only (`0600`) daemon PTC checkpoint master seal key.
+pub const PTC_SEAL_KEY_FILENAME: &str = "ptc-seal.key";
+const PTC_HKDF_SALT: &[u8] = b"srx:ptc:ckpt:v1";
+const PTC_AAD_DOMAIN: &[u8] = b"srx:ptc:ckpt:aad:v1";
+
+#[cfg(unix)]
+const UNIX_O_NOFOLLOW: i32 = {
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+    {
+        0x0100
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "freebsd")))]
+    {
+        0x20000
+    }
+};
+#[cfg(unix)]
+const UNIX_O_NONBLOCK: i32 = {
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+    {
+        0x0004
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "freebsd")))]
+    {
+        0x0800
+    }
+};
+
+/// Associated authenticated data fields bound to every encrypted PTC checkpoint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckpointAadMeta<'a> {
+    pub checkpoint_id: &'a [u8; 16],
+    pub session_id: &'a [u8; 16],
+    pub exec_id: u64,
+    pub resume_seq: u32,
+    pub approval_nonce: &'a [u8; 32],
+    pub head_oid: &'a str,
+    pub touched_digests_json: &'a str,
+    pub expires_ns: i64,
+}
+
+/// Master seal-key custody seam allowing OS-backed file storage or in-memory test fixtures.
+pub trait PtcKeyCustody: Send + Sync {
+    /// Loads or creates the 32-byte daemon checkpoint master seal key.
+    fn load_or_create_master_key(&self) -> Result<Zeroizing<[u8; 32]>, DaemonError>;
+}
+
+/// Hardened owner-only (`0600`) file-backed seal key custody matching `identity.rs` invariants.
+pub struct FileSealKeyCustody {
+    state_dir: PathBuf,
+}
+
+impl FileSealKeyCustody {
+    pub fn new(state_dir: PathBuf) -> Self {
+        Self { state_dir }
+    }
+}
+
+impl PtcKeyCustody for FileSealKeyCustody {
+    fn load_or_create_master_key(&self) -> Result<Zeroizing<[u8; 32]>, DaemonError> {
+        load_or_create_seal_key(&self.state_dir)
+    }
+}
+
+/// Deterministic in-memory seal key custody for unit and integration tests.
+pub struct MemorySealKeyCustody {
+    key: Zeroizing<[u8; 32]>,
+}
+
+impl MemorySealKeyCustody {
+    pub fn new(key: [u8; 32]) -> Self {
+        Self {
+            key: Zeroizing::new(key),
+        }
+    }
+}
+
+impl PtcKeyCustody for MemorySealKeyCustody {
+    fn load_or_create_master_key(&self) -> Result<Zeroizing<[u8; 32]>, DaemonError> {
+        Ok(self.key.clone())
+    }
+}
+
+struct Len32;
+
+impl KeyType for Len32 {
+    fn len(&self) -> usize {
+        32
+    }
+}
+
+/// Builds domain-separated length-prefixed AAD for `AES-256-GCM` checkpoint sealing.
+pub fn build_checkpoint_aad(meta: &CheckpointAadMeta<'_>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(
+        PTC_AAD_DOMAIN.len()
+            + 16
+            + 16
+            + 8
+            + 4
+            + 32
+            + 8
+            + meta.head_oid.len()
+            + 8
+            + meta.touched_digests_json.len()
+            + 8,
+    );
+    out.extend_from_slice(PTC_AAD_DOMAIN);
+    out.extend_from_slice(meta.checkpoint_id);
+    out.extend_from_slice(meta.session_id);
+    out.extend_from_slice(&meta.exec_id.to_le_bytes());
+    out.extend_from_slice(&meta.resume_seq.to_le_bytes());
+    out.extend_from_slice(meta.approval_nonce);
+    let head_bytes = meta.head_oid.as_bytes();
+    out.extend_from_slice(&(head_bytes.len() as u64).to_le_bytes());
+    out.extend_from_slice(head_bytes);
+    let touched_bytes = meta.touched_digests_json.as_bytes();
+    out.extend_from_slice(&(touched_bytes.len() as u64).to_le_bytes());
+    out.extend_from_slice(touched_bytes);
+    out.extend_from_slice(&meta.expires_ns.to_le_bytes());
+    out
+}
+
+/// Derives a per-resume 32-byte `AES-256-GCM` key via `HKDF-SHA256`.
+pub fn derive_resume_key(
+    master: &[u8; 32],
+    session_id: &[u8; 16],
+    exec_id: u64,
+    resume_seq: u32,
+) -> Result<Zeroizing<[u8; 32]>, DaemonError> {
+    let salt = Salt::new(HKDF_SHA256, PTC_HKDF_SALT);
+    let prk = salt.extract(master);
+    let exec_bytes = exec_id.to_le_bytes();
+    let seq_bytes = resume_seq.to_le_bytes();
+    let info = [
+        session_id.as_slice(),
+        exec_bytes.as_slice(),
+        seq_bytes.as_slice(),
+    ];
+    let okm = prk
+        .expand(&info, Len32)
+        .map_err(|_| DaemonError::Io("HKDF expand failed for PTC checkpoint key".to_owned()))?;
+    let mut derived = Zeroizing::new([0u8; 32]);
+    okm.fill(derived.as_mut())
+        .map_err(|_| DaemonError::Io("HKDF fill failed for PTC checkpoint key".to_owned()))?;
+    Ok(derived)
+}
+
+/// Encrypts `plaintext` with `HKDF-SHA256` + `AES-256-GCM` using a fresh CSPRNG 12-byte nonce.
+pub fn seal_checkpoint_payload(
+    master: &[u8; 32],
+    meta: &CheckpointAadMeta<'_>,
+    plaintext: &[u8],
+) -> Result<([u8; 12], Vec<u8>), DaemonError> {
+    let key_bytes = derive_resume_key(master, meta.session_id, meta.exec_id, meta.resume_seq)?;
+    let unbound = UnboundKey::new(&AES_256_GCM, key_bytes.as_ref())
+        .map_err(|_| DaemonError::Io("AES-256-GCM key init failed".to_owned()))?;
+    let key = LessSafeKey::new(unbound);
+    let mut nonce_bytes = [0u8; 12];
+    getrandom::fill(&mut nonce_bytes)
+        .map_err(|e| DaemonError::Io(format!("CSPRNG nonce failed: {e}")))?;
+    let aad_bytes = build_checkpoint_aad(meta);
+    let mut buf = plaintext.to_vec();
+    key.seal_in_place_append_tag(
+        Nonce::assume_unique_for_key(nonce_bytes),
+        Aad::from(&aad_bytes),
+        &mut buf,
+    )
+    .map_err(|_| DaemonError::Io("AES-256-GCM seal failed".to_owned()))?;
+    Ok((nonce_bytes, buf))
+}
+
+/// Decrypts and authenticates an `AES-256-GCM` PTC checkpoint envelope into zeroizing memory.
+pub fn unseal_checkpoint_payload(
+    master: &[u8; 32],
+    meta: &CheckpointAadMeta<'_>,
+    nonce_bytes: [u8; 12],
+    ciphertext: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, DaemonError> {
+    let key_bytes = derive_resume_key(master, meta.session_id, meta.exec_id, meta.resume_seq)?;
+    let unbound = UnboundKey::new(&AES_256_GCM, key_bytes.as_ref())
+        .map_err(|_| DaemonError::Io("AES-256-GCM key init failed".to_owned()))?;
+    let key = LessSafeKey::new(unbound);
+    let aad_bytes = build_checkpoint_aad(meta);
+    let mut buf = Zeroizing::new(ciphertext.to_vec());
+    let plain = key
+        .open_in_place(
+            Nonce::assume_unique_for_key(nonce_bytes),
+            Aad::from(&aad_bytes),
+            &mut buf,
+        )
+        .map_err(|_| {
+            DaemonError::BadRequest("PTC checkpoint AEAD authentication failed".to_owned())
+        })?;
+    let plain_len = plain.len();
+    buf.truncate(plain_len);
+    Ok(buf)
+}
+
+fn reject_dir_symlink(dir: &Path) -> Result<(), DaemonError> {
+    if let Ok(meta) = std::fs::symlink_metadata(dir)
+        && meta.file_type().is_symlink()
+    {
+        return Err(DaemonError::BadRequest(
+            "state_dir must not be a symlink".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn load_or_create_seal_key(state_dir: &Path) -> Result<Zeroizing<[u8; 32]>, DaemonError> {
+    reject_dir_symlink(state_dir)?;
+    std::fs::create_dir_all(state_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+    let key_path = state_dir.join(PTC_SEAL_KEY_FILENAME);
+    match std::fs::symlink_metadata(&key_path) {
+        Ok(pre) => {
+            if pre.file_type().is_symlink() || !pre.is_file() {
+                return Err(DaemonError::Io(
+                    "ptc seal key path is not a regular non-symlink file".to_owned(),
+                ));
+            }
+            let mut opts = std::fs::OpenOptions::new();
+            opts.read(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
+            }
+            let file = opts
+                .open(&key_path)
+                .map_err(|e| DaemonError::Io(format!("open ptc seal key: {e}")))?;
+            let post = file
+                .metadata()
+                .map_err(|e| DaemonError::Io(format!("fstat ptc seal key: {e}")))?;
+            if !post.is_file() || post.len() != 32 {
+                return Err(DaemonError::Store(
+                    "corrupt ptc seal key metadata".to_owned(),
+                ));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if pre.dev() != post.dev() || pre.ino() != post.ino() {
+                    return Err(DaemonError::Io(
+                        "ptc seal key changed during open".to_owned(),
+                    ));
+                }
+                if post.nlink() != 1 {
+                    return Err(DaemonError::Io(
+                        "ptc seal key must not have multiple hard links".to_owned(),
+                    ));
+                }
+                if (post.mode() & 0o077) != 0 {
+                    return Err(DaemonError::Io(
+                        "ptc seal key permissions must be owner-only (0600)".to_owned(),
+                    ));
+                }
+            }
+            let mut raw = Zeroizing::new(Vec::with_capacity(32));
+            file.take(33)
+                .read_to_end(&mut raw)
+                .map_err(|e| DaemonError::Io(format!("read ptc seal key: {e}")))?;
+            if raw.len() != 32 {
+                return Err(DaemonError::Store("corrupt ptc seal key length".to_owned()));
+            }
+            let mut arr = Zeroizing::new([0u8; 32]);
+            arr.copy_from_slice(&raw);
+            Ok(arr)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let mut seed = Zeroizing::new([0u8; 32]);
+            getrandom::fill(seed.as_mut())
+                .map_err(|err| DaemonError::Io(format!("CSPRNG failed: {err}")))?;
+            write_private_key(&key_path, &seed)?;
+            Ok(seed)
+        }
+        Err(e) => Err(DaemonError::Io(format!("stat ptc seal key: {e}"))),
+    }
+}
+
+fn write_private_key(path: &Path, seed: &[u8; 32]) -> Result<(), DaemonError> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| DaemonError::Io("ptc seal key missing parent".to_owned()))?;
+    let tmp = parent.join(format!(".ptc-seal-{}.tmp", uuid::Uuid::now_v7()));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts
+        .open(&tmp)
+        .map_err(|e| DaemonError::Io(format!("create ptc seal key tmp: {e}")))?;
+    file.write_all(seed)
+        .and_then(|()| file.sync_all())
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            DaemonError::Io(format!("write ptc seal key tmp: {e}"))
+        })?;
+    drop(file);
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        DaemonError::Io(format!("rename ptc seal key: {e}"))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_meta() -> CheckpointAadMeta<'static> {
+        CheckpointAadMeta {
+            checkpoint_id: &[0x11; 16],
+            session_id: &[0x22; 16],
+            exec_id: 77,
+            resume_seq: 1,
+            approval_nonce: &[0x33; 32],
+            head_oid: "0123456789abcdef0123456789abcdef01234567",
+            touched_digests_json: r#"{"src/lib.rs":"ab"}"#,
+            expires_ns: 99_999,
+        }
+    }
+
+    #[test]
+    fn seal_unseal_roundtrip_and_aad_tamper_rejection() -> Result<(), DaemonError> {
+        let master = [0x42u8; 32];
+        let meta = sample_meta();
+        let plaintext = b"serialized-ptc-vm-checkpoint";
+        let (nonce, ct) = seal_checkpoint_payload(&master, &meta, plaintext)?;
+        assert_ne!(ct.as_slice(), plaintext.as_slice());
+
+        let opened = unseal_checkpoint_payload(&master, &meta, nonce, &ct)?;
+        assert_eq!(opened.as_slice(), plaintext.as_slice());
+
+        // Wrong master key fails.
+        assert!(unseal_checkpoint_payload(&[0x43u8; 32], &meta, nonce, &ct).is_err());
+
+        // Wrong resume_seq fails (HKDF + AAD mismatch).
+        let mut wrong_seq = meta.clone();
+        wrong_seq.resume_seq = 2;
+        assert!(unseal_checkpoint_payload(&master, &wrong_seq, nonce, &ct).is_err());
+
+        // Wrong head_oid fails (AAD mismatch).
+        let mut wrong_head = meta.clone();
+        wrong_head.head_oid = "ffffffffffffffffffffffffffffffffffffffff";
+        assert!(unseal_checkpoint_payload(&master, &wrong_head, nonce, &ct).is_err());
+
+        // Wrong touched_digests_json fails (AAD mismatch).
+        let mut wrong_touched = meta.clone();
+        wrong_touched.touched_digests_json = r#"{"src/lib.rs":"cd"}"#;
+        assert!(unseal_checkpoint_payload(&master, &wrong_touched, nonce, &ct).is_err());
+
+        // Flipped ciphertext byte fails GCM verification.
+        let mut bad_ct = ct;
+        bad_ct[0] ^= 0x01;
+        assert!(unseal_checkpoint_payload(&master, &meta, nonce, &bad_ct).is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn file_seal_key_custody_persists_with_0600_mode() -> Result<(), DaemonError> {
+        let dir = std::env::temp_dir().join(format!("srx-ptc-key-{}", uuid::Uuid::now_v7()));
+        let custody = FileSealKeyCustody::new(dir.clone());
+        let k1 = custody.load_or_create_master_key()?;
+        let k2 = custody.load_or_create_master_key()?;
+        assert_eq!(k1.as_ref(), k2.as_ref());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::symlink_metadata(dir.join(PTC_SEAL_KEY_FILENAME))
+                .map_err(|e| DaemonError::Io(e.to_string()))?
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+}

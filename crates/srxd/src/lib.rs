@@ -16,6 +16,7 @@ pub mod opencode;
 pub mod orchestration;
 pub mod proximity;
 pub mod ptc;
+pub mod ptc_crypto;
 pub mod pty_mgr;
 mod rpc_lanes;
 pub mod server;
@@ -2148,7 +2149,8 @@ impl DaemonRuntime {
             | CapFlags::QUOTA_POOL_V1.bits()
             | CapFlags::SHELL_DRAWER_V1.bits()
             | CapFlags::COLLAB_LIVE_V1.bits()
-            | CapFlags::OUTLINER_GRAPH_V1.bits(),
+            | CapFlags::OUTLINER_GRAPH_V1.bits()
+            | CapFlags::PTC_V2.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
@@ -8777,9 +8779,23 @@ impl DaemonRuntime {
         Arc::clone(&self.audit_db)
     }
 
-    /// Cancels all active disposable `srx-wasm` PTC workers on CRL or device revocation.
+    /// Cancels all active disposable `srx-wasm` PTC workers and expires suspended checkpoints on CRL revocation.
     pub fn on_crl_revoke(&self) {
         let _ = self.ptc.cancel_all("crl_revoked");
+        let now_ns = srx_sys::OsClock::now_ns(&srx_sys::SystemClock);
+        let expired_digests = if let Ok(guard) = self.kernel_db.lock() {
+            guard.expire_all_ptc_checkpoints(now_ns).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let cas_dir = self.config.state_dir.join("cas");
+        for dig in expired_digests {
+            let mut hex = String::with_capacity(64);
+            for b in dig {
+                hex.push_str(&format!("{b:02x}"));
+            }
+            let _ = std::fs::remove_file(cas_dir.join(format!("ptc-ckpt-{hex}.blob")));
+        }
     }
 
     /// Returns the shared [`ptc::PtcSupervisor`] handle.
@@ -8805,7 +8821,9 @@ impl DaemonRuntime {
             policy_engine: &self.policy,
             axes: self.axes,
             agent_mode: srx_proto::AgentMode::Build,
+            surface_kind: srx_proto::SurfaceKind::Cli,
             mcp_scope: None,
+            kernel_db: Some(&self.kernel_db),
             audit_db: &self.audit_db,
             mcp_caller: |srv: &str, tool: &str, args: &serde_json::Value| {
                 let args_str = serde_json::to_string(args).map_err(|e| e.to_string())?;
@@ -8829,6 +8847,52 @@ impl DaemonRuntime {
             },
         };
         self.ptc.run_ptc(req, ctx).await
+    }
+
+    /// Resumes a suspended `v0.2.0` PTC checkpoint (`CMD_PTC_RESUME`, `0x0331`).
+    pub async fn resume_ptc_request(
+        &self,
+        req: srx_proto::PtcResumeReq,
+        plane: SocketPlane,
+    ) -> Result<srx_proto::PtcRunRep, DaemonError> {
+        let session_hex = req
+            .session_id
+            .0
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        let ctx = ptc::PtcRunCtx {
+            workspace_root: &self.config.workspace_root,
+            state_dir: &self.config.state_dir,
+            policy_engine: &self.policy,
+            axes: self.axes,
+            agent_mode: srx_proto::AgentMode::Build,
+            surface_kind: srx_proto::SurfaceKind::Cli,
+            mcp_scope: None,
+            kernel_db: Some(&self.kernel_db),
+            audit_db: &self.audit_db,
+            mcp_caller: |srv: &str, tool: &str, args: &serde_json::Value| {
+                let args_str = serde_json::to_string(args).map_err(|e| e.to_string())?;
+                let mcp_req = srx_proto::McpCallReq {
+                    session_id: session_hex.clone(),
+                    server_id: srv.to_owned(),
+                    tool_name: tool.to_owned(),
+                    arguments_json: Some(args_str),
+                    agent_mode: Some("Build".to_owned()),
+                    action_risk: Some(srx_proto::ActionRisk::ExternalMutation),
+                    tainted_by_untrusted_read: false,
+                    action_consumes_tainted_input: false,
+                    human_approved: true,
+                    expected_schema_digest_hex: None,
+                };
+                let resp = self
+                    .handle_mcp_call(mcp_req, plane)
+                    .map_err(|e| e.to_string())?;
+                serde_json::from_str::<serde_json::Value>(&resp.result_json)
+                    .map_err(|e| e.to_string())
+            },
+        };
+        self.ptc.resume_ptc(req, ctx).await
     }
 
     fn append_llm_audit_envelope(

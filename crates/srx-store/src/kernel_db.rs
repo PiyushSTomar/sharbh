@@ -7310,6 +7310,68 @@ impl KernelStore {
         Ok(digests)
     }
 
+    /// Expires all active PTC checkpoints across every session (global CRL revocation) and unpins `CAS`.
+    pub fn expire_all_ptc_checkpoints(&self, now_ns: i64) -> Result<Vec<[u8; 32]>, KernelError> {
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("expire_all_ptc_checkpoints begin: {e}")))?;
+
+        let targets: Vec<([u8; 16], [u8; 32], [u8; 32])> = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT checkpoint_id, cas_digest, approval_nonce
+                     FROM ptc_checkpoints
+                     WHERE consumed_ns IS NULL",
+                )
+                .map_err(|e| KernelError::Storage(format!("query all ptc checkpoints: {e}")))?;
+            let mapped = stmt
+                .query_map([], |r| {
+                    let cid: Vec<u8> = r.get(0)?;
+                    let dig: Vec<u8> = r.get(1)?;
+                    let non: Vec<u8> = r.get(2)?;
+                    Ok((cid, dig, non))
+                })
+                .map_err(|e| KernelError::Storage(format!("map all ptc checkpoints: {e}")))?;
+            let mut out = Vec::new();
+            for item in mapped {
+                let (cid, dig, non) = item.map_err(|e| {
+                    KernelError::Storage(format!("read all ptc checkpoint row: {e}"))
+                })?;
+                out.push((
+                    blob_to_fixed_16(&cid, "checkpoint_id")?,
+                    blob_to_fixed_32(&dig, "cas_digest")?,
+                    blob_to_fixed_32(&non, "approval_nonce")?,
+                ));
+            }
+            out
+        };
+
+        let mut digests = Vec::with_capacity(targets.len());
+        for (cid, dig, non) in targets {
+            tx.execute(
+                "UPDATE ptc_checkpoints SET consumed_ns = ?1 WHERE checkpoint_id = ?2 AND consumed_ns IS NULL",
+                params![now_ns, cid.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("expire ptc checkpoint: {e}")))?;
+            tx.execute(
+                "UPDATE approval_nonces SET consumed_ns = ?1 WHERE nonce = ?2 AND consumed_ns IS NULL",
+                params![now_ns, non.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("expire ptc approval_nonce: {e}")))?;
+            tx.execute(
+                "DELETE FROM cas_pins WHERE owner_kind = ?1 AND owner_id = ?2",
+                params![PTC_CHECKPOINT_CAS_OWNER_KIND, cid.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("unpin expired ptc checkpoint: {e}")))?;
+            digests.push(dig);
+        }
+
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("expire_all_ptc_checkpoints commit: {e}")))?;
+        Ok(digests)
+    }
+
     /// Reaps all expired unconsumed PTC checkpoints (`expires_ns <= now_ns`) and unpins their `CAS`.
     pub fn reap_expired_ptc_checkpoints(&self, now_ns: i64) -> Result<usize, KernelError> {
         let mut conn = self.lock()?;

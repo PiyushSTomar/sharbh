@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use srx_kernel::WorkerId;
 use srx_proto::ptc::{
     CMD_MCP_SEARCH, CMD_PTC_CANCEL, CMD_PTC_RESUME, CMD_PTC_RUN, CMD_PTC_STATUS, McpSearchReq,
-    PtcCancelReq, PtcRunReq, PtcStatusReq,
+    PtcCancelReq, PtcResumeReq, PtcRunReq, PtcStatusReq,
 };
 use srx_proto::rpc_kind::{
     CMD_AUDIT_ENVELOPE, CMD_BUILD_STATE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LLM_CANCEL,
@@ -997,15 +997,58 @@ fn dispatch_inbound(
                 }
             }
             CMD_PTC_RESUME => {
-                send_err(
-                    &out_tx,
-                    proto_ver,
-                    env.kind,
-                    orig_req_id,
-                    "unsupported",
-                    "CMD_PTC_RESUME is reserved for v0.2.0 and unsupported in 0G",
-                )
-                .await;
+                if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "unauthorized_plane",
+                        "CMD_PTC_RESUME requires Worker or Admin plane",
+                    )
+                    .await;
+                    return;
+                }
+                let Ok((req, rest)): Result<(PtcResumeReq, &[u8]), _> =
+                    postcard::take_from_bytes(&env.body_bytes)
+                else {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "bad_request",
+                        "invalid PtcResumeReq postcard payload",
+                    )
+                    .await;
+                    return;
+                };
+                if !rest.is_empty() {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "bad_request",
+                        "trailing bytes in PtcResumeReq",
+                    )
+                    .await;
+                    return;
+                }
+                match runtime.resume_ptc_request(req, plane).await {
+                    Ok(rep) => send_postcard(&out_tx, proto_ver, env.kind, orig_req_id, &rep).await,
+                    Err(e) => {
+                        send_err(
+                            &out_tx,
+                            proto_ver,
+                            env.kind,
+                            orig_req_id,
+                            "ptc_error",
+                            &e.to_string(),
+                        )
+                        .await;
+                    }
+                }
             }
             CMD_PTC_CANCEL => {
                 if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {

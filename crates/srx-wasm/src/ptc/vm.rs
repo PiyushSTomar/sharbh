@@ -1,5 +1,9 @@
 //! Deterministic `#![forbid(unsafe_code)]` stackless bytecode VM with `Origin` taint and budgets.
 
+use crate::ptc::checkpoint::{
+    PTC_VM_CHECKPOINT_SCHEMA_VERSION, PendingContinuation, PtcVmCheckpoint,
+    compute_pending_call_hash, decode_and_validate_checkpoint, encode_checkpoint,
+};
 use crate::ptc::ir::{CompiledProgram, ConstVal, Op, PlanJsonNode, PtcEffectHost, PtcHostError};
 use crate::ptc::lex::Span;
 use crate::ptc::limits::{
@@ -11,11 +15,12 @@ use crate::ptc::stdlib::{
     merge_sort_by, parse_json_metered, split_tool_name, tagged_to_json_value, utf16_index_of,
     utf16_len, utf16_slice,
 };
+use serde::{Deserialize, Serialize};
 use srx_policy::{LinearSecretMatcher, redact_json_leaves_in_place};
 use srx_proto::TrustRank;
 use srx_proto::ptc::{
-    PtcCallSummary, PtcDiagCode, PtcDiagnostic, PtcOrigin, PtcScriptOutcome, PtcWorkerBatchReq,
-    PtcWorkerCallItem, PtcWorkerCallReply,
+    PtcCallSummary, PtcDiagCode, PtcDiagnostic, PtcOrigin, PtcScriptOutcome, PtcWorkerBatchRep,
+    PtcWorkerBatchReq, PtcWorkerCallItem, PtcWorkerCallReply,
 };
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,49 +40,56 @@ pub struct VmRunResult {
     pub redacted_hits: u32,
 }
 
+/// Extended execution output carrying an optional serialized checkpoint on suspend.
 #[derive(Clone, Debug)]
-struct ScopeVar {
-    val: TaggedVal,
-    is_const: bool,
+pub struct VmExecOutput {
+    pub result: VmRunResult,
+    pub checkpoint: Option<(Vec<u8>, [u8; 32])>,
 }
 
-#[derive(Clone, Debug)]
-struct CallFrame {
-    return_ip: usize,
-    base_scope_len: usize,
-    base_taint_len: usize,
-    base_loop_len: usize,
-    base_iter_len: usize,
-    base_stack_len: usize,
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct ScopeVar {
+    pub(crate) val: TaggedVal,
+    pub(crate) is_const: bool,
 }
 
-#[derive(Clone, Debug)]
-struct LoopFrame {
-    break_target: usize,
-    continue_target: usize,
-    taint_len: usize,
-    scope_len: usize,
-    iter_len: usize,
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct CallFrame {
+    pub(crate) return_ip: usize,
+    pub(crate) base_scope_len: usize,
+    pub(crate) base_taint_len: usize,
+    pub(crate) base_loop_len: usize,
+    pub(crate) base_iter_len: usize,
+    pub(crate) base_stack_len: usize,
 }
 
-#[derive(Clone, Debug)]
-struct TryFrame {
-    catch_target: usize,
-    catch_name_id: Option<u32>,
-    frame_len: usize,
-    scope_len: usize,
-    taint_len: usize,
-    loop_len: usize,
-    iter_len: usize,
-    stack_len: usize,
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct LoopFrame {
+    pub(crate) break_target: usize,
+    pub(crate) continue_target: usize,
+    pub(crate) taint_len: usize,
+    pub(crate) scope_len: usize,
+    pub(crate) iter_len: usize,
 }
 
-#[derive(Clone, Debug)]
-struct IterState {
-    items: Vec<TaggedVal>,
-    idx: usize,
-    origin: PtcOrigin,
-    trust: TrustRank,
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct TryFrame {
+    pub(crate) catch_target: usize,
+    pub(crate) catch_name_id: Option<u32>,
+    pub(crate) frame_len: usize,
+    pub(crate) scope_len: usize,
+    pub(crate) taint_len: usize,
+    pub(crate) loop_len: usize,
+    pub(crate) iter_len: usize,
+    pub(crate) stack_len: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct IterState {
+    pub(crate) items: Vec<TaggedVal>,
+    pub(crate) idx: usize,
+    pub(crate) origin: PtcOrigin,
+    pub(crate) trust: TrustRank,
 }
 
 enum VmAbort {
@@ -86,6 +98,10 @@ enum VmAbort {
     Diagnostic(PtcDiagnostic),
     PolicyBlocked(PtcDiagnostic),
     RetryableToolErr(String),
+    Suspended {
+        pending: PendingContinuation,
+        pending_call_hash: [u8; 32],
+    },
 }
 
 struct Vm<'a> {
@@ -568,6 +584,7 @@ impl<'a> Vm<'a> {
         &mut self,
         raw_calls: Vec<(String, TaggedVal)>,
         span: Span,
+        is_array: bool,
     ) -> Result<Vec<TaggedVal>, VmAbort> {
         if raw_calls.is_empty() {
             return Ok(Vec::new());
@@ -650,12 +667,37 @@ impl<'a> Vm<'a> {
         self.cpu_elapsed = self
             .cpu_elapsed
             .saturating_add(self.cpu_slice_start.elapsed());
-        let rep = self.host.dispatch_batch(req);
+        let rep = self.host.dispatch_batch(req.clone());
         self.cpu_slice_start = Instant::now();
         self.check_cancel_and_timers()?;
 
         let rep = match rep {
             Ok(r) => r,
+            Err(PtcHostError::SuspendRequested) => {
+                let pending_call_hash = compute_pending_call_hash(&req).map_err(|msg| {
+                    VmAbort::Diagnostic(self.diag_at(
+                        PtcDiagCode::E009PolicyBlocked,
+                        span,
+                        msg,
+                        "Failed to hash suspended batch request.",
+                    ))
+                })?;
+                let pending = if is_array {
+                    PendingContinuation::PushArray {
+                        span,
+                        tool_names: tool_names_for_summary,
+                    }
+                } else {
+                    PendingContinuation::PushSingle {
+                        span,
+                        tool_names: tool_names_for_summary,
+                    }
+                };
+                return Err(VmAbort::Suspended {
+                    pending,
+                    pending_call_hash,
+                });
+            }
             Err(PtcHostError::Cancelled(reason)) => return Err(VmAbort::Cancelled(reason)),
             Err(PtcHostError::Transport(msg)) | Err(PtcHostError::Protocol(msg)) => {
                 return Err(VmAbort::Diagnostic(self.diag_at(
@@ -667,6 +709,15 @@ impl<'a> Vm<'a> {
             }
         };
 
+        self.apply_batch_reply(rep, tool_names_for_summary, span)
+    }
+
+    fn apply_batch_reply(
+        &mut self,
+        rep: PtcWorkerBatchRep,
+        tool_names_for_summary: Vec<String>,
+        span: Span,
+    ) -> Result<Vec<TaggedVal>, VmAbort> {
         self.redacted_hits = self.redacted_hits.saturating_add(rep.redacted_hits);
         if let Some(mut diag) = rep.policy_abort {
             if diag.completed_calls.is_empty() {
@@ -1643,49 +1694,111 @@ impl<'a> Vm<'a> {
                     return Ok(ret_val);
                 }
                 Err(VmAbort::RetryableToolErr(msg)) => {
-                    if self.try_catches_used >= MAX_TRY_CATCHES {
-                        return Err(VmAbort::Diagnostic(self.diag_at(
-                            PtcDiagCode::E009PolicyBlocked,
-                            span,
-                            format!("retryable tool error exceeded catch limit ({MAX_TRY_CATCHES}): {msg}"),
-                            "Stop retrying or handle errors without looping try/catch.",
-                        )));
-                    }
-                    if let Some(tf) = self.tries.pop() {
-                        self.try_catches_used = self.try_catches_used.saturating_add(1);
-                        while self.frames.len() > tf.frame_len {
-                            let _ = self.frames.pop();
-                        }
-                        while self.scopes.len() > tf.scope_len {
-                            self.pop_scope();
-                        }
-                        self.pc_taint.truncate(tf.taint_len);
-                        self.loops.truncate(tf.loop_len);
-                        self.iters.truncate(tf.iter_len);
-                        self.stack.truncate(tf.stack_len);
-                        if let Some(name_id) = tf.catch_name_id {
-                            let mut err_obj = BTreeMap::new();
-                            err_obj.insert("message".to_owned(), TaggedVal::clean(VmVal::Str(msg)));
-                            let _ = self.define_var(
-                                name_id,
-                                TaggedVal::clean(VmVal::Object(err_obj)),
-                                true,
-                            );
-                        }
-                        self.ip = tf.catch_target;
-                    } else {
-                        return Err(VmAbort::Diagnostic(self.diag_at(
-                            PtcDiagCode::E009PolicyBlocked,
-                            span,
-                            msg,
-                            "Wrap transient tool calls in try/catch if recovery is desired.",
-                        )));
-                    }
+                    self.handle_retryable_err(msg, span)?;
                 }
                 Err(other) => return Err(other),
             }
         }
         Ok(self.apply_pc_taint(TaggedVal::clean(VmVal::Undefined)))
+    }
+
+    fn handle_retryable_err(&mut self, msg: String, span: Span) -> Result<(), VmAbort> {
+        if self.try_catches_used >= MAX_TRY_CATCHES {
+            return Err(VmAbort::Diagnostic(self.diag_at(
+                PtcDiagCode::E009PolicyBlocked,
+                span,
+                format!("retryable tool error exceeded catch limit ({MAX_TRY_CATCHES}): {msg}"),
+                "Stop retrying or handle errors without looping try/catch.",
+            )));
+        }
+        if let Some(tf) = self.tries.pop() {
+            self.try_catches_used = self.try_catches_used.saturating_add(1);
+            while self.frames.len() > tf.frame_len {
+                let _ = self.frames.pop();
+            }
+            while self.scopes.len() > tf.scope_len {
+                self.pop_scope();
+            }
+            self.pc_taint.truncate(tf.taint_len);
+            self.loops.truncate(tf.loop_len);
+            self.iters.truncate(tf.iter_len);
+            self.stack.truncate(tf.stack_len);
+            if let Some(name_id) = tf.catch_name_id {
+                let mut err_obj = BTreeMap::new();
+                err_obj.insert("message".to_owned(), TaggedVal::clean(VmVal::Str(msg)));
+                let _ = self.define_var(name_id, TaggedVal::clean(VmVal::Object(err_obj)), true);
+            }
+            self.ip = tf.catch_target;
+            Ok(())
+        } else {
+            Err(VmAbort::Diagnostic(self.diag_at(
+                PtcDiagCode::E009PolicyBlocked,
+                span,
+                msg,
+                "Wrap transient tool calls in try/catch if recovery is desired.",
+            )))
+        }
+    }
+
+    fn snapshot_checkpoint(
+        &self,
+        script_sha256: [u8; 32],
+        pending_call_hash: [u8; 32],
+        pending: PendingContinuation,
+    ) -> Result<Vec<u8>, String> {
+        let ckpt = PtcVmCheckpoint {
+            schema_version: PTC_VM_CHECKPOINT_SCHEMA_VERSION,
+            script_sha256,
+            pending_call_hash,
+            ip: self.ip,
+            stack: self.stack.clone(),
+            scopes: self.scopes.clone(),
+            plan_slots: self.plan_slots.clone(),
+            frames: self.frames.clone(),
+            loops: self.loops.clone(),
+            iters: self.iters.clone(),
+            tries: self.tries.clone(),
+            pc_taint: self.pc_taint.clone(),
+            control_latch: self.control_latch,
+            heap: self.heap.clone(),
+            fuel: self.fuel.clone(),
+            active_bindings: self.active_bindings,
+            host_calls_used: self.host_calls_used,
+            batch_id: self.batch_id,
+            try_catches_used: self.try_catches_used,
+            global_min_trust: self.global_min_trust,
+            completed_calls: self.completed_calls.clone(),
+            log_buf: self.log_buf.clone(),
+            redacted_hits: self.redacted_hits,
+            pending,
+        };
+        encode_checkpoint(&ckpt)
+    }
+
+    fn restore_from_checkpoint(&mut self, ckpt: PtcVmCheckpoint) -> PendingContinuation {
+        self.ip = ckpt.ip;
+        self.stack = ckpt.stack;
+        self.scopes = ckpt.scopes;
+        self.plan_slots = ckpt.plan_slots;
+        self.frames = ckpt.frames;
+        self.loops = ckpt.loops;
+        self.iters = ckpt.iters;
+        self.tries = ckpt.tries;
+        self.pc_taint = ckpt.pc_taint;
+        self.control_latch = ckpt.control_latch;
+        self.heap = ckpt.heap;
+        self.heap.limit = self.limits.max_heap_bytes;
+        self.fuel = ckpt.fuel;
+        self.fuel.limit = self.limits.max_vm_ops;
+        self.active_bindings = ckpt.active_bindings;
+        self.host_calls_used = ckpt.host_calls_used;
+        self.batch_id = ckpt.batch_id;
+        self.try_catches_used = ckpt.try_catches_used;
+        self.global_min_trust = ckpt.global_min_trust;
+        self.completed_calls = ckpt.completed_calls;
+        self.log_buf = ckpt.log_buf;
+        self.redacted_hits = ckpt.redacted_hits;
+        ckpt.pending
     }
 
     fn step_op(&mut self, op: Op, span: Span) -> Result<Option<TaggedVal>, VmAbort> {
@@ -2449,7 +2562,7 @@ impl<'a> Vm<'a> {
                     .stack
                     .pop()
                     .unwrap_or_else(|| TaggedVal::clean(VmVal::Object(BTreeMap::new())));
-                let mut replies = self.dispatch_calls(vec![(tool_name, args_val)], span)?;
+                let mut replies = self.dispatch_calls(vec![(tool_name, args_val)], span, false)?;
                 let reply = replies
                     .pop()
                     .unwrap_or_else(|| TaggedVal::clean(VmVal::Null));
@@ -2473,7 +2586,7 @@ impl<'a> Vm<'a> {
                     raw_calls.push((self.interned_str(tid).to_owned(), arg));
                 }
                 raw_calls.reverse();
-                let replies = self.dispatch_calls(raw_calls, span)?;
+                let replies = self.dispatch_calls(raw_calls, span, true)?;
                 self.stack
                     .push(self.apply_pc_taint(TaggedVal::clean(VmVal::Array(replies))));
             }
@@ -2503,7 +2616,7 @@ impl<'a> Vm<'a> {
                     )?;
                     raw_calls.push((tool_name.clone(), args_val));
                 }
-                let replies = self.dispatch_calls(raw_calls, span)?;
+                let replies = self.dispatch_calls(raw_calls, span, true)?;
                 self.stack
                     .push(self.apply_pc_taint(TaggedVal::clean(VmVal::Array(replies))));
             }
@@ -2570,9 +2683,97 @@ pub fn execute_program(
     cancel: Arc<AtomicBool>,
     cancel_reason: Option<Arc<Mutex<Option<String>>>>,
 ) -> VmRunResult {
+    execute_program_with_checkpoint(
+        exec_id,
+        program,
+        [0u8; 32],
+        limits,
+        host,
+        cancel,
+        cancel_reason,
+    )
+    .result
+}
+
+/// Executes a compiled `srx-ptc` program, returning a serialized checkpoint on suspend.
+#[allow(clippy::too_many_arguments)]
+pub fn execute_program_with_checkpoint(
+    exec_id: u64,
+    program: &CompiledProgram,
+    script_sha256: [u8; 32],
+    limits: &PtcScriptLimits,
+    host: &mut dyn PtcEffectHost,
+    cancel: Arc<AtomicBool>,
+    cancel_reason: Option<Arc<Mutex<Option<String>>>>,
+) -> VmExecOutput {
     let mut vm = Vm::new(exec_id, program, limits, host, cancel, cancel_reason);
     let run_res = vm.run_loop(0);
+    finalize_vm_run(vm, run_res, limits, script_sha256)
+}
 
+/// Restores a suspended VM snapshot, injects the resolved batch reply, and runs to completion or re-suspend.
+#[allow(clippy::too_many_arguments)]
+pub fn resume_program_from_checkpoint(
+    exec_id: u64,
+    program: &CompiledProgram,
+    script_sha256: [u8; 32],
+    limits: &PtcScriptLimits,
+    checkpoint_bytes: &[u8],
+    resolved_batch_rep: PtcWorkerBatchRep,
+    host: &mut dyn PtcEffectHost,
+    cancel: Arc<AtomicBool>,
+    cancel_reason: Option<Arc<Mutex<Option<String>>>>,
+) -> VmExecOutput {
+    let mut vm = Vm::new(exec_id, program, limits, host, cancel, cancel_reason);
+    let ckpt = match decode_and_validate_checkpoint(
+        checkpoint_bytes,
+        script_sha256,
+        limits,
+        program.code.len(),
+    ) {
+        Ok(c) => c,
+        Err(msg) => {
+            let err = Err(VmAbort::Diagnostic(vm.diag_at(
+                PtcDiagCode::E011CheckpointDrift,
+                Span::ZERO,
+                msg,
+                "Re-run the script because the saved checkpoint is invalid or drifted.",
+            )));
+            return finalize_vm_run(vm, err, limits, script_sha256);
+        }
+    };
+    let pending = vm.restore_from_checkpoint(ckpt);
+    let (is_array, span, tool_names) = pending.into_parts();
+    let apply_res = vm.apply_batch_reply(resolved_batch_rep, tool_names, span);
+    let run_res = match apply_res {
+        Ok(mut replies) => {
+            if is_array {
+                vm.stack
+                    .push(vm.apply_pc_taint(TaggedVal::clean(VmVal::Array(replies))));
+            } else {
+                let reply = replies
+                    .pop()
+                    .unwrap_or_else(|| TaggedVal::clean(VmVal::Null));
+                vm.stack.push(vm.apply_pc_taint(reply));
+            }
+            vm.run_loop(0)
+        }
+        Err(VmAbort::RetryableToolErr(msg)) => match vm.handle_retryable_err(msg, span) {
+            Ok(()) => vm.run_loop(0),
+            Err(e) => Err(e),
+        },
+        Err(e) => Err(e),
+    };
+    finalize_vm_run(vm, run_res, limits, script_sha256)
+}
+
+fn finalize_vm_run(
+    mut vm: Vm<'_>,
+    run_res: Result<TaggedVal, VmAbort>,
+    limits: &PtcScriptLimits,
+    script_sha256: [u8; 32],
+) -> VmExecOutput {
+    let mut checkpoint: Option<(Vec<u8>, [u8; 32])> = None;
     let (outcome, taint_rank_out) = match run_res {
         Ok(ret_val) => {
             let final_trust = TaggedVal::join_trust(vm.global_min_trust, ret_val.trust);
@@ -2625,6 +2826,34 @@ pub fn execute_program(
                 ),
             }
         }
+        Err(VmAbort::Suspended {
+            pending,
+            pending_call_hash,
+        }) => {
+            let span = pending.span();
+            match vm.snapshot_checkpoint(script_sha256, pending_call_hash, pending) {
+                Ok(bytes) => {
+                    checkpoint = Some((bytes, pending_call_hash));
+                    (
+                        PtcScriptOutcome::Cancelled {
+                            reason: "suspended_for_checkpoint".to_owned(),
+                        },
+                        vm.global_min_trust,
+                    )
+                }
+                Err(msg) => (
+                    PtcScriptOutcome::Failed {
+                        diagnostic: vm.diag_at(
+                            PtcDiagCode::E008BudgetExceeded,
+                            span,
+                            msg,
+                            "Reduce in-memory VM state before triggering approval.",
+                        ),
+                    },
+                    vm.global_min_trust,
+                ),
+            }
+        }
         Err(VmAbort::Budget(kind)) => (
             PtcScriptOutcome::BudgetExceeded {
                 kind: kind.to_owned(),
@@ -2654,14 +2883,17 @@ pub fn execute_program(
         ),
     };
 
-    VmRunResult {
-        outcome,
-        log_utf8: vm.log_buf,
-        vm_ops_used: vm.fuel.used,
-        host_calls_used: vm.host_calls_used,
-        peak_heap_bytes: vm.heap.peak,
-        taint_rank_out,
-        completed_calls: vm.completed_calls,
-        redacted_hits: vm.redacted_hits,
+    VmExecOutput {
+        result: VmRunResult {
+            outcome,
+            log_utf8: vm.log_buf,
+            vm_ops_used: vm.fuel.used,
+            host_calls_used: vm.host_calls_used,
+            peak_heap_bytes: vm.heap.peak,
+            taint_rank_out,
+            completed_calls: vm.completed_calls,
+            redacted_hits: vm.redacted_hits,
+        },
+        checkpoint,
     }
 }

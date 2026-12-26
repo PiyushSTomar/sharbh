@@ -1,10 +1,11 @@
 //! Zero-dependency explicit-stack lexer for untyped `ptc-js/v1`.
 
 use crate::ptc::limits::{PTC_MAX_SCRIPT_BYTES, scrubbed_diagnostic};
+use serde::{Deserialize, Serialize};
 use srx_proto::ptc::{PtcDiagCode, PtcDiagnostic};
 
 /// Exact 1-based UTF-8 source location.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Span {
     pub line: u32,
     pub col: u32,

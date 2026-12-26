@@ -4,14 +4,16 @@
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use srx_proto::ptc::{
-    CMD_PTC_WORKER_BATCH_REP, CMD_PTC_WORKER_BATCH_REQ, CMD_PTC_WORKER_CANCEL, CMD_PTC_WORKER_DONE,
-    CMD_PTC_WORKER_START, MAX_PTC_CAPABILITY_NAME_BYTES, MAX_PTC_DECLARED_CAPABILITIES,
-    PTC_MAX_SCRIPT_BYTES, PtcDiagCode, PtcScriptOutcome, PtcWorkerBatchRep, PtcWorkerBatchReq,
-    PtcWorkerCancel, PtcWorkerDone, PtcWorkerStart,
+    CMD_PTC_WORKER_BATCH_REP, CMD_PTC_WORKER_BATCH_REQ, CMD_PTC_WORKER_CANCEL,
+    CMD_PTC_WORKER_CHECKPOINT, CMD_PTC_WORKER_DONE, CMD_PTC_WORKER_RESUME, CMD_PTC_WORKER_START,
+    CMD_PTC_WORKER_SUSPEND, MAX_PTC_CAPABILITY_NAME_BYTES, MAX_PTC_DECLARED_CAPABILITIES,
+    PTC_MAX_CHECKPOINT_BYTES, PTC_MAX_SCRIPT_BYTES, PtcDiagCode, PtcScriptOutcome,
+    PtcWorkerBatchRep, PtcWorkerBatchReq, PtcWorkerCancel, PtcWorkerDone, PtcWorkerResumeStart,
+    PtcWorkerStart, PtcWorkerSuspend,
 };
 use srx_proto::{
-    FrameFlags, INLINE_PAYLOAD_CAP, ProtoVersion, RpcEnvelope, SessionId, SocketPlane,
-    StreamSeqTracker, adopt_inherited_worker_fd, read_wire_frame, write_wire_frame,
+    FrameFlags, INLINE_PAYLOAD_CAP, MAX_FRAME_BYTES, ProtoVersion, RpcEnvelope, SessionId,
+    SocketPlane, StreamSeqTracker, adopt_inherited_worker_fd, read_wire_frame, write_wire_frame,
 };
 use srx_wasm::{
     CodemodeToolHandler, DefaultCodemodePolicyGate, PtcEffectHost, PtcHostError, PtcRuntime,
@@ -462,14 +464,24 @@ fn validate_worker_hdr(
     if hdr.plane != SocketPlane::Worker {
         return Err(format!("unexpected frame plane: {:?}", hdr.plane));
     }
-    if hdr.flags.contains(FrameFlags::WORKER_LARGE_INLINE) {
-        return Err("WORKER_LARGE_INLINE is forbidden on PTC worker pipe".to_owned());
-    }
-    if hdr.payload_len as usize > INLINE_PAYLOAD_CAP {
-        return Err(format!(
-            "worker frame payload {} exceeds INLINE_PAYLOAD_CAP ({INLINE_PAYLOAD_CAP})",
-            hdr.payload_len
-        ));
+    let allow_large = expected_kind == CMD_PTC_WORKER_RESUME;
+    if allow_large {
+        if hdr.payload_len as usize > MAX_FRAME_BYTES {
+            return Err(format!(
+                "worker resume frame payload {} exceeds MAX_FRAME_BYTES ({MAX_FRAME_BYTES})",
+                hdr.payload_len
+            ));
+        }
+    } else {
+        if hdr.flags.contains(FrameFlags::WORKER_LARGE_INLINE) {
+            return Err("WORKER_LARGE_INLINE is forbidden on PTC worker pipe".to_owned());
+        }
+        if hdr.payload_len as usize > INLINE_PAYLOAD_CAP {
+            return Err(format!(
+                "worker frame payload {} exceeds INLINE_PAYLOAD_CAP ({INLINE_PAYLOAD_CAP})",
+                hdr.payload_len
+            ));
+        }
     }
     if actual_kind != expected_kind {
         return Err(format!(
@@ -541,10 +553,16 @@ fn validate_ptc_worker_start(start: &PtcWorkerStart) -> Result<(), String> {
     Ok(())
 }
 
+enum WorkerReply {
+    Batch(PtcWorkerBatchRep),
+    Suspend,
+    Err(String),
+}
+
 struct PipeEffectHost {
     writer: File,
     send_seq: u64,
-    replies: Receiver<Result<PtcWorkerBatchRep, String>>,
+    replies: Receiver<WorkerReply>,
     cancel: Arc<AtomicBool>,
     cancel_reason: Arc<Mutex<Option<String>>>,
     per_call_timeout: Duration,
@@ -599,7 +617,7 @@ impl PtcEffectHost for PipeEffectHost {
             }
             let wait = remaining.min(Duration::from_millis(20));
             match self.replies.recv_timeout(wait) {
-                Ok(Ok(rep)) => {
+                Ok(WorkerReply::Batch(rep)) => {
                     if rep.exec_id != req.exec_id || rep.batch_id != req.batch_id {
                         return Err(PtcHostError::Protocol(
                             "batch reply exec_id/batch_id mismatch".to_owned(),
@@ -607,7 +625,8 @@ impl PtcEffectHost for PipeEffectHost {
                     }
                     return Ok(rep);
                 }
-                Ok(Err(err)) => return Err(PtcHostError::Protocol(err)),
+                Ok(WorkerReply::Suspend) => return Err(PtcHostError::SuspendRequested),
+                Ok(WorkerReply::Err(err)) => return Err(PtcHostError::Protocol(err)),
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => {
                     if self.cancel.load(Ordering::Acquire) {
@@ -666,7 +685,7 @@ fn exit_code_for_outcome(outcome: &PtcScriptOutcome) -> i32 {
     }
 }
 
-fn run_worker_ptc(fd_str: &str) -> Result<i32, String> {
+fn run_worker_ptc(fd_str: &str, is_resume: bool) -> Result<i32, String> {
     let raw_fd = fd_str
         .parse::<u64>()
         .map_err(|e| format!("invalid --worker-fd '{fd_str}': {e}"))?;
@@ -678,9 +697,35 @@ fn run_worker_ptc(fd_str: &str) -> Result<i32, String> {
 
     let mut recv_seq = StreamSeqTracker::new();
     let (hdr, env) = read_wire_frame(&mut reader, false, &mut recv_seq)
-        .map_err(|e| format!("read CMD_PTC_WORKER_START failed: {e}"))?;
-    validate_worker_hdr(&hdr, CMD_PTC_WORKER_START, env.kind)?;
-    let start: PtcWorkerStart = decode_exact_postcard(&env.body_bytes)?;
+        .map_err(|e| format!("read PTC worker start frame failed: {e}"))?;
+
+    let (start, resume_payload) = if is_resume {
+        validate_worker_hdr(&hdr, CMD_PTC_WORKER_RESUME, env.kind)?;
+        let resume_start: PtcWorkerResumeStart = decode_exact_postcard(&env.body_bytes)?;
+        if resume_start.checkpoint_bytes.is_empty()
+            || resume_start.checkpoint_bytes.len() > PTC_MAX_CHECKPOINT_BYTES
+        {
+            return Err("resume checkpoint_bytes length out of bounds".to_owned());
+        }
+        let start = PtcWorkerStart {
+            exec_id: resume_start.exec_id,
+            script_utf8: resume_start.script_utf8,
+            is_codemode_plan_json: resume_start.is_codemode_plan_json,
+            limits: resume_start.limits,
+            allowed_tool_names: resume_start.allowed_tool_names,
+        };
+        (
+            start,
+            Some((
+                resume_start.checkpoint_bytes,
+                resume_start.resolved_batch_rep,
+            )),
+        )
+    } else {
+        validate_worker_hdr(&hdr, CMD_PTC_WORKER_START, env.kind)?;
+        let start: PtcWorkerStart = decode_exact_postcard(&env.body_bytes)?;
+        (start, None)
+    };
     validate_ptc_worker_start(&start)?;
     let script_str = std::str::from_utf8(&start.script_utf8)
         .map_err(|e| format!("script_utf8 is not valid UTF-8: {e}"))?
@@ -698,7 +743,8 @@ fn run_worker_ptc(fd_str: &str) -> Result<i32, String> {
             let (hdr, env) = match read_wire_frame(&mut reader, false, &mut recv_seq) {
                 Ok(frame) => frame,
                 Err(e) => {
-                    let _ = rep_tx.try_send(Err(format!("worker pipe read error: {e}")));
+                    let _ =
+                        rep_tx.try_send(WorkerReply::Err(format!("worker pipe read error: {e}")));
                     if let Ok(mut g) = reader_reason.lock()
                         && g.is_none()
                     {
@@ -712,7 +758,9 @@ fn run_worker_ptc(fd_str: &str) -> Result<i32, String> {
                 || hdr.flags.contains(FrameFlags::WORKER_LARGE_INLINE)
                 || hdr.payload_len as usize > INLINE_PAYLOAD_CAP
             {
-                let _ = rep_tx.try_send(Err("invalid worker frame header from srxd".to_owned()));
+                let _ = rep_tx.try_send(WorkerReply::Err(
+                    "invalid worker frame header from srxd".to_owned(),
+                ));
                 reader_cancel.store(true, Ordering::Release);
                 break;
             }
@@ -720,7 +768,7 @@ fn run_worker_ptc(fd_str: &str) -> Result<i32, String> {
                 CMD_PTC_WORKER_BATCH_REP => {
                     match decode_exact_postcard::<PtcWorkerBatchRep>(&env.body_bytes) {
                         Ok(rep) => {
-                            if rep_tx.try_send(Ok(rep)).is_err() {
+                            if rep_tx.try_send(WorkerReply::Batch(rep)).is_err() {
                                 if let Ok(mut g) = reader_reason.lock()
                                     && g.is_none()
                                 {
@@ -731,11 +779,29 @@ fn run_worker_ptc(fd_str: &str) -> Result<i32, String> {
                             }
                         }
                         Err(e) => {
-                            let _ = rep_tx.try_send(Err(e));
+                            let _ = rep_tx.try_send(WorkerReply::Err(e));
                             reader_cancel.store(true, Ordering::Release);
                             break;
                         }
                     }
+                }
+                CMD_PTC_WORKER_SUSPEND => {
+                    match decode_exact_postcard::<PtcWorkerSuspend>(&env.body_bytes) {
+                        Ok(s) if s.exec_id == expected_exec_id => {
+                            let _ = rep_tx.try_send(WorkerReply::Suspend);
+                        }
+                        Ok(_) => {
+                            let _ = rep_tx.try_send(WorkerReply::Err(
+                                "CMD_PTC_WORKER_SUSPEND exec_id mismatch".to_owned(),
+                            ));
+                            reader_cancel.store(true, Ordering::Release);
+                        }
+                        Err(e) => {
+                            let _ = rep_tx.try_send(WorkerReply::Err(e));
+                            reader_cancel.store(true, Ordering::Release);
+                        }
+                    }
+                    break;
                 }
                 CMD_PTC_WORKER_CANCEL => {
                     match decode_exact_postcard::<PtcWorkerCancel>(&env.body_bytes) {
@@ -746,15 +812,16 @@ fn run_worker_ptc(fd_str: &str) -> Result<i32, String> {
                             reader_cancel.store(true, Ordering::Release);
                         }
                         Ok(_) => {
-                            let _ = rep_tx
-                                .try_send(Err("CMD_PTC_WORKER_CANCEL exec_id mismatch".to_owned()));
+                            let _ = rep_tx.try_send(WorkerReply::Err(
+                                "CMD_PTC_WORKER_CANCEL exec_id mismatch".to_owned(),
+                            ));
                             if let Ok(mut g) = reader_reason.lock() {
                                 *g = Some("protocol error: cancel exec_id mismatch".to_owned());
                             }
                             reader_cancel.store(true, Ordering::Release);
                         }
                         Err(e) => {
-                            let _ = rep_tx.try_send(Err(e));
+                            let _ = rep_tx.try_send(WorkerReply::Err(e));
                             if let Ok(mut g) = reader_reason.lock() {
                                 *g = Some("protocol error: malformed cancel frame".to_owned());
                             }
@@ -764,7 +831,9 @@ fn run_worker_ptc(fd_str: &str) -> Result<i32, String> {
                     break;
                 }
                 other => {
-                    let _ = rep_tx.try_send(Err(format!("unexpected worker opcode 0x{other:04x}")));
+                    let _ = rep_tx.try_send(WorkerReply::Err(format!(
+                        "unexpected worker opcode 0x{other:04x}"
+                    )));
                     reader_cancel.store(true, Ordering::Release);
                     break;
                 }
@@ -787,34 +856,79 @@ fn run_worker_ptc(fd_str: &str) -> Result<i32, String> {
     } else {
         Some(start.allowed_tool_names.as_slice())
     };
-    let done = PtcVmRunner::run_script_0g(
-        start.exec_id,
-        &script_str,
-        start.is_codemode_plan_json,
-        &start.limits,
-        allowed,
-        &mut host,
-        cancel,
-        Some(cancel_reason),
-    );
-    let exit_code = exit_code_for_outcome(&done.outcome);
-    let body_bytes = encode_done_within_cap(done)?;
-    let env = RpcEnvelope {
-        proto_version: ProtoVersion::CURRENT,
-        kind: CMD_PTC_WORKER_DONE,
-        body_bytes,
-        ext_bytes: Vec::new(),
+    let result = match resume_payload {
+        Some((ckpt_bytes, resolved_rep)) => PtcVmRunner::resume_script_v2(
+            start.exec_id,
+            &script_str,
+            start.is_codemode_plan_json,
+            &start.limits,
+            allowed,
+            &ckpt_bytes,
+            resolved_rep,
+            &mut host,
+            cancel,
+            Some(cancel_reason),
+        ),
+        None => PtcVmRunner::run_script_v2(
+            start.exec_id,
+            &script_str,
+            start.is_codemode_plan_json,
+            &start.limits,
+            allowed,
+            &mut host,
+            cancel,
+            Some(cancel_reason),
+        ),
     };
-    write_wire_frame(
-        &mut host.writer,
-        SocketPlane::Worker,
-        FrameFlags::empty(),
-        host.send_seq,
-        &env,
-        false,
-    )
-    .map_err(|e| format!("write CMD_PTC_WORKER_DONE failed: {e}"))?;
-    Ok(exit_code)
+    match result {
+        srx_wasm::ptc::PtcV2Step::Done(done) => {
+            let exit_code = exit_code_for_outcome(&done.outcome);
+            let body_bytes = encode_done_within_cap(done)?;
+            let env = RpcEnvelope {
+                proto_version: ProtoVersion::CURRENT,
+                kind: CMD_PTC_WORKER_DONE,
+                body_bytes,
+                ext_bytes: Vec::new(),
+            };
+            write_wire_frame(
+                &mut host.writer,
+                SocketPlane::Worker,
+                FrameFlags::empty(),
+                host.send_seq,
+                &env,
+                false,
+            )
+            .map_err(|e| format!("write CMD_PTC_WORKER_DONE failed: {e}"))?;
+            Ok(exit_code)
+        }
+        srx_wasm::ptc::PtcV2Step::Suspended(ckpt) => {
+            let body_bytes = postcard::to_allocvec(&ckpt).map_err(|e| e.to_string())?;
+            if body_bytes.len() > MAX_FRAME_BYTES {
+                return Err("CMD_PTC_WORKER_CHECKPOINT exceeds MAX_FRAME_BYTES".to_owned());
+            }
+            let flags = if body_bytes.len() > INLINE_PAYLOAD_CAP {
+                FrameFlags::WORKER_LARGE_INLINE
+            } else {
+                FrameFlags::empty()
+            };
+            let env = RpcEnvelope {
+                proto_version: ProtoVersion::CURRENT,
+                kind: CMD_PTC_WORKER_CHECKPOINT,
+                body_bytes,
+                ext_bytes: Vec::new(),
+            };
+            write_wire_frame(
+                &mut host.writer,
+                SocketPlane::Worker,
+                flags,
+                host.send_seq,
+                &env,
+                false,
+            )
+            .map_err(|e| format!("write CMD_PTC_WORKER_CHECKPOINT failed: {e}"))?;
+            Ok(0)
+        }
+    }
 }
 
 fn main() {
@@ -877,7 +991,7 @@ fn main() {
             }
         }
         ["--worker-ptc", "--worker-fd", fd] | ["--worker-fd", fd, "--worker-ptc"] => {
-            match run_worker_ptc(fd) {
+            match run_worker_ptc(fd, false) {
                 Ok(code) => std::process::exit(code),
                 Err(err) => {
                     eprintln!("ERROR: {err}");
@@ -885,9 +999,18 @@ fn main() {
                 }
             }
         }
+        ["--worker-ptc", "--resume", "--worker-fd", fd]
+        | ["--worker-ptc", "--worker-fd", fd, "--resume"]
+        | ["--worker-fd", fd, "--worker-ptc", "--resume"] => match run_worker_ptc(fd, true) {
+            Ok(code) => std::process::exit(code),
+            Err(err) => {
+                eprintln!("ERROR: {err}");
+                std::process::exit(2);
+            }
+        },
         _ => {
             eprintln!(
-                "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--worker-ptc --worker-fd <fd>>"
+                "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--worker-ptc [--resume] --worker-fd <fd>>"
             );
             std::process::exit(2);
         }
