@@ -2205,9 +2205,17 @@ impl TuiApp {
                 SlashCommandResult::EditorCmd(msg)
             }
             "/goto" => {
-                let msg = match self.editor.goto_compound(rest) {
-                    Ok(line) => format!("[editor] {line}"),
-                    Err(err) => format!("[editor] goto error: {err}"),
+                let target = rest.trim();
+                let msg = if target.starts_with("srx-ref://") {
+                    match self.open_ref_uri(target) {
+                        Ok(uri) => format!("[ref] opened {uri}"),
+                        Err(err) => format!("[ref] error: {err}"),
+                    }
+                } else {
+                    match self.editor.goto_compound(rest) {
+                        Ok(line) => format!("[editor] {line}"),
+                        Err(err) => format!("[editor] goto error: {err}"),
+                    }
                 };
                 self.push_chat_line(&msg);
                 SlashCommandResult::EditorCmd(msg)
@@ -2315,6 +2323,44 @@ impl TuiApp {
         let sanitized = sanitize_terminal_text(input);
         let (clean, _) = self.secrets.redact(&sanitized);
         clean
+    }
+
+    /// Parses and locally dispatches an internal `srx-ref://` jump URI.
+    pub fn open_ref_uri(&mut self, raw: &str) -> Result<srx_kit::SrxRefUri, String> {
+        let uri = srx_kit::SrxRefUri::parse(raw).map_err(|e| e.to_string())?;
+        match &uri {
+            srx_kit::SrxRefUri::Note { .. } => {
+                self.outliner.open_note_ref(&uri)?;
+                self.outliner.block_stack_modal_open = true;
+                self.active_tool = srx_kit::ToolId::BlockStack;
+            }
+            srx_kit::SrxRefUri::Tool { tool } => {
+                let _ = self.open_tool(*tool);
+            }
+            srx_kit::SrxRefUri::File { rel_path, line, .. } => {
+                self.outliner.active = false;
+                let _ = self.open_tool(srx_kit::ToolId::OpenFile);
+                let target = match line {
+                    Some(ln) => format!("{rel_path}:{ln}"),
+                    None => rel_path.clone(),
+                };
+                let _ = self.editor.goto_compound(&target);
+            }
+            srx_kit::SrxRefUri::DiffHunk { .. } | srx_kit::SrxRefUri::DeltaOp { .. } => {
+                self.outliner.active = false;
+                let _ = self.open_tool(srx_kit::ToolId::Review);
+            }
+            srx_kit::SrxRefUri::Pty { .. } => {
+                self.outliner.active = false;
+                let _ = self.open_tool(srx_kit::ToolId::Terminal);
+            }
+            srx_kit::SrxRefUri::ThreadTurn { .. } => {
+                self.outliner.active = false;
+                self.active_pane = TuiPane::ChatPty;
+                self.overlay = TuiOverlay::None;
+            }
+        }
+        Ok(uri)
     }
 
     /// Routes a canonical [`srx_kit::ToolId`] onto the matching `srx-tui` pane or overlay (`design/workbench.md` Wave 3).
@@ -2609,7 +2655,7 @@ mod ide_dx_tests {
 
         let app = TuiApp::new();
         let split_tok =
-            format!("token=ghp\u{009B}31m_\u{200B}a1b2c3d4e5f6\u{3164}g7h8i9j0k1l2m3n4o5p6");
+            "token=ghp\u{009B}31m_\u{200B}a1b2c3d4e5f6\u{3164}g7h8i9j0k1l2m3n4o5p6".to_owned();
         let scrubbed = app.scrub_text(&split_tok);
         assert!(
             !scrubbed.contains("ghp_"),
@@ -2619,5 +2665,32 @@ mod ide_dx_tests {
             scrubbed.contains("[REDACTED"),
             "expected redaction marker: {scrubbed}"
         );
+    }
+
+    #[test]
+    fn goto_routes_srx_ref_uri_and_rejects_hostile_input() {
+        let ctx = PathRedactionContext::default();
+        let mut app = TuiApp::new();
+        let res = app.handle_slash_command("/goto srx-ref://note/Architecture#blk-7", ctx.clone());
+        assert!(
+            matches!(res, SlashCommandResult::EditorCmd(ref msg) if msg.contains("[ref] opened"))
+        );
+        assert!(app.outliner.active);
+        assert!(app.outliner.block_stack_modal_open);
+        assert_eq!(app.active_tool, srx_kit::ToolId::BlockStack);
+
+        let res = app.handle_slash_command("/goto srx-ref://tool/review", ctx.clone());
+        assert!(
+            matches!(res, SlashCommandResult::EditorCmd(ref msg) if msg.contains("[ref] opened"))
+        );
+        assert_eq!(app.active_pane, TuiPane::DiffReview);
+
+        let mut isolated = TuiApp::new();
+        let res = isolated.handle_slash_command("/goto srx-ref://file/wt-1/../.env", ctx);
+        assert!(
+            matches!(res, SlashCommandResult::EditorCmd(ref msg) if msg.contains("[ref] error:"))
+        );
+        assert!(!isolated.outliner.active);
+        assert_ne!(isolated.active_pane, TuiPane::Editor);
     }
 }

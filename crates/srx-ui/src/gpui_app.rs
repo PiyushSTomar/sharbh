@@ -5353,6 +5353,14 @@ impl SharbhDesktopView {
 
     /// Returns filtered `(label, shortcut_or_hint, icon_name)` rows for the `Cmd+K` palette.
     pub fn filtered_palette_entries(&self) -> Vec<(String, String, &'static str)> {
+        let raw = self.palette_query.trim();
+        if raw.starts_with("srx-ref://") {
+            return if srx_kit::SrxRefUri::parse(raw).is_ok() {
+                vec![(raw.to_owned(), "Jump Ref".to_owned(), "code")]
+            } else {
+                vec![(raw.to_owned(), "Invalid Ref".to_owned(), "shield")]
+            };
+        }
         let (prefix, rest) = srx_kit::parse_quick_access_query(&self.palette_query);
         if prefix == srx_kit::QuickAccessPrefix::GotoLine {
             let trimmed = rest.trim();
@@ -5645,6 +5653,15 @@ impl SharbhDesktopView {
             return;
         };
         self.close_overlays();
+        if hint == "Jump Ref" {
+            let res = self.open_ref_uri(&label).map(|_| ());
+            self.apply_action_status(res);
+            return;
+        }
+        if hint == "Invalid Ref" {
+            self.status_message = "Rejected invalid srx-ref:// target.".to_owned();
+            return;
+        }
         if hint == "Open File" {
             let res = self.open_workspace_file(&label);
             self.apply_action_status(res);

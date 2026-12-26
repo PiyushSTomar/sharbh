@@ -1590,6 +1590,45 @@ fn open_ref_uri_routes_all_targets_and_rejects_hostile_input() {
 }
 
 #[test]
+fn palette_executes_valid_srx_ref_and_rejects_hostile_ref() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+    view.open_palette();
+    view.palette_query = "srx-ref://note/Architecture#blk-7".to_owned();
+    let entries = view.filtered_palette_entries();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].1, "Jump Ref");
+    view.execute_palette_index(0);
+    assert!(view.outliner.active);
+    assert!(view.outliner.active_rel_path.contains("Architecture"));
+
+    view.open_palette();
+    view.palette_query = "srx-ref://tool/review".to_owned();
+    let entries = view.filtered_palette_entries();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].1, "Jump Ref");
+    view.execute_palette_index(0);
+    assert!(view.inspector_open);
+    assert_eq!(view.inspector_tab, InspectorTab::Diff);
+
+    for hostile in [
+        "srx-ref://file/wt-1/../.env",
+        "srx-ref://thread/t1?relay=evil.example",
+    ] {
+        let mut isolated = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        isolated.open_palette();
+        isolated.palette_query = hostile.to_owned();
+        let entries = isolated.filtered_palette_entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].1, "Invalid Ref");
+        isolated.execute_palette_index(0);
+        assert!(!isolated.outliner.active);
+        assert!(isolated.workspace.active_doc.is_none());
+        assert!(isolated.status_message.contains("Rejected invalid"));
+    }
+}
+
+#[test]
 fn palette_marketplace_entry_opens_plugins_inspector_offline() {
     let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
     view.open_palette();
