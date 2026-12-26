@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 873 (7 manual source-level audits + 866 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 272 | `Foundation`: 64 | `Interop`: 417 | `Disqualified`: 120
+* **Total Tool Dossiers:** 877 (7 manual source-level audits + 870 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 272 | `Foundation`: 64 | `Interop`: 421 | `Disqualified`: 120
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 32 ADRs | 20 feature docs (16 subsystem) | 364 papers
 <!-- srx:sync:end:design_index_stats -->
