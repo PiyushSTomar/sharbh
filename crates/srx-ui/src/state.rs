@@ -886,7 +886,7 @@ impl WorkbenchLayoutV2 {
             DEFAULT_SPLIT_RATIO,
         );
         self.active_drawer_tool = match self.active_drawer_tool.as_str() {
-            "review" | "browser" | "media" | "plugins" | "background_tasks" => {
+            "review" | "browser" | "media" | "plugins" | "background_tasks" | "block_stack" => {
                 self.active_drawer_tool
             }
             _ => "review".to_owned(),
@@ -904,6 +904,7 @@ impl WorkbenchLayoutV2 {
         let active_drawer_tool = match clean_v1.inspector_tab.as_str() {
             "plugins" => "plugins",
             "agents" => "background_tasks",
+            "block_stack" => "block_stack",
             _ => "review",
         }
         .to_owned();
@@ -922,6 +923,51 @@ impl WorkbenchLayoutV2 {
             split_ratio: clean_v1.split_ratio,
         }
         .sanitized_cold_start(repo_root_hash)
+    }
+
+    /// Converts this desktop repo-keyed layout into the canonical [`srx_kit::WorkbenchLayoutV2`].
+    #[must_use]
+    pub fn to_kit_layout(&self) -> srx_kit::WorkbenchLayoutV2 {
+        let clamped_u16 = |val: f32, min: u16, max: u16, fallback: u16| -> u16 {
+            if !val.is_finite() {
+                return fallback;
+            }
+            (val.round().clamp(f32::from(min), f32::from(max))) as u16
+        };
+        srx_kit::WorkbenchLayoutV2 {
+            schema_ver: srx_kit::WORKBENCH_LAYOUT_V2_SCHEMA,
+            rail_open: !self.rail_collapsed,
+            rail_width_px: clamped_u16(
+                self.rail_width_px,
+                srx_kit::MIN_RAIL_WIDTH_PX,
+                srx_kit::MAX_RAIL_WIDTH_PX,
+                srx_kit::DEFAULT_RAIL_WIDTH_PX,
+            ),
+            drawer_open: self.drawer_open,
+            drawer_width_px: clamped_u16(
+                self.drawer_width_px,
+                srx_kit::MIN_DRAWER_WIDTH_PX,
+                srx_kit::MAX_DRAWER_WIDTH_PX,
+                srx_kit::DEFAULT_DRAWER_WIDTH_PX,
+            ),
+            last_drawer_tool: srx_kit::ToolId::from_legacy_slug(&self.active_drawer_tool).filter(
+                |tool| {
+                    matches!(
+                        tool.mount_region(),
+                        srx_kit::ToolMountRegion::RightToolDrawer
+                    )
+                },
+            ),
+            terminal_open: self.terminal_drawer_open,
+            terminal_height_px: clamped_u16(
+                self.terminal_height_px,
+                srx_kit::MIN_TERMINAL_HEIGHT_PX,
+                srx_kit::MAX_TERMINAL_HEIGHT_PX,
+                srx_kit::DEFAULT_TERMINAL_HEIGHT_PX,
+            ),
+            ide_full: self.workspace_mode == "ide_full",
+        }
+        .normalized_for_cold_start()
     }
 }
 
@@ -1104,7 +1150,9 @@ pub fn save_workbench_layout_v2(
         DEFAULT_SPLIT_RATIO,
     );
     clean.active_drawer_tool = match clean.active_drawer_tool.as_str() {
-        "review" | "browser" | "media" | "plugins" | "background_tasks" => clean.active_drawer_tool,
+        "review" | "browser" | "media" | "plugins" | "background_tasks" | "block_stack" => {
+            clean.active_drawer_tool
+        }
         _ => "review".to_owned(),
     };
     let bytes = serde_json::to_vec_pretty(&clean).map_err(|e| {
@@ -1286,6 +1334,24 @@ mod state_hardening_tests {
             assert!(!out.layout.drawer_open);
             assert!(!out.layout.terminal_drawer_open);
             assert_eq!(out.layout.active_drawer_tool, "browser");
+        }
+
+        // block_stack survives save + cold-start reload and maps cleanly to srx_kit::WorkbenchLayoutV2.
+        let mut block_v2 = WorkbenchLayoutV2::default_for_repo(repo_hash);
+        block_v2.active_drawer_tool = "block_stack".to_owned();
+        block_v2.workspace_mode = "ide_full".to_owned();
+        block_v2.rail_collapsed = false;
+        assert!(save_workbench_layout_v2(&v2_path, &block_v2).is_ok());
+        let reloaded_block = load_or_migrate_workbench_layout_v2(&v2_path, None, repo_hash);
+        assert!(reloaded_block.is_ok());
+        if let Ok(out) = reloaded_block {
+            assert_eq!(out.layout.active_drawer_tool, "block_stack");
+            let kit = out.layout.to_kit_layout();
+            assert_eq!(kit.last_drawer_tool, Some(srx_kit::ToolId::BlockStack));
+            assert!(kit.ide_full);
+            assert!(kit.rail_open);
+            assert!(!kit.drawer_open);
+            assert!(!kit.terminal_open);
         }
 
         let _ = fs::remove_dir_all(&dir);
