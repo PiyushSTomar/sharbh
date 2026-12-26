@@ -805,7 +805,7 @@ struct EditArgs {
 
 #[derive(Debug, Subcommand)]
 enum ImportAction {
-    /// Passively import `.sublime-keymap`, `.sublime-project`, or `.sublime-macro` files.
+    /// Passively import `.sublime-keymap`, `.sublime-project`, `.sublime-macro`, `.sublime-snippet`, or `.sublime-color-scheme` files.
     Sublime {
         /// Optional single Sublime file (auto-detected by extension).
         path: Option<PathBuf>,
@@ -818,6 +818,12 @@ enum ImportAction {
         /// Explicit `.sublime-macro` JSON/JSONC file path.
         #[arg(long = "macro")]
         macro_file: Option<PathBuf>,
+        /// Explicit `.sublime-snippet` XML file path (no DTD/XXE).
+        #[arg(long)]
+        snippet: Option<PathBuf>,
+        /// Explicit `.sublime-color-scheme` JSON/JSONC file path.
+        #[arg(long)]
+        color_scheme: Option<PathBuf>,
         /// Write rendered `sublime.toml` into `config_dir`.
         #[arg(long)]
         write: bool,
@@ -2483,6 +2489,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     keymap,
                     project,
                     macro_file,
+                    snippet,
+                    color_scheme,
                     write,
                     config_dir,
                     allow_external_roots,
@@ -2494,6 +2502,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                         keymap.as_deref(),
                         project.as_deref(),
                         macro_file.as_deref(),
+                        snippet.as_deref(),
+                        color_scheme.as_deref(),
                         write,
                         config_dir,
                         allow_external_roots,
@@ -2695,6 +2705,8 @@ enum SublimeImportKind {
     Keymap,
     Project,
     Macro,
+    Snippet,
+    ColorScheme,
 }
 
 fn read_sublime_source(path: &Path) -> Result<(PathBuf, String, String), String> {
@@ -2734,6 +2746,8 @@ fn cmd_import_sublime(
     keymap: Option<&Path>,
     project: Option<&Path>,
     macro_file: Option<&Path>,
+    snippet: Option<&Path>,
+    color_scheme: Option<&Path>,
     write: bool,
     config_dir: Option<PathBuf>,
     allow_external_roots: bool,
@@ -2752,9 +2766,15 @@ fn cmd_import_sublime(
     if let Some(p) = macro_file {
         inputs.push((SublimeImportKind::Macro, p));
     }
+    if let Some(p) = snippet {
+        inputs.push((SublimeImportKind::Snippet, p));
+    }
+    if let Some(p) = color_scheme {
+        inputs.push((SublimeImportKind::ColorScheme, p));
+    }
     if inputs.is_empty() {
         return Err(
-            "provide a Sublime file path or at least one of --keymap, --project, or --macro"
+            "provide a Sublime file path or at least one of --keymap, --project, --macro, --snippet, or --color-scheme"
                 .to_owned(),
         );
     }
@@ -2762,6 +2782,8 @@ fn cmd_import_sublime(
     let mut rules = Vec::new();
     let mut settings = std::collections::BTreeMap::new();
     let mut macro_steps = 0usize;
+    let mut snippets_count = 0usize;
+    let mut color_schemes_count = 0usize;
     let mut sources = Vec::with_capacity(inputs.len());
     let mut merged = srx_kit::ImportReport::default();
 
@@ -2778,9 +2800,15 @@ fn cmd_import_sublime(
             SublimeImportKind::Auto if file_name.ends_with(".sublime-macro") => {
                 SublimeImportKind::Macro
             }
+            SublimeImportKind::Auto if file_name.ends_with(".sublime-snippet") => {
+                SublimeImportKind::Snippet
+            }
+            SublimeImportKind::Auto if file_name.ends_with(".sublime-color-scheme") => {
+                SublimeImportKind::ColorScheme
+            }
             SublimeImportKind::Auto => {
                 return Err(
-                    "unsupported Sublime file extension; use .sublime-keymap, .sublime-project, or .sublime-macro"
+                    "unsupported Sublime file extension; use .sublime-keymap, .sublime-project, .sublime-macro, .sublime-snippet, or .sublime-color-scheme"
                         .to_owned(),
                 );
             }
@@ -2809,6 +2837,18 @@ fn cmd_import_sublime(
                 let (m, rep) = srx_kit::import_sublime_macro_jsonc(&raw, stem)
                     .map_err(|e| format!("macro import failed: {e}"))?;
                 macro_steps = macro_steps.saturating_add(m.steps.len());
+                rep
+            }
+            SublimeImportKind::Snippet => {
+                let (_snip, rep) = srx_kit::import_sublime_snippet_xml(&raw)
+                    .map_err(|e| format!("snippet import failed: {e}"))?;
+                snippets_count = snippets_count.saturating_add(1);
+                rep
+            }
+            SublimeImportKind::ColorScheme => {
+                let (_scheme, rep) = srx_kit::import_sublime_color_scheme_jsonc(&raw)
+                    .map_err(|e| format!("color scheme import failed: {e}"))?;
+                color_schemes_count = color_schemes_count.saturating_add(1);
                 rep
             }
             SublimeImportKind::Auto => unreachable!(),
@@ -2849,6 +2889,8 @@ fn cmd_import_sublime(
             "rejected_paths": merged.rejected_paths,
             "blocked_safety_chords": merged.blocked_safety_chords,
             "macro_steps": macro_steps,
+            "snippets_count": snippets_count,
+            "color_schemes_count": color_schemes_count,
             "wrote_path": wrote_path,
         });
         println!(
@@ -2858,12 +2900,14 @@ fn cmd_import_sublime(
         );
     } else {
         println!(
-            "sublime import: imported={} skipped={} rejected_paths={} blocked_chords={} macro_steps={}{}",
+            "sublime import: imported={} skipped={} rejected_paths={} blocked_chords={} macro_steps={} snippets={} color_schemes={}{}",
             merged.imported_count,
             merged.skipped_commands.len(),
             merged.rejected_paths.len(),
             merged.blocked_safety_chords.len(),
             macro_steps,
+            snippets_count,
+            color_schemes_count,
             wrote_path
                 .map(|p| format!(" wrote={p}"))
                 .unwrap_or_default()
@@ -6607,12 +6651,13 @@ fn format_pool_exhaustion_summary(
                     .collect()
             })
             .unwrap_or_default();
-        let all_windows_empty = !acct_windows.is_empty()
-            && acct_windows.iter().all(|w| {
-                let req_empty = matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0);
-                let tok_empty = matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0);
-                req_empty || tok_empty
-            });
+        let all_windows_empty = !acct_windows.is_empty() && acct_windows.iter().all(|w| {
+            let req_empty =
+                matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0);
+            let tok_empty =
+                matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0);
+            req_empty || tok_empty
+        });
 
         if acct.status == "active" && !acct.draining && !all_windows_empty {
             return None;
@@ -6871,6 +6916,8 @@ mod tests {
             Some(&km),
             Some(&proj),
             Some(&mac),
+            None,
+            None,
             true,
             Some(out_dir.clone()),
             false,
@@ -6884,8 +6931,82 @@ mod tests {
             "expected project setting in sublime.toml: {rendered}"
         );
 
-        assert!(cmd_import_sublime(None, None, None, None, false, None, false, false).is_err());
+        assert!(
+            cmd_import_sublime(
+                None, None, None, None, None, None, false, None, false, false
+            )
+            .is_err()
+        );
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_sublime_wave5_snippet_and_color_scheme() {
+        let parsed = Cli::try_parse_from([
+            "srx",
+            "import",
+            "sublime",
+            "--snippet",
+            "demo.sublime-snippet",
+            "--color-scheme",
+            "demo.sublime-color-scheme",
+            "--json",
+        ]);
+        assert!(parsed.is_ok(), "wave5 flags must parse");
+
+        let dir = std::env::temp_dir().join(format!("srx-cli-sublime-w5-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let snip = dir.join("demo.sublime-snippet");
+        let scheme = dir.join("demo.sublime-color-scheme");
+        let bad_xxe = dir.join("bad.sublime-snippet");
+        std::fs::write(
+            &snip,
+            r#"<snippet><content><![CDATA[let ${1:x} = 1;]]></content><tabTrigger>lx</tabTrigger></snippet>"#,
+        )
+        .unwrap_or_else(|e| panic!("write snippet: {e}"));
+        std::fs::write(
+            &scheme,
+            r##"{ "name": "Demo", "globals": { "background": "#101018", "foreground": "#f0f0f8" }, "rules": [{ "scope": "keyword", "foreground": "#89b4fa" }] }"##,
+        )
+        .unwrap_or_else(|e| panic!("write color scheme: {e}"));
+        std::fs::write(
+            &bad_xxe,
+            r#"<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><snippet><content>&e;</content><tabTrigger>x</tabTrigger></snippet>"#,
+        )
+        .unwrap_or_else(|e| panic!("write bad snippet: {e}"));
+
+        assert!(
+            cmd_import_sublime(
+                None,
+                None,
+                None,
+                None,
+                Some(&snip),
+                Some(&scheme),
+                false,
+                None,
+                false,
+                true,
+            )
+            .is_ok()
+        );
+        assert!(
+            cmd_import_sublime(
+                Some(&bad_xxe),
+                None,
+                None,
+                None,
+                None,
+                None,
+                false,
+                None,
+                false,
+                true
+            )
+            .is_err()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -7619,10 +7740,22 @@ mod llm_pool_cli_tests {
     fn llm_pool_cli_formatting_covers_eta_faults_and_exhaustion() {
         let now_ns = 1_000_000_000i64;
         assert_eq!(format_pool_eta(now_ns, now_ns), None);
-        assert_eq!(format_pool_eta(now_ns + 45_000_000_000, now_ns).as_deref(), Some("45s"));
-        assert_eq!(format_pool_eta(now_ns + 252_000_000_000, now_ns).as_deref(), Some("4m 12s"));
-        assert_eq!(format_pool_eta(now_ns + 8_100_000_000_000, now_ns).as_deref(), Some("2h 15m"));
-        assert_eq!(format_pool_eta(now_ns + 273_600_000_000_000, now_ns).as_deref(), Some("3d 4h"));
+        assert_eq!(
+            format_pool_eta(now_ns + 45_000_000_000, now_ns).as_deref(),
+            Some("45s")
+        );
+        assert_eq!(
+            format_pool_eta(now_ns + 252_000_000_000, now_ns).as_deref(),
+            Some("4m 12s")
+        );
+        assert_eq!(
+            format_pool_eta(now_ns + 8_100_000_000_000, now_ns).as_deref(),
+            Some("2h 15m")
+        );
+        assert_eq!(
+            format_pool_eta(now_ns + 273_600_000_000_000, now_ns).as_deref(),
+            Some("3d 4h")
+        );
 
         let acct = srx_proto::PoolAccountStatusDto {
             account_fp: "a1b2c3d4e5f6".to_owned(),
