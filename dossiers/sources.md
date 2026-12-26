@@ -241,6 +241,7 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `casbin/casbin` | [casbin](./casbin/README.md) | Transferred to `apache/casbin` under ASF Incubator (verified 2026-12-26) |
 | `caos/zitadel` | [zitadel](./zitadel/README.md) | Transferred to `zitadel/zitadel` (verified 2026-12-26) |
 | `wiretrustee/wiretrustee` | [netbird](./netbird/README.md) | Renamed and transferred to `netbirdio/netbird` (verified 2026-12-26) |
+| `markphelps/flipt` | [flipt](./flipt/README.md) | Transferred to `flipt-io/flipt` (verified 2026-12-26) |
 
 ---
 

@@ -769,6 +769,14 @@
 | Tailscale | [tailscale](./tailscale/README.md) | Open-source client, **BSD-3-Clause** *(SaaS control)* | **Interop** |
 | NetBird | [netbird](./netbird/README.md) | Split: **`BSD-3-Clause`** / **`AGPL-3.0`** control plane + CLA | **Disqualified** |
 | Teleport | [teleport](./teleport/README.md) | Copyleft, **`AGPL-3.0`** + `CLA.md` + `e/` | **Disqualified** |
+| OpenFeature flagd | [flagd](./flagd/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Flipt | [flipt](./flipt/README.md) | Source-available, **`FCL-1.0-MIT`** | **Disqualified** |
+| Unleash | [unleash](./unleash/README.md) | Copyleft, **`AGPL-3.0`** + `CLA.md` | **Disqualified** |
+| GrowthBook | [growthbook](./growthbook/README.md) | Split: **`MIT`** / proprietary Enterprise | **Disqualified** |
+| PostHog | [posthog](./posthog/README.md) | Split: **`MIT`** / proprietary **`ee/LICENSE`** | **Disqualified** |
+| HashiCorp Boundary | [boundary](./boundary/README.md) | Source-available, **`BSL-1.1`** | **Disqualified** |
+| Nebula | [nebula](./nebula/README.md) | Open-source, **MIT** | **Interop** |
+| Ory Oathkeeper | [oathkeeper](./oathkeeper/README.md) | Open-source, **Apache-2.0** | **Interop** |
 
 ### 11. Design-to-Code, Frontend, Mobile & Game-Engine Surfaces (Domain C)
 
