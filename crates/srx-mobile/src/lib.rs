@@ -26,10 +26,10 @@ pub use companion::{
     MobileDiffTriageState, MobileDtnSpoolItem, MobileDtnSpoolQueue, MobileEvalGateState,
     MobileIdeSummary, MobileLearnDraftCard, MobileMarketplaceCatalog, MobileMorphState,
     MobilePlanChecklistState, MobilePlanStep, MobilePluginState, MobilePostureState,
-    MobileScheduleCard, MobileSettingsProfile, MobileSubagentCard, MobileThreadHubState,
-    MobileThreadSummary, OfflineDraft, OfflineDraftQueue, ParsedSseFrame, PinOrderState,
-    PredictiveTerminalState, PushBoxDecryptor, SseV2ChunkParser, StylusQueue, TvFocusController,
-    sanitize_terminal_grid_rows, strip_osc52_and_sanitize,
+    MobilePtcTraceState, MobileScheduleCard, MobileSettingsProfile, MobileSubagentCard,
+    MobileThreadHubState, MobileThreadSummary, OfflineDraft, OfflineDraftQueue, ParsedSseFrame,
+    PinOrderState, PredictiveTerminalState, PushBoxDecryptor, SseV2ChunkParser, StylusQueue,
+    TvFocusController, sanitize_terminal_grid_rows, strip_osc52_and_sanitize,
 };
 pub use ffi::{
     MAX_MOBILE_SESSIONS, SRX_MOBILE_ERR_DECODE, SRX_MOBILE_ERR_INTERNAL,

@@ -1428,6 +1428,119 @@ pub fn render_mesh_status_card_html(egress: EgressTier, banner: &MeshBannerState
     )
 }
 
+/// Renders a zero-JS HTML card for [`srx_kit::PtcTraceViewModel`] (`v0.2.0`).
+///
+/// Enforces `INV-SURF-10` pill-only output on TV kiosks and zero `<button>`/`<form>` controls
+/// on read-only `WEB_SHARE_READONLY_V1` links.
+#[must_use]
+pub fn render_ptc_trace_card_html(view: &srx_kit::PtcTraceViewModel) -> String {
+    if view.is_tv_readonly() {
+        return format!(
+            "<div class=\"card\" id=\"ptc-status-pill\" data-readonly=\"true\">\
+<span class=\"badge\">{badge}</span>\
+</div>\n",
+            badge = html_escape(&view.status_pill.badge_text),
+        );
+    }
+    let step_rows = if view.steps.is_empty() {
+        "<li>No host tool calls recorded.</li>".to_owned()
+    } else {
+        view.steps
+            .iter()
+            .map(|step| {
+                let state = if step.ok { "OK" } else { "ERR" };
+                let preview = match step.span_preview.as_deref() {
+                    Some(text) => format!(
+                        "<pre class=\"mono\">{}{}</pre>",
+                        html_escape(text),
+                        if step.span_truncated { " [trunc]" } else { "" }
+                    ),
+                    None => "<span class=\"muted\">Expand step to load span preview.</span>"
+                        .to_owned(),
+                };
+                format!(
+                    "<li><details><summary><span class=\"badge\">{state}</span> #{idx} <code>{tool}</code> ({bytes} B, {rank})</summary>{preview}</details></li>",
+                    idx = step.index,
+                    tool = html_escape(&step.tool_name),
+                    bytes = step.byte_len,
+                    rank = html_escape(srx_kit::trust_rank_label(step.trust_rank)),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("")
+    };
+    let output_html = view
+        .output_preview
+        .as_deref()
+        .map(|s| format!("<pre class=\"mono\">{}</pre>", html_escape(s)))
+        .unwrap_or_default();
+    let diag_html = view
+        .diagnostic_summary
+        .as_deref()
+        .map(|s| format!("<p class=\"warn\">{}</p>", html_escape(s)))
+        .unwrap_or_default();
+    let share_badge = if view.read_only_share {
+        "<span class=\"badge\">WEB_SHARE_READONLY_V1</span> "
+    } else {
+        ""
+    };
+    let approval_html = if view.read_only_share {
+        String::new()
+    } else if let Some(banner) = view.approval_banner.as_ref() {
+        let rev_badge = if banner.non_reversible {
+            " <span class=\"badge\">NON-REVERSIBLE</span>"
+        } else {
+            ""
+        };
+        format!(
+            "<div class=\"card card-spacer\" id=\"ptc-approval-banner\">\
+<h3>Pending Approval{rev_badge}</h3>\
+<p><code>{tool}</code> on <code>{path}</code> (Origin: {origin})</p>\
+<p>{reason}</p>\
+<p class=\"muted\">{hint}</p>\
+</div>\n",
+            tool = html_escape(&banner.tool_name),
+            path = html_escape(&banner.resource_path),
+            origin = html_escape(srx_kit::trust_rank_label(banner.taint_rank)),
+            reason = html_escape(&banner.reason),
+            hint = html_escape(&banner.esc_micro_hint),
+        )
+    } else {
+        String::new()
+    };
+    let rollback_html = if view.can_rollback() {
+        view.rollback_action
+            .as_ref()
+            .map(|act| {
+                format!(
+                    "<p class=\"muted\" id=\"ptc-rollback-summary\">{label} ({count} paths)</p>",
+                    label = html_escape(&act.label),
+                    count = act.paths.len(),
+                )
+            })
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    format!(
+        "<div class=\"card card-spacer\" id=\"ptc-trace-card\" data-readonly=\"{readonly}\">\
+<h2>{share_badge}Code Mode Trace</h2>\
+<dl class=\"kv\">\
+<dt>status</dt><dd><span class=\"badge\">{badge}</span></dd>\
+<dt>wall_ms</dt><dd>{wall_ms}</dd>\
+<dt>taint</dt><dd>{taint_in} -&gt; {taint_out}</dd>\
+</dl>\
+<ul>{step_rows}</ul>\
+{output_html}{diag_html}{approval_html}{rollback_html}\
+</div>\n",
+        readonly = view.read_only_share,
+        badge = html_escape(&view.status_pill.badge_text),
+        wall_ms = view.wall_ms,
+        taint_in = html_escape(srx_kit::trust_rank_label(view.taint_rank_in)),
+        taint_out = html_escape(srx_kit::trust_rank_label(view.taint_rank_out)),
+    )
+}
+
 /// Renders a read-only zero-JS Structured Output and Eval Gate card (`J13`).
 pub fn render_eval_gate_card_html(egress: EgressTier, view: &srx_kit::EvalGateView) -> String {
     let verdict = if view.can_promote() {
@@ -5944,6 +6057,81 @@ mod plugin_ui_tests {
         let chip = render_tv_plugin_approval_chip_html(&prompt);
         assert!(chip.contains("data-can-approve=\"false\""));
         assert!(!chip.contains("<button"));
+    }
+
+    #[test]
+    fn renders_ptc_trace_card_escaped_for_web_share_and_tv_kiosk() {
+        let rep = srx_proto::PtcRunRep {
+            outcome: srx_proto::PtcScriptOutcome::Suspended {
+                checkpoint_id: [0x01; 16],
+                approval_nonce: [0x02; 32],
+                tool_name: "deploy<script>".to_owned(),
+                server_id: Some("prod".to_owned()),
+                resource_path: "https://example.test/<b>".to_owned(),
+                action_risk: srx_proto::ActionRisk::ExternalMutation,
+                non_reversible: true,
+                reason: "Needs <approval>".to_owned(),
+                expires_ns: 5_000,
+            },
+            log_utf8: Vec::new(),
+            trace: srx_proto::PtcExecutionTrace {
+                exec_id: 3,
+                script_sha256: srx_proto::ContentDigest([0x99; 32]),
+                vm_ops_used: 44,
+                host_calls_used: 1,
+                peak_heap_bytes: 1_024,
+                wall_ms: 9,
+                taint_rank_in: TrustRank::VerifiedArtifact,
+                taint_rank_out: TrustRank::UntrustedExternal,
+                rule_id: None,
+                redacted_hits: 0,
+                completed_calls: vec![srx_proto::PtcCallSummary {
+                    index: 0,
+                    tool_name: "read<file>".to_owned(),
+                    ok: true,
+                    byte_len: 12,
+                    trust_rank: TrustRank::ToolOutput,
+                }],
+                rolled_back_paths: Vec::new(),
+                rollback_handle: Some(srx_proto::TurnRollbackHandle {
+                    exec_id: 3,
+                    session_id: srx_proto::SessionId([0x04; 16]),
+                    entries: vec![srx_proto::PtcPreimageEntry {
+                        rel_path: "src/lib.rs".to_owned(),
+                        pre_digest: Some(srx_proto::ContentDigest([0x05; 32])),
+                        post_digest: Some(srx_proto::ContentDigest([0x06; 32])),
+                    }],
+                }),
+            },
+        };
+
+        let interactive =
+            srx_kit::PtcTraceViewModel::from_run_rep(&rep, srx_proto::SurfaceKind::Web, false);
+        let html = render_ptc_trace_card_html(&interactive);
+        assert!(html.contains("NON-REVERSIBLE"));
+        assert!(html.contains("deploy&lt;script&gt;"));
+        assert!(html.contains("read&lt;file&gt;"));
+        assert!(html.contains("ptc-approval-banner"));
+        assert!(html.contains("ptc-rollback-summary"));
+        assert!(!html.contains("<script>"));
+
+        let share =
+            srx_kit::PtcTraceViewModel::from_run_rep(&rep, srx_proto::SurfaceKind::Web, true);
+        let share_html = render_ptc_trace_card_html(&share);
+        assert!(share_html.contains("WEB_SHARE_READONLY_V1"));
+        assert!(!share_html.contains("<button"));
+        assert!(!share_html.contains("<form"));
+        assert!(!share_html.contains("ptc-approval-banner"));
+        assert!(!share_html.contains("ptc-rollback-summary"));
+
+        let tv =
+            srx_kit::PtcTraceViewModel::from_run_rep(&rep, srx_proto::SurfaceKind::TvKiosk, false);
+        let tv_html = render_ptc_trace_card_html(&tv);
+        assert!(tv_html.contains("ptc-status-pill"));
+        assert!(tv_html.contains("Read-only TV"));
+        assert!(!tv_html.contains("<button"));
+        assert!(!tv_html.contains("<form"));
+        assert!(!tv_html.contains("read&lt;file&gt;"));
     }
 
     #[test]

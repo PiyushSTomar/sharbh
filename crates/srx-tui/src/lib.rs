@@ -40,8 +40,8 @@ pub use editor::{
     DEFAULT_ESC_TIMEOUT_MS, TUI_MAX_EDITABLE_BYTES, TUI_SPLIT_MIN_COLS, TuiEditorState,
 };
 pub use render::{
-    render_app, render_plugin_approval_lines, render_plugin_slot_lines, smoke_render_mini_summary,
-    smoke_render_summary,
+    render_app, render_plugin_approval_lines, render_plugin_slot_lines, render_ptc_trace_lines,
+    smoke_render_mini_summary, smoke_render_summary,
 };
 pub use report::{ReportComposerModal, ReportField};
 pub use runtime::{

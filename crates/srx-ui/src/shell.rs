@@ -118,6 +118,7 @@ pub struct DesktopShell {
     pub proximity_view: srx_kit::ProximitySurfaceView,
     pub mesh_banner: srx_kit::MeshBannerState,
     pub identity_view: srx_kit::IdentityStatusView,
+    pub ptc_trace: Option<srx_kit::PtcTraceViewModel>,
     pub tv_enrollment: Option<srx_kit::TvEnrollmentView>,
     pub boot_state: FirstFrameBootState,
     pub active_wait_handles: Vec<srx_proto::WaitHandleId>,
@@ -228,6 +229,7 @@ impl DesktopShell {
             proximity_view: srx_kit::ProximitySurfaceView::disabled(),
             mesh_banner: srx_kit::MeshBannerState::disabled(),
             identity_view: srx_kit::IdentityStatusView::inactive(),
+            ptc_trace: None,
             tv_enrollment: None,
             boot_state: FirstFrameBootState::default(),
             active_wait_handles: Vec::new(),
@@ -276,6 +278,92 @@ impl DesktopShell {
         } else {
             self.identity_view = view;
         }
+    }
+
+    /// Applies a `PtcRunRep` onto the desktop or TV kiosk shell (`v0.2.0`).
+    ///
+    /// Interactive desktop pushes `Esc`-blocked `ApprovalCard` and `UndoToast` overlays.
+    /// TV kiosk (`kiosk_tv == true`) clears those overlays and exposes only a read-only pill.
+    pub fn apply_ptc_run_rep(&mut self, rep: &srx_proto::PtcRunRep) {
+        let surface = if self.kiosk_tv {
+            SurfaceKind::TvKiosk
+        } else {
+            SurfaceKind::DesktopGui
+        };
+        let vm = srx_kit::PtcTraceViewModel::from_run_rep(rep, surface, false);
+        if self.kiosk_tv {
+            while self.overlays.dismiss(srx_kit::OverlayKind::ApprovalCard) {}
+            while self.overlays.dismiss(srx_kit::OverlayKind::UndoToast) {}
+        } else {
+            if vm.can_approve() && !self.overlays.contains(srx_kit::OverlayKind::ApprovalCard) {
+                self.overlays.push(srx_kit::OverlayKind::ApprovalCard);
+            }
+            if vm.can_rollback() && !self.overlays.contains(srx_kit::OverlayKind::UndoToast) {
+                self.overlays.push(srx_kit::OverlayKind::UndoToast);
+            }
+        }
+        self.ptc_trace = Some(vm);
+    }
+
+    /// Returns the compact PTC `StatusBar` pill safe for TV kiosks (`INV-SURF-10`).
+    #[must_use]
+    pub fn ptc_status_pill(&self) -> Option<&srx_kit::PtcStatusPill> {
+        self.ptc_trace.as_ref().map(|vm| &vm.status_pill)
+    }
+
+    /// Returns deduplicated workspace paths shown in `DiffDrawer` for the active PTC run.
+    #[must_use]
+    pub fn ptc_diff_drawer_paths(&self) -> Vec<String> {
+        if self.kiosk_tv {
+            return Vec::new();
+        }
+        let Some(vm) = self.ptc_trace.as_ref() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        if let Some(action) = vm.rollback_action.as_ref() {
+            for p in &action.paths {
+                if !out.contains(p) {
+                    out.push(p.clone());
+                }
+            }
+        }
+        for p in &vm.rolled_back_paths {
+            if !out.contains(p) {
+                out.push(p.clone());
+            }
+        }
+        out
+    }
+
+    /// Toggles expansion of one PTC step row and returns a lazy `read_cas_span` request if needed.
+    pub fn toggle_ptc_step(&mut self, step_index: u32) -> Option<srx_kit::PtcCasSpanRequest> {
+        self.ptc_trace
+            .as_mut()
+            .and_then(|vm| vm.toggle_step_expanded(step_index))
+    }
+
+    /// Stores a lazily fetched `read_cas_span` chunk into the active PTC trace view model.
+    pub fn apply_ptc_cas_span(&mut self, slot_id: u32, raw_text: &str, truncated: bool) {
+        if let Some(vm) = self.ptc_trace.as_mut() {
+            vm.apply_cas_span(slot_id, raw_text, truncated);
+        }
+    }
+
+    /// Explicitly clears the pending PTC approval card after user Allow or Deny.
+    pub fn dismiss_ptc_approval(&mut self) {
+        if let Some(vm) = self.ptc_trace.as_mut() {
+            vm.approval_banner = None;
+        }
+        let _ = self.overlays.dismiss(srx_kit::OverlayKind::ApprovalCard);
+    }
+
+    /// Explicitly dismisses the active PTC rollback `UndoToast`.
+    pub fn dismiss_ptc_undo_toast(&mut self) {
+        if let Some(vm) = self.ptc_trace.as_mut() {
+            vm.rollback_action = None;
+        }
+        let _ = self.overlays.dismiss(srx_kit::OverlayKind::UndoToast);
     }
 
     /// Sets or clears the read-only TV enrollment screen (`INV-SURF-10`).
@@ -1964,6 +2052,94 @@ mod sublime_shell_tests {
                 .iter()
                 .any(|l| l.starts_with("[shell_perf] memory.pss_kib="))
         );
+    }
+
+    #[test]
+    fn ptc_trace_overlays_block_escape_on_desktop_and_stay_readonly_on_tv() {
+        let theme_id = match ThemeId::from_slug("sharbh-dark") {
+            Some(id) => id,
+            None => panic!("expected sharbh-dark theme"),
+        };
+        let trace = srx_proto::PtcExecutionTrace {
+            exec_id: 42,
+            script_sha256: srx_proto::ContentDigest([0x12; 32]),
+            vm_ops_used: 90,
+            host_calls_used: 1,
+            peak_heap_bytes: 2_048,
+            wall_ms: 8,
+            taint_rank_in: srx_proto::TrustRank::VerifiedArtifact,
+            taint_rank_out: srx_proto::TrustRank::ToolOutput,
+            rule_id: None,
+            redacted_hits: 0,
+            completed_calls: vec![srx_proto::PtcCallSummary {
+                index: 0,
+                tool_name: "write_file".to_owned(),
+                ok: true,
+                byte_len: 64,
+                trust_rank: srx_proto::TrustRank::ToolOutput,
+            }],
+            rolled_back_paths: vec!["src/old.rs".to_owned()],
+            rollback_handle: Some(srx_proto::TurnRollbackHandle {
+                exec_id: 42,
+                session_id: srx_proto::SessionId([0x05; 16]),
+                entries: vec![srx_proto::PtcPreimageEntry {
+                    rel_path: "src/lib.rs".to_owned(),
+                    pre_digest: Some(srx_proto::ContentDigest([0x01; 32])),
+                    post_digest: Some(srx_proto::ContentDigest([0x02; 32])),
+                }],
+            }),
+        };
+        let suspended = srx_proto::PtcRunRep {
+            outcome: srx_proto::PtcScriptOutcome::Suspended {
+                checkpoint_id: [0x33; 16],
+                approval_nonce: [0x44; 32],
+                tool_name: "http_post".to_owned(),
+                server_id: Some("deploy".to_owned()),
+                resource_path: "https://example.test".to_owned(),
+                action_risk: srx_proto::ActionRisk::ExternalMutation,
+                non_reversible: true,
+                reason: "Confirm external deploy".to_owned(),
+                expires_ns: 1_000_000,
+            },
+            log_utf8: Vec::new(),
+            trace: trace.clone(),
+        };
+
+        let mut desktop =
+            DesktopShell::new(Box::new(HeadlessDesktopBackend::default()), false, theme_id);
+        desktop.apply_ptc_run_rep(&suspended);
+        assert!(
+            desktop
+                .overlays
+                .contains(srx_kit::OverlayKind::ApprovalCard)
+        );
+        assert!(desktop.overlays.contains(srx_kit::OverlayKind::UndoToast));
+        assert!(desktop.overlays.handle_escape().is_none());
+        assert_eq!(
+            desktop.ptc_diff_drawer_paths(),
+            vec!["src/lib.rs".to_owned(), "src/old.rs".to_owned()]
+        );
+        desktop.dismiss_ptc_approval();
+        assert!(
+            !desktop
+                .overlays
+                .contains(srx_kit::OverlayKind::ApprovalCard)
+        );
+        assert!(desktop.overlays.handle_escape().is_none());
+        desktop.dismiss_ptc_undo_toast();
+        assert!(!desktop.overlays.contains(srx_kit::OverlayKind::UndoToast));
+
+        let mut tv = DesktopShell::new(Box::new(HeadlessDesktopBackend::default()), true, theme_id);
+        tv.apply_ptc_run_rep(&suspended);
+        assert!(!tv.overlays.contains(srx_kit::OverlayKind::ApprovalCard));
+        assert!(!tv.overlays.contains(srx_kit::OverlayKind::UndoToast));
+        assert!(tv.ptc_diff_drawer_paths().is_empty());
+        let pill = match tv.ptc_status_pill() {
+            Some(p) => p,
+            None => panic!("expected TV status pill"),
+        };
+        assert!(pill.read_only_surface);
+        assert_eq!(pill.badge_text, "PTC PAUSED · Read-only TV");
     }
 }
 

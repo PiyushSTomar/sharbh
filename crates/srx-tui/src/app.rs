@@ -952,6 +952,7 @@ pub struct TuiApp {
     pub mesh_banner: srx_kit::MeshBannerState,
     pub identity_view: srx_kit::IdentityStatusView,
     pub eval_gate: srx_kit::EvalGateView,
+    pub ptc_trace: Option<srx_kit::PtcTraceViewModel>,
     pub threads: Vec<srx_proto::ThreadRecord>,
     pub active_thread_id: Option<String>,
     pub thread_provider_filter: String,
@@ -1042,6 +1043,7 @@ impl TuiApp {
             mesh_banner: srx_kit::MeshBannerState::disabled(),
             identity_view: srx_kit::IdentityStatusView::inactive(),
             eval_gate: srx_kit::EvalGateView::default(),
+            ptc_trace: None,
             threads: Vec::new(),
             active_thread_id: None,
             thread_provider_filter: "all".to_owned(),
@@ -1424,6 +1426,23 @@ impl TuiApp {
     /// Returns `true` when an approval card is pending (expanded or minimized).
     pub fn has_pending_approval(&self) -> bool {
         self.approval_modal.is_some()
+            || self
+                .ptc_trace
+                .as_ref()
+                .is_some_and(srx_kit::PtcTraceViewModel::can_approve)
+    }
+
+    /// Applies a [`srx_proto::PtcRunRep`] onto the TUI trace view model and syncs `UndoToast`.
+    pub fn apply_ptc_run_rep(&mut self, rep: &srx_proto::PtcRunRep) {
+        let vm = srx_kit::PtcTraceViewModel::from_run_rep(rep, srx_proto::SurfaceKind::Tui, false);
+        if let Some(kit_toast) = vm.to_undo_toast() {
+            self.diff_review.active_toast = Some(UndoToast {
+                toast_id: kit_toast.toast_id,
+                ttl_ms: kit_toast.ttl_ms,
+                checkpoint_ref: kit_toast.checkpoint_ref,
+            });
+        }
+        self.ptc_trace = Some(vm);
     }
 
     /// Selects the initial [`LayoutMode`] (`Minimal`, `Full`, or `Mini`).

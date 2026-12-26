@@ -1211,6 +1211,79 @@ impl MobileEvalGateState {
     }
 }
 
+/// Thin companion wrapper bridging `PtcTraceViewModel` into the frozen `MobileApprovalCard` lane.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MobilePtcTraceState {
+    pub view: srx_kit::PtcTraceViewModel,
+}
+
+impl MobilePtcTraceState {
+    /// Projects a [`srx_proto::PtcRunRep`] onto a mobile or read-only TV companion view model.
+    #[must_use]
+    pub fn from_run_rep(rep: &srx_proto::PtcRunRep, kiosk_tv: bool) -> Self {
+        let surface = if kiosk_tv {
+            srx_proto::SurfaceKind::TvKiosk
+        } else {
+            srx_proto::SurfaceKind::Mobile
+        };
+        Self {
+            view: srx_kit::PtcTraceViewModel::from_run_rep(rep, surface, false),
+        }
+    }
+
+    /// Returns the compact cross-surface status pill safe for TV kiosks (`INV-SURF-10`).
+    #[must_use]
+    pub fn status_pill(&self) -> &srx_kit::PtcStatusPill {
+        &self.view.status_pill
+    }
+
+    /// Converts a pending PTC approval into a validated [`crate::MobileApprovalCard`].
+    ///
+    /// Refuses suspended approvals on TV kiosks with [`MobileError::TvRemoteConfirmRejected`].
+    pub fn to_mobile_approval_card(
+        &self,
+        kiosk_tv: bool,
+    ) -> Result<Option<crate::MobileApprovalCard>, MobileError> {
+        if (kiosk_tv || self.view.is_tv_readonly())
+            && matches!(self.view.status, srx_kit::PtcTraceStatus::Suspended)
+        {
+            return Err(MobileError::TvRemoteConfirmRejected);
+        }
+        let Some(banner) = self.view.approval_banner.as_ref() else {
+            return Ok(None);
+        };
+        let origin = banner.server_id.as_deref().unwrap_or("local");
+        let raw_scope = format!(
+            "{} on {} (origin={origin}, taint={})",
+            banner.tool_name,
+            banner.resource_path,
+            srx_kit::trust_rank_label(banner.taint_rank),
+        );
+        let (scope_summary, _) = srx_kit::sanitize_ptc_display(&raw_scope, 4_096);
+        let raw_badge = if banner.non_reversible {
+            format!(
+                "{} NON-REVERSIBLE",
+                srx_kit::action_risk_label(banner.action_risk)
+            )
+        } else {
+            srx_kit::action_risk_label(banner.action_risk).to_owned()
+        };
+        let (risk_badge, _) = srx_kit::sanitize_ptc_display(&raw_badge, 64);
+        let impacted_files = u32::try_from(self.view.rolled_back_paths.len().max(1)).unwrap_or(1);
+        let card = crate::MobileApprovalCard {
+            request_id: banner.checkpoint_id,
+            scope_summary,
+            impacted_files,
+            impacted_symbols: 0,
+            prompt_options: vec!["Allow Once".to_owned(), "Deny".to_owned()],
+            risk_badge,
+            reversible: !banner.non_reversible,
+        };
+        crate::ApprovalVerifier::validate_card(&card)?;
+        Ok(Some(card))
+    }
+}
+
 #[cfg(test)]
 mod ide_summary_tests {
     use super::*;
@@ -4526,5 +4599,60 @@ mod sse_and_escape_tests {
         assert_eq!(recovered.len(), 1);
         assert_eq!(recovered[0].id, Some(5));
         assert_eq!(recovered[0].data, "recovered");
+    }
+
+    #[test]
+    fn mobile_ptc_approval_card_validates_and_blocks_tv_kiosk() {
+        let rep = srx_proto::PtcRunRep {
+            outcome: srx_proto::PtcScriptOutcome::Suspended {
+                checkpoint_id: [0x77; 16],
+                approval_nonce: [0x88; 32],
+                tool_name: "http_post".to_owned(),
+                server_id: Some("deploy".to_owned()),
+                resource_path: "https://example.test/release".to_owned(),
+                action_risk: srx_proto::ActionRisk::ExternalMutation,
+                non_reversible: true,
+                reason: "Confirm deploy".to_owned(),
+                expires_ns: 123_456,
+            },
+            log_utf8: Vec::new(),
+            trace: srx_proto::PtcExecutionTrace {
+                exec_id: 12,
+                script_sha256: srx_proto::ContentDigest([0x33; 32]),
+                vm_ops_used: 50,
+                host_calls_used: 1,
+                peak_heap_bytes: 2_048,
+                wall_ms: 4,
+                taint_rank_in: srx_proto::TrustRank::VerifiedArtifact,
+                taint_rank_out: srx_proto::TrustRank::UntrustedExternal,
+                rule_id: None,
+                redacted_hits: 0,
+                completed_calls: Vec::new(),
+                rolled_back_paths: Vec::new(),
+                rollback_handle: None,
+            },
+        };
+
+        let mobile = MobilePtcTraceState::from_run_rep(&rep, false);
+        let card = match mobile.to_mobile_approval_card(false) {
+            Ok(Some(c)) => c,
+            other => panic!("expected validated approval card, got {other:?}"),
+        };
+        assert_eq!(card.request_id, [0x77; 16]);
+        assert!(!card.reversible);
+        assert!(card.risk_badge.contains("NON-REVERSIBLE"));
+        assert!(crate::ApprovalVerifier::validate_card(&card).is_ok());
+        assert!(matches!(
+            mobile.to_mobile_approval_card(true),
+            Err(MobileError::TvRemoteConfirmRejected)
+        ));
+
+        let tv = MobilePtcTraceState::from_run_rep(&rep, true);
+        assert_eq!(tv.status_pill().badge_text, "PTC PAUSED · Read-only TV");
+        assert!(tv.status_pill().read_only_surface);
+        assert!(matches!(
+            tv.to_mobile_approval_card(true),
+            Err(MobileError::TvRemoteConfirmRejected)
+        ));
     }
 }

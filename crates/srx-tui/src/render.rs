@@ -1741,6 +1741,70 @@ pub fn render_plugin_approval_lines(
         .collect()
 }
 
+/// Renders compact PTC step tree, keyboard approval banner, and `UndoToast` lines.
+#[must_use]
+pub fn render_ptc_trace_lines(app: &TuiApp) -> Vec<Line<'static>> {
+    let Some(vm) = app.ptc_trace.as_ref() else {
+        return Vec::new();
+    };
+    let mut lines = vec![Line::from(format!(
+        "{} ({} ms, taint {} -> {})",
+        app.scrub_text(&vm.status_pill.badge_text),
+        vm.wall_ms,
+        srx_kit::trust_rank_label(vm.taint_rank_in),
+        srx_kit::trust_rank_label(vm.taint_rank_out),
+    ))];
+    for step in &vm.steps {
+        let marker = if step.ok { "+" } else { "!" };
+        let fold = if step.expanded { "v" } else { ">" };
+        lines.push(Line::from(format!(
+            "  {fold} [{marker}] #{} {} ({} B, {})",
+            step.index,
+            app.scrub_text(&step.tool_name),
+            step.byte_len,
+            srx_kit::trust_rank_label(step.trust_rank),
+        )));
+        if step.expanded
+            && let Some(preview) = step.span_preview.as_deref()
+        {
+            let clipped = if step.span_truncated { " [trunc]" } else { "" };
+            lines.push(Line::from(format!(
+                "      {}{}",
+                app.scrub_text(preview),
+                clipped
+            )));
+        }
+    }
+    if let Some(banner) = vm.approval_banner.as_ref() {
+        let mut risk_tag = srx_kit::action_risk_label(banner.action_risk).to_owned();
+        if banner.non_reversible {
+            risk_tag.push_str(" [NON-REVERSIBLE]");
+        }
+        lines.push(Line::from(format!(
+            "APPROVAL {risk_tag}: {} -> {}",
+            app.scrub_text(&banner.tool_name),
+            app.scrub_text(&banner.resource_path),
+        )));
+        lines.push(Line::from(format!(
+            "  Origin: {} | {}",
+            srx_kit::trust_rank_label(banner.taint_rank),
+            app.scrub_text(&banner.reason),
+        )));
+        lines.push(Line::from(format!(
+            "  {} [Alt+A minimize | Shift+Esc deny]",
+            banner.esc_micro_hint
+        )));
+    }
+    if let Some(action) = vm.rollback_action.as_ref() {
+        lines.push(Line::from(format!(
+            "UndoToast ({} ms): {} (press u to restore)",
+            action.ttl_ms,
+            app.scrub_text(&action.label),
+        )));
+    }
+    lines
+}
+
 #[cfg(test)]
 mod plugin_render_tests {
     use super::*;
@@ -2003,5 +2067,82 @@ mod plugin_render_tests {
         assert!(overlay_nocolor.contains("Leader"));
         assert!(!overlay_nocolor.contains('╔'));
         assert!(!overlay_nocolor.contains('╭'));
+    }
+
+    #[test]
+    fn ptc_trace_lines_render_steps_approval_banner_and_undo_toast() {
+        let mut app = TuiApp::new();
+        let rep = srx_proto::PtcRunRep {
+            outcome: srx_proto::PtcScriptOutcome::Suspended {
+                checkpoint_id: [0x11; 16],
+                approval_nonce: [0x22; 32],
+                tool_name: "http_post".to_owned(),
+                server_id: Some("remote".to_owned()),
+                resource_path: "https://example.test/hook".to_owned(),
+                action_risk: srx_proto::ActionRisk::ExternalMutation,
+                non_reversible: true,
+                reason: "External call".to_owned(),
+                expires_ns: 9_000,
+            },
+            log_utf8: Vec::new(),
+            trace: srx_proto::PtcExecutionTrace {
+                exec_id: 9,
+                script_sha256: srx_proto::ContentDigest([0x55; 32]),
+                vm_ops_used: 120,
+                host_calls_used: 1,
+                peak_heap_bytes: 4_096,
+                wall_ms: 12,
+                taint_rank_in: srx_proto::TrustRank::VerifiedArtifact,
+                taint_rank_out: srx_proto::TrustRank::UntrustedExternal,
+                rule_id: None,
+                redacted_hits: 0,
+                completed_calls: vec![srx_proto::PtcCallSummary {
+                    index: 0,
+                    tool_name: "read_file".to_owned(),
+                    ok: true,
+                    byte_len: 512,
+                    trust_rank: srx_proto::TrustRank::ToolOutput,
+                }],
+                rolled_back_paths: Vec::new(),
+                rollback_handle: Some(srx_proto::TurnRollbackHandle {
+                    exec_id: 9,
+                    session_id: srx_proto::SessionId([0x01; 16]),
+                    entries: vec![srx_proto::PtcPreimageEntry {
+                        rel_path: "src/app.rs".to_owned(),
+                        pre_digest: Some(srx_proto::ContentDigest([0x02; 32])),
+                        post_digest: Some(srx_proto::ContentDigest([0x03; 32])),
+                    }],
+                }),
+            },
+        };
+        app.apply_ptc_run_rep(&rep);
+        assert!(app.has_pending_approval());
+        assert!(app.diff_review.active_toast.is_some());
+
+        if let Some(vm) = app.ptc_trace.as_mut() {
+            vm.attach_spilled_slot(0, 3);
+            let _ = vm.toggle_step_expanded(0);
+            vm.apply_cas_span(3, "preview output chunk", false);
+        }
+
+        let lines = render_ptc_trace_lines(&app);
+        let text = lines
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("PTC PAUSED"));
+        assert!(text.contains("read_file"));
+        assert!(text.contains("preview output chunk"));
+        assert!(text.contains("NON-REVERSIBLE"));
+        assert!(text.contains("Origin: UntrustedExternal"));
+        assert!(text.contains("Alt+A"));
+        assert!(text.contains("Shift+Esc"));
+        assert!(text.contains("UndoToast"));
     }
 }

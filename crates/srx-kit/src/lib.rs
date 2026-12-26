@@ -25,6 +25,7 @@ pub mod palette;
 #[cfg(feature = "editor")]
 pub mod part;
 pub mod plan;
+pub mod ptc_trace;
 mod secret_compat;
 pub mod shell;
 #[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
@@ -144,6 +145,12 @@ pub use plan::{
     MAX_PLAN_DAG_NODES, ManhattanPoint, PlanBoardModel, PlanDagLayout, PlanEdge, PlanNode,
     PlanNodeRect, PlanProposalReviewModel, PlanViewport, ProposalReviewAction, RoutedPlanEdge,
     VisiblePlanFrame, parse_mermaid_flowchart_to_board, sanitize_mermaid_block,
+};
+pub use ptc_trace::{
+    DEFAULT_PTC_UNDO_TOAST_TTL_MS, MAX_PTC_LABEL_BYTES, MAX_PTC_OUTPUT_PREVIEW_BYTES,
+    MAX_PTC_SPAN_PREVIEW_BYTES, MAX_PTC_TRACE_STEPS, PTC_APPROVAL_ESC_MICRO_HINT,
+    PtcApprovalBanner, PtcCasSpanRequest, PtcRollbackAction, PtcStatusPill, PtcStepRow,
+    PtcTraceStatus, PtcTraceViewModel, action_risk_label, sanitize_ptc_display, trust_rank_label,
 };
 pub use shell::{
     DEFAULT_DRAWER_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_TERMINAL_HEIGHT_PX, FocusFrame,
