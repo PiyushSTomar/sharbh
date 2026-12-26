@@ -54,24 +54,26 @@ fn builds_all_14_variants_deterministically_with_apache2_metadata() {
         assert_eq!(a.audit.is_italic, a.spec.style.is_italic());
         assert_eq!(a.audit.has_kern, a.spec.include_kern);
         assert!(
-            a.audit.has_hinting,
-            "missing hinting tables on {}",
+            a.audit.has_gasp,
+            "missing gasp table on {}",
             a.spec.filename
         );
-        for tag in ["gasp", "cvt ", "fpgm", "prep"] {
-            assert!(
-                a.audit.table_tags.iter().any(|t| t == tag),
-                "missing table `{tag}` on {}",
-                a.spec.filename
-            );
-        }
+        assert!(
+            !a.audit.has_hinting,
+            "Stage 1 unhinted baseline must omit cvt/fpgm/prep on {}",
+            a.spec.filename
+        );
+        assert_eq!(
+            a.audit.hinted_glyph_count, 0,
+            "Stage 1 unhinted baseline must emit 0 bytecode hints on {}",
+            a.spec.filename
+        );
+        assert!(
+            a.audit.table_tags.iter().any(|t| t == "gasp"),
+            "missing table `gasp` on {}",
+            a.spec.filename
+        );
         if a.spec.include_latin {
-            assert!(
-                a.audit.hinted_glyph_count >= 250,
-                "{}: hinted_glyph_count={}",
-                a.spec.filename,
-                a.audit.hinted_glyph_count
-            );
             assert!(a.audit.has_gsub, "{}: missing GSUB", a.spec.filename);
             assert!(
                 a.audit.gsub_scripts.iter().any(|s| s == "dev2")
@@ -146,7 +148,7 @@ fn builds_all_14_variants_deterministically_with_apache2_metadata() {
         }
     }
 
-    // Verify Italic post.italicAngle is negative (-11 << 16).
+    // Verify Italic post.italicAngle matches -9.5 deg (-622_592 Fixed 16.16).
     let italic = run1
         .iter()
         .find(|v| v.spec.filename == "SharbhNerdFont-Italic.ttf")
@@ -154,7 +156,7 @@ fn builds_all_14_variants_deterministically_with_apache2_metadata() {
     let t = parse_sfnt_tables(&italic.bytes).unwrap_or_else(|e| panic!("tables: {e}"));
     let post = table_slice(&italic.bytes, &t, b"post").unwrap_or(&[]);
     let angle = i32::from_be_bytes([post[4], post[5], post[6], post[7]]);
-    assert_eq!(angle, (-11i32) << 16);
+    assert_eq!(angle, (-9.5_f64 * 65536.0).round() as i32);
 
     // Manifest round-trip parity.
     let manifest = render_manifest_toml(&run1);
@@ -587,7 +589,7 @@ fn patcher_preserves_italic_angle_on_go_italic() {
         let tables = parse_sfnt_tables(bytes).unwrap_or_else(|e| panic!("tables: {e}"));
         let post = table_slice(bytes, &tables, b"post").unwrap_or(&[]);
         let angle = i32::from_be_bytes([post[4], post[5], post[6], post[7]]);
-        assert_eq!(angle, (-11i32) << 16);
+        assert_eq!(angle, (-9.5_f64 * 65536.0).round() as i32);
     }
 }
 
@@ -705,18 +707,17 @@ fn stage4_per_glyph_bytecode_hinting_and_devanagari_conjuncts_verify_cleanly() {
         .find(|v| v.spec.filename == "SharbhMonoNerdFontMono-Regular.ttf")
         .unwrap_or_else(|| panic!("missing SharbhMonoNerdFontMono-Regular.ttf"));
 
-    // CVT has 12 entries (24 bytes): CVT[8] == 1220 (Shirorekha), CVT[9..=11] == overshoot targets.
+    // Stage 1 unhinted baseline: single gasp range (0xFFFF, 0x000A), zero cvt/fpgm/prep, zero glyph bytecode.
     let tables = parse_sfnt_tables(&normal.bytes).unwrap_or_else(|e| panic!("tables: {e}"));
-    let cvt = table_slice(&normal.bytes, &tables, b"cvt ").unwrap_or(&[]);
-    assert_eq!(cvt.len(), 24);
-    let cvt_8 = i16::from_be_bytes([cvt[16], cvt[17]]);
-    let cvt_9 = i16::from_be_bytes([cvt[18], cvt[19]]);
-    let cvt_10 = i16::from_be_bytes([cvt[20], cvt[21]]);
-    let cvt_11 = i16::from_be_bytes([cvt[22], cvt[23]]);
-    assert_eq!(cvt_8, 1220);
-    assert_eq!(cvt_9, -22);
-    assert_eq!(cvt_10, 1102);
-    assert_eq!(cvt_11, 1482);
+    let gasp = table_slice(&normal.bytes, &tables, b"gasp").unwrap_or(&[]);
+    assert_eq!(gasp.len(), 8);
+    assert_eq!(read_u16(gasp, 0).unwrap_or(0), 1);
+    assert_eq!(read_u16(gasp, 2).unwrap_or(0), 1);
+    assert_eq!(read_u16(gasp, 4).unwrap_or(0), 0xFFFF);
+    assert_eq!(read_u16(gasp, 6).unwrap_or(0), 0x000A);
+    assert!(!tables.contains_key(b"cvt "));
+    assert!(!tables.contains_key(b"fpgm"));
+    assert!(!tables.contains_key(b"prep"));
     let mono_reg = variants
         .iter()
         .find(|v| v.spec.filename == "SharbhMonoNerdFont-Regular.ttf")
@@ -755,19 +756,18 @@ fn stage4_per_glyph_bytecode_hinting_and_devanagari_conjuncts_verify_cleanly() {
         gs[len_off + 2..len_off + 2 + len].to_vec()
     };
 
-    // Text glyphs ('A', 'a', 'क', 'श') carry valid Y-axis bytecode (SVTCA[0] .. IUP[0]).
-    for ch in ['A', 'a', 'क', 'श'] {
-        let code = instr_of(ch as u32);
-        assert!(!code.is_empty(), "expected bytecode hints on `{ch}`");
-        assert_eq!(code.first(), Some(&0x00), "expected SVTCA[0] on `{ch}`");
-        assert_eq!(code.last(), Some(&0x30), "expected IUP[0] on `{ch}`");
-    }
-
-    // Powerline and Box Drawing glyphs stay unhinted to preserve pixel seams.
-    for cp in [0xE0B0u32, 0x2500u32] {
+    // All text and seam glyphs carry zero broken MIAP-only bytecode in Stage 1.
+    for cp in [
+        'A' as u32,
+        'a' as u32,
+        'क' as u32,
+        'श' as u32,
+        0xE0B0,
+        0x2500,
+    ] {
         assert!(
             instr_of(cp).is_empty(),
-            "seam glyph U+{cp:04X} must not carry bytecode instructions"
+            "Stage 1 unhinted glyph U+{cp:04X} must not carry bytecode instructions"
         );
     }
 
@@ -1121,12 +1121,12 @@ fn wave2_neo_grotesque_mono_stems_cursive_italics_and_paired_ampersand() {
         "expected cursive italic 'a' structure to differ from upright 'a'"
     );
 
-    // 3. Native 1200-Mono wide letters fit cleanly inside advance without overhang.
+    // 3. Native 1228-Mono wide letters fit cleanly inside advance without overhang.
     for ch in ['M', 'W', 'm', 'w'] {
         let b = find_glyph(&upright, ch).outline.bbox();
         assert!(
-            b.x_min >= 0 && b.x_max <= 1220,
-            "Mono '{ch}' bbox [{}, {}] exceeds 1200 cell",
+            b.x_min >= 0 && b.x_max <= i16::try_from(MONO_ADVANCE + 20).unwrap_or(1248),
+            "Mono '{ch}' bbox [{}, {}] exceeds {MONO_ADVANCE} cell",
             b.x_min,
             b.x_max
         );
@@ -1209,28 +1209,27 @@ fn wave7_foundry_weight_squircle_box_miters_math_and_kern_audit() {
     use srx_font::variants::LATIN_KERN_PAIRS;
     use std::collections::BTreeSet;
 
-    // 1. Calibrated Regular & Bold typeface master stems.
+    // 1. Calibrated Regular & Bold typeface master stems (Wave 9 Phase 0).
     let reg = TypefaceMaster::new(
         FontWeight::Regular,
         FontStyle::Upright,
         GlyphMetricMode::Mono,
     );
     let bold = TypefaceMaster::new(FontWeight::Bold, FontStyle::Upright, GlyphMetricMode::Mono);
-    assert_eq!((reg.v_stem, reg.h_bar), (172.0, 146.0));
-    assert_eq!((bold.v_stem, bold.h_bar), (252.0, 212.0));
+    assert_eq!((reg.v_stem, reg.h_bar), (196.0, 168.0));
+    assert_eq!((bold.v_stem, bold.h_bar), (290.0, 248.0));
 
-    // 2. CVT[5] matches Regular v_stem (172) and CVT[8] preserves Shirorekha (1220).
+    // 2. Stage 1 unhinted gasp baseline (0xFFFF, 0x000A) and clean head/hhea flags.
     let variants = build_all_variants().unwrap_or_else(|e| panic!("build failed: {e}"));
     let normal = variants
         .iter()
         .find(|v| v.spec.filename == "SharbhNerdFont-Regular.ttf")
         .unwrap_or_else(|| panic!("missing SharbhNerdFont-Regular.ttf"));
     let tables = parse_sfnt_tables(&normal.bytes).unwrap_or_else(|e| panic!("tables: {e}"));
-    let cvt = table_slice(&normal.bytes, &tables, b"cvt ").unwrap_or(&[]);
-    let cvt_5 = read_u16(cvt, 10).unwrap_or(0) as i16;
-    let cvt_8 = read_u16(cvt, 16).unwrap_or(0) as i16;
-    assert_eq!(cvt_5, 172);
-    assert_eq!(cvt_8, 1220);
+    let head = table_slice(&normal.bytes, &tables, b"head").unwrap_or(&[]);
+    let head_flags = read_u16(head, 16).unwrap_or(0);
+    assert_eq!(head_flags & 0x0010, 0, "head.flags bit 4 must be clear");
+    assert_eq!(head_flags, 0x000B);
 
     // 3. Expanded kerning table (>= 220 pairs, zero duplicate keys).
     assert!(
@@ -1590,8 +1589,8 @@ fn wave8_all_glyphs_and_styles_unification() {
             .unwrap_or_else(|| panic!("missing Mono Bold U+{cp:04X}"));
         let b = g.outline.bbox();
         assert!(
-            !g.outline.contours.is_empty() && b.x_min >= 0 && b.x_max <= 1220,
-            "Mono Bold U+{cp:04X} bbox [{}, {}] out of [0, 1220]",
+            !g.outline.contours.is_empty() && b.x_min >= 0 && b.x_max <= 1250,
+            "Mono Bold U+{cp:04X} bbox [{}, {}] out of [0, 1250]",
             b.x_min,
             b.x_max
         );
@@ -1609,4 +1608,146 @@ fn wave8_all_glyphs_and_styles_unification() {
         sb.y_min,
         sb.y_max
     );
+}
+
+#[test]
+fn wave9_phase0_contour_compiler_extrema_metrics_and_unhinted_gates() {
+    use srx_font::outline::{CAP_HEIGHT, GlyphOutline, OVERSHOOT, X_HEIGHT};
+    use srx_font::sfnt::read_u32;
+    use srx_font::{ITALIC_SLANT_TAN, PathCmd};
+
+    // 1. Unified Phase 0 metrics.
+    assert_eq!(MONO_ADVANCE, 1228);
+    assert_eq!(NORMAL_ICON_ADVANCE, 1842);
+    assert_eq!(X_HEIGHT, 1126);
+    assert_eq!(CAP_HEIGHT, 1496);
+    assert_eq!(OVERSHOOT, 24);
+    assert_eq!(FontWeight::Regular.stroke(), 196.0);
+    assert_eq!(FontWeight::Bold.stroke(), 290.0);
+
+    // 2. PathCmd cubic-to-quadratic compilation with exact cardinal extrema.
+    let mut o = GlyphOutline::empty();
+    o.compile_path(
+        &[
+            PathCmd::Move(100.0, 0.0),
+            PathCmd::Cubic(100.0, 600.0, 900.0, 600.0, 900.0, 0.0),
+            PathCmd::Line(700.0, 0.0),
+            PathCmd::Cubic(700.0, 400.0, 300.0, 400.0, 300.0, 0.0),
+            PathCmd::Close,
+        ],
+        true,
+    );
+    assert_eq!(o.contours.len(), 1);
+    for c in &o.contours {
+        let m = c.0.len();
+        for i in 0..m {
+            let p0 = c.0[i];
+            let p1 = c.0[(i + 1) % m];
+            if !p1.on_curve {
+                let p2 = c.0[(i + 2) % m];
+                assert!(
+                    p2.on_curve,
+                    "unexpected consecutive off-curve point after cardinal split"
+                );
+                assert!(
+                    p1.x >= p0.x.min(p2.x) && p1.x <= p0.x.max(p2.x),
+                    "X extremum not on-curve: ({}, {}, {})",
+                    p0.x,
+                    p1.x,
+                    p2.x
+                );
+                assert!(
+                    p1.y >= p0.y.min(p2.y) && p1.y <= p0.y.max(p2.y),
+                    "Y extremum not on-curve: ({}, {}, {})",
+                    p0.y,
+                    p1.y,
+                    p2.y
+                );
+            }
+        }
+    }
+
+    // 3. Post-shear 100% X+Y cardinal extrema across upright & italic Mono ASCII.
+    for style in [FontStyle::Upright, FontStyle::Italic] {
+        let glyphs = build_latin_and_symbols(FontWeight::Regular, style, GlyphMetricMode::Mono);
+        for cp in 0x21u32..=0x7Eu32 {
+            let g = glyphs
+                .iter()
+                .find(|g| g.codepoints.contains(&cp))
+                .unwrap_or_else(|| panic!("missing U+{cp:04X}"));
+            for c in &g.outline.contours {
+                let m = c.0.len();
+                for i in 0..m {
+                    let p0 = c.0[i];
+                    let p1 = c.0[(i + 1) % m];
+                    if p0.on_curve && !p1.on_curve {
+                        let p2 = c.0[(i + 2) % m];
+                        if p2.on_curve {
+                            assert!(
+                                p1.x >= p0.x.min(p2.x) && p1.x <= p0.x.max(p2.x),
+                                "U+{cp:04X} ({style:?}) X-extremum off-curve: {}, {}, {}",
+                                p0.x,
+                                p1.x,
+                                p2.x
+                            );
+                            assert!(
+                                p1.y >= p0.y.min(p2.y) && p1.y <= p0.y.max(p2.y),
+                                "U+{cp:04X} ({style:?}) Y-extremum off-curve: {}, {}, {}",
+                                p0.y,
+                                p1.y,
+                                p2.y
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. Italic hhea.caretSlopeRun matches ITALIC_SLANT_TAN (167), OVERLAP_SIMPLE set on 'O'.
+    let variants = build_all_variants().unwrap_or_else(|e| panic!("build_all_variants: {e}"));
+    let italic = variants
+        .iter()
+        .find(|v| v.spec.filename == "SharbhMonoNerdFont-Italic.ttf")
+        .unwrap_or_else(|| panic!("missing SharbhMonoNerdFont-Italic.ttf"));
+    let it_tables = parse_sfnt_tables(&italic.bytes).unwrap_or_else(|e| panic!("tables: {e}"));
+    let hhea = table_slice(&italic.bytes, &it_tables, b"hhea").unwrap_or(&[]);
+    let slope_run = i16::from_be_bytes([hhea[20], hhea[21]]);
+    assert_eq!(slope_run, (1000.0 * ITALIC_SLANT_TAN).round() as i16);
+    assert_eq!(slope_run, 167);
+    let head = table_slice(&italic.bytes, &it_tables, b"head").unwrap_or(&[]);
+    let loca = table_slice(&italic.bytes, &it_tables, b"loca").unwrap_or(&[]);
+    let glyf = table_slice(&italic.bytes, &it_tables, b"glyf").unwrap_or(&[]);
+    let cmap = parse_cmap_map(table_slice(&italic.bytes, &it_tables, b"cmap").unwrap_or(&[]))
+        .unwrap_or_else(|e| panic!("cmap: {e}"));
+    let o_gid = *cmap.get(&(b'O' as u32)).unwrap_or(&0) as usize;
+    let loc_fmt = read_u16(head, 50).unwrap_or(1);
+    let o_off = if loc_fmt == 0 {
+        usize::from(read_u16(loca, o_gid * 2).unwrap_or(0)) * 2
+    } else {
+        read_u32(loca, o_gid * 4).unwrap_or(0) as usize
+    };
+    let n_cont = i16::from_be_bytes([glyf[o_off], glyf[o_off + 1]]) as usize;
+    assert!(n_cont >= 2);
+    let first_flag = glyf[o_off + 10 + n_cont * 2 + 2];
+    assert_ne!(
+        first_flag & 0x40,
+        0,
+        "multi-contour 'O' must set OVERLAP_SIMPLE (0x40)"
+    );
+
+    // 5. Specimen HTML includes side-by-side Dark/Light 12/13/14/16 px stress cards.
+    let html = render_specimen_html(&variants);
+    for needle in [
+        "Side-by-Side Readability Stress Test",
+        "cmp-dark",
+        "cmp-light",
+        "font-size:12px;",
+        "font-size:13px;",
+        "font-size:14px;",
+        "font-size:16px;",
+        "0O 1lI rn m w",
+    ] {
+        assert!(html.contains(needle), "specimen missing `{needle}`");
+    }
 }

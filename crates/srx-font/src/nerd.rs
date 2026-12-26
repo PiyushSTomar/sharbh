@@ -35,7 +35,7 @@ pub fn build_nerd_font_glyphs(weight: FontWeight, mode: IconWidthMode) -> Vec<Ge
     // 2. Powerline & Powerline Extra symbols (edge-to-edge full line height)
     let pl_adv = match mode {
         IconWidthMode::Mono => MONO_ADVANCE,
-        IconWidthMode::Normal => 1200,
+        IconWidthMode::Normal => MONO_ADVANCE,
     };
     for cp in [
         0xE0A0u32, 0xE0A1, 0xE0A2, 0xE0A3, 0xE0B0, 0xE0B1, 0xE0B2, 0xE0B3, 0xE0B4, 0xE0B5, 0xE0B6,

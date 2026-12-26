@@ -347,7 +347,8 @@ fn patch_single(
             .map(|(a, _)| *a)
             .unwrap_or(upem * 3 / 5)
     } else {
-        ((f64::from(upem) * 1800.0) / f64::from(UPEM)).round() as u16
+        ((f64::from(upem) * f64::from(crate::outline::NORMAL_ICON_ADVANCE)) / f64::from(UPEM))
+            .round() as u16
     };
 
     let weight = if weight_class >= 700 {

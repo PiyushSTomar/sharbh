@@ -151,7 +151,7 @@ fn compose_accented(base: char, marks: &[Mark], master: TypefaceMaster) -> (u16,
     let desc = master.desc;
     // Use dotless 'i'/'j' base with cursive exit hook on italic 'i'.
     let (adv, mut o) = if base == 'i' {
-        let w = if master.mono { 1200u16 } else { 440u16 };
+        let w = if master.mono { MONO_ADVANCE } else { 440u16 };
         let sx = f64::from(w) * 0.5;
         let mut out = GlyphOutline::empty();
         if master.cursive {
@@ -169,7 +169,7 @@ fn compose_accented(base: char, marks: &[Mark], master: TypefaceMaster) -> (u16,
         }
         (w, out)
     } else if base == 'j' {
-        let w = if master.mono { 1200u16 } else { 480u16 };
+        let w = if master.mono { MONO_ADVANCE } else { 480u16 };
         let sx = if master.mono {
             f64::from(w) * 0.58
         } else {
@@ -375,7 +375,7 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
                 s * 0.60,
                 16,
             );
-            1200.0
+            f64::from(MONO_ADVANCE)
         }
         0x00AA => {
             // Feminine ordinal ª
@@ -419,7 +419,7 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
                 s * 0.56,
             );
             o.add_stroke_segment(620.0, cap * 0.50, 790.0, cap * 0.22, s * 0.56);
-            1200.0
+            f64::from(MONO_ADVANCE)
         }
         0x00AF => {
             add_mark(&mut o, Mark::Macron, 420.0, xh, s);
@@ -554,7 +554,7 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
                 e.scale_and_translate(0.54, 1.0, 560.0, 0.0);
                 o.merge(a);
                 o.merge(e);
-                1200.0
+                f64::from(MONO_ADVANCE)
             } else {
                 a.scale_and_translate(0.76, 1.0, 0.0, 0.0);
                 e.scale_and_translate(0.76, 1.0, 740.0, 0.0);
@@ -583,7 +583,7 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
                 e.scale_and_translate(0.55, 1.0, 520.0, 0.0);
                 o.merge(a);
                 o.merge(e);
-                1200.0
+                f64::from(MONO_ADVANCE)
             } else {
                 a.scale_and_translate(0.74, 1.0, 0.0, 0.0);
                 e.scale_and_translate(0.74, 1.0, 660.0, 0.0);
@@ -612,7 +612,7 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
                 e.scale_and_translate(0.54, 1.0, 560.0, 0.0);
                 o.merge(o1);
                 o.merge(e);
-                1200.0
+                f64::from(MONO_ADVANCE)
             } else {
                 o1.scale_and_translate(0.76, 1.0, 0.0, 0.0);
                 e.scale_and_translate(0.76, 1.0, 790.0, 0.0);
@@ -641,7 +641,7 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
                 e.scale_and_translate(0.55, 1.0, 520.0, 0.0);
                 o.merge(o1);
                 o.merge(e);
-                1200.0
+                f64::from(MONO_ADVANCE)
             } else {
                 o1.scale_and_translate(0.74, 1.0, 0.0, 0.0);
                 e.scale_and_translate(0.74, 1.0, 700.0, 0.0);
@@ -721,7 +721,11 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
         }
         0x0131 => {
             // Dotless ı matching compose_accented and Latin 'i'
-            let w = if master.mono { 1200.0 } else { 440.0 };
+            let w = if master.mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                440.0
+            };
             let sx = w * 0.5;
             if master.cursive {
                 o.add_vstem(sx, 120.0, xh, v * 0.92);
@@ -793,7 +797,7 @@ fn draw_greek(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
                 0.28,
             );
             o.add_hbar(310.0, 890.0, cap * 0.5, h * 0.88);
-            (1200, o)
+            (MONO_ADVANCE, o)
         }
         0x0399 => draw_ascii_with_master('I', master),
         0x039A => draw_ascii_with_master('K', master),
@@ -803,7 +807,7 @@ fn draw_greek(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
                 &[(140.0, 0.0), (600.0, cap - h * 0.06), (1060.0, 0.0)],
                 s * 0.94,
             );
-            (1200, o)
+            (MONO_ADVANCE, o)
         }
         0x039C => draw_ascii_with_master('M', master),
         0x039D => draw_ascii_with_master('N', master),
@@ -856,7 +860,7 @@ fn draw_greek(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
             o.add_hbar(760.0, 1050.0, h * 0.48, h * 0.94);
             o.add_stroke_segment(440.0, h * 0.48, 355.0, cap * 0.21, s * 0.90);
             o.add_stroke_segment(760.0, h * 0.48, 845.0, cap * 0.21, s * 0.90);
-            (1200, o)
+            (MONO_ADVANCE, o)
         }
         // Lowercase Greek
         0x03B1 => {
@@ -1822,7 +1826,7 @@ fn draw_blackboard(cp: u32, weight: FontWeight, master: TypefaceMaster) -> (u16,
             o.add_stroke_segment(460.0, cap - s * 0.4, 1010.0, s * 0.4, s * 0.95);
             o.add_hbar(190.0 - s * 0.48, 460.0 + s * 0.25, cap - s * 0.46, s * 0.92);
             o.add_hbar(740.0 - s * 0.25, 1010.0 + s * 0.48, s * 0.46, s * 0.92);
-            1200
+            MONO_ADVANCE
         }
         0x211A => {
             // ℚ
@@ -1837,7 +1841,7 @@ fn draw_blackboard(cp: u32, weight: FontWeight, master: TypefaceMaster) -> (u16,
             );
             o.add_vstem(435.0, cap * 0.14, cap * 0.86, s * 0.88);
             o.add_stroke_segment(670.0, cap * 0.24, 1050.0, -70.0, s * 0.96);
-            1200
+            MONO_ADVANCE
         }
         0x211D => {
             // ℝ
@@ -1864,7 +1868,7 @@ fn draw_blackboard(cp: u32, weight: FontWeight, master: TypefaceMaster) -> (u16,
             o.add_hbar(170.0, 1030.0, s * 0.46, s);
             o.add_stroke_segment(760.0, cap - s * 0.35, 175.0, s * 0.35, s * 0.92);
             o.add_stroke_segment(1025.0, cap - s * 0.35, 440.0, s * 0.35, s * 0.92);
-            1200
+            MONO_ADVANCE
         }
         _ => {
             let (a, g) = draw_ascii_with_master('?', master);

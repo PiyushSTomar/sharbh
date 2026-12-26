@@ -10,21 +10,31 @@ pub const ASCENDER: i16 = 1900;
 pub const DESCENDER: i16 = -500;
 /// Line gap in font units.
 pub const LINE_GAP: i16 = 0;
-/// Capital letter height.
-pub const CAP_HEIGHT: i16 = 1460;
-/// Lowercase x-height.
-pub const X_HEIGHT: i16 = 1080;
+/// Capital letter height (73.0% UPM).
+pub const CAP_HEIGHT: i16 = 1496;
+/// Lowercase x-height (55.0% UPM).
+pub const X_HEIGHT: i16 = 1126;
 /// Optical overshoot for rounded bowls past baseline, x-height, and cap-height.
-pub const OVERSHOOT: i16 = 22;
-/// Strict monospace single-cell advance width.
-pub const MONO_ADVANCE: u16 = 1200;
+pub const OVERSHOOT: i16 = 24;
+/// Strict monospace single-cell advance width (60.0% UPM, JetBrains Mono profile).
+pub const MONO_ADVANCE: u16 = 1228;
 /// Normal-width Nerd Font icon advance width (1.5x mono cell).
-pub const NORMAL_ICON_ADVANCE: u16 = 1800;
+pub const NORMAL_ICON_ADVANCE: u16 = 1842;
 /// Horizontal shear tangent for -9.5 degree italic slant (`tan(9.5°)`).
 pub const ITALIC_SLANT_TAN: f64 = 0.167_342_607_0;
 
 /// Four control points `(p0, p1, p2, p3)` describing one cubic Bezier segment.
 pub type CubicSegment = ((f64, f64), (f64, f64), (f64, f64), (f64, f64));
+
+/// Declarative closed-contour path command compiled to TrueType quadratic Beziers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PathCmd {
+    Move(f64, f64),
+    Line(f64, f64),
+    Quad(f64, f64, f64, f64),
+    Cubic(f64, f64, f64, f64, f64, f64),
+    Close,
+}
 
 /// Single TrueType contour point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +93,62 @@ impl Contour {
         let is_cw = area < 0.0;
         if area.abs() > f64::EPSILON && is_cw != clockwise {
             self.0.reverse();
+        }
+    }
+
+    /// Splits quadratic Bezier segments at interior X and Y extrema so every extremum
+    /// sits on an explicit `on_curve` point (zero font-unit deviation post-rounding).
+    pub fn insert_cardinal_extrema(&mut self) {
+        if self.0.len() < 3 {
+            return;
+        }
+        // Expand implicit on-curve midpoints between consecutive off-curve points.
+        let n = self.0.len();
+        let mut expanded: Vec<Point> = Vec::with_capacity(n + 8);
+        let start_idx = self.0.iter().position(|p| p.on_curve).unwrap_or(0);
+        if !self.0[start_idx].on_curve {
+            let p0 = self.0[n - 1];
+            let p1 = self.0[0];
+            expanded.push(Point::on(
+                round_i16((f64::from(p0.x) + f64::from(p1.x)) * 0.5),
+                round_i16((f64::from(p0.y) + f64::from(p1.y)) * 0.5),
+            ));
+        }
+        for i in 0..n {
+            let cur = self.0[(start_idx + i) % n];
+            let prev_off = expanded.last().is_some_and(|p| !p.on_curve);
+            if prev_off
+                && !cur.on_curve
+                && let Some(prev) = expanded.last().copied()
+            {
+                expanded.push(Point::on(
+                    round_i16((f64::from(prev.x) + f64::from(cur.x)) * 0.5),
+                    round_i16((f64::from(prev.y) + f64::from(cur.y)) * 0.5),
+                ));
+            }
+            expanded.push(cur);
+        }
+        let m = expanded.len();
+        if m < 3 {
+            return;
+        }
+        let mut out: Vec<Point> = Vec::with_capacity(m + 8);
+        let mut i = 0usize;
+        while i < m {
+            let p0 = expanded[i];
+            let next = expanded[(i + 1) % m];
+            if next.on_curve {
+                out.push(p0);
+                i += 1;
+            } else {
+                let p1 = next;
+                let p2 = expanded[(i + 2) % m];
+                split_quad_at_extrema(p0, p1, p2, &mut out);
+                i += 2;
+            }
+        }
+        if out.len() >= 3 {
+            self.0 = out;
         }
     }
 }
@@ -146,6 +212,7 @@ impl GlyphOutline {
 
     pub fn push_contour(&mut self, mut contour: Contour, clockwise: bool) {
         if contour.0.len() >= 3 {
+            contour.insert_cardinal_extrema();
             contour.ensure_winding(clockwise);
             self.contours.push(contour);
         }
@@ -155,7 +222,70 @@ impl GlyphOutline {
         self.contours.append(&mut other.contours);
     }
 
-    /// Applies horizontal oblique shear for italic styles around `pivot_y`.
+    /// Splits all quadratic segments in every contour at interior X and Y extrema.
+    pub fn insert_cardinal_extrema(&mut self) {
+        for c in &mut self.contours {
+            c.insert_cardinal_extrema();
+        }
+    }
+
+    /// Compiles declarative [`PathCmd`] segments (with exact recursive cubic-to-quadratic
+    /// subdivision and cardinal extrema insertion) into closed TrueType contour(s).
+    pub fn compile_path(&mut self, cmds: &[PathCmd], clockwise: bool) {
+        let mut cur_pts: Vec<Point> = Vec::new();
+        let mut start = (0.0_f64, 0.0_f64);
+        let mut pos = (0.0_f64, 0.0_f64);
+        let flush = |pts: &mut Vec<Point>, out: &mut GlyphOutline| {
+            if pts.len() >= 3 {
+                let mut c = Contour(std::mem::take(pts));
+                c.insert_cardinal_extrema();
+                out.push_contour(c, clockwise);
+            } else {
+                pts.clear();
+            }
+        };
+        for &cmd in cmds {
+            match cmd {
+                PathCmd::Move(x, y) => {
+                    flush(&mut cur_pts, self);
+                    start = (x, y);
+                    pos = (x, y);
+                    cur_pts.push(Point::on(round_i16(x), round_i16(y)));
+                }
+                PathCmd::Line(x, y) => {
+                    if (x - pos.0).abs() > 0.25 || (y - pos.1).abs() > 0.25 {
+                        cur_pts.push(Point::on(round_i16(x), round_i16(y)));
+                        pos = (x, y);
+                    }
+                }
+                PathCmd::Quad(cx, cy, x, y) => {
+                    cur_pts.push(Point::off(round_i16(cx), round_i16(cy)));
+                    cur_pts.push(Point::on(round_i16(x), round_i16(y)));
+                    pos = (x, y);
+                }
+                PathCmd::Cubic(c1x, c1y, c2x, c2y, x, y) => {
+                    cubic_to_quads(pos, (c1x, c1y), (c2x, c2y), (x, y), 0.5, 0, &mut cur_pts);
+                    pos = (x, y);
+                }
+                PathCmd::Close => {
+                    if let Some(first) = cur_pts.first().copied()
+                        && let Some(last) = cur_pts.last().copied()
+                        && last.on_curve
+                        && last.x == first.x
+                        && last.y == first.y
+                    {
+                        cur_pts.pop();
+                    }
+                    flush(&mut cur_pts, self);
+                    pos = start;
+                }
+            }
+        }
+        flush(&mut cur_pts, self);
+    }
+
+    /// Applies horizontal oblique shear for italic styles around `pivot_y`,
+    /// then restores post-shear X-extrema onto explicit on-curve points.
     pub fn shear_italic(&mut self, slant_tan: f64, pivot_y: f64) {
         if !slant_tan.is_finite() || !pivot_y.is_finite() {
             return;
@@ -165,6 +295,7 @@ impl GlyphOutline {
                 let x = f64::from(p.x) + (f64::from(p.y) - pivot_y) * slant_tan;
                 p.x = round_i16(x);
             }
+            contour.insert_cardinal_extrema();
         }
     }
 
@@ -713,9 +844,10 @@ impl GlyphOutline {
         self.push_contour(Contour(contour), true);
     }
 
-    /// Adds a smooth quadratic-Bezier stroked arc with crisp perpendicular flat end cuts.
+    /// Adds a smooth quadratic-Bezier stroked arc with independent H/V optical contrast
+    /// (`v_stem` horizontal offset, `h_bar` vertical offset), exact cardinal splits, and flat end cuts.
     #[allow(clippy::too_many_arguments)]
-    pub fn add_stroke_arc_flat(
+    pub fn add_optical_arc_flat(
         &mut self,
         cx: f64,
         cy: f64,
@@ -723,10 +855,11 @@ impl GlyphOutline {
         ry: f64,
         start_rad: f64,
         end_rad: f64,
-        width: f64,
-        _segments: usize,
+        v_stem: f64,
+        h_bar: f64,
     ) {
-        let hw = (width * 0.5).max(1.0);
+        let hv = (v_stem * 0.5).max(1.0);
+        let hh = (h_bar * 0.5).max(1.0);
         let sweep = end_rad - start_rad;
         if sweep.abs() < 1e-4 {
             return;
@@ -735,26 +868,24 @@ impl GlyphOutline {
             self.add_ellipse_ring(
                 cx,
                 cy,
-                rx + hw,
-                ry + hw,
-                (rx - hw).max(0.0),
-                (ry - hw).max(0.0),
+                rx + hv,
+                ry + hh,
+                (rx - hv).max(0.0),
+                (ry - hh).max(0.0),
             );
             return;
         }
 
-        let steps = ((sweep.abs() / (PI * 0.25)).ceil() as usize).max(1);
-        let dt = sweep / (steps as f64);
-        let inv_cos = 1.0 / crate::math::cos(dt * 0.5);
-        let orx = rx + hw;
-        let ory = ry + hw;
-        let irx = (rx - hw).max(1.0);
-        let iry = (ry - hw).max(1.0);
-
-        let mut pts = Vec::with_capacity(steps * 4 + 4);
-        for i in 0..steps {
-            let a0 = start_rad + (i as f64) * dt;
-            let am = a0 + dt * 0.5;
+        let breaks = cardinal_arc_breaks(start_rad, end_rad);
+        let orx = rx + hv;
+        let ory = ry + hh;
+        let irx = (rx - hv).max(1.0);
+        let iry = (ry - hh).max(1.0);
+        let mut pts = Vec::with_capacity(breaks.len() * 4 + 8);
+        for pair in breaks.windows(2) {
+            let (a0, a1) = (pair[0], pair[1]);
+            let am = (a0 + a1) * 0.5;
+            let inv_cos = 1.0 / crate::math::cos((a1 - a0) * 0.5).max(1e-4);
             pts.push(Point::on(
                 round_i16(cx + orx * crate::math::cos(a0)),
                 round_i16(cy + ory * crate::math::sin(a0)),
@@ -770,13 +901,13 @@ impl GlyphOutline {
             round_i16(cx + orx * ec),
             round_i16(cy + ory * es),
         ));
-        // Flat perpendicular cut to inner end.
-        for i in 0..steps {
-            let a0 = end_rad - (i as f64) * dt;
-            let am = a0 - dt * 0.5;
+        for pair in breaks.windows(2).rev() {
+            let (a1, a0) = (pair[1], pair[0]);
+            let am = (a0 + a1) * 0.5;
+            let inv_cos = 1.0 / crate::math::cos((a1 - a0) * 0.5).max(1e-4);
             pts.push(Point::on(
-                round_i16(cx + irx * crate::math::cos(a0)),
-                round_i16(cy + iry * crate::math::sin(a0)),
+                round_i16(cx + irx * crate::math::cos(a1)),
+                round_i16(cy + iry * crate::math::sin(a1)),
             ));
             pts.push(Point::off(
                 round_i16(cx + irx * inv_cos * crate::math::cos(am)),
@@ -790,10 +921,28 @@ impl GlyphOutline {
             round_i16(cy + iry * ss),
         ));
 
-        self.push_contour(Contour(pts), true);
+        let mut c = Contour(pts);
+        c.insert_cardinal_extrema();
+        self.push_contour(c, true);
     }
 
-    /// Samples a single cubic Bezier curve and strokes it with flat perpendicular end caps.
+    /// Adds a smooth quadratic-Bezier stroked arc with subtle H/V optical contrast and flat end cuts.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_stroke_arc_flat(
+        &mut self,
+        cx: f64,
+        cy: f64,
+        rx: f64,
+        ry: f64,
+        start_rad: f64,
+        end_rad: f64,
+        width: f64,
+        _segments: usize,
+    ) {
+        self.add_optical_arc_flat(cx, cy, rx, ry, start_rad, end_rad, width, width * 0.86);
+    }
+
+    /// Samples a single cubic Bezier curve and strokes it with smooth quadratic offsets and flat end caps.
     pub fn add_cubic_ribbon_flat(
         &mut self,
         p0: (f64, f64),
@@ -806,36 +955,18 @@ impl GlyphOutline {
         self.add_cubic_chain_flat(&[(p0, p1, p2, p3)], width, steps);
     }
 
-    /// Concatenates chained cubic Bezier segments into a flat-capped continuous ribbon.
+    /// Concatenates chained cubic Bezier segments into a smooth quadratic-Bezier offset ribbon
+    /// with crisp perpendicular flat end caps and exact cardinal extrema.
     pub fn add_cubic_chain_flat(
         &mut self,
         segments: &[CubicSegment],
         width: f64,
-        steps_per_seg: usize,
+        _steps_per_seg: usize,
     ) {
-        if segments.is_empty() {
-            return;
-        }
-        let n = steps_per_seg.max(8);
-        let mut pts = Vec::with_capacity(segments.len() * n + 1);
-        for (idx, &(p0, p1, p2, p3)) in segments.iter().enumerate() {
-            let start_i = if idx == 0 { 0 } else { 1 };
-            for i in start_i..=n {
-                let t = (i as f64) / (n as f64);
-                let mt = 1.0 - t;
-                let mt2 = mt * mt;
-                let t2 = t * t;
-                let x =
-                    mt2 * mt * p0.0 + 3.0 * mt2 * t * p1.0 + 3.0 * mt * t2 * p2.0 + t2 * t * p3.0;
-                let y =
-                    mt2 * mt * p0.1 + 3.0 * mt2 * t * p1.1 + 3.0 * mt * t2 * p2.1 + t2 * t * p3.1;
-                pts.push((x, y));
-            }
-        }
-        self.add_stroke_polyline_flat(&pts, width);
+        self.add_cubic_chain_impl(segments, width, true);
     }
 
-    /// Samples a single cubic Bezier curve and strokes it as one continuous ribbon contour.
+    /// Samples a single cubic Bezier curve and strokes it as one smooth quadratic-Bezier ribbon contour.
     pub fn add_cubic_ribbon(
         &mut self,
         p0: (f64, f64),
@@ -848,29 +979,280 @@ impl GlyphOutline {
         self.add_cubic_chain(&[(p0, p1, p2, p3)], width, steps);
     }
 
-    /// Concatenates chained cubic Bezier segments into one continuous ribbon contour with zero joint breaks.
-    pub fn add_cubic_chain(&mut self, segments: &[CubicSegment], width: f64, steps_per_seg: usize) {
+    /// Concatenates chained cubic Bezier segments into one smooth quadratic-Bezier ribbon contour.
+    pub fn add_cubic_chain(
+        &mut self,
+        segments: &[CubicSegment],
+        width: f64,
+        _steps_per_seg: usize,
+    ) {
+        self.add_cubic_chain_impl(segments, width, false);
+    }
+
+    fn add_cubic_chain_impl(&mut self, segments: &[CubicSegment], width: f64, flat_caps: bool) {
         if segments.is_empty() {
             return;
         }
-        let n = steps_per_seg.max(8);
-        let mut pts = Vec::with_capacity(segments.len() * n + 1);
-        for (idx, &(p0, p1, p2, p3)) in segments.iter().enumerate() {
-            let start_i = if idx == 0 { 0 } else { 1 };
-            for i in start_i..=n {
-                let t = (i as f64) / (n as f64);
-                let mt = 1.0 - t;
-                let mt2 = mt * mt;
-                let t2 = t * t;
-                let x =
-                    mt2 * mt * p0.0 + 3.0 * mt2 * t * p1.0 + 3.0 * mt * t2 * p2.0 + t2 * t * p3.0;
-                let y =
-                    mt2 * mt * p0.1 + 3.0 * mt2 * t * p1.1 + 3.0 * mt * t2 * p2.1 + t2 * t * p3.1;
-                pts.push((x, y));
+        let hw = (width * 0.5).max(1.0);
+        // Subdivide each cubic into smooth sub-spans so normal offsets stay accurate and spike-free.
+        let mut spans: Vec<CubicSegment> = Vec::with_capacity(segments.len() * 4);
+        for &seg in segments {
+            subdivide_cubic_for_offset(seg, 0, &mut spans);
+        }
+        let mut left: Vec<CubicSegment> = Vec::with_capacity(spans.len());
+        let mut right: Vec<CubicSegment> = Vec::with_capacity(spans.len());
+        for &seg in &spans {
+            if let Some((l, r)) = offset_cubic_span(seg, hw) {
+                left.push(l);
+                right.push(r);
             }
         }
-        self.add_stroke_polyline(&pts, width, false);
+        if left.is_empty() {
+            return;
+        }
+        let mut pts: Vec<Point> = Vec::with_capacity(left.len() * 6 + 12);
+        let l0 = left[0].0;
+        pts.push(Point::on(round_i16(l0.0), round_i16(l0.1)));
+        for &(p0, p1, p2, p3) in &left {
+            cubic_to_quads(p0, p1, p2, p3, 0.75, 0, &mut pts);
+        }
+        // End cap from left end to right end.
+        let l_end = left[left.len() - 1].3;
+        let r_end = right[right.len() - 1].3;
+        if flat_caps {
+            pts.push(Point::on(round_i16(r_end.0), round_i16(r_end.1)));
+        } else {
+            let (ecx, ecy) = ((l_end.0 + r_end.0) * 0.5, (l_end.1 + r_end.1) * 0.5);
+            let en = unit_normal((r_end.0 - l_end.0, r_end.1 - l_end.1));
+            let start_n = (
+                (l_end.0 - ecx) / hw.max(1e-6),
+                (l_end.1 - ecy) / hw.max(1e-6),
+            );
+            let tip = (en.0, en.1);
+            push_round_cap(&mut pts, (ecx, ecy), start_n, tip, hw);
+        }
+        // Right boundary in reverse.
+        for &(p0, p1, p2, p3) in right.iter().rev() {
+            cubic_to_quads(p3, p2, p1, p0, 0.75, 0, &mut pts);
+        }
+        if !flat_caps {
+            let r0 = right[0].0;
+            let (scx, scy) = ((l0.0 + r0.0) * 0.5, (l0.1 + r0.1) * 0.5);
+            let sn = unit_normal((l0.0 - r0.0, l0.1 - r0.1));
+            let start_n = ((r0.0 - scx) / hw.max(1e-6), (r0.1 - scy) / hw.max(1e-6));
+            push_round_cap(&mut pts, (scx, scy), start_n, sn, hw);
+        }
+        let mut c = Contour(pts);
+        c.insert_cardinal_extrema();
+        self.push_contour(c, true);
     }
+}
+
+fn split_cubic_mid(seg: CubicSegment) -> (CubicSegment, CubicSegment) {
+    let (p0, p1, p2, p3) = seg;
+    let mid = |a: (f64, f64), b: (f64, f64)| ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5);
+    let m01 = mid(p0, p1);
+    let m12 = mid(p1, p2);
+    let m23 = mid(p2, p3);
+    let m012 = mid(m01, m12);
+    let m123 = mid(m12, m23);
+    let m0123 = mid(m012, m123);
+    ((p0, m01, m012, m0123), (m0123, m123, m23, p3))
+}
+
+fn cubic_to_quads(
+    p0: (f64, f64),
+    p1: (f64, f64),
+    p2: (f64, f64),
+    p3: (f64, f64),
+    max_err: f64,
+    depth: u8,
+    out: &mut Vec<Point>,
+) {
+    let dx = p3.0 - 3.0 * p2.0 + 3.0 * p1.0 - p0.0;
+    let dy = p3.1 - 3.0 * p2.1 + 3.0 * p1.1 - p0.1;
+    let err = (dx * dx + dy * dy).sqrt() * 0.048_112_522_4;
+    if err <= max_err || depth >= 8 {
+        let qx = 0.75 * (p1.0 + p2.0) - 0.25 * (p0.0 + p3.0);
+        let qy = 0.75 * (p1.1 + p2.1) - 0.25 * (p0.1 + p3.1);
+        out.push(Point::off(round_i16(qx), round_i16(qy)));
+        out.push(Point::on(round_i16(p3.0), round_i16(p3.1)));
+    } else {
+        let (a, b) = split_cubic_mid((p0, p1, p2, p3));
+        cubic_to_quads(a.0, a.1, a.2, a.3, max_err, depth + 1, out);
+        cubic_to_quads(b.0, b.1, b.2, b.3, max_err, depth + 1, out);
+    }
+}
+
+fn split_quad_at_extrema(p0: Point, p1: Point, p2: Point, out: &mut Vec<Point>) {
+    let (x0, y0) = (f64::from(p0.x), f64::from(p0.y));
+    let (x1, y1) = (f64::from(p1.x), f64::from(p1.y));
+    let (x2, y2) = (f64::from(p2.x), f64::from(p2.y));
+
+    let mut ts: Vec<f64> = Vec::with_capacity(2);
+    let dx_den = x0 - 2.0 * x1 + x2;
+    if dx_den.abs() > 1e-6 {
+        let tx = (x0 - x1) / dx_den;
+        if (0.01..0.99).contains(&tx) {
+            ts.push(tx);
+        }
+    }
+    let dy_den = y0 - 2.0 * y1 + y2;
+    if dy_den.abs() > 1e-6 {
+        let ty = (y0 - y1) / dy_den;
+        if (0.01..0.99).contains(&ty) {
+            ts.push(ty);
+        }
+    }
+    ts.sort_by(f64::total_cmp);
+    ts.dedup_by(|a, b| (*a - *b).abs() < 0.005);
+
+    let mut cur = ((x0, y0), (x1, y1), (x2, y2));
+    let mut prev_t = 0.0_f64;
+    for t in ts {
+        let local_t = ((t - prev_t) / (1.0 - prev_t)).clamp(0.0, 1.0);
+        prev_t = t;
+        let q01 = (
+            cur.0.0 + (cur.1.0 - cur.0.0) * local_t,
+            cur.0.1 + (cur.1.1 - cur.0.1) * local_t,
+        );
+        let q12 = (
+            cur.1.0 + (cur.2.0 - cur.1.0) * local_t,
+            cur.1.1 + (cur.2.1 - cur.1.1) * local_t,
+        );
+        let q012 = (
+            q01.0 + (q12.0 - q01.0) * local_t,
+            q01.1 + (q12.1 - q01.1) * local_t,
+        );
+        push_clamped_quad(cur.0, q01, q012, out);
+        cur = (q012, q12, cur.2);
+    }
+    push_clamped_quad(cur.0, cur.1, cur.2, out);
+}
+
+fn push_clamped_quad(p0: (f64, f64), p1: (f64, f64), p2: (f64, f64), out: &mut Vec<Point>) {
+    let ip0 = Point::on(round_i16(p0.0), round_i16(p0.1));
+    let ip2 = Point::on(round_i16(p2.0), round_i16(p2.1));
+    let mut cx = round_i16(p1.0);
+    let mut cy = round_i16(p1.1);
+    let (min_x, max_x) = (ip0.x.min(ip2.x), ip0.x.max(ip2.x));
+    let (min_y, max_y) = (ip0.y.min(ip2.y), ip0.y.max(ip2.y));
+    // Clamp off-curve point into endpoint box so extrema are exact integer on-curve points.
+    cx = cx.clamp(min_x, max_x);
+    cy = cy.clamp(min_y, max_y);
+    out.push(ip0);
+    if !((cx == ip0.x && cy == ip0.y) || (cx == ip2.x && cy == ip2.y)) {
+        out.push(Point::off(cx, cy));
+    }
+}
+
+fn cardinal_arc_breaks(start_rad: f64, end_rad: f64) -> Vec<f64> {
+    let mut pts = vec![start_rad];
+    let step = std::f64::consts::FRAC_PI_2;
+    let dir = if end_rad >= start_rad { 1.0 } else { -1.0 };
+    let (lo, hi) = if dir > 0.0 {
+        (start_rad, end_rad)
+    } else {
+        (end_rad, start_rad)
+    };
+    let mut k = (lo / step).floor() as i32;
+    while (f64::from(k) * step) < hi {
+        k += 1;
+        let a = f64::from(k) * step;
+        if a > lo + 1e-4 && a < hi - 1e-4 {
+            pts.push(a);
+        }
+    }
+    pts.push(end_rad);
+    if dir < 0.0 {
+        pts[1..].sort_by(|a, b| b.total_cmp(a));
+    } else {
+        pts[1..].sort_by(f64::total_cmp);
+    }
+    // Further subdivide any span > PI / 4 for accurate quadratic ellipse approximation.
+    let mut fine = vec![pts[0]];
+    for pair in pts.windows(2) {
+        let span = pair[1] - pair[0];
+        let sub = ((span.abs() / (PI * 0.25)).ceil() as usize).max(1);
+        for i in 1..=sub {
+            fine.push(pair[0] + span * (i as f64) / (sub as f64));
+        }
+    }
+    fine
+}
+
+fn unit_normal(v: (f64, f64)) -> (f64, f64) {
+    let len = (v.0 * v.0 + v.1 * v.1).sqrt();
+    if len < 1e-6 {
+        (0.0, 1.0)
+    } else {
+        (-v.1 / len, v.0 / len)
+    }
+}
+
+fn subdivide_cubic_for_offset(seg: CubicSegment, depth: u8, out: &mut Vec<CubicSegment>) {
+    let (p0, p1, p2, p3) = seg;
+    let chord = ((p3.0 - p0.0).powi(2) + (p3.1 - p0.1).powi(2)).sqrt();
+    if depth >= 2 || chord < 16.0 {
+        out.push(seg);
+        return;
+    }
+    let t0 = (p1.0 - p0.0, p1.1 - p0.1);
+    let t1 = (p3.0 - p2.0, p3.1 - p2.1);
+    let l0 = (t0.0 * t0.0 + t0.1 * t0.1).sqrt();
+    let l1 = (t1.0 * t1.0 + t1.1 * t1.1).sqrt();
+    let dot = if l0 > 1e-5 && l1 > 1e-5 {
+        (t0.0 * t1.0 + t0.1 * t1.1) / (l0 * l1)
+    } else {
+        1.0
+    };
+    if dot < 0.72 {
+        let (a, b) = split_cubic_mid(seg);
+        subdivide_cubic_for_offset(a, depth + 1, out);
+        subdivide_cubic_for_offset(b, depth + 1, out);
+    } else {
+        out.push(seg);
+    }
+}
+
+fn offset_cubic_span(seg: CubicSegment, hw: f64) -> Option<(CubicSegment, CubicSegment)> {
+    let (p0, p1, p2, p3) = seg;
+    let chord = (p3.0 - p0.0, p3.1 - p0.1);
+    if (chord.0 * chord.0 + chord.1 * chord.1) < 0.25 {
+        return None;
+    }
+    let n0 = {
+        let d = (p1.0 - p0.0, p1.1 - p0.1);
+        if d.0 * d.0 + d.1 * d.1 > 1e-4 {
+            unit_normal(d)
+        } else {
+            unit_normal(chord)
+        }
+    };
+    let n3 = {
+        let d = (p3.0 - p2.0, p3.1 - p2.1);
+        if d.0 * d.0 + d.1 * d.1 > 1e-4 {
+            unit_normal(d)
+        } else {
+            unit_normal(chord)
+        }
+    };
+    let nm = unit_normal((n0.0 + n3.0, n0.1 + n3.1));
+    let off = |p: (f64, f64), n: (f64, f64), s: f64| (p.0 + n.0 * s, p.1 + n.1 * s);
+    let _ = nm;
+    let left = (
+        off(p0, n0, hw),
+        off(p1, n0, hw),
+        off(p2, n3, hw),
+        off(p3, n3, hw),
+    );
+    let right = (
+        off(p0, n0, -hw),
+        off(p1, n0, -hw),
+        off(p2, n3, -hw),
+        off(p3, n3, -hw),
+    );
+    Some((left, right))
 }
 
 fn signed_poly_area_2x(pts: &[(f64, f64)]) -> f64 {

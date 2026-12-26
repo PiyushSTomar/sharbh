@@ -12,13 +12,13 @@ const BASE_Y: f64 = 80.0;
 
 const fn deva_stroke(weight: FontWeight) -> f64 {
     match weight {
-        FontWeight::Regular => 144.0,
-        FontWeight::Bold => 198.0,
+        FontWeight::Regular => 182.0,
+        FontWeight::Bold => 268.0,
     }
 }
 
 fn add_shirorekha(o: &mut GlyphOutline, x0: f64, x1: f64, s: f64) {
-    let h = s * 0.82;
+    let h = s * 0.88;
     let lx = if x0 <= 1.0 { x0 - 18.0 } else { x0 };
     let rx = if x1 >= 419.0 { x1 + 18.0 } else { x1 };
     o.add_rect(lx, SHIRO_Y - h, rx, SHIRO_Y, true);
@@ -113,7 +113,7 @@ fn draw_deva(
                 s * 0.86,
                 14,
             );
-            return (1200, false, o);
+            return (MONO_ADVANCE, false, o);
         }
         0x0906 => {
             // आ
@@ -141,7 +141,7 @@ fn draw_deva(
                 s * 0.84,
                 14,
             );
-            return (1200, false, o);
+            return (MONO_ADVANCE, false, o);
         }
         0x0907 | 0x0908 => {
             // इ ई
@@ -187,7 +187,7 @@ fn draw_deva(
                     12,
                 );
             }
-            return (1200, false, o);
+            return (MONO_ADVANCE, false, o);
         }
         0x0909 | 0x090A => {
             // उ ऊ
@@ -222,7 +222,7 @@ fn draw_deva(
                     s * 0.82,
                 );
             }
-            return (1200, false, o);
+            return (MONO_ADVANCE, false, o);
         }
         0x090B | 0x090C => {
             // ऋ ऌ
@@ -246,7 +246,7 @@ fn draw_deva(
             if cp == 0x090C {
                 o.add_stroke_segment(220.0, BASE_Y, 960.0, BASE_Y, s * 0.72);
             }
-            return (1200, false, o);
+            return (MONO_ADVANCE, false, o);
         }
         0x090D | 0x090F | 0x0910 => {
             // ऍ ए ऐ
@@ -273,7 +273,7 @@ fn draw_deva(
                     12,
                 );
             }
-            return (1200, false, o);
+            return (MONO_ADVANCE, false, o);
         }
         0x0911 | 0x0913 | 0x0914 => {
             // ऑ ओ औ
@@ -318,7 +318,7 @@ fn draw_deva(
                     add_matra_top_stroke(&mut o, 1080.0, 180.0, s);
                 }
             }
-            return (1200, false, o);
+            return (MONO_ADVANCE, false, o);
         }
         // Consonants U+0915..=U+0939 + 0929, 0931, 0933, 0934
         0x0915 => {
@@ -1154,7 +1154,7 @@ fn draw_deva(
                 12,
             );
             o.add_circle(620.0, SHIRO_Y + 290.0, (s * 0.48).max(48.0), true);
-            return (1200, false, o);
+            return (MONO_ADVANCE, false, o);
         }
         // Nukta consonants U+0958..=U+095F (क़ ख़ ग़ ज़ ड़ ढ़ फ़ य़)
         0x0958..=0x095F => {
@@ -1170,7 +1170,7 @@ fn draw_deva(
             };
             let (_, _, mut base_o) = draw_deva(base_cp, weight, metric_mode);
             add_nukta(&mut base_o, 560.0, BASE_Y - 110.0, s);
-            return (1200, false, base_o);
+            return (MONO_ADVANCE, false, base_o);
         }
         // Danda । and Double Danda ॥
         0x0964 => {
@@ -1326,14 +1326,14 @@ fn draw_deva(
                 s * 0.68,
                 12,
             );
-            return (1200, false, base_o);
+            return (MONO_ADVANCE, false, base_o);
         }
         _ => {
             add_shirorekha(&mut o, 0.0, w, s);
             o.add_stroke_rect(260.0, BASE_Y + 80.0, 940.0, SHIRO_Y - 180.0, s * 0.84);
         }
     }
-    (1200, false, o)
+    (MONO_ADVANCE, false, o)
 }
 
 /// Builds core Devanagari (`U+0900..=U+097F`, ~90 glyphs).
@@ -1519,7 +1519,7 @@ pub fn build_devanagari_conjuncts(
             s * 0.82,
         );
         o.add_stroke_segment(480.0, mid + 40.0, 920.0, mid + 40.0, s * 0.78);
-        push(&[0x0915, 0x094D, 0x0937], "deva_kssa", 1200, o);
+        push(&[0x0915, 0x094D, 0x0937], "deva_kssa", MONO_ADVANCE, o);
     }
     // 2. त्र (tra): त + ् + र
     {
@@ -1574,7 +1574,7 @@ pub fn build_devanagari_conjuncts(
         );
         o.add_stroke_segment(620.0, mid - 40.0, 920.0, mid + 20.0, s * 0.76);
         o.add_stroke_segment(920.0, mid - 120.0, 420.0, BASE_Y - 40.0, s * 0.80);
-        push(&[0x0936, 0x094D, 0x0930], "deva_shra", 1200, o);
+        push(&[0x0936, 0x094D, 0x0930], "deva_shra", MONO_ADVANCE, o);
     }
     // 5. द्व (dva): द + ् + व
     {
@@ -1611,7 +1611,7 @@ pub fn build_devanagari_conjuncts(
             s * 0.82,
             14,
         );
-        push(&[0x0915, 0x094D, 0x0924], "deva_kta", 1200, o);
+        push(&[0x0915, 0x094D, 0x0924], "deva_kta", MONO_ADVANCE, o);
     }
     // 7. प्र (pra): प + ् + र
     {
@@ -1662,7 +1662,7 @@ pub fn build_devanagari_conjuncts(
         o.add_stroke_segment(220.0, mid - 40.0, 440.0, BASE_Y + 40.0, s * 0.78);
         o.add_stroke_segment(420.0, mid + 40.0, 920.0, mid + 40.0, s * 0.80);
         o.add_stroke_polyline_flat(&[(640.0, mid + 40.0), (600.0, BASE_Y + 40.0)], s * 0.80);
-        push(&[0x0938, 0x094D, 0x0924], "deva_sta", 1200, o);
+        push(&[0x0938, 0x094D, 0x0924], "deva_sta", MONO_ADVANCE, o);
     }
     // 10. द्र (dra): द + ् + र
     {
@@ -1716,7 +1716,7 @@ pub fn build_devanagari_conjuncts(
         add_loop(&mut o, 290.0, mid + 20.0, 130.0, s * 0.78);
         o.add_stroke_segment(420.0, mid + 20.0, 920.0, mid + 20.0, s * 0.82);
         o.add_stroke_polyline_flat(&[(620.0, mid + 20.0), (580.0, BASE_Y + 40.0)], s * 0.80);
-        push(&[0x0928, 0x094D, 0x0924], "deva_nta", 1200, o);
+        push(&[0x0928, 0x094D, 0x0924], "deva_nta", MONO_ADVANCE, o);
     }
 
     out

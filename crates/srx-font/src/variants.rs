@@ -920,9 +920,9 @@ pub fn build_variant(spec: FontVariantSpec) -> Result<BuiltVariant, String> {
                 spec.filename, audit.gdef_ligature_count, audit.gdef_mark_count
             ));
         }
-        if audit.hinted_glyph_count < 250 {
+        if audit.hinted_glyph_count != 0 {
             return Err(format!(
-                "{}: expected >= 250 per-glyph hinted glyphs, found {}",
+                "{}: expected 0 per-glyph bytecode hints in Stage 1 unhinted baseline, found {}",
                 spec.filename, audit.hinted_glyph_count
             ));
         }
@@ -983,9 +983,9 @@ pub fn build_variant(spec: FontVariantSpec) -> Result<BuiltVariant, String> {
             spec.filename, audit.gpos_lookup_count, audit.gpos_features
         ));
     }
-    if !audit.has_hinting {
+    if !audit.has_gasp {
         return Err(format!(
-            "{}: expected TrueType hinting tables (gasp, cvt , fpgm, prep)",
+            "{}: expected gasp table in Stage 1 unhinted baseline",
             spec.filename
         ));
     }

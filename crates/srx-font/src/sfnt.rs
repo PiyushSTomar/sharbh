@@ -1,7 +1,7 @@
 //! Pure-Rust OpenType/TrueType SFNT writer and independent SFNT verifier.
 
 use crate::latin::GeneratedGlyph;
-use crate::outline::{ASCENDER, CAP_HEIGHT, DESCENDER, LINE_GAP, OVERSHOOT, UPEM, X_HEIGHT};
+use crate::outline::{ASCENDER, CAP_HEIGHT, DESCENDER, LINE_GAP, UPEM, X_HEIGHT};
 use crate::sha256::sha256_hex;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -128,6 +128,7 @@ pub struct FontAuditReport {
     pub font_logos_present: usize,
     pub pua_total_present: usize,
     pub box_drawing_present: usize,
+    pub has_gasp: bool,
     pub has_hinting: bool,
     pub hinted_glyph_count: usize,
     pub latin_ext_present: usize,
@@ -346,12 +347,9 @@ pub fn build_ttf_full(
             codepoint_map.entry(cp).or_insert(gid);
         }
 
-        // Preserve exact pixel seams on Powerline and Box Drawing/Block glyphs, and leave .notdef unhinted.
-        let is_seam_glyph = g
-            .codepoints
-            .iter()
-            .any(|&cp| (0xE0A0..=0xE0D7).contains(&cp) || (0x2500..=0x259F).contains(&cp));
-        let hint_y = gid_usize != 0 && !is_seam_glyph;
+        // Stage 1 unhinted baseline: omit broken MIAP-only bytecode so CoreText, DirectWrite,
+        // and FreeType autofit render clean cardinal-extrema outlines uncorrupted.
+        let hint_y = false;
 
         loca_offsets.push(glyf.len() as u32);
         let b = g.outline.bbox();
@@ -425,10 +423,7 @@ pub fn build_ttf_full(
         meta.is_italic,
     );
     let gasp = encode_gasp();
-    let cvt = encode_cvt(meta.weight_class >= 700);
-    let fpgm = encode_fpgm();
-    let prep = encode_prep();
-    let max_instr = prep.len().max(fpgm.len()).max(usize::from(max_glyph_instr)) as u16;
+    let max_instr = max_glyph_instr;
     let maxp = encode_maxp(num_glyphs, max_points, max_contours, max_instr);
     let os2 = encode_os2(
         meta,
@@ -446,8 +441,6 @@ pub fn build_ttf_full(
     let mut tables: Vec<([u8; 4], Vec<u8>)> = vec![
         (*b"OS/2", os2),
         (*b"cmap", cmap),
-        (*b"cvt ", cvt),
-        (*b"fpgm", fpgm),
         (*b"gasp", gasp),
         (*b"glyf", glyf),
         (*b"head", head),
@@ -457,7 +450,6 @@ pub fn build_ttf_full(
         (*b"maxp", maxp),
         (*b"name", name),
         (*b"post", post),
-        (*b"prep", prep),
     ];
     if !gdef_classes.is_empty() {
         let gdef = encode_gdef(gdef_classes)?;
@@ -551,81 +543,9 @@ pub fn assemble_sfnt(tables: &mut [([u8; 4], Vec<u8>)]) -> Vec<u8> {
     out
 }
 
-/// Generates per-contour Y-axis TrueType bytecode snapping on-curve bottom/top anchors
-/// (including round-bowl overshoot entries) to CVT indices.
-fn generate_glyph_instructions(contours: &[crate::outline::Contour]) -> Vec<u8> {
-    const TOL: i16 = 18;
-    const SHIRO_Y: i16 = 1220;
-    const MAX_HINTED_CONTOURS: usize = 4;
-
-    let mut anchors: Vec<(usize, u8)> = Vec::with_capacity(MAX_HINTED_CONTOURS * 2);
-    let mut base_idx = 0usize;
-
-    for contour in contours.iter().take(MAX_HINTED_CONTOURS) {
-        let mut bot_anchor: Option<(usize, i16, u8)> = None;
-        let mut top_anchor: Option<(usize, i16, u8)> = None;
-
-        for (local_i, p) in contour.0.iter().enumerate() {
-            let idx = base_idx + local_i;
-            if !p.on_curve || idx > usize::from(u16::MAX) {
-                continue;
-            }
-            for (target_y, cvt_idx) in [(0i16, 0u8), (-OVERSHOOT, 9u8), (DESCENDER, 4u8)] {
-                let d = (p.y - target_y).abs();
-                if d <= TOL && bot_anchor.is_none_or(|(_, best, _)| d < best) {
-                    bot_anchor = Some((idx, d, cvt_idx));
-                }
-            }
-            for (target_y, cvt_idx) in [
-                (CAP_HEIGHT, 2u8),
-                (CAP_HEIGHT + OVERSHOOT, 11u8),
-                (SHIRO_Y, 8u8),
-                (X_HEIGHT, 1u8),
-                (X_HEIGHT + OVERSHOOT, 10u8),
-            ] {
-                let d = (p.y - target_y).abs();
-                if d <= TOL && top_anchor.is_none_or(|(_, best, _)| d < best) {
-                    top_anchor = Some((idx, d, cvt_idx));
-                }
-            }
-        }
-
-        if let Some((pt_idx, _, cvt_idx)) = bot_anchor
-            && anchors.iter().all(|(existing, _)| *existing != pt_idx)
-        {
-            anchors.push((pt_idx, cvt_idx));
-        }
-        if let Some((pt_idx, _, cvt_idx)) = top_anchor
-            && anchors.iter().all(|(existing, _)| *existing != pt_idx)
-        {
-            anchors.push((pt_idx, cvt_idx));
-        }
-        base_idx += contour.0.len();
-    }
-
-    if anchors.is_empty() {
-        return Vec::new();
-    }
-
-    let mut code = Vec::with_capacity(anchors.len() * 6 + 2);
-    code.push(0x00); // SVTCA[0] (Y-axis)
-    for (pt_idx, cvt_idx) in anchors {
-        if pt_idx <= 255 {
-            code.extend_from_slice(&[0xB1, pt_idx as u8, cvt_idx]); // PUSHB_2 point, cvt
-        } else {
-            let hi = (pt_idx >> 8) as u8;
-            let lo = (pt_idx & 0xFF) as u8;
-            code.extend_from_slice(&[0xB9, hi, lo, 0x00, cvt_idx]); // PUSHW_2 point, cvt
-        }
-        code.push(0x3F); // MIAP[1] (Move Indirect Absolute Point with grid rounding)
-    }
-    code.push(0x30); // IUP[0] (Interpolate Untouched Points in Y)
-    code
-}
-
 fn encode_simple_glyph(
     outline: &crate::outline::GlyphOutline,
-    hint_y: bool,
+    _hint_y: bool,
 ) -> Result<(Vec<u8>, u16), String> {
     let b = outline.bbox();
     let num_contours = i16::try_from(outline.contours.len())
@@ -648,11 +568,7 @@ fn encode_simple_glyph(
         all_pts.extend_from_slice(&c.0);
     }
 
-    let instructions = if hint_y {
-        generate_glyph_instructions(&outline.contours)
-    } else {
-        Vec::new()
-    };
+    let instructions: Vec<u8> = Vec::new();
     let instr_len = u16::try_from(instructions.len())
         .map_err(|_| "Glyph instruction length exceeds u16::MAX.".to_owned())?;
     buf.extend_from_slice(&instr_len.to_be_bytes());
@@ -697,6 +613,12 @@ fn encode_simple_glyph(
 
         flags.push(f);
     }
+    // Set OpenType OVERLAP_SIMPLE (0x40) on multi-contour simple glyphs.
+    if outline.contours.len() > 1
+        && let Some(first) = flags.first_mut()
+    {
+        *first |= 0x40;
+    }
 
     buf.extend_from_slice(&flags);
     buf.extend_from_slice(&x_bytes);
@@ -737,7 +659,7 @@ fn encode_head(
     buf.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // fontRevision 1.0
     buf.extend_from_slice(&0u32.to_be_bytes()); // checkSumAdjustment placeholder
     buf.extend_from_slice(&0x5F0F_3CF5u32.to_be_bytes()); // magicNumber
-    buf.extend_from_slice(&0x001Fu16.to_be_bytes()); // flags (hinted TrueType)
+    buf.extend_from_slice(&0x000Bu16.to_be_bytes()); // flags (baseline y=0, lsb x=0, optical ppem)
     buf.extend_from_slice(&upem.to_be_bytes());
     buf.extend_from_slice(&0i64.to_be_bytes()); // created (deterministic 0)
     buf.extend_from_slice(&0i64.to_be_bytes()); // modified (deterministic 0)
@@ -775,8 +697,13 @@ fn encode_hhea(
     buf.extend_from_slice(&min_lsb.to_be_bytes());
     buf.extend_from_slice(&min_rsb.to_be_bytes());
     buf.extend_from_slice(&max_extent.to_be_bytes());
+    let slope_run = if italic {
+        (1000.0 * crate::outline::ITALIC_SLANT_TAN).round() as i16
+    } else {
+        0i16
+    };
     buf.extend_from_slice(&(if italic { 1000i16 } else { 1i16 }).to_be_bytes()); // caretSlopeRise
-    buf.extend_from_slice(&(if italic { 194i16 } else { 0i16 }).to_be_bytes()); // caretSlopeRun
+    buf.extend_from_slice(&slope_run.to_be_bytes()); // caretSlopeRun
     buf.extend_from_slice(&0i16.to_be_bytes()); // caretOffset
     for _ in 0..4 {
         buf.extend_from_slice(&0i16.to_be_bytes()); // reserved
@@ -787,57 +714,13 @@ fn encode_hhea(
 }
 
 fn encode_gasp() -> Vec<u8> {
-    let mut buf = Vec::with_capacity(16);
+    let mut buf = Vec::with_capacity(8);
     buf.extend_from_slice(&1u16.to_be_bytes()); // version 1
-    buf.extend_from_slice(&3u16.to_be_bytes()); // numRanges
-    // 0..=8 ppem: grayscale only
-    buf.extend_from_slice(&8u16.to_be_bytes());
-    buf.extend_from_slice(&0x0002u16.to_be_bytes());
-    // 9..=20 ppem: gridfit + grayscale + symmetric smoothing (11-14 px UI/terminal targets)
-    buf.extend_from_slice(&20u16.to_be_bytes());
-    buf.extend_from_slice(&0x000Fu16.to_be_bytes());
-    // >20 ppem: grayscale + symmetric smoothing
+    buf.extend_from_slice(&1u16.to_be_bytes()); // numRanges
+    // 0..=65535 ppem: grayscale + symmetric smoothing (Stage 1 clean unhinted baseline)
     buf.extend_from_slice(&0xFFFFu16.to_be_bytes());
     buf.extend_from_slice(&0x000Au16.to_be_bytes());
     buf
-}
-
-fn encode_cvt(bold: bool) -> Vec<u8> {
-    let (stem, hbar) = if bold {
-        (252i16, 212i16)
-    } else {
-        (172i16, 146i16)
-    };
-    // Index 8 (1220) pins the Devanagari Shirorekha bar; 9..=11 hold optical overshoot targets.
-    let values: [i16; 12] = [
-        0,
-        X_HEIGHT,
-        CAP_HEIGHT,
-        ASCENDER,
-        DESCENDER,
-        stem,
-        hbar,
-        OVERSHOOT,
-        1220,
-        -OVERSHOOT,
-        X_HEIGHT + OVERSHOOT,
-        CAP_HEIGHT + OVERSHOOT,
-    ];
-    let mut buf = Vec::with_capacity(values.len() * 2);
-    for v in values {
-        buf.extend_from_slice(&v.to_be_bytes());
-    }
-    buf
-}
-
-fn encode_fpgm() -> Vec<u8> {
-    // PUSHB_1 0; FDEF; RTG; ENDF
-    vec![0xB0, 0x00, 0x2C, 0x18, 0x2D]
-}
-
-fn encode_prep() -> Vec<u8> {
-    // PUSHW_1 0x01FF; SCANCTRL; PUSHB_1 4; SCANTYPE; PUSHB_1 96; SCVTCI
-    vec![0xB8, 0x01, 0xFF, 0x85, 0xB0, 0x04, 0x8D, 0xB0, 0x60, 0x1D]
 }
 
 fn encode_maxp(num_glyphs: u16, max_points: u16, max_contours: u16, max_instr: u16) -> Vec<u8> {
@@ -1180,7 +1063,11 @@ fn encode_name(meta: &FontMetadata) -> Vec<u8> {
 
 fn encode_post_v2(names: &[String], is_fixed_pitch: bool, is_italic: bool) -> Vec<u8> {
     let mut buf = Vec::with_capacity(34 + names.len() * 10);
-    let italic_angle: i32 = if is_italic { (-11i32) << 16 } else { 0 };
+    let italic_angle: i32 = if is_italic {
+        (-9.5_f64 * 65536.0).round() as i32
+    } else {
+        0
+    };
     buf.extend_from_slice(&0x0002_0000u32.to_be_bytes()); // v2.0
     buf.extend_from_slice(&italic_angle.to_be_bytes()); // italicAngle (Fixed 16.16)
     buf.extend_from_slice(&(-180i16).to_be_bytes()); // underlinePosition
@@ -2373,7 +2260,8 @@ pub fn verify_ttf(data: &[u8], strict_cleanroom_license: bool) -> Result<FontAud
             ));
         }
     }
-    let has_hinting = tables.contains_key(b"gasp")
+    let has_gasp = tables.contains_key(b"gasp");
+    let has_hinting = has_gasp
         && tables.contains_key(b"cvt ")
         && tables.contains_key(b"fpgm")
         && tables.contains_key(b"prep");
@@ -2731,6 +2619,7 @@ pub fn verify_ttf(data: &[u8], strict_cleanroom_license: bool) -> Result<FontAud
         font_logos_present,
         pua_total_present,
         box_drawing_present,
+        has_gasp,
         has_hinting,
         hinted_glyph_count,
         latin_ext_present,

@@ -44,7 +44,7 @@ pub use nerd::{NERD_V3_COMPAT_SPECS, SHARBH_PUA_END, SHARBH_PUA_SPECS, SHARBH_PU
 pub use nerd_vectors::{NERD_V3_COMPAT_VECTORS, total_nerd_vector_bytes, unique_nerd_vector_bytes};
 pub use outline::{
     ASCENDER, CAP_HEIGHT, DESCENDER, ITALIC_SLANT_TAN, MONO_ADVANCE, NORMAL_ICON_ADVANCE,
-    OVERSHOOT, UPEM,
+    OVERSHOOT, PathCmd, UPEM, X_HEIGHT,
 };
 pub use patch::{
     GO_SIDECAR_FILES, PatchedFontArtifact, PatchedGoSuite, PatchedPair, patch_go_suite,

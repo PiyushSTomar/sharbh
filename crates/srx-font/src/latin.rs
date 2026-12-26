@@ -52,8 +52,8 @@ impl FontWeight {
     #[must_use]
     pub const fn stroke(self) -> f64 {
         match self {
-            Self::Regular => 164.0,
-            Self::Bold => 238.0,
+            Self::Regular => 196.0,
+            Self::Bold => 290.0,
         }
     }
 
@@ -103,8 +103,8 @@ impl TypefaceMaster {
     #[must_use]
     pub const fn new(weight: FontWeight, style: FontStyle, metric_mode: GlyphMetricMode) -> Self {
         let (v_stem, h_bar, diag_stem, ink_trap) = match weight {
-            FontWeight::Regular => (172.0, 146.0, 158.0, 20.0),
-            FontWeight::Bold => (252.0, 212.0, 232.0, 30.0),
+            FontWeight::Regular => (196.0, 168.0, 182.0, 22.0),
+            FontWeight::Bold => (290.0, 248.0, 268.0, 32.0),
         };
         let slant_tan = if style.is_italic() {
             ITALIC_SLANT_TAN
@@ -189,16 +189,21 @@ pub fn build_latin_and_symbols(
     for cp in 0x0021u32..=0x007Eu32 {
         let ch = char::from_u32(cp).unwrap_or('?');
         let (raw_w, mut o) = draw_ascii_with_master(ch, master);
-        if style.is_italic() {
-            o.shear_italic(master.slant_tan, italic_pivot);
-        }
         let advance = match metric_mode {
             GlyphMetricMode::Mono => {
-                // Native 1200-Mono geometry preserves unscaled vertical stem weight across all glyphs.
+                // Center upright geometry optically before italic shear so heights stay aligned.
                 o.center_in_advance(MONO_ADVANCE);
+                if style.is_italic() {
+                    o.shear_italic(master.slant_tan, italic_pivot);
+                }
                 MONO_ADVANCE
             }
-            GlyphMetricMode::Proportional => raw_w,
+            GlyphMetricMode::Proportional => {
+                if style.is_italic() {
+                    o.shear_italic(master.slant_tan, italic_pivot);
+                }
+                raw_w
+            }
         };
         glyphs.push(GeneratedGlyph {
             name: ascii_glyph_name(ch),
@@ -339,7 +344,7 @@ pub(crate) fn draw_ampersand_outline(master: TypefaceMaster, w: f64) -> GlyphOut
         cap * 0.77,
         w * 0.19,
         cap * 0.21,
-        v * 0.84,
+        v * 0.95,
         h * 0.80,
         0.24,
     );
@@ -365,7 +370,7 @@ pub(crate) fn draw_ampersand_outline(master: TypefaceMaster, w: f64) -> GlyphOut
                 (w * 0.87, cap * 0.44),
             ),
         ],
-        v * 0.84,
+        v * 0.95,
         12,
     );
     // Diagonal crossing leg terminating at baseline
@@ -392,7 +397,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
 
     let adv: f64 = match ch {
         'A' => {
-            let w = 1200.0;
+            let w = f64::from(MONO_ADVANCE);
             let p = if mono { 104.0 } else { pad + 24.0 };
             o.add_stroke_polyline_flat(
                 &[(p, 0.0), (w * 0.5, cap - h * 0.06), (w - p, 0.0)],
@@ -402,7 +407,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'B' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             let sx = pad + v * 0.42;
             let right_max = w - pad;
             let mid_y = cap * 0.53;
@@ -422,7 +431,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 (cap - mid_y) * 0.5 - h * 0.24,
                 -std::f64::consts::FRAC_PI_2,
                 std::f64::consts::FRAC_PI_2,
-                v * 0.86,
+                v * 0.96,
                 16,
             );
             o.add_stroke_arc_flat(
@@ -432,13 +441,17 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 mid_y * 0.5 - h * 0.24,
                 -std::f64::consts::FRAC_PI_2,
                 std::f64::consts::FRAC_PI_2,
-                v * 0.88,
+                v * 0.96,
                 16,
             );
             w
         }
         'C' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             o.add_stroke_arc_flat(
                 w * 0.54,
                 cap * 0.5,
@@ -452,7 +465,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'D' => {
-            let w = if mono { 1200.0 } else { 1160.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1160.0
+            };
             let sx = pad + v * 0.42;
             let ry = cap * 0.5 - h * 0.48;
             let arc_cx = w * 0.50;
@@ -473,7 +490,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'E' => {
-            let w = if mono { 1200.0 } else { 1060.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1060.0
+            };
             let sx = pad + v * 0.45;
             o.add_vstem(sx, 0.0, cap, v * 0.96);
             o.add_hbar(sx - v * 0.48, w - pad, cap - h * 0.48, h * 0.96);
@@ -482,7 +503,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'F' => {
-            let w = if mono { 1200.0 } else { 1020.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1020.0
+            };
             let sx = pad + v * 0.45;
             o.add_vstem(sx, 0.0, cap, v * 0.96);
             o.add_hbar(sx - v * 0.48, w - pad, cap - h * 0.48, h * 0.96);
@@ -490,7 +515,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'G' => {
-            let w = if mono { 1200.0 } else { 1160.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1160.0
+            };
             o.add_stroke_arc_flat(
                 w * 0.52,
                 cap * 0.5,
@@ -507,7 +536,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'H' => {
-            let w = if mono { 1200.0 } else { 1160.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1160.0
+            };
             let lx = pad + v * 0.45;
             let rx = w - pad - v * 0.45;
             o.add_vstem(lx, 0.0, cap, v * 0.96);
@@ -516,7 +549,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'I' => {
-            let w = if mono { 1200.0 } else { 620.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 620.0 };
             let sp = if mono { 240.0 } else { pad };
             o.add_vstem(w * 0.5, 0.0, cap, v * 0.96);
             o.add_hbar(sp, w - sp, cap - h * 0.48, h * 0.94);
@@ -524,7 +557,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'J' => {
-            let w = if mono { 1200.0 } else { 900.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 900.0 };
             let rx = w - pad - v * 0.52;
             let lx = pad + v * 0.62;
             o.add_vstem(rx, cap * 0.30, cap, v * 0.96);
@@ -544,7 +577,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'K' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             let sx = pad + v * 0.45;
             o.add_vstem(sx, 0.0, cap, v * 0.96);
             o.add_stroke_segment(w - pad - 20.0, cap, sx + v * 0.1, cap * 0.42, d * 0.90);
@@ -552,16 +589,20 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'L' => {
-            let w = if mono { 1200.0 } else { 980.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 980.0 };
             let sx = pad + v * 0.45;
             o.add_vstem(sx, 0.0, cap, v * 0.96);
             o.add_hbar(sx - v * 0.48, w - pad, h * 0.48, h * 0.96);
             w
         }
         'M' => {
-            let w = if mono { 1200.0 } else { 1500.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1500.0
+            };
             let mp = if mono { 104.0 } else { pad + v * 0.22 };
-            let ms = if mono { v * 0.84 } else { v * 0.92 };
+            let ms = if mono { v * 0.95 } else { v * 0.92 };
             let lx = mp + ms * 0.45;
             let rx = w - mp - ms * 0.45;
             let trap = master.ink_trap;
@@ -574,7 +615,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'N' => {
-            let w = if mono { 1200.0 } else { 1160.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1160.0
+            };
             let lx = pad + v * 0.45;
             let rx = w - pad - v * 0.45;
             let trap = master.ink_trap;
@@ -584,7 +629,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'O' => {
-            let w = if mono { 1200.0 } else { 1220.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1220.0
+            };
             let cx = w * 0.5;
             let cy = cap * 0.5;
             let rx = w * 0.5 - pad;
@@ -593,7 +642,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'P' => {
-            let w = if mono { 1200.0 } else { 1100.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1100.0
+            };
             let sx = pad + v * 0.45;
             let mid_y = cap * 0.48;
             let rx = (cap - mid_y) * 0.50;
@@ -608,13 +661,17 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 (cap - mid_y) * 0.5 - h * 0.24,
                 -std::f64::consts::FRAC_PI_2,
                 std::f64::consts::FRAC_PI_2,
-                v * 0.88,
+                v * 0.96,
                 16,
             );
             w
         }
         'Q' => {
-            let w = if mono { 1200.0 } else { 1220.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1220.0
+            };
             let cx = w * 0.5;
             let cy = cap * 0.5;
             let rx = w * 0.5 - pad;
@@ -624,7 +681,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'R' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             let sx = pad + v * 0.45;
             let mid_y = cap * 0.49;
             let rx = (cap - mid_y) * 0.50;
@@ -639,14 +700,18 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 (cap - mid_y) * 0.5 - h * 0.24,
                 -std::f64::consts::FRAC_PI_2,
                 std::f64::consts::FRAC_PI_2,
-                v * 0.88,
+                v * 0.96,
                 16,
             );
             o.add_stroke_segment(w * 0.54, mid_y, w - pad, 0.0, d * 0.90);
             w
         }
         'S' => {
-            let w = if mono { 1200.0 } else { 1080.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1080.0
+            };
             let hw = v * 0.44;
             let lx = pad + hw;
             let rx = w - pad - hw;
@@ -673,19 +738,27 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                         (lx, cap * 0.21),
                     ),
                 ],
-                v * 0.88,
+                v * 0.96,
                 12,
             );
             w
         }
         'T' => {
-            let w = if mono { 1200.0 } else { 1060.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1060.0
+            };
             o.add_hbar(pad - 10.0, w - pad + 10.0, cap - h * 0.48, h * 0.96);
             o.add_vstem(w * 0.5, 0.0, cap, v * 0.96);
             w
         }
         'U' => {
-            let w = if mono { 1200.0 } else { 1160.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1160.0
+            };
             let lx = pad + v * 0.45;
             let rx = w - pad - v * 0.45;
             o.add_vstem(lx, cap * 0.34, cap, v * 0.96);
@@ -703,7 +776,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'V' => {
-            let w = if mono { 1200.0 } else { 1160.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1160.0
+            };
             o.add_stroke_polyline_flat(
                 &[
                     (pad + 20.0, cap),
@@ -715,7 +792,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'W' => {
-            let w = if mono { 1200.0 } else { 1520.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1520.0
+            };
             let mp = if mono { 104.0 } else { pad };
             o.add_stroke_polyline_flat(
                 &[
@@ -730,13 +811,21 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'X' => {
-            let w = if mono { 1200.0 } else { 1140.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1140.0
+            };
             o.add_stroke_segment(pad + 20.0, cap, w - pad - 20.0, 0.0, d * 0.94);
             o.add_stroke_segment(w - pad - 20.0, cap, pad + 20.0, 0.0, d * 0.94);
             w
         }
         'Y' => {
-            let w = if mono { 1200.0 } else { 1140.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1140.0
+            };
             o.add_stroke_polyline_flat(
                 &[
                     (pad + 20.0, cap),
@@ -749,28 +838,36 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'Z' => {
-            let w = if mono { 1200.0 } else { 1060.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1060.0
+            };
             o.add_hbar(pad, w - pad, cap - h * 0.48, h * 0.96);
             o.add_hbar(pad, w - pad, h * 0.48, h * 0.96);
             o.add_stroke_segment(w - pad - 20.0, cap - h * 0.4, pad + 20.0, h * 0.4, d * 0.90);
             w
         }
         'a' => {
-            let w = if mono { 1200.0 } else { 1040.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1040.0
+            };
             let rx_stem = w - pad - v * 0.45;
             if cursive {
                 // Single-storey cursive italic 'a' with squircle bowl and smooth exit flick.
                 let bowl_left = pad + 10.0;
                 let cx = (bowl_left + rx_stem + v * 0.22) * 0.5;
                 let rx = (rx_stem + v * 0.22 - bowl_left) * 0.5;
-                o.add_squircle_ring(cx, xh * 0.5, rx, xh * 0.5 + ov, v * 0.88, h * 0.84, 0.28);
-                o.add_vstem(rx_stem, 150.0, xh, v * 0.88);
+                o.add_squircle_ring(cx, xh * 0.5, rx, xh * 0.5 + ov, v * 0.96, h * 0.95, 0.28);
+                o.add_vstem(rx_stem, 150.0, xh, v * 0.96);
                 o.add_cubic_ribbon_flat(
                     (rx_stem, 165.0),
                     (rx_stem, 20.0),
                     (rx_stem + 45.0, -ov * 0.4),
                     (w - pad + 40.0, 118.0),
-                    v * 0.82,
+                    v * 0.95,
                     10,
                 );
             } else {
@@ -784,7 +881,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                     xh * 0.30 + ov - h * 0.38,
                     std::f64::consts::FRAC_PI_2 - 0.14,
                     std::f64::consts::PI * 1.96,
-                    v * 0.84,
+                    v * 0.95,
                     16,
                 );
                 o.add_cubic_chain_flat(
@@ -794,27 +891,35 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                         (rx_stem, xh + ov - h * 0.26),
                         (rx_stem, xh * 0.72),
                     )],
-                    v * 0.84,
+                    v * 0.95,
                     12,
                 );
                 o.add_vstem(rx_stem, 0.0, xh * 0.74, v * 0.90);
-                o.add_hbar(loop_cx - 18.0, rx_stem, xh * 0.56, h * 0.84);
+                o.add_hbar(loop_cx - 18.0, rx_stem, xh * 0.56, h * 0.95);
             }
             w
         }
         'b' => {
-            let w = if mono { 1200.0 } else { 1060.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1060.0
+            };
             let sx = pad + v * 0.45;
             let bowl_left = sx - v * 0.32;
             let bowl_right = w - pad;
             let cx = (bowl_left + bowl_right) * 0.5;
             let rx = (bowl_right - bowl_left) * 0.5;
             o.add_vstem(sx, 0.0, cap, v * 0.92);
-            o.add_squircle_ring(cx, xh * 0.5, rx, xh * 0.5 + ov, v * 0.88, h * 0.84, 0.28);
+            o.add_squircle_ring(cx, xh * 0.5, rx, xh * 0.5 + ov, v * 0.96, h * 0.95, 0.28);
             w
         }
         'c' => {
-            let w = if mono { 1200.0 } else { 1000.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1000.0
+            };
             o.add_stroke_arc_flat(
                 w * 0.54,
                 xh * 0.5,
@@ -822,24 +927,32 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 xh * 0.50 + ov - h * 0.44,
                 0.70,
                 2.0 * std::f64::consts::PI - 0.70,
-                v * 0.88,
+                v * 0.96,
                 20,
             );
             w
         }
         'd' => {
-            let w = if mono { 1200.0 } else { 1060.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1060.0
+            };
             let sx = w - pad - v * 0.45;
             let bowl_left = pad;
             let bowl_right = sx + v * 0.32;
             let cx = (bowl_left + bowl_right) * 0.5;
             let rx = (bowl_right - bowl_left) * 0.5;
             o.add_vstem(sx, 0.0, cap, v * 0.92);
-            o.add_squircle_ring(cx, xh * 0.5, rx, xh * 0.5 + ov, v * 0.88, h * 0.84, 0.28);
+            o.add_squircle_ring(cx, xh * 0.5, rx, xh * 0.5 + ov, v * 0.96, h * 0.95, 0.28);
             w
         }
         'e' => {
-            let w = if mono { 1200.0 } else { 1040.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1040.0
+            };
             let bar_y = if cursive { xh * 0.54 } else { xh * 0.53 };
             let lower_end = if cursive {
                 2.0 * std::f64::consts::PI - 0.62
@@ -854,14 +967,14 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 xh * 0.50 + ov - h * 0.44,
                 0.0,
                 lower_end,
-                v * 0.86,
+                v * 0.96,
                 24,
             );
-            o.add_hbar(w * 0.5 - rx, w * 0.5 + rx, bar_y, h * 0.84);
+            o.add_hbar(w * 0.5 - rx, w * 0.5 + rx, bar_y, h * 0.95);
             w
         }
         'f' => {
-            let w = if mono { 1200.0 } else { 640.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 640.0 };
             let sx = w * 0.48;
             if cursive {
                 // Calligraphic descending cursive italic 'f' with crisp flat cuts.
@@ -873,7 +986,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                     cap * 0.18 + ov - h * 0.42,
                     std::f64::consts::FRAC_PI_2 - 0.32,
                     std::f64::consts::PI,
-                    v * 0.86,
+                    v * 0.96,
                     12,
                 );
                 o.add_stroke_arc_flat(
@@ -883,12 +996,12 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                     110.0,
                     -std::f64::consts::FRAC_PI_2 - 0.15,
                     0.0,
-                    v * 0.86,
+                    v * 0.96,
                     12,
                 );
                 let cross_l = if mono { 240.0 } else { pad * 0.75 };
                 let cross_r = if mono { w - 240.0 } else { w - pad * 0.65 };
-                o.add_hbar(cross_l, cross_r, xh - h * 0.1, h * 0.84);
+                o.add_hbar(cross_l, cross_r, xh - h * 0.1, h * 0.95);
             } else {
                 o.add_vstem(sx, 0.0, cap * 0.83, v * 0.90);
                 o.add_stroke_arc_flat(
@@ -898,23 +1011,27 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                     cap * 0.17 + ov - h * 0.42,
                     std::f64::consts::FRAC_PI_2 - 0.30,
                     std::f64::consts::PI,
-                    v * 0.86,
+                    v * 0.96,
                     10,
                 );
                 let cross_l = if mono { 260.0 } else { pad * 0.75 };
                 let cross_r = if mono { w - 260.0 } else { w - pad * 0.65 };
-                o.add_hbar(cross_l, cross_r, xh - h * 0.1, h * 0.84);
+                o.add_hbar(cross_l, cross_r, xh - h * 0.1, h * 0.95);
             }
             w
         }
         'g' => {
-            let w = if mono { 1200.0 } else { 1060.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1060.0
+            };
             let sx = w - pad - v * 0.45;
             let bowl_left = pad + 10.0;
             let bowl_right = sx + v * 0.32;
             let cx = (bowl_left + bowl_right) * 0.5;
             let rx = (bowl_right - bowl_left) * 0.5;
-            o.add_squircle_ring(cx, xh * 0.5, rx, xh * 0.48 + ov, v * 0.86, h * 0.82, 0.28);
+            o.add_squircle_ring(cx, xh * 0.5, rx, xh * 0.48 + ov, v * 0.96, h * 0.94, 0.28);
             let tail_y = if cursive { desc * 0.58 } else { desc * 0.50 };
             o.add_vstem(sx, tail_y + 40.0, xh, v * 0.90);
             let tail_left = if cursive { pad + 90.0 } else { pad + 60.0 };
@@ -924,13 +1041,17 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 (sx, desc * 0.96),
                 (tail_cx, desc * 1.02),
                 (tail_left, desc * 0.74),
-                v * 0.84,
+                v * 0.95,
                 14,
             );
             w
         }
         'h' => {
-            let w = if mono { 1200.0 } else { 1040.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1040.0
+            };
             let lx = pad + v * 0.45;
             let rx_stem = w - pad - v * 0.45;
             let cx = (lx + rx_stem) * 0.5;
@@ -943,19 +1064,19 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 xh * 0.38 + ov - h * 0.42,
                 0.0,
                 std::f64::consts::PI,
-                v * 0.88,
+                v * 0.96,
                 14,
             );
             o.add_vstem(rx_stem, 0.0, xh * 0.62, v * 0.92);
             w
         }
         'i' => {
-            let w = if mono { 1200.0 } else { 440.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 440.0 };
             let sx = w * 0.5;
             if cursive {
                 o.add_vstem(sx, 120.0, xh, v * 0.92);
                 if mono {
-                    o.add_hbar(w * 0.28, sx + v * 0.4, xh - h * 0.45, h * 0.86);
+                    o.add_hbar(w * 0.28, sx + v * 0.4, xh - h * 0.45, h * 0.96);
                 }
                 o.add_stroke_arc_flat(
                     sx + 115.0,
@@ -964,25 +1085,25 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                     105.0,
                     std::f64::consts::PI,
                     std::f64::consts::PI * 1.72,
-                    v * 0.86,
+                    v * 0.96,
                     10,
                 );
             } else {
                 o.add_vstem(sx, 0.0, xh, v * 0.92);
                 if mono {
-                    o.add_hbar(w * 0.28, sx + v * 0.4, xh - h * 0.45, h * 0.86);
-                    o.add_hbar(w * 0.26, w * 0.74, h * 0.45, h * 0.86);
+                    o.add_hbar(w * 0.28, sx + v * 0.4, xh - h * 0.45, h * 0.96);
+                    o.add_hbar(w * 0.26, w * 0.74, h * 0.45, h * 0.96);
                 }
             }
             o.add_circle(sx, cap * 0.94, dot_r, true);
             w
         }
         'j' => {
-            let w = if mono { 1200.0 } else { 480.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 480.0 };
             let sx = if mono { w * 0.58 } else { w * 0.56 };
             o.add_vstem(sx, desc * 0.35, xh, v * 0.92);
             if mono {
-                o.add_hbar(w * 0.32, sx + v * 0.4, xh - h * 0.45, h * 0.86);
+                o.add_hbar(w * 0.32, sx + v * 0.4, xh - h * 0.45, h * 0.96);
             }
             o.add_stroke_arc_flat(
                 sx - 180.0,
@@ -991,14 +1112,14 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 desc.abs() * 0.50,
                 std::f64::consts::PI,
                 2.0 * std::f64::consts::PI,
-                v * 0.86,
+                v * 0.96,
                 12,
             );
             o.add_circle(sx, cap * 0.94, dot_r, true);
             w
         }
         'k' => {
-            let w = if mono { 1200.0 } else { 980.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 980.0 };
             let sx = pad + v * 0.45;
             o.add_vstem(sx, 0.0, cap, v * 0.92);
             if cursive {
@@ -1008,7 +1129,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                     (w * 0.48, xh * 0.62),
                     (w * 0.68, xh * 0.92),
                     (w - pad - 10.0, xh * 0.98),
-                    v * 0.84,
+                    v * 0.95,
                     12,
                 );
                 o.add_cubic_ribbon_flat(
@@ -1026,11 +1147,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'l' => {
-            let w = if mono { 1200.0 } else { 440.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 440.0 };
             let sx = w * 0.5;
             if cursive {
                 if mono {
-                    o.add_hbar(w * 0.30, sx + v * 0.4, cap - h * 0.45, h * 0.82);
+                    o.add_hbar(w * 0.30, sx + v * 0.4, cap - h * 0.45, h * 0.94);
                 }
                 o.add_vstem(sx, 145.0, cap, v * 0.92);
                 o.add_stroke_arc_flat(
@@ -1040,22 +1161,26 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                     125.0,
                     std::f64::consts::PI,
                     std::f64::consts::PI * 1.72,
-                    v * 0.86,
+                    v * 0.96,
                     10,
                 );
             } else {
                 o.add_vstem(sx, 0.0, cap, v * 0.92);
                 if mono {
-                    o.add_hbar(w * 0.28, sx + v * 0.4, cap - h * 0.45, h * 0.82);
-                    o.add_hbar(sx - v * 0.4, w * 0.76, h * 0.45, h * 0.82);
+                    o.add_hbar(w * 0.28, sx + v * 0.4, cap - h * 0.45, h * 0.94);
+                    o.add_hbar(sx - v * 0.4, w * 0.76, h * 0.45, h * 0.94);
                 }
             }
             w
         }
         'm' => {
-            let w = if mono { 1200.0 } else { 1500.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1500.0
+            };
             let mp = if mono { 104.0 } else { pad };
-            let ms = if mono { v * 0.82 } else { v * 0.90 };
+            let ms = if mono { v * 0.95 } else { v * 0.90 };
             let x0 = mp + ms * 0.45;
             let x2 = w - mp - ms * 0.45;
             let x1 = (x0 + x2) * 0.5;
@@ -1085,7 +1210,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'n' => {
-            let w = if mono { 1200.0 } else { 1040.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1040.0
+            };
             let lx = pad + v * 0.45;
             let rx_stem = w - pad - v * 0.45;
             let cx = (lx + rx_stem) * 0.5;
@@ -1098,49 +1227,61 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 xh * 0.38 + ov - h * 0.42,
                 0.0,
                 std::f64::consts::PI,
-                v * 0.88,
+                v * 0.96,
                 14,
             );
             o.add_vstem(rx_stem, 0.0, xh * 0.62, v * 0.92);
             w
         }
         'o' => {
-            let w = if mono { 1200.0 } else { 1060.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1060.0
+            };
             o.add_squircle_ring(
                 w * 0.5,
                 xh * 0.5,
                 w * 0.5 - pad,
                 xh * 0.5 + ov,
                 v * 0.90,
-                h * 0.86,
+                h * 0.96,
                 0.28,
             );
             w
         }
         'p' => {
-            let w = if mono { 1200.0 } else { 1060.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1060.0
+            };
             let sx = pad + v * 0.45;
             let bowl_left = sx - v * 0.32;
             let bowl_right = w - pad;
             let cx = (bowl_left + bowl_right) * 0.5;
             let rx = (bowl_right - bowl_left) * 0.5;
             o.add_vstem(sx, desc, xh, v * 0.92);
-            o.add_squircle_ring(cx, xh * 0.5, rx, xh * 0.5 + ov, v * 0.88, h * 0.84, 0.28);
+            o.add_squircle_ring(cx, xh * 0.5, rx, xh * 0.5 + ov, v * 0.96, h * 0.95, 0.28);
             w
         }
         'q' => {
-            let w = if mono { 1200.0 } else { 1060.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1060.0
+            };
             let sx = w - pad - v * 0.45;
             let bowl_left = pad;
             let bowl_right = sx + v * 0.32;
             let cx = (bowl_left + bowl_right) * 0.5;
             let rx = (bowl_right - bowl_left) * 0.5;
             o.add_vstem(sx, desc, xh, v * 0.92);
-            o.add_squircle_ring(cx, xh * 0.5, rx, xh * 0.5 + ov, v * 0.88, h * 0.84, 0.28);
+            o.add_squircle_ring(cx, xh * 0.5, rx, xh * 0.5 + ov, v * 0.96, h * 0.95, 0.28);
             w
         }
         'r' => {
-            let w = if mono { 1200.0 } else { 660.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 660.0 };
             let lx = if mono { w * 0.28 } else { pad + v * 0.45 };
             let shoulder_r = if mono { w * 0.78 } else { w - pad * 0.85 };
             let cx = (lx + shoulder_r) * 0.5;
@@ -1152,7 +1293,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                     (lx + arch_rx * 0.55, xh + ov),
                     (shoulder_r - 20.0, xh + ov),
                     (shoulder_r, xh * 0.74),
-                    v * 0.86,
+                    v * 0.96,
                     12,
                 );
             } else {
@@ -1163,14 +1304,14 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                     xh * 0.38 + ov - h * 0.42,
                     0.38,
                     std::f64::consts::PI,
-                    v * 0.88,
+                    v * 0.96,
                     12,
                 );
             }
             w
         }
         's' => {
-            let w = if mono { 1200.0 } else { 960.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 960.0 };
             let hw = v * 0.43;
             let lx = pad + hw + 10.0;
             let rx = w - pad - hw - 10.0;
@@ -1197,13 +1338,13 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                         (lx, xh * 0.22),
                     ),
                 ],
-                v * 0.84,
+                v * 0.95,
                 12,
             );
             w
         }
         't' => {
-            let w = if mono { 1200.0 } else { 660.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 660.0 };
             let sx = w * 0.44;
             o.add_vstem(sx, xh * 0.22, cap * 0.84, v * 0.90);
             o.add_stroke_arc_flat(
@@ -1213,16 +1354,20 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 xh * 0.22 + ov - h * 0.42,
                 std::f64::consts::PI,
                 std::f64::consts::PI * 1.65,
-                v * 0.86,
+                v * 0.96,
                 10,
             );
             let cl = if mono { 240.0 } else { pad * 0.85 };
             let cr = if mono { w - 240.0 } else { w - pad * 0.85 };
-            o.add_hbar(cl, cr, xh - h * 0.1, h * 0.84);
+            o.add_hbar(cl, cr, xh - h * 0.1, h * 0.95);
             w
         }
         'u' => {
-            let w = if mono { 1200.0 } else { 1040.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1040.0
+            };
             let lx = pad + v * 0.45;
             let rx_stem = w - pad - v * 0.45;
             let cx = (lx + rx_stem) * 0.5;
@@ -1235,14 +1380,18 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 xh * 0.38 + ov - h * 0.42,
                 std::f64::consts::PI,
                 2.0 * std::f64::consts::PI,
-                v * 0.88,
+                v * 0.96,
                 14,
             );
             o.add_vstem(rx_stem, 0.0, xh, v * 0.92);
             w
         }
         'v' => {
-            let w = if mono { 1200.0 } else { 1020.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1020.0
+            };
             o.add_stroke_polyline_flat(
                 &[(pad + 20.0, xh), (w * 0.5, h * 0.06), (w - pad - 20.0, xh)],
                 d * 0.90,
@@ -1250,7 +1399,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'w' => {
-            let w = if mono { 1200.0 } else { 1440.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1440.0
+            };
             let mp = if mono { 104.0 } else { pad };
             o.add_stroke_polyline_flat(
                 &[
@@ -1260,23 +1413,31 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                     (w * 0.72, h * 0.06),
                     (w - mp, xh),
                 ],
-                if mono { d * 0.82 } else { d * 0.86 },
+                if mono { d * 0.95 } else { d * 0.96 },
             );
             w
         }
         'x' => {
-            let w = if mono { 1200.0 } else { 1000.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1000.0
+            };
             o.add_stroke_segment(pad + 20.0, xh, w - pad - 20.0, 0.0, d * 0.90);
             o.add_stroke_segment(w - pad - 20.0, xh, pad + 20.0, 0.0, d * 0.90);
             w
         }
         'y' => {
-            let w = if mono { 1200.0 } else { 1020.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1020.0
+            };
             if cursive {
                 // Smooth cursive U-bowl flowing into sweeping descender tail.
                 let lx = pad + v * 0.45;
                 let rx = w - pad - v * 0.45;
-                o.add_vstem(lx, xh * 0.44, xh, v * 0.88);
+                o.add_vstem(lx, xh * 0.44, xh, v * 0.96);
                 o.add_stroke_arc_flat(
                     w * 0.5,
                     xh * 0.44,
@@ -1284,16 +1445,16 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                     xh * 0.40,
                     std::f64::consts::PI,
                     2.0 * std::f64::consts::PI,
-                    v * 0.86,
+                    v * 0.96,
                     12,
                 );
-                o.add_vstem(rx, desc * 0.42, xh, v * 0.88);
+                o.add_vstem(rx, desc * 0.42, xh, v * 0.96);
                 o.add_cubic_ribbon_flat(
                     (rx, desc * 0.40),
                     (rx, desc * 0.85),
                     (w * 0.52, desc * 0.92),
                     (lx + 40.0, desc * 0.68),
-                    v * 0.84,
+                    v * 0.95,
                     12,
                 );
             } else {
@@ -1306,7 +1467,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         'z' => {
-            let w = if mono { 1200.0 } else { 960.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 960.0 };
             o.add_hbar(pad + 10.0, w - pad - 10.0, xh - h * 0.45, h * 0.90);
             o.add_hbar(pad + 10.0, w - pad - 10.0, h * 0.45, h * 0.90);
             o.add_stroke_segment(w - pad - 30.0, xh - h * 0.4, pad + 30.0, h * 0.4, d * 0.88);
@@ -1314,7 +1475,11 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
         }
         // Tabular digits 0-9 (consistent 1120 advance in Normal, 1200 in Mono)
         '0' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             o.add_squircle_ring(
                 w * 0.5,
                 cap * 0.5,
@@ -1324,19 +1489,27 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 h * 0.88,
                 0.28,
             );
-            // Slashed zero distinguishes 0 from O in code.
-            o.add_stroke_segment(w * 0.25, cap * 0.16, w * 0.75, cap * 0.84, d * 0.50);
+            // Clean thin slashed zero keeps counter open at 12-14 px.
+            o.add_stroke_segment(w * 0.28, cap * 0.18, w * 0.72, cap * 0.82, d * 0.44);
             w
         }
         '1' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             o.add_vstem(w * 0.54, 0.0, cap, v * 0.96);
             o.add_stroke_segment(w * 0.26, cap * 0.76, w * 0.54, cap - h * 0.25, d * 0.86);
             o.add_hbar(w * 0.22, w * 0.86, h * 0.46, h * 0.90);
             w
         }
         '2' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             o.add_cubic_chain_flat(
                 &[
                     (
@@ -1352,14 +1525,18 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                         (w * 0.18, h * 0.65),
                     ),
                 ],
-                v * 0.88,
+                v * 0.96,
                 14,
             );
             o.add_hbar(w * 0.16, w * 0.88, h * 0.46, h * 0.90);
             w
         }
         '3' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             o.add_stroke_arc_flat(
                 w * 0.49,
                 cap * 0.74,
@@ -1367,7 +1544,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 cap * 0.26 + ov - h * 0.42,
                 -std::f64::consts::FRAC_PI_2,
                 std::f64::consts::PI * 0.86,
-                v * 0.86,
+                v * 0.96,
                 14,
             );
             o.add_stroke_arc_flat(
@@ -1377,23 +1554,31 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 cap * 0.26 + ov - h * 0.42,
                 -std::f64::consts::PI * 0.86,
                 std::f64::consts::FRAC_PI_2,
-                v * 0.88,
+                v * 0.96,
                 14,
             );
             w
         }
         '4' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             o.add_vstem(w * 0.72, 0.0, cap, v * 0.92);
             o.add_stroke_segment(w * 0.72, cap - h * 0.2, w * 0.16, cap * 0.34, d * 0.88);
             o.add_hbar(w * 0.14, w * 0.90, cap * 0.34, h * 0.90);
             w
         }
         '5' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             let hw = v * 0.44;
             o.add_hbar(w * 0.22, w * 0.84, cap - h * 0.46, h * 0.90);
-            o.add_vstem(w * 0.22 + hw * 0.65, cap * 0.54, cap, v * 0.88);
+            o.add_vstem(w * 0.22 + hw * 0.65, cap * 0.54, cap, v * 0.96);
             o.add_cubic_chain_flat(
                 &[
                     (
@@ -1409,20 +1594,24 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                         (w * 0.19, cap * 0.12),
                     ),
                 ],
-                v * 0.86,
+                v * 0.96,
                 12,
             );
             w
         }
         '6' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             o.add_squircle_ring(
                 w * 0.50,
                 cap * 0.30,
                 w * 0.34,
                 cap * 0.30 + ov,
-                v * 0.88,
-                h * 0.82,
+                v * 0.96,
+                h * 0.94,
                 0.26,
             );
             o.add_cubic_ribbon_flat(
@@ -1430,13 +1619,17 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 (w * 0.20, cap * 0.72),
                 (w * 0.46, cap + ov * 0.5),
                 (w * 0.76, cap - h * 0.25),
-                v * 0.86,
+                v * 0.96,
                 12,
             );
             w
         }
         '7' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             o.add_hbar(w * 0.16, w * 0.86, cap - h * 0.46, h * 0.92);
             o.add_cubic_ribbon_flat(
                 (w * 0.84, cap - h * 0.35),
@@ -1449,13 +1642,17 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         '8' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             o.add_squircle_ring(
                 w * 0.50,
                 cap * 0.75,
                 w * 0.29,
                 cap * 0.25 + ov * 0.6,
-                v * 0.82,
+                v * 0.95,
                 h * 0.78,
                 0.26,
             );
@@ -1464,21 +1661,25 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 cap * 0.27,
                 w * 0.35,
                 cap * 0.27 + ov,
-                v * 0.84,
+                v * 0.95,
                 h * 0.80,
                 0.26,
             );
             w
         }
         '9' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             o.add_squircle_ring(
                 w * 0.50,
                 cap * 0.70,
                 w * 0.34,
                 cap * 0.30 + ov,
-                v * 0.88,
-                h * 0.82,
+                v * 0.96,
+                h * 0.94,
                 0.26,
             );
             o.add_cubic_ribbon_flat(
@@ -1486,19 +1687,19 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 (w * 0.80, cap * 0.28),
                 (w * 0.54, -ov * 0.5),
                 (w * 0.24, h * 0.25),
-                v * 0.86,
+                v * 0.96,
                 12,
             );
             w
         }
         // Punctuation and programming operators
         '.' => {
-            let w = if mono { 1200.0 } else { 460.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 460.0 };
             o.add_circle(w * 0.5, dot_r, dot_r, true);
             w
         }
         ',' => {
-            let w = if mono { 1200.0 } else { 460.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 460.0 };
             o.add_circle(w * 0.52, dot_r, dot_r * 0.92, true);
             o.add_cubic_ribbon_flat(
                 (w * 0.54, dot_r * 0.9),
@@ -1511,13 +1712,13 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         ':' => {
-            let w = if mono { 1200.0 } else { 460.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 460.0 };
             o.add_circle(w * 0.5, xh * 0.14 + dot_r, dot_r * 0.96, true);
             o.add_circle(w * 0.5, xh * 0.78 - dot_r, dot_r * 0.96, true);
             w
         }
         ';' => {
-            let w = if mono { 1200.0 } else { 460.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 460.0 };
             o.add_circle(w * 0.52, dot_r, dot_r * 0.92, true);
             o.add_cubic_ribbon_flat(
                 (w * 0.54, dot_r * 0.9),
@@ -1531,13 +1732,13 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         '!' => {
-            let w = if mono { 1200.0 } else { 460.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 460.0 };
             o.add_vstem(w * 0.5, cap * 0.30, cap, v * 0.90);
             o.add_circle(w * 0.5, dot_r, dot_r * 0.96, true);
             w
         }
         '?' => {
-            let w = if mono { 1200.0 } else { 960.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 960.0 };
             o.add_stroke_arc_flat(
                 w * 0.5,
                 cap * 0.74,
@@ -1545,7 +1746,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 cap * 0.26 + ov - h * 0.42,
                 -0.30,
                 std::f64::consts::PI - 0.15,
-                v * 0.88,
+                v * 0.96,
                 14,
             );
             o.add_cubic_ribbon_flat(
@@ -1553,36 +1754,48 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 (w * 0.72, cap * 0.50),
                 (w * 0.50, cap * 0.46),
                 (w * 0.50, cap * 0.30),
-                v * 0.88,
+                v * 0.96,
                 10,
             );
             o.add_circle(w * 0.50, dot_r, dot_r * 0.96, true);
             w
         }
         '-' => {
-            let w = if mono { 1200.0 } else { 900.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 900.0 };
             o.add_hbar(pad + 20.0, w - pad - 20.0, xh * 0.58, h * 0.88);
             w
         }
         '_' => {
-            let w = if mono { 1200.0 } else { 1020.0 };
-            o.add_hbar(40.0, w - 40.0, -220.0, h * 0.86);
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1020.0
+            };
+            o.add_hbar(40.0, w - 40.0, -220.0, h * 0.96);
             w
         }
         '+' => {
-            let w = if mono { 1200.0 } else { 1020.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1020.0
+            };
             o.add_hbar(pad, w - pad, xh * 0.58, h * 0.90);
-            o.add_vstem(w * 0.5, xh * 0.58 - 380.0, xh * 0.58 + 380.0, v * 0.88);
+            o.add_vstem(w * 0.5, xh * 0.58 - 380.0, xh * 0.58 + 380.0, v * 0.96);
             w
         }
         '=' => {
-            let w = if mono { 1200.0 } else { 1020.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1020.0
+            };
             o.add_hbar(pad, w - pad, xh * 0.76, h * 0.88);
             o.add_hbar(pad, w - pad, xh * 0.38, h * 0.88);
             w
         }
         '<' => {
-            let w = if mono { 1200.0 } else { 960.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 960.0 };
             o.add_stroke_polyline_flat(
                 &[
                     (w - pad - 30.0, cap * 0.74),
@@ -1594,7 +1807,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         '>' => {
-            let w = if mono { 1200.0 } else { 960.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 960.0 };
             o.add_stroke_polyline_flat(
                 &[
                     (pad + 30.0, cap * 0.74),
@@ -1606,7 +1819,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         '/' => {
-            let w = if mono { 1200.0 } else { 760.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 760.0 };
             o.add_stroke_segment(
                 pad + 40.0,
                 desc * 0.65,
@@ -1617,7 +1830,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         '\\' => {
-            let w = if mono { 1200.0 } else { 760.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 760.0 };
             o.add_stroke_segment(
                 pad + 40.0,
                 cap * 1.02,
@@ -1628,12 +1841,12 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         '|' => {
-            let w = if mono { 1200.0 } else { 480.0 };
-            o.add_vstem(w * 0.5, desc * 0.90, cap * 1.06, v * 0.84);
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 480.0 };
+            o.add_vstem(w * 0.5, desc * 0.90, cap * 1.06, v * 0.95);
             w
         }
         '(' => {
-            let w = if mono { 1200.0 } else { 580.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 580.0 };
             let cx = if mono { w * 0.86 } else { w * 1.32 };
             let rx = if mono { 460.0 } else { w * 0.96 };
             o.add_stroke_arc_flat(
@@ -1643,38 +1856,38 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                 cap * 0.72,
                 std::f64::consts::PI - 0.88,
                 std::f64::consts::PI + 0.88,
-                v * 0.84,
+                v * 0.95,
                 16,
             );
             w
         }
         ')' => {
-            let w = if mono { 1200.0 } else { 580.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 580.0 };
             let cx = if mono { w * 0.14 } else { -w * 0.32 };
             let rx = if mono { 460.0 } else { w * 0.96 };
-            o.add_stroke_arc_flat(cx, cap * 0.44, rx, cap * 0.72, -0.88, 0.88, v * 0.84, 16);
+            o.add_stroke_arc_flat(cx, cap * 0.44, rx, cap * 0.72, -0.88, 0.88, v * 0.95, 16);
             w
         }
         '[' => {
-            let w = if mono { 1200.0 } else { 600.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 600.0 };
             let lx = if mono { 340.0 } else { 180.0 };
             let rx = if mono { 860.0 } else { w - 120.0 };
-            o.add_vstem(lx, desc * 0.72, cap * 1.04, v * 0.84);
-            o.add_hbar(lx - v * 0.42, rx, cap * 1.04 - h * 0.41, h * 0.82);
-            o.add_hbar(lx - v * 0.42, rx, desc * 0.72 + h * 0.41, h * 0.82);
+            o.add_vstem(lx, desc * 0.72, cap * 1.04, v * 0.95);
+            o.add_hbar(lx - v * 0.42, rx, cap * 1.04 - h * 0.41, h * 0.94);
+            o.add_hbar(lx - v * 0.42, rx, desc * 0.72 + h * 0.41, h * 0.94);
             w
         }
         ']' => {
-            let w = if mono { 1200.0 } else { 600.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 600.0 };
             let lx = if mono { 340.0 } else { 120.0 };
             let rx = if mono { 860.0 } else { w - 180.0 };
-            o.add_vstem(rx, desc * 0.72, cap * 1.04, v * 0.84);
-            o.add_hbar(lx, rx + v * 0.42, cap * 1.04 - h * 0.41, h * 0.82);
-            o.add_hbar(lx, rx + v * 0.42, desc * 0.72 + h * 0.41, h * 0.82);
+            o.add_vstem(rx, desc * 0.72, cap * 1.04, v * 0.95);
+            o.add_hbar(lx, rx + v * 0.42, cap * 1.04 - h * 0.41, h * 0.94);
+            o.add_hbar(lx, rx + v * 0.42, desc * 0.72 + h * 0.41, h * 0.94);
             w
         }
         '{' => {
-            let w = if mono { 1200.0 } else { 720.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 720.0 };
             let mid_x = if mono { 580.0 } else { 340.0 };
             let tip_x = if mono { 300.0 } else { 130.0 };
             let end_x = if mono { 860.0 } else { w - 130.0 };
@@ -1706,13 +1919,13 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                         (end_x, desc * 0.72),
                     ),
                 ],
-                v * 0.84,
+                v * 0.95,
                 10,
             );
             w
         }
         '}' => {
-            let w = if mono { 1200.0 } else { 720.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 720.0 };
             let mid_x = if mono { 620.0 } else { 380.0 };
             let tip_x = if mono { 900.0 } else { 590.0 };
             let end_x = if mono { 340.0 } else { 130.0 };
@@ -1744,41 +1957,45 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
                         (end_x, desc * 0.72),
                     ),
                 ],
-                v * 0.84,
+                v * 0.95,
                 10,
             );
             w
         }
         '\'' => {
-            let w = if mono { 1200.0 } else { 420.0 };
-            o.add_vstem(w * 0.5, cap * 0.66, cap, v * 0.84);
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 420.0 };
+            o.add_vstem(w * 0.5, cap * 0.66, cap, v * 0.95);
             w
         }
         '"' => {
-            let w = if mono { 1200.0 } else { 640.0 };
-            o.add_vstem(w * 0.34, cap * 0.66, cap, v * 0.82);
-            o.add_vstem(w * 0.66, cap * 0.66, cap, v * 0.82);
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 640.0 };
+            o.add_vstem(w * 0.34, cap * 0.66, cap, v * 0.95);
+            o.add_vstem(w * 0.66, cap * 0.66, cap, v * 0.95);
             w
         }
         '`' => {
-            let w = if mono { 1200.0 } else { 640.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 640.0 };
             o.add_stroke_segment(w * 0.34, cap * 1.02, w * 0.68, cap * 0.74, d * 0.84);
             w
         }
         '~' => {
-            let w = if mono { 1200.0 } else { 1020.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1020.0
+            };
             o.add_cubic_ribbon_flat(
                 (pad, xh * 0.54),
                 (w * 0.36, xh * 0.90),
                 (w * 0.64, xh * 0.24),
                 (w - pad, xh * 0.62),
-                v * 0.82,
+                v * 0.95,
                 16,
             );
             w
         }
         '^' => {
-            let w = if mono { 1200.0 } else { 940.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 940.0 };
             o.add_stroke_polyline_flat(
                 &[
                     (pad + 60.0, cap * 0.66),
@@ -1790,7 +2007,7 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         '*' => {
-            let w = if mono { 1200.0 } else { 960.0 };
+            let w = if mono { f64::from(MONO_ADVANCE) } else { 960.0 };
             let cx = w * 0.5;
             let cy = cap * 0.68;
             let r = 320.0;
@@ -1803,15 +2020,23 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         '#' => {
-            let w = if mono { 1200.0 } else { 1140.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1140.0
+            };
             o.add_stroke_segment(w * 0.32, cap * 0.04, w * 0.44, cap * 0.96, d * 0.84);
             o.add_stroke_segment(w * 0.62, cap * 0.04, w * 0.74, cap * 0.96, d * 0.84);
-            o.add_hbar(pad + 10.0, w - pad - 10.0, cap * 0.66, h * 0.84);
-            o.add_hbar(pad - 10.0, w - pad - 30.0, cap * 0.32, h * 0.84);
+            o.add_hbar(pad + 10.0, w - pad - 10.0, cap * 0.66, h * 0.95);
+            o.add_hbar(pad - 10.0, w - pad - 30.0, cap * 0.32, h * 0.95);
             w
         }
         '$' => {
-            let w = if mono { 1200.0 } else { 1060.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1060.0
+            };
             let hw = v * 0.42;
             let lx = pad + hw + 10.0;
             let rx = w - pad - hw - 10.0;
@@ -1843,19 +2068,27 @@ pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, 
             w
         }
         '%' => {
-            let w = 1200.0;
+            let w = f64::from(MONO_ADVANCE);
             o.add_stroke_segment(w * 0.22, 0.0, w * 0.78, cap, d * 0.80);
             o.add_squircle_ring(w * 0.28, cap * 0.76, 195.0, 205.0, v * 0.62, h * 0.58, 0.24);
             o.add_squircle_ring(w * 0.72, cap * 0.24, 195.0, 205.0, v * 0.62, h * 0.58, 0.24);
             w
         }
         '&' => {
-            let w = if mono { 1200.0 } else { 1120.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1120.0
+            };
             o = draw_ampersand_outline(master, w);
             w
         }
         '@' => {
-            let w = if mono { 1200.0 } else { 1240.0 };
+            let w = if mono {
+                f64::from(MONO_ADVANCE)
+            } else {
+                1240.0
+            };
             o.add_stroke_arc_flat(
                 w * 0.50,
                 cap * 0.48,
@@ -1891,7 +2124,7 @@ fn draw_extra_symbol(cp: u32, master: TypefaceMaster) -> GlyphOutline {
         0x00B0 => o.add_ring(cx, 1280.0, 175.0, (175.0 - s * 0.65).max(30.0)),
         0x00B1 => {
             o.add_hbar(220.0, 980.0, 760.0, h * 0.88);
-            o.add_vstem(cx, 380.0, 1140.0, v * 0.88);
+            o.add_vstem(cx, 380.0, 1140.0, v * 0.96);
             o.add_hbar(220.0, 980.0, 180.0, h * 0.88);
         }
         0x00D7 => {
@@ -1912,7 +2145,7 @@ fn draw_extra_symbol(cp: u32, master: TypefaceMaster) -> GlyphOutline {
         }
         0x03A6 => {
             o.add_vstem(cx, 0.0, 1460.0, v * 0.92);
-            o.add_squircle_ring(cx, 730.0, 390.0, 415.0, v * 0.90, h * 0.86, 0.26);
+            o.add_squircle_ring(cx, 730.0, 390.0, 415.0, v * 0.90, h * 0.96, 0.26);
         }
         0x03A8 => {
             o.add_vstem(cx, 0.0, 1460.0, v * 0.92);
@@ -1923,7 +2156,7 @@ fn draw_extra_symbol(cp: u32, master: TypefaceMaster) -> GlyphOutline {
                 380.0,
                 std::f64::consts::PI,
                 2.0 * std::f64::consts::PI,
-                v * 0.88,
+                v * 0.96,
                 16,
             );
             o.add_vstem(220.0, 920.0, 1320.0, v * 0.90);
@@ -1942,14 +2175,14 @@ fn draw_extra_symbol(cp: u32, master: TypefaceMaster) -> GlyphOutline {
                 360.0,
                 std::f64::consts::PI,
                 2.0 * std::f64::consts::PI,
-                v * 0.86,
+                v * 0.96,
                 14,
             );
-            o.add_vstem(260.0, 660.0, 1060.0, v * 0.88);
-            o.add_vstem(940.0, 660.0, 1060.0, v * 0.88);
+            o.add_vstem(260.0, 660.0, 1060.0, v * 0.96);
+            o.add_vstem(940.0, 660.0, 1060.0, v * 0.96);
         }
         0x2013 => o.add_hbar(120.0, 1080.0, cy, h * 0.88),
-        0x2014 => o.add_hbar(0.0, 1200.0, cy, h * 0.88),
+        0x2014 => o.add_hbar(0.0, f64::from(MONO_ADVANCE), cy, h * 0.88),
         0x2026 => {
             o.add_circle(220.0, 120.0, s * 0.65, true);
             o.add_circle(600.0, 120.0, s * 0.65, true);
@@ -1995,7 +2228,7 @@ fn draw_extra_symbol(cp: u32, master: TypefaceMaster) -> GlyphOutline {
             );
         }
         0x2195 => {
-            o.add_vstem(cx, 120.0 + s * 0.55, 1180.0 - s * 0.55, v * 0.88);
+            o.add_vstem(cx, 120.0 + s * 0.55, 1180.0 - s * 0.55, v * 0.96);
             o.add_stroke_polyline_flat(
                 &[(cx - 260.0, 920.0), (cx, 1180.0), (cx + 260.0, 920.0)],
                 d * 0.88,
@@ -2425,7 +2658,7 @@ fn draw_box_char(cp: u32, weight: FontWeight) -> GlyphOutline {
     const BLEED_Y: f64 = 12.0;
     match cp {
         0x256D => {
-            o.add_stroke_arc_flat(
+            o.add_optical_arc_flat(
                 cx + 320.0,
                 cy - 320.0,
                 320.0,
@@ -2433,13 +2666,13 @@ fn draw_box_char(cp: u32, weight: FontWeight) -> GlyphOutline {
                 std::f64::consts::FRAC_PI_2,
                 std::f64::consts::PI,
                 light,
-                8,
+                light,
             );
             add_h(&mut o, cx + 320.0, w_cell + BLEED_X, light, 0.0);
             add_v(&mut o, y0 - BLEED_Y, cy - 320.0, light, 0.0);
         }
         0x256E => {
-            o.add_stroke_arc_flat(
+            o.add_optical_arc_flat(
                 cx - 320.0,
                 cy - 320.0,
                 320.0,
@@ -2447,13 +2680,13 @@ fn draw_box_char(cp: u32, weight: FontWeight) -> GlyphOutline {
                 0.0,
                 std::f64::consts::FRAC_PI_2,
                 light,
-                8,
+                light,
             );
             add_h(&mut o, -BLEED_X, cx - 320.0, light, 0.0);
             add_v(&mut o, y0 - BLEED_Y, cy - 320.0, light, 0.0);
         }
         0x256F => {
-            o.add_stroke_arc_flat(
+            o.add_optical_arc_flat(
                 cx - 320.0,
                 cy + 320.0,
                 320.0,
@@ -2461,13 +2694,13 @@ fn draw_box_char(cp: u32, weight: FontWeight) -> GlyphOutline {
                 -std::f64::consts::FRAC_PI_2,
                 0.0,
                 light,
-                8,
+                light,
             );
             add_h(&mut o, -BLEED_X, cx - 320.0, light, 0.0);
             add_v(&mut o, cy + 320.0, y1 + BLEED_Y, light, 0.0);
         }
         0x2570 => {
-            o.add_stroke_arc_flat(
+            o.add_optical_arc_flat(
                 cx + 320.0,
                 cy + 320.0,
                 320.0,
@@ -2475,7 +2708,7 @@ fn draw_box_char(cp: u32, weight: FontWeight) -> GlyphOutline {
                 std::f64::consts::PI,
                 std::f64::consts::PI * 1.5,
                 light,
-                8,
+                light,
             );
             add_h(&mut o, cx + 320.0, w_cell + BLEED_X, light, 0.0);
             add_v(&mut o, cy + 320.0, y1 + BLEED_Y, light, 0.0);

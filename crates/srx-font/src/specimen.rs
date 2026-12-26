@@ -79,6 +79,16 @@ section { background: #161D29; border: 1px solid #30363D; border-radius: 10px; p
 .meta { font-size: 12px; color: #94A3B8; }
 .row { font-size: 20px; margin: 6px 0; }
 .row.mono, .row.strict { font-size: 17px; white-space: nowrap; overflow-x: auto; }
+.cmp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 12px; }
+.cmp-card { border-radius: 8px; padding: 14px; border: 1px solid #30363D; overflow-x: auto; }
+.cmp-dark { background: #0D1117; color: #E6EDF3; }
+.cmp-light { background: #FFFFFF; color: #1F2328; border-color: #D0D7DE; }
+.cmp-label { font-family: system-ui, sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.72; margin-bottom: 8px; }
+.cmp-ref { font-family: 'JetBrains Mono', 'Geist Mono', 'SF Mono', ui-monospace, monospace; font-feature-settings: "calt" 1, "liga" 1; }
+.cmp-sample { margin: 4px 0; line-height: 1.45; white-space: nowrap; }
+.cmp-sample strong { font-weight: 700; }
+.cmp-sample em { font-style: italic; }
+@media (max-width: 960px) { .cmp-grid { grid-template-columns: 1fr; } }
 .box { margin: 8px 0 0; line-height: 1.15; font-size: 20px; }
 .pl { font-family: 'Sharbh Mono Nerd Font Mono', monospace; font-size: 20px; padding: 8px 0; display: inline-flex; align-items: stretch; line-height: 1.172; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -87,7 +97,50 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 </head>
 <body>
 <h1>Sharbh Clean-Room Apache-2.0 Nerd Font Suite</h1>
-<p class="meta">Zero-dependency pure-Rust generator (crates/srx-font). All 14 deterministic TTF binaries carry Apache-2.0 License metadata and zero OFL text.</p>
+<p class="meta">Zero-dependency pure-Rust generator (crates/srx-font). All 14 deterministic TTF binaries carry Apache-2.0 License metadata and zero OFL text. Wave 9 Phase 0: 1228 Mono advance (60%), 1126 x-height (55%), 196/290 stems, cardinal extrema, unhinted gasp 0x000A baseline.</p>
+
+<section>
+<h2>0. Side-by-Side Readability Stress Test (12 / 13 / 14 / 16 px &mdash; Dark &amp; Light)</h2>
+<p class="meta">Left: <strong>Sharbh Mono Nerd Font</strong> &middot; Right: <strong>JetBrains Mono / Geist Mono / SF Mono</strong> fallback. Inspect confusables (<code>0O 1lI rn m w {}[]() -&gt; =&gt; !== ;:,.</code>), 4 styles, and Devanagari conjuncts at actual UI sizes.</p>
+<div class="cmp-grid">
+<div class="cmp-card cmp-dark">
+<div class="cmp-label">Sharbh Mono &mdash; Dark (#0D1117)</div>
+<div class="mono cmp-sample" style="font-size:12px;">12px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="mono cmp-sample" style="font-size:13px;">13px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="mono cmp-sample" style="font-size:14px;">14px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="mono cmp-sample" style="font-size:16px;">16px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="mono cmp-sample" style="font-size:13px;"><strong>Bold:</strong> pub struct Arena { len: usize, cap: usize } <em>Italic:</em> let ok = a =&gt; b;</div>
+<div class="mono cmp-sample" style="font-size:14px;">शरभ शूलिनी प्रत्यङ्गिरा धर्में आशीर्वाद · &#x250C;&#x2500;&#x2510; &#x2502;OK&#x2502; &#x2514;&#x2500;&#x2518;</div>
+</div>
+<div class="cmp-card cmp-dark">
+<div class="cmp-label">Benchmark (JetBrains/Geist/SF Mono) &mdash; Dark (#0D1117)</div>
+<div class="cmp-ref cmp-sample" style="font-size:12px;">12px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="cmp-ref cmp-sample" style="font-size:13px;">13px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="cmp-ref cmp-sample" style="font-size:14px;">14px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="cmp-ref cmp-sample" style="font-size:16px;">16px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="cmp-ref cmp-sample" style="font-size:13px;"><strong>Bold:</strong> pub struct Arena { len: usize, cap: usize } <em>Italic:</em> let ok = a =&gt; b;</div>
+<div class="cmp-ref cmp-sample" style="font-size:14px;">शरभ शूलिनी प्रत्यङ्गिरा धर्में आशीर्वाद · &#x250C;&#x2500;&#x2510; &#x2502;OK&#x2502; &#x2514;&#x2500;&#x2518;</div>
+</div>
+<div class="cmp-card cmp-light">
+<div class="cmp-label">Sharbh Mono &mdash; Light (#FFFFFF)</div>
+<div class="mono cmp-sample" style="font-size:12px;">12px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="mono cmp-sample" style="font-size:13px;">13px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="mono cmp-sample" style="font-size:14px;">14px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="mono cmp-sample" style="font-size:16px;">16px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="mono cmp-sample" style="font-size:13px;"><strong>Bold:</strong> pub struct Arena { len: usize, cap: usize } <em>Italic:</em> let ok = a =&gt; b;</div>
+<div class="mono cmp-sample" style="font-size:14px;">शरभ शूलिनी प्रत्यङ्गिरा धर्में आशीर्वाद · &#x250C;&#x2500;&#x2510; &#x2502;OK&#x2502; &#x2514;&#x2500;&#x2518;</div>
+</div>
+<div class="cmp-card cmp-light">
+<div class="cmp-label">Benchmark (JetBrains/Geist/SF Mono) &mdash; Light (#FFFFFF)</div>
+<div class="cmp-ref cmp-sample" style="font-size:12px;">12px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="cmp-ref cmp-sample" style="font-size:13px;">13px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="cmp-ref cmp-sample" style="font-size:14px;">14px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="cmp-ref cmp-sample" style="font-size:16px;">16px: fn gate(x: u32) -&gt; bool { x !== 0 &amp;&amp; x &lt;= 9 } 0O 1lI rn m w ;:,.</div>
+<div class="cmp-ref cmp-sample" style="font-size:13px;"><strong>Bold:</strong> pub struct Arena { len: usize, cap: usize } <em>Italic:</em> let ok = a =&gt; b;</div>
+<div class="cmp-ref cmp-sample" style="font-size:14px;">शरभ शूलिनी प्रत्यङ्गिरा धर्में आशीर्वाद · &#x250C;&#x2500;&#x2510; &#x2502;OK&#x2502; &#x2514;&#x2500;&#x2518;</div>
+</div>
+</div>
+</section>
 
 <section>
 <h2>1. Sharbh Nerd Font (Proportional UI Sans + kern)</h2>

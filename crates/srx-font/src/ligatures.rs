@@ -241,7 +241,13 @@ pub fn build_coding_ligatures(weight: FontWeight, style: FontStyle) -> Vec<Ligat
     // /* (block comment open)
     {
         let mut o = GlyphOutline::empty();
-        o.add_stroke_segment(280.0, desc * 0.55, 1080.0, cap * 0.98, s * 0.88);
+        o.add_stroke_segment(
+            280.0,
+            desc * 0.55,
+            f64::from(crate::outline::X_HEIGHT),
+            cap * 0.98,
+            s * 0.88,
+        );
         let cx = 1660.0;
         let star_y = cy + 50.0;
         let r = 320.0;
