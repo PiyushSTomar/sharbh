@@ -327,3 +327,87 @@ fn workspace_fifo_does_not_block_and_is_rejected() {
     assert!(res.is_err());
     let _ = fs::remove_dir_all(&root);
 }
+
+// Phase 1 CiTier 1 deterministic HTML/CSS/SVG structural harness helpers (`design/reliability.md`).
+
+fn extract_html_classes(html: &str) -> std::collections::BTreeSet<String> {
+    let mut classes = std::collections::BTreeSet::new();
+    for needle in ["class=\"", "class='"] {
+        let quote = needle.chars().last().unwrap_or('"');
+        let mut rest = html;
+        while let Some(pos) = rest.find(needle) {
+            let after = &rest[pos + needle.len()..];
+            if let Some(end) = after.find(quote) {
+                for token in after[..end].split_whitespace() {
+                    if !token.is_empty() {
+                        classes.insert(token.to_owned());
+                    }
+                }
+                rest = &after[end + 1..];
+            } else {
+                break;
+            }
+        }
+    }
+    classes
+}
+
+fn css_defines_class(css: &str, class_name: &str) -> bool {
+    let target = format!(".{class_name}");
+    let bytes = css.as_bytes();
+    let tbytes = target.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = css[start..].find(&target) {
+        let idx = start + rel;
+        let end = idx + tbytes.len();
+        let next_ok = match bytes.get(end) {
+            None => true,
+            Some(b) => !(b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_'),
+        };
+        if next_ok {
+            return true;
+        }
+        start = end;
+    }
+    false
+}
+
+fn has_svg_clip_path(svg: &str) -> bool {
+    svg.contains("<clipPath") && svg.contains("clip-path=")
+}
+
+#[test]
+fn phase1_web_structural_harness_baseline() {
+    let css = srx_web::ui::build_app_css();
+    for class_name in [
+        "site-header",
+        "ws-nav",
+        "code-table",
+        "code-txt",
+        "mode-switch",
+        "audit-row",
+    ] {
+        assert!(
+            css_defines_class(&css, class_name),
+            "expected CSS definition for .{class_name}"
+        );
+    }
+    assert!(
+        !css_defines_class(&css, "nonexistent-srx-class"),
+        "must not match absent class"
+    );
+
+    let sample_html = "<div class=\"site-header ws-nav\"><span class='mode-switch'></span></div>";
+    let classes = extract_html_classes(sample_html);
+    assert!(classes.contains("site-header"));
+    assert!(classes.contains("ws-nav"));
+    assert!(classes.contains("mode-switch"));
+    assert_eq!(classes.len(), 3);
+
+    assert!(has_svg_clip_path(
+        "<svg><defs><clipPath id=\"c1\"/></defs><g clip-path=\"url(#c1)\"/></svg>"
+    ));
+    assert!(!has_svg_clip_path(
+        "<svg><rect width=\"10\" height=\"10\"/></svg>"
+    ));
+}

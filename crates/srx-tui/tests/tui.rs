@@ -1957,3 +1957,73 @@ fn tui_app_apply_surface_config_honors_env_override_and_user_cfg() {
     assert!(app.morph_slider.auto);
     assert_eq!(app.morph_slider.preferred_profile, None);
 }
+
+// Phase 1 CiTier 1 deterministic cell-grid harness helpers (`design/reliability.md`).
+
+fn render_tui_grid(app: &TuiApp, width: u16, height: u16) -> Terminal<TestBackend> {
+    let backend = TestBackend::new(width, height);
+    let mut terminal = match Terminal::new(backend) {
+        Ok(t) => t,
+        Err(e) => match e {},
+    };
+    match terminal.draw(|f| render_app(f, app)) {
+        Ok(_) => {}
+        Err(e) => match e {},
+    }
+    terminal
+}
+
+fn assert_no_rgb_cells(terminal: &Terminal<TestBackend>, label: &str) {
+    let buf = terminal.backend().buffer();
+    for y in 0..buf.area.height {
+        for x in 0..buf.area.width {
+            let cell = &buf[(x, y)];
+            assert!(
+                !matches!(cell.fg, Color::Rgb(_, _, _)),
+                "{label}: unexpected RGB fg {:?} at ({x}, {y})",
+                cell.fg
+            );
+            assert!(
+                !matches!(cell.bg, Color::Rgb(_, _, _)),
+                "{label}: unexpected RGB bg {:?} at ({x}, {y})",
+                cell.bg
+            );
+        }
+    }
+}
+
+fn assert_no_raw_tabs(terminal: &Terminal<TestBackend>, label: &str) {
+    let buf = terminal.backend().buffer();
+    for y in 0..buf.area.height {
+        for x in 0..buf.area.width {
+            let sym = buf[(x, y)].symbol();
+            assert!(
+                !sym.contains('\t'),
+                "{label}: unexpected raw tab at ({x}, {y})"
+            );
+        }
+    }
+}
+
+#[test]
+fn phase1_tui_grid_harness_smoke_across_viewports() {
+    let mut app = TuiApp::new().with_layout_mode(srx_tui::LayoutMode::Full);
+    app.output_cap = OutputCapability::NoColor;
+    app.icon_mode = IconMode::AsciiOnly;
+
+    for (w, h) in [
+        (40, 12),
+        (80, 24),
+        (98, 36),
+        (100, 28),
+        (100, 30),
+        (100, 32),
+    ] {
+        let label = format!("tui-smoke-{w}x{h}");
+        let terminal = render_tui_grid(&app, w, h);
+        let area = terminal.backend().buffer().area;
+        assert_eq!((area.width, area.height), (w, h), "{label}: area mismatch");
+        assert_no_rgb_cells(&terminal, &label);
+        assert_no_raw_tabs(&terminal, &label);
+    }
+}

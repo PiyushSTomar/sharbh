@@ -41,6 +41,7 @@ pub fn render_palette(
         list = list.child(
             div()
                 .id(SharedString::from(format!("pal-item-{idx}")))
+                .debug_selector(move || format!("pal-item-{idx}"))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -199,6 +200,7 @@ pub fn render_settings(
         nav = nav.child(
             div()
                 .id(SharedString::from(format!("set-sec-{label}")))
+                .debug_selector(move || format!("set-sec-{label}"))
                 .px_3()
                 .py_2()
                 .rounded(px(card_r))

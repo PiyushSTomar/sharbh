@@ -811,6 +811,155 @@ fn quota_rotation_divider_and_exhausted_popover_render_in_headless_gpui() {
     assert!(vcx.refresh().is_ok(), "post-pin-back render must succeed");
 }
 
+// Phase 1 CiTier 1 deterministic layout-geometry harness helpers (`design/reliability.md`).
+
+fn assert_non_zero_bounds(bounds: Bounds<Pixels>, label: &str) {
+    assert!(
+        bounds.size.width > px(0.0) && bounds.size.height > px(0.0),
+        "{label} must have non-zero size, got {bounds:?}"
+    );
+}
+
+fn assert_bounds_contained(inner: Bounds<Pixels>, outer: Bounds<Pixels>, eps: Pixels, label: &str) {
+    let inner_right = inner.origin.x + inner.size.width;
+    let inner_bottom = inner.origin.y + inner.size.height;
+    let outer_right = outer.origin.x + outer.size.width;
+    let outer_bottom = outer.origin.y + outer.size.height;
+    assert!(
+        inner.origin.x + eps >= outer.origin.x
+            && inner.origin.y + eps >= outer.origin.y
+            && inner_right <= outer_right + eps
+            && inner_bottom <= outer_bottom + eps,
+        "{label} must be contained within outer bounds (eps={eps:?}): inner={inner:?} outer={outer:?}"
+    );
+}
+
+fn assert_siblings_disjoint(a: Bounds<Pixels>, b: Bounds<Pixels>, eps: Pixels, label: &str) {
+    let a_right = a.origin.x + a.size.width;
+    let a_bottom = a.origin.y + a.size.height;
+    let b_right = b.origin.x + b.size.width;
+    let b_bottom = b.origin.y + b.size.height;
+    let overlap_x = (if a_right < b_right { a_right } else { b_right })
+        - (if a.origin.x > b.origin.x {
+            a.origin.x
+        } else {
+            b.origin.x
+        });
+    let overlap_y = (if a_bottom < b_bottom {
+        a_bottom
+    } else {
+        b_bottom
+    }) - (if a.origin.y > b.origin.y {
+        a.origin.y
+    } else {
+        b.origin.y
+    });
+    assert!(
+        overlap_x <= eps || overlap_y <= eps,
+        "{label} must not overlap beyond eps={eps:?}: a={a:?} b={b:?} overlap=({overlap_x:?}, {overlap_y:?})"
+    );
+}
+
+fn assert_bounds_stable(before: Bounds<Pixels>, after: Bounds<Pixels>, eps: Pixels, label: &str) {
+    let dx = (before.origin.x - after.origin.x).abs();
+    let dy = (before.origin.y - after.origin.y).abs();
+    let dw = (before.size.width - after.size.width).abs();
+    let dh = (before.size.height - after.size.height).abs();
+    assert!(
+        dx <= eps && dy <= eps && dw <= eps && dh <= eps,
+        "{label} shifted beyond eps={eps:?}: before={before:?} after={after:?}"
+    );
+}
+
+#[test]
+fn phase1_layout_audit_baseline_at_1360x860() {
+    let eps = px(1.0);
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+
+    let root = must_some(
+        vcx.debug_bounds("sharbh-desktop-root"),
+        "sharbh-desktop-root",
+    );
+    assert_bounds_stable(
+        root,
+        Bounds::new(point(px(0.0), px(0.0)), size(px(1360.0), px(860.0))),
+        eps,
+        "sharbh-desktop-root at 1360x860",
+    );
+
+    let titlebar_ids = [
+        "btn-titlebar-palette",
+        "btn-mode-thread",
+        "btn-mode-ide",
+        "btn-titlebar-approval-beacon",
+    ];
+    let mut titlebar_bounds = Vec::with_capacity(titlebar_ids.len());
+    for id in titlebar_ids {
+        let b = must_some(vcx.debug_bounds(id), id);
+        assert_non_zero_bounds(b, id);
+        assert_bounds_contained(b, root, eps, id);
+        titlebar_bounds.push((id, b));
+    }
+    for i in 0..titlebar_bounds.len() {
+        for j in (i + 1)..titlebar_bounds.len() {
+            let (id_a, ba) = titlebar_bounds[i];
+            let (id_b, bb) = titlebar_bounds[j];
+            assert_siblings_disjoint(ba, bb, eps, &format!("{id_a} vs {id_b}"));
+        }
+    }
+
+    // Palette overlay and first row selector.
+    view.update(vcx, |v, cx| {
+        v.open_palette();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let pal_card = must_some(vcx.debug_bounds("palette-card"), "palette-card");
+    let pal_item_0 = must_some(vcx.debug_bounds("pal-item-0"), "pal-item-0");
+    assert_non_zero_bounds(pal_card, "palette-card");
+    assert_non_zero_bounds(pal_item_0, "pal-item-0");
+    assert_bounds_contained(pal_card, root, eps, "palette-card");
+    assert_bounds_contained(pal_item_0, pal_card, eps, "pal-item-0");
+
+    // Settings overlay and Appearance nav selector.
+    view.update(vcx, |v, cx| {
+        v.close_overlays();
+        v.open_settings();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let set_card = must_some(vcx.debug_bounds("settings-card"), "settings-card");
+    let set_appearance = must_some(vcx.debug_bounds("set-sec-Appearance"), "set-sec-Appearance");
+    assert_non_zero_bounds(set_card, "settings-card");
+    assert_non_zero_bounds(set_appearance, "set-sec-Appearance");
+    assert_bounds_contained(set_card, root, eps, "settings-card");
+    assert_bounds_contained(set_appearance, set_card, eps, "set-sec-Appearance");
+
+    // Safety capsule overlay and minimize control.
+    view.update(vcx, |v, cx| {
+        v.close_overlays();
+        v.open_approval_capsule();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let cap_card = must_some(
+        vcx.debug_bounds("safety-capsule-card"),
+        "safety-capsule-card",
+    );
+    let cap_min = must_some(
+        vcx.debug_bounds("capsule-btn-minimize"),
+        "capsule-btn-minimize",
+    );
+    assert_non_zero_bounds(cap_card, "safety-capsule-card");
+    assert_non_zero_bounds(cap_min, "capsule-btn-minimize");
+    assert_bounds_contained(cap_card, root, eps, "safety-capsule-card");
+    assert_bounds_contained(cap_min, cap_card, eps, "capsule-btn-minimize");
+}
+
 #[test]
 fn wave3_tools_pill_and_progressive_editor_tab_strip_headless_e2e() {
     let ws = make_temp_workspace("wave3-tools-tabs");
