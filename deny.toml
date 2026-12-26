@@ -98,6 +98,8 @@ deny = [
   { crate = "fltk-sys", reason = "LGPL dynamic link banned inside Sharbh core binaries." },
   { crate = "webpki-roots:<0.26.11", reason = "Versions below 0.26.11 carry MPL-2.0." },
   { crate = "webpki-root-certs:<0.26.11", reason = "Versions below 0.26.11 carry MPL-2.0." },
+  { crate = "resvg:<0.45.0", reason = "Versions below 0.45.0 carry MPL-2.0 and older SVG parser bugs; Wave 3 requires resvg >= 0.45." },
+  { crate = "usvg:<0.45.0", reason = "Versions below 0.45.0 carry MPL-2.0 and older SVG parser bugs; Wave 3 requires usvg >= 0.45." },
   { crate = "btleplug", reason = "Pulls libdbus-sys (GPL-2.0+ OR AFL-2.1) and lacks Peripheral/GATT-server modes (ADR-0018)." },
   { crate = "bluer", reason = "Pulls libdbus-sys (GPL-2.0+ OR AFL-2.1); use pure-safe zbus to host BlueZ (ADR-0018)." },
   { crate = "libdbus-sys", reason = "GPL-2.0+ OR AFL-2.1 license banned by Sharbh allowlist; use pure-safe zbus (ADR-0018)." },

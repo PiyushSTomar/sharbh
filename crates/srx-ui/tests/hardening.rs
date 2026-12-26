@@ -452,8 +452,8 @@ fn ui_crate_contains_zero_direct_process_commands() {
 #[test]
 fn gpui_plugins_pane_has_zero_synchronous_ui_bridge_calls() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/gpui/plugins.rs");
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let text =
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     assert!(
         text.contains("fn spawn_plugin_rpc"),
         "plugins.rs must route plugin RPCs through spawn_plugin_rpc"
@@ -472,5 +472,41 @@ fn gpui_plugins_pane_has_zero_synchronous_ui_bridge_calls() {
     assert!(
         outside_bg_executor.is_empty(),
         "synchronous UiDaemonBridge::new found outside spawn_plugin_rpc in plugins.rs: {outside_bg_executor:?}"
+    );
+}
+
+#[test]
+fn gpui_app_inline_collab_and_bgtasks_handlers_use_bg_ipc() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/gpui_app.rs");
+    let text =
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    assert!(
+        text.contains("fn refresh_bg_tasks_summary_async"),
+        "gpui_app.rs must define refresh_bg_tasks_summary_async"
+    );
+    assert!(
+        text.contains("self.refresh_bg_tasks_summary_async(false);"),
+        "open_tool(BackgroundTasks) must call refresh_bg_tasks_summary_async"
+    );
+    let lines: Vec<&str> = text.lines().collect();
+    let mut violations = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        for call in [
+            "start_inline_edit(",
+            "cancel_inline_edit(",
+            "collab_voice_state(",
+        ] {
+            if line.contains(call) {
+                let start = idx.saturating_sub(6);
+                let window = lines[start..=idx].join("\n");
+                if !window.contains("dispatch_bg_ipc") {
+                    violations.push((idx + 1, call, (*line).trim().to_owned()));
+                }
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "synchronous IPC call found outside dispatch_bg_ipc in gpui_app.rs: {violations:?}"
     );
 }

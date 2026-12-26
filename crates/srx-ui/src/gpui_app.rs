@@ -3947,6 +3947,34 @@ impl SharbhDesktopView {
         Ok(resp)
     }
 
+    pub(crate) fn refresh_bg_tasks_summary_async(&mut self, include_completed: bool) {
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            return;
+        };
+        let _ = self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir.to_path_buf()).bg_tasks_summary(
+                &srx_proto::BgTasksSummaryReq {
+                    include_completed,
+                    limit: 64,
+                },
+            );
+            Box::new(move |view| match result {
+                Ok(resp) => {
+                    view.status_message = format!(
+                        "Tasks: {} active, {} failed.",
+                        resp.active_count, resp.failed_count
+                    );
+                    view.last_bg_tasks = Some(resp);
+                    view.mark_region_dirty(PartRegion::DiffDrawer);
+                    view.mark_region_dirty(PartRegion::TopBar);
+                }
+                Err(err) => {
+                    view.status_message = format!("Tasks sync failed: {err}");
+                }
+            })
+        });
+    }
+
     /// Probes lazy `srx-webview` health posture via `CMD_WEBVIEW_HEALTH` (`0x00CC`).
     pub fn probe_webview_health(&mut self) -> Result<srx_proto::WebviewHealthResp, SurfaceError> {
         let Some(dir) = self.shell.daemon_state_dir() else {
@@ -4082,7 +4110,7 @@ impl SharbhDesktopView {
                     self.inspector_open = true;
                 }
                 if self.shell.live_state().connected {
-                    let _ = self.refresh_bg_tasks_summary(false);
+                    self.refresh_bg_tasks_summary_async(false);
                 }
                 self.mark_region_dirty(PartRegion::DiffDrawer);
                 self.persist_workbench_layout();
@@ -4596,19 +4624,9 @@ impl SharbhDesktopView {
         self.status_message = "Cancelled thread join.".to_owned();
     }
 
-    /// Fetches bounded remote peer cursors from `srxd` and updates `self.zed_collab`.
-    pub fn sync_collab_peer_cursors(&mut self) -> Result<usize, SurfaceError> {
-        let Some(dir) = self.shell.daemon_state_dir() else {
-            return Ok(0);
-        };
-        let resp = DesktopDaemonClient::new(dir).collab_peer_cursors(
-            &srx_proto::CollabPeerCursorsReq {
-                room_id: self.zed_delta.active_worktree_id.clone(),
-                doc_id: None,
-            },
-        )?;
+    fn apply_collab_peer_cursors(&mut self, cursors: Vec<srx_proto::CollabPeerCursorDto>) -> usize {
         let mut applied = 0usize;
-        for dto in resp.cursors {
+        for dto in cursors {
             let mut peer_id = String::with_capacity(64);
             for b in dto.node_id {
                 use std::fmt::Write as _;
@@ -4627,7 +4645,21 @@ impl SharbhDesktopView {
                 applied = applied.saturating_add(1);
             }
         }
-        Ok(applied)
+        applied
+    }
+
+    /// Fetches bounded remote peer cursors from `srxd` and updates `self.zed_collab`.
+    pub fn sync_collab_peer_cursors(&mut self) -> Result<usize, SurfaceError> {
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            return Ok(0);
+        };
+        let resp = DesktopDaemonClient::new(dir).collab_peer_cursors(
+            &srx_proto::CollabPeerCursorsReq {
+                room_id: self.zed_delta.active_worktree_id.clone(),
+                doc_id: None,
+            },
+        )?;
+        Ok(self.apply_collab_peer_cursors(resp.cursors))
     }
 
     /// Opens the sealed `Cedar` approval overlay (`SafetyCapsule`) without stealing prior focus.
@@ -6628,13 +6660,18 @@ impl SharbhDesktopView {
                 if self.zed_collab.in_call
                     && let Some(dir) = self.shell.daemon_state_dir()
                 {
-                    let _ = DesktopDaemonClient::new(dir).collab_voice_state(
-                        &srx_proto::CollabVoiceStateReq {
-                            room_id: self.zed_delta.active_worktree_id.clone(),
-                            muted: self.zed_collab.local_muted,
-                            deafened,
-                        },
-                    );
+                    let room_id = self.zed_delta.active_worktree_id.clone();
+                    let muted = self.zed_collab.local_muted;
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let _ = DesktopDaemonClient::new(dir).collab_voice_state(
+                            &srx_proto::CollabVoiceStateReq {
+                                room_id,
+                                muted,
+                                deafened,
+                            },
+                        );
+                        Box::new(|_| {})
+                    });
                 }
                 self.status_message = if deafened {
                     "P2P call deafened (muted).".to_owned()
@@ -6643,8 +6680,30 @@ impl SharbhDesktopView {
                 };
             }
             "collab: sync cursors" => {
-                let count = self.sync_collab_peer_cursors()?;
-                self.status_message = format!("Synced {count} remote peer cursor(s).");
+                if let Some(dir) = self.shell.daemon_state_dir() {
+                    let room_id = self.zed_delta.active_worktree_id.clone();
+                    self.status_message = "Syncing remote peer cursors...".to_owned();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let result = DesktopDaemonClient::new(dir).collab_peer_cursors(
+                            &srx_proto::CollabPeerCursorsReq {
+                                room_id,
+                                doc_id: None,
+                            },
+                        );
+                        Box::new(move |view| match result {
+                            Ok(resp) => {
+                                let count = view.apply_collab_peer_cursors(resp.cursors);
+                                view.status_message =
+                                    format!("Synced {count} remote peer cursor(s).");
+                            }
+                            Err(err) => {
+                                view.status_message = format!("Sync peer cursors failed: {err}");
+                            }
+                        })
+                    });
+                } else {
+                    self.status_message = "Synced 0 remote peer cursor(s).".to_owned();
+                }
             }
             "collab: leave room" => {
                 if kiosk {
@@ -10106,36 +10165,48 @@ impl SharbhDesktopView {
             prompt: redacted_prompt,
             provenance: srx_proto::InlineEditProvenanceKind::HumanApproved,
         };
-        match crate::daemon::DesktopDaemonClient::new(sd).start_inline_edit(&req) {
-            Ok(resp) if resp.accepted => {
-                let change_id = resp.change_id;
-                let total_redacted = redacted_total.saturating_add(resp.redacted_count);
-                session
-                    .begin_streaming(change_id.clone(), srx_editor::InlineEditSource::HumanInline);
-                if total_redacted > 0 {
-                    self.status_message = format!(
-                        "Cmd+I streaming ({change_id}, {total_redacted} secret(s) redacted)."
-                    );
-                } else {
-                    self.status_message = format!(
-                        "Cmd+I streaming ({change_id}, audit {}).",
-                        resp.audit_event_id
-                    );
+        self.status_message = "Cmd+I submitting...".to_owned();
+        let _ = self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::DesktopDaemonClient::new(sd).start_inline_edit(&req);
+            Box::new(move |view| match result {
+                Ok(resp) if resp.accepted => {
+                    let change_id = resp.change_id;
+                    let total_redacted = redacted_total.saturating_add(resp.redacted_count);
+                    if let Some(session) = view.ag.inline_command.as_mut() {
+                        session.begin_streaming(
+                            change_id.clone(),
+                            srx_editor::InlineEditSource::HumanInline,
+                        );
+                    }
+                    if total_redacted > 0 {
+                        view.status_message = format!(
+                            "Cmd+I streaming ({change_id}, {total_redacted} secret(s) redacted)."
+                        );
+                    } else {
+                        view.status_message = format!(
+                            "Cmd+I streaming ({change_id}, audit {}).",
+                            resp.audit_event_id
+                        );
+                    }
                 }
-            }
-            Ok(resp) => {
-                let reason = resp
-                    .deny_reason
-                    .unwrap_or_else(|| "Inline edit requires approval.".to_owned());
-                session.mark_awaiting_approval(reason.clone());
-                self.status_message = format!("Cmd+I awaiting approval: {reason}");
-            }
-            Err(err) => {
-                let msg = err.to_string();
-                session.fail(msg.clone());
-                self.status_message = format!("Cmd+I failed: {msg}");
-            }
-        }
+                Ok(resp) => {
+                    let reason = resp
+                        .deny_reason
+                        .unwrap_or_else(|| "Inline edit requires approval.".to_owned());
+                    if let Some(session) = view.ag.inline_command.as_mut() {
+                        session.mark_awaiting_approval(reason.clone());
+                    }
+                    view.status_message = format!("Cmd+I awaiting approval: {reason}");
+                }
+                Err(err) => {
+                    let msg = err.to_string();
+                    if let Some(session) = view.ag.inline_command.as_mut() {
+                        session.fail(msg.clone());
+                    }
+                    view.status_message = format!("Cmd+I failed: {msg}");
+                }
+            })
+        });
     }
 
     /// Stages a deterministic LSP quick-fix proposal using BLAKE3 span re-anchoring.
@@ -10311,12 +10382,15 @@ impl SharbhDesktopView {
             if let Some(change_id) = session.change_id.clone()
                 && let Some(sd) = self.shell.daemon_state_dir()
             {
-                let _ = crate::daemon::DesktopDaemonClient::new(sd).cancel_inline_edit(
-                    &srx_proto::InlineEditCancelReq {
-                        change_id,
-                        reason: Some("user rejected".to_owned()),
-                    },
-                );
+                let _ = self.dispatch_bg_ipc(move || {
+                    let _ = crate::daemon::DesktopDaemonClient::new(sd).cancel_inline_edit(
+                        &srx_proto::InlineEditCancelReq {
+                            change_id,
+                            reason: Some("user rejected".to_owned()),
+                        },
+                    );
+                    Box::new(|_| {})
+                });
             }
             session.reject();
         }
