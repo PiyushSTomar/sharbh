@@ -564,3 +564,150 @@ fn web_stage3_ide_route_shell_drawer_endpoints_and_tools_drawer() {
         assert!(!html.contains(forbidden), "unexpected {forbidden}");
     }
 }
+
+#[test]
+fn batch_av_outliner_routes_enforce_rbac_vault_root_confinement_and_ssr_validation() {
+    let ws = std::env::temp_dir().join(format!("srx-web-outliner-ws-{}", std::process::id()));
+    let outside = std::env::temp_dir().join(format!("srx-web-outliner-out-{}", std::process::id()));
+    let state_dir =
+        std::env::temp_dir().join(format!("srx-web-outliner-state-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    let _ = fs::remove_dir_all(&outside);
+    let _ = fs::remove_dir_all(&state_dir);
+    fs::create_dir_all(&ws).unwrap_or_else(|e| panic!("mkdir ws: {e}"));
+    fs::create_dir_all(&outside).unwrap_or_else(|e| panic!("mkdir outside: {e}"));
+    fs::create_dir_all(&state_dir).unwrap_or_else(|e| panic!("mkdir state: {e}"));
+
+    let cfg = WebSecurityConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        egress: EgressTier::AirgapLocal,
+        workspace_dir: Some(ws.clone()),
+        state_dir: Some(state_dir.clone()),
+        ..WebSecurityConfig::default()
+    };
+    let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind: {e}")));
+
+    // SSR path and slug validation reject traversal and bad slugs with 400.
+    let (s1, _) = call_once(&server, "GET", "/journal?path=../escape.md", "", None);
+    let (s2, _) = call_once(&server, "GET", "/outliner?path=../escape.md", "", None);
+    let (s3, _) = call_once(&server, "GET", "/neighbors?slug=bad/slug", "", None);
+    assert_eq!(s1, 400);
+    assert_eq!(s2, 400);
+    assert_eq!(s3, 400);
+
+    // Mint Operator and KioskViewer sessions.
+    let (mint_status, mint_body) = call_once(
+        &server,
+        "POST",
+        "/api/v1/pair/mint",
+        "{\"role\":\"Operator\"}",
+        None,
+    );
+    assert_eq!(mint_status, 200, "mint: {mint_body}");
+    let mint_json: serde_json::Value =
+        serde_json::from_str(&mint_body).unwrap_or_else(|e| panic!("mint json: {e}"));
+    let claim_body = serde_json::json!({ "ticket": mint_json["ticket"] }).to_string();
+    let (claim_status, claim_body) =
+        call_once(&server, "POST", "/api/v1/pair/claim", &claim_body, None);
+    assert_eq!(claim_status, 200, "claim: {claim_body}");
+    let claim_json: serde_json::Value =
+        serde_json::from_str(&claim_body).unwrap_or_else(|e| panic!("claim json: {e}"));
+    let op_bearer = claim_json["session_token"]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing session_token"));
+
+    let (inv_status, inv_body) = call_once(
+        &server,
+        "POST",
+        "/api/v1/workspace/invite",
+        "{\"role\":\"KioskViewer\",\"ttl_secs\":60}",
+        Some(op_bearer),
+    );
+    assert_eq!(inv_status, 200, "kiosk invite: {inv_body}");
+    let inv_json: serde_json::Value =
+        serde_json::from_str(&inv_body).unwrap_or_else(|e| panic!("inv json: {e}"));
+    let handoff = inv_json["handoff_path"]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing handoff_path"));
+    let (k_claim_status, k_claim_html) = call_once(&server, "POST", handoff, "", None);
+    assert_eq!(k_claim_status, 200);
+    let marker = "name=\"session_token\" value=\"";
+    let start = k_claim_html
+        .find(marker)
+        .unwrap_or_else(|| panic!("missing session_token hidden input"))
+        + marker.len();
+    let end = k_claim_html[start..]
+        .find('"')
+        .unwrap_or_else(|| panic!("unterminated session_token"))
+        + start;
+    let kiosk_bearer = &k_claim_html[start..end];
+
+    // KioskViewer cannot patch outliner files.
+    let patch_body = serde_json::json!({
+        "vault_root": ws.to_string_lossy(),
+        "rel_path": "journals/today.md",
+        "expected_blake3": vec![0u8; 32],
+        "edits": []
+    })
+    .to_string();
+    let (k_patch, _) = call_once(
+        &server,
+        "POST",
+        "/api/v1/outliner/patch",
+        &patch_body,
+        Some(kiosk_bearer),
+    );
+    assert_eq!(k_patch, 403);
+
+    // Out-of-workspace vault_root is rejected on both read and write outliner routes.
+    let outside_status = serde_json::json!({
+        "vault_root": outside.to_string_lossy()
+    })
+    .to_string();
+    let (out_st, _) = call_once(
+        &server,
+        "POST",
+        "/api/v1/outliner/status",
+        &outside_status,
+        Some(op_bearer),
+    );
+    assert_eq!(out_st, 403);
+
+    let outside_patch = serde_json::json!({
+        "vault_root": outside.to_string_lossy(),
+        "rel_path": "journals/today.md",
+        "expected_blake3": vec![0u8; 32],
+        "edits": []
+    })
+    .to_string();
+    let (out_pa, _) = call_once(
+        &server,
+        "POST",
+        "/api/v1/outliner/patch",
+        &outside_patch,
+        Some(op_bearer),
+    );
+    assert_eq!(out_pa, 403);
+
+    // Asset endpoint rejects SVG and traversal before reading files.
+    let (svg_st, _) = call_once(
+        &server,
+        "GET",
+        "/api/v1/outliner/asset?path=assets/evil.svg",
+        "",
+        Some(op_bearer),
+    );
+    assert_eq!(svg_st, 400);
+    let (trav_st, _) = call_once(
+        &server,
+        "GET",
+        "/api/v1/outliner/asset?path=../escape.png",
+        "",
+        Some(op_bearer),
+    );
+    assert_eq!(trav_st, 403);
+
+    let _ = fs::remove_dir_all(&ws);
+    let _ = fs::remove_dir_all(&outside);
+    let _ = fs::remove_dir_all(&state_dir);
+}

@@ -10,10 +10,26 @@ use srx_proto::{GraphBacklinksResp, GraphPageListResp, GraphQueryResp, GraphStat
 /// Maximum input bytes permitted for sandboxed Outliner asset serving (`10 MiB`).
 pub const MAX_WEB_OUTLINER_ASSET_BYTES: usize = 10 * 1024 * 1024;
 
-/// Escapes HTML special characters to prevent markup injection.
+fn is_bidi_or_tag(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{061C}'
+            | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
+}
+
+/// Escapes HTML special characters and strips control/BiDi/Unicode-tag characters.
 fn html_escape(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {
+        if (ch.is_control() && ch != '\n' && ch != '\t') || is_bidi_or_tag(ch) {
+            continue;
+        }
         match ch {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
@@ -21,6 +37,25 @@ fn html_escape(input: &str) -> String {
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&#x27;"),
             _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn percent_encode_query_value(input: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        if ch.is_control() || is_bidi_or_tag(ch) {
+            continue;
+        }
+        if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '~' | '/') {
+            out.push(ch);
+        } else {
+            let mut buf = [0u8; 4];
+            for b in ch.encode_utf8(&mut buf).as_bytes() {
+                let _ = write!(&mut out, "%{b:02X}");
+            }
         }
     }
     out
@@ -59,7 +94,7 @@ pub fn render_notes_page(pages: &GraphPageListResp, status: Option<&GraphStatusR
         let grammar = if page.grammar == 0 { "bullet" } else { "prose" };
         body.push_str(&format!(
             "<li><a href=\"/journal?path={}\">{}</a> <small>({})</small></li>",
-            html_escape(&page.rel_path),
+            percent_encode_query_value(&page.rel_path),
             html_escape(&page.title),
             grammar
         ));
@@ -174,23 +209,43 @@ pub fn validate_web_outliner_asset(rel_path: &str, bytes: &[u8]) -> Result<&'sta
             "SVG embeds are disabled in v0.1.0 outliner.".to_owned(),
         ));
     }
+    let expected = if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else {
+        return Err(WebError::BadRequest(
+            "Unsupported outliner asset extension.".to_owned(),
+        ));
+    };
     if bytes.len() > MAX_WEB_OUTLINER_ASSET_BYTES {
         return Err(WebError::BadRequest(
             "Asset exceeds 10 MiB limit.".to_owned(),
         ));
     }
-    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(64)]).to_ascii_lowercase();
-    if head.contains("<svg") {
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).to_ascii_lowercase();
+    if head.contains("<svg")
+        || head.contains("<!doctype")
+        || head.contains("<html")
+        || head.contains("<script")
+    {
         return Err(WebError::BadRequest(
-            "SVG payloads are disabled in v0.1.0 outliner.".to_owned(),
+            "SVG or HTML payloads are disabled in v0.1.0 outliner.".to_owned(),
         ));
     }
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Ok("image/png")
-    } else if bytes.starts_with(&[0xFF, 0xD8]) {
-        Ok("image/jpeg")
+    let actual = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
     } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        Ok("image/webp")
+        Some("image/webp")
+    } else {
+        None
+    };
+    if actual == Some(expected) {
+        Ok(expected)
     } else {
         Err(WebError::BadRequest(
             "Unsupported outliner asset format.".to_owned(),
@@ -274,9 +329,48 @@ mod tests {
         assert!(validate_web_outliner_asset("../escape.png", b"\x89PNG\r\n\x1a\n").is_err());
         assert!(validate_web_outliner_asset("assets/a.svg", b"<svg></svg>").is_err());
         assert!(validate_web_outliner_asset("assets/a.png", b"<svg xmlns='x'/>").is_err());
+        assert!(validate_web_outliner_asset("assets/evil.html", b"\x89PNG\r\n\x1a\n\x00").is_err());
+        assert!(validate_web_outliner_asset("assets/a.jpg", b"\x89PNG\r\n\x1a\n\x00").is_err());
+        assert!(validate_web_outliner_asset("assets/a.jpg", &[0xFF, 0xD8, 0x00]).is_err());
+        let mut padded_svg = b"<!-- ".to_vec();
+        padded_svg.extend(std::iter::repeat_n(b'x', 80));
+        padded_svg.extend_from_slice(b" --><svg/>");
+        assert!(validate_web_outliner_asset("assets/pad.png", &padded_svg).is_err());
         assert_eq!(
             validate_web_outliner_asset("assets/ok.png", b"\x89PNG\r\n\x1a\n\x00").ok(),
             Some("image/png")
         );
+        assert_eq!(
+            validate_web_outliner_asset("assets/ok.jpg", &[0xFF, 0xD8, 0xFF, 0xE0]).ok(),
+            Some("image/jpeg")
+        );
+        assert_eq!(
+            validate_web_outliner_asset("assets/ok.webp", b"RIFF\x00\x00\x00\x00WEBP").ok(),
+            Some("image/webp")
+        );
+    }
+
+    #[test]
+    fn notes_page_percent_encodes_query_and_strips_bidi_and_tag_chars() {
+        let pages = GraphPageListResp {
+            graph_rev: 1,
+            pages: vec![GraphPageSummary {
+                slug: "q".to_owned(),
+                title: "Safe\u{202E}\u{E0041}Title".to_owned(),
+                namespace: None,
+                grammar: 0,
+                rel_path: "pages/a&b#c?d.md".to_owned(),
+                trust_rank: TrustRank::RepoUnverified,
+                blake3: [0u8; 32],
+            }],
+            next_cursor: None,
+            has_more: false,
+            cas_overflow_digest: None,
+        };
+        let html = render_notes_page(&pages, None);
+        assert!(html.contains("href=\"/journal?path=pages/a%26b%23c%3Fd.md\""));
+        assert!(!html.contains('\u{202E}'));
+        assert!(!html.contains('\u{E0041}'));
+        assert!(html.contains("SafeTitle"));
     }
 }
