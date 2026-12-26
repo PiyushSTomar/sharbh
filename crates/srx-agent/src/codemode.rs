@@ -259,6 +259,18 @@ pub(crate) fn scrub_ptc_run_rep(rep: &mut PtcRunRep) {
         call.tool_name = tool;
         extra_hits = extra_hits.saturating_add(h);
     }
+    for path in &mut rep.trace.rolled_back_paths {
+        let (clean, h) = matcher.redact(path);
+        *path = clean;
+        extra_hits = extra_hits.saturating_add(h);
+    }
+    if let Some(ref mut handle) = rep.trace.rollback_handle {
+        for entry in &mut handle.entries {
+            let (clean, h) = matcher.redact(&entry.rel_path);
+            entry.rel_path = clean;
+            extra_hits = extra_hits.saturating_add(h);
+        }
+    }
     rep.trace.redacted_hits = rep.trace.redacted_hits.saturating_add(extra_hits);
 }
 
@@ -361,13 +373,7 @@ pub fn build_ptc_output_envelope(
     )
     .to_owned();
     let rollback_handle = scrubbed.trace.rollback_handle.clone();
-    let matcher = cached_secret_matcher();
-    let rolled_back_paths: Vec<String> = scrubbed
-        .trace
-        .rolled_back_paths
-        .iter()
-        .map(|p| matcher.redact(p).0)
-        .collect();
+    let rolled_back_paths = scrubbed.trace.rolled_back_paths.clone();
 
     match scrubbed.outcome {
         PtcScriptOutcome::Completed { output_json } => {
@@ -537,5 +543,61 @@ mod ptc_v2_tests {
         );
 
         let _ = ContentDigest([0u8; 32]);
+    }
+
+    #[test]
+    fn build_ptc_output_envelope_redacts_rollback_paths_and_persisted_trace() {
+        let secret = "ghp_1234567890abcdef1234567890abcdef1234";
+        let sid = SessionId([0x44; 16]);
+        let rep = PtcRunRep {
+            outcome: PtcScriptOutcome::Completed {
+                output_json: br#"{"ok":true}"#.to_vec(),
+            },
+            log_utf8: Vec::new(),
+            trace: srx_proto::ptc::PtcExecutionTrace {
+                exec_id: 9,
+                script_sha256: ContentDigest([0xAA; 32]),
+                vm_ops_used: 1,
+                host_calls_used: 1,
+                peak_heap_bytes: 64,
+                wall_ms: 2,
+                taint_rank_in: TrustRank::VerifiedArtifact,
+                taint_rank_out: TrustRank::UntrustedExternal,
+                rule_id: None,
+                redacted_hits: 0,
+                completed_calls: Vec::new(),
+                rolled_back_paths: vec![format!("tmp/{secret}.rs")],
+                rollback_handle: Some(TurnRollbackHandle {
+                    exec_id: 9,
+                    session_id: sid,
+                    entries: vec![srx_proto::ptc::PtcPreimageEntry {
+                        rel_path: format!("src/{secret}.rs"),
+                        pre_digest: None,
+                        post_digest: None,
+                    }],
+                }),
+            },
+        };
+        let cas = MemoryCasStore::default();
+        let env = build_ptc_output_envelope(&rep, 1024, &cas, false)
+            .unwrap_or_else(|e| panic!("build envelope failed: {e}"));
+        assert!(!env.rolled_back_paths[0].contains(secret));
+        let handle = env
+            .rollback_handle
+            .as_ref()
+            .unwrap_or_else(|| panic!("expected rollback handle"));
+        assert!(!handle.entries[0].rel_path.contains(secret));
+
+        let trace_digest = env
+            .trace_cas_digest
+            .unwrap_or_else(|| panic!("expected trace CAS digest"));
+        let trace_bytes = cas
+            .read_span_sync(trace_digest, 0, cas.total_bytes() as u32)
+            .unwrap_or_else(|e| panic!("read trace from CAS failed: {e}"));
+        let trace_str = String::from_utf8_lossy(&trace_bytes);
+        assert!(!trace_str.contains(secret));
+        let persisted: srx_proto::ptc::PtcExecutionTrace = serde_json::from_slice(&trace_bytes)
+            .unwrap_or_else(|e| panic!("parse persisted trace failed: {e}"));
+        assert!(persisted.redacted_hits >= 2);
     }
 }

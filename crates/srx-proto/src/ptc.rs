@@ -89,11 +89,19 @@ fn is_unsafe_ptc_char(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
-            '\u{061C}'
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180E}'
                 | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
                 | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{E0000}'..='\u{E007F}'
         )
 }
 
@@ -1475,5 +1483,19 @@ mod tests {
             }],
         };
         assert!(bad_drive.validate().is_err());
+
+        for bad_ch in ['\u{3164}', '\u{2028}', '\u{E0001}'] {
+            assert!(
+                McpSearchReq {
+                    session_id: sid,
+                    query: alloc::format!("read{bad_ch}file"),
+                    max_results: 4,
+                }
+                .validate()
+                .is_err(),
+                "McpSearchReq must reject U+{:04X}",
+                bad_ch as u32
+            );
+        }
     }
 }

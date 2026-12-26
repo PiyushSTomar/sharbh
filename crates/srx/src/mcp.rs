@@ -851,6 +851,8 @@ pub fn cmd_mcp(action: McpAction) -> Result<ExitCode, String> {
         } => {
             let dir = state_dir.unwrap_or_else(default_state_dir);
             let ws = workspace.unwrap_or_else(|| PathBuf::from("."));
+            validate_ptc_dir_path(&dir, "state_dir")?;
+            validate_ptc_dir_path(&ws, "workspace")?;
             let ptc_cfg = resolve_layered_ptc_config(&dir, &ws);
             let session_id = srx_proto::SessionId(*uuid::Uuid::now_v7().as_bytes());
             let stdin = std::io::stdin();
@@ -923,20 +925,86 @@ pub fn cmd_mcp(action: McpAction) -> Result<ExitCode, String> {
 }
 
 const MAX_PTC_CALLER_ID_BYTES: usize = 128;
+const MAX_PTC_CONFIG_TOML_BYTES: u64 = 64 * 1024;
 const JSONRPC_ERR_INBOUND_PTC_DISABLED: i32 = -32001;
 
 fn is_valid_ptc_caller_id(id: &str) -> bool {
-    let trimmed = id.trim();
-    !trimmed.is_empty()
-        && trimmed.len() <= MAX_PTC_CALLER_ID_BYTES
-        && !trimmed
+    !id.is_empty()
+        && id == id.trim()
+        && id.len() <= MAX_PTC_CALLER_ID_BYTES
+        && !id
             .chars()
-            .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
+            .any(|c| c == '\0' || c.is_control() || srx_policy::is_invisible_format(c))
+}
+
+fn validate_ptc_dir_path(path: &Path, label: &str) -> Result<(), String> {
+    if path.as_os_str().is_empty()
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        || path
+            .to_string_lossy()
+            .chars()
+            .any(crate::audit::is_unsafe_path_char)
+    {
+        return Err(format!(
+            "invalid {label} path: empty, contains '..', or contains unsafe chars"
+        ));
+    }
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => Err(format!(
+            "invalid {label} path: must be a regular non-symlink directory"
+        )),
+        Ok(_) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(format!("cannot inspect {label} path: {err}")),
+    }
+}
+
+fn read_ptc_config_toml_capped(path: &Path, max_bytes: u64) -> Option<String> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        let pmeta = fs::symlink_metadata(parent).ok()?;
+        if pmeta.file_type().is_symlink() || !pmeta.file_type().is_dir() {
+            return None;
+        }
+    }
+    let meta = fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > max_bytes {
+        return None;
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(crate::audit::unix_o_nofollow() | crate::audit::unix_o_nonblock());
+    }
+    let file = opts.open(path).ok()?;
+    let fmeta = file.metadata().ok()?;
+    if !fmeta.file_type().is_file() || fmeta.len() > max_bytes {
+        return None;
+    }
+    let mut buf = Vec::new();
+    file.take(max_bytes + 1).read_to_end(&mut buf).ok()?;
+    if buf.len() as u64 > max_bytes {
+        return None;
+    }
+    String::from_utf8(buf).ok()
 }
 
 fn resolve_layered_ptc_config(state_dir: &Path, workspace: &Path) -> srx_kernel::PtcConfig {
-    let user_cfg = fs::read_to_string(state_dir.join("config.toml")).ok();
-    let repo_cfg = fs::read_to_string(workspace.join(".srx").join("config.toml")).ok();
+    let user_cfg =
+        read_ptc_config_toml_capped(&state_dir.join("config.toml"), MAX_PTC_CONFIG_TOML_BYTES);
+    let repo_cfg = if validate_ptc_dir_path(workspace, "workspace").is_ok() {
+        read_ptc_config_toml_capped(
+            &workspace.join(".srx").join("config.toml"),
+            MAX_PTC_CONFIG_TOML_BYTES,
+        )
+    } else {
+        None
+    };
     let extract_ptc_json = |raw: Option<String>| -> Option<String> {
         let txt = raw?;
         let val: toml::Value = toml::from_str(&txt).ok()?;
@@ -955,6 +1023,54 @@ fn resolve_layered_ptc_config(state_dir: &Path, workspace: &Path) -> srx_kernel:
     .unwrap_or_default()
 }
 
+fn read_bounded_ndjson_line<R: BufRead>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> Result<Option<Result<String, ()>>, String> {
+    let mut buf = Vec::new();
+    let mut oversized = false;
+    loop {
+        let avail = reader.fill_buf().map_err(|e| e.to_string())?;
+        if avail.is_empty() {
+            if buf.is_empty() && !oversized {
+                return Ok(None);
+            }
+            break;
+        }
+        if let Some(pos) = avail.iter().position(|&b| b == b'\n') {
+            if !oversized {
+                if buf.len().saturating_add(pos) > max_bytes {
+                    oversized = true;
+                    buf.clear();
+                } else {
+                    buf.extend_from_slice(&avail[..pos]);
+                }
+            }
+            reader.consume(pos + 1);
+            break;
+        }
+        let len = avail.len();
+        if !oversized {
+            if buf.len().saturating_add(len) > max_bytes {
+                oversized = true;
+                buf.clear();
+            } else {
+                buf.extend_from_slice(avail);
+            }
+        }
+        reader.consume(len);
+    }
+    if oversized {
+        return Ok(Some(Err(())));
+    }
+    if buf.last() == Some(&b'\r') {
+        buf.pop();
+    }
+    String::from_utf8(buf)
+        .map(|s| Some(Ok(s)))
+        .map_err(|e| e.to_string())
+}
+
 fn write_jsonrpc_line<W: Write>(
     writer: &mut W,
     resp: &srx_mcp::JsonRpcResponse,
@@ -971,7 +1087,7 @@ fn write_jsonrpc_line<W: Write>(
 ///
 /// Fails closed with JSON-RPC error `-32001` when `cfg.inbound_mcp_enabled` is false.
 pub fn serve_ptc_streams<R, W, FSearch, FRun>(
-    reader: R,
+    mut reader: R,
     mut writer: W,
     cfg: &srx_kernel::PtcConfig,
     caller_id: &str,
@@ -989,25 +1105,18 @@ where
         return Err("invalid serve-ptc caller_id".to_owned());
     }
     let mut exec_counter = 1u64;
-    for line_res in reader.lines() {
-        let line = line_res.map_err(|e| e.to_string())?;
+    loop {
+        let line = match read_bounded_ndjson_line(&mut reader, srx_mcp::MAX_JSONRPC_FRAME_BYTES)? {
+            None => break,
+            Some(Err(())) => {
+                let err = srx_mcp::JsonRpcResponse::err(0, -32600, "JSON-RPC frame exceeds cap");
+                write_jsonrpc_line(&mut writer, &err)?;
+                continue;
+            }
+            Some(Ok(l)) => l,
+        };
         let trimmed = line.trim();
         if trimmed.is_empty() {
-            continue;
-        }
-        if trimmed.len() > srx_mcp::MAX_JSONRPC_FRAME_BYTES {
-            let err = srx_mcp::JsonRpcResponse::err(0, -32600, "JSON-RPC frame exceeds cap");
-            write_jsonrpc_line(&mut writer, &err)?;
-            continue;
-        }
-        if srx_mcp::check_json_depth(
-            &serde_json::from_str::<serde_json::Value>(trimmed).unwrap_or(serde_json::Value::Null),
-            srx_mcp::MAX_JSON_NESTING_DEPTH,
-        )
-        .is_err()
-        {
-            let err = srx_mcp::JsonRpcResponse::err(0, -32600, "JSON-RPC nesting too deep");
-            write_jsonrpc_line(&mut writer, &err)?;
             continue;
         }
         let val: serde_json::Value = match serde_json::from_str(trimmed) {
@@ -1018,6 +1127,16 @@ where
                 continue;
             }
         };
+        if srx_mcp::check_json_depth(&val, srx_mcp::MAX_JSON_NESTING_DEPTH).is_err() {
+            let err = srx_mcp::JsonRpcResponse::err(0, -32600, "JSON-RPC nesting too deep");
+            write_jsonrpc_line(&mut writer, &err)?;
+            continue;
+        }
+        if !val.is_object() {
+            let err = srx_mcp::JsonRpcResponse::err(0, -32600, "JSON-RPC payload must be object");
+            write_jsonrpc_line(&mut writer, &err)?;
+            continue;
+        }
         let id = val
             .get("id")
             .and_then(serde_json::Value::as_u64)
@@ -1098,30 +1217,104 @@ where
                         "ptc.inbound_mcp_enabled is false",
                     )
                 } else {
-                    let params = val
-                        .get("params")
-                        .cloned()
-                        .unwrap_or_else(|| serde_json::json!({}));
+                    let Some(params) = val.get("params").and_then(serde_json::Value::as_object)
+                    else {
+                        write_jsonrpc_line(
+                            &mut writer,
+                            &srx_mcp::JsonRpcResponse::err(
+                                id,
+                                -32602,
+                                "tools/call requires object params",
+                            ),
+                        )?;
+                        continue;
+                    };
                     let tool_name = params
                         .get("name")
                         .and_then(serde_json::Value::as_str)
                         .unwrap_or("");
-                    let args = params
-                        .get("arguments")
-                        .cloned()
-                        .unwrap_or_else(|| serde_json::json!({}));
+                    let empty_args = serde_json::Map::new();
+                    let args = match params.get("arguments") {
+                        None => &empty_args,
+                        Some(v) => match v.as_object() {
+                            Some(map) => map,
+                            None => {
+                                write_jsonrpc_line(
+                                    &mut writer,
+                                    &srx_mcp::JsonRpcResponse::err(
+                                        id,
+                                        -32602,
+                                        "tools/call arguments must be an object",
+                                    ),
+                                )?;
+                                continue;
+                            }
+                        },
+                    };
                     match tool_name {
                         "search_tools" => {
-                            let query = args
-                                .get("query")
-                                .and_then(serde_json::Value::as_str)
-                                .unwrap_or("");
+                            if args.keys().any(|k| k != "query") {
+                                write_jsonrpc_line(
+                                    &mut writer,
+                                    &srx_mcp::JsonRpcResponse::err(
+                                        id,
+                                        -32602,
+                                        "search_tools accepts only arguments.query",
+                                    ),
+                                )?;
+                                continue;
+                            }
+                            let query = match args.get("query") {
+                                None => "",
+                                Some(v) => match v.as_str() {
+                                    Some(s) => s,
+                                    None => {
+                                        write_jsonrpc_line(
+                                            &mut writer,
+                                            &srx_mcp::JsonRpcResponse::err(
+                                                id,
+                                                -32602,
+                                                "search_tools arguments.query must be a string",
+                                            ),
+                                        )?;
+                                        continue;
+                                    }
+                                },
+                            };
+                            let search_req = srx_proto::ptc::McpSearchReq {
+                                session_id,
+                                query: query.to_owned(),
+                                max_results: 16,
+                            };
+                            if let Err(reason) = search_req.validate() {
+                                write_jsonrpc_line(
+                                    &mut writer,
+                                    &srx_mcp::JsonRpcResponse::err(id, -32602, reason),
+                                )?;
+                                continue;
+                            }
                             match search_fn(query) {
                                 Ok(v) => srx_mcp::JsonRpcResponse::ok(id, v),
                                 Err(e) => srx_mcp::JsonRpcResponse::err(id, -32002, e),
                             }
                         }
                         "execute_code" => {
+                            if args.keys().any(|k| {
+                                !matches!(
+                                    k.as_str(),
+                                    "script" | "exec_id" | "declared_capabilities"
+                                )
+                            }) {
+                                write_jsonrpc_line(
+                                    &mut writer,
+                                    &srx_mcp::JsonRpcResponse::err(
+                                        id,
+                                        -32602,
+                                        "execute_code received unknown argument key",
+                                    ),
+                                )?;
+                                continue;
+                            }
                             let Some(script) =
                                 args.get("script").and_then(serde_json::Value::as_str)
                             else {
@@ -1135,26 +1328,71 @@ where
                                 )?;
                                 continue;
                             };
-                            let exec_id = args
-                                .get("exec_id")
-                                .and_then(serde_json::Value::as_u64)
-                                .filter(|&v| v != 0)
-                                .unwrap_or_else(|| {
+                            let exec_id = match args.get("exec_id") {
+                                None => {
                                     let next = exec_counter;
                                     exec_counter = exec_counter.saturating_add(1);
                                     next
-                                });
-                            let declared_capabilities = args
-                                .get("declared_capabilities")
-                                .and_then(serde_json::Value::as_array)
-                                .map(|arr| {
-                                    arr.iter()
-                                        .take(srx_proto::ptc::MAX_PTC_DECLARED_CAPABILITIES)
-                                        .filter_map(serde_json::Value::as_str)
-                                        .map(str::to_owned)
-                                        .collect::<Vec<_>>()
-                                })
-                                .unwrap_or_default();
+                                }
+                                Some(v) => match v.as_u64() {
+                                    Some(n) if n >= 1 => n,
+                                    _ => {
+                                        write_jsonrpc_line(
+                                            &mut writer,
+                                            &srx_mcp::JsonRpcResponse::err(
+                                                id,
+                                                -32602,
+                                                "execute_code arguments.exec_id must be integer >= 1",
+                                            ),
+                                        )?;
+                                        continue;
+                                    }
+                                },
+                            };
+                            let declared_capabilities = match args.get("declared_capabilities") {
+                                None => Vec::new(),
+                                Some(v) => match v.as_array() {
+                                    Some(arr)
+                                        if arr.len()
+                                            <= srx_proto::ptc::MAX_PTC_DECLARED_CAPABILITIES =>
+                                    {
+                                        let mut caps = Vec::with_capacity(arr.len());
+                                        let mut bad_item = false;
+                                        for item in arr {
+                                            match item.as_str() {
+                                                Some(s) => caps.push(s.to_owned()),
+                                                None => {
+                                                    bad_item = true;
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        if bad_item {
+                                            write_jsonrpc_line(
+                                                &mut writer,
+                                                &srx_mcp::JsonRpcResponse::err(
+                                                    id,
+                                                    -32602,
+                                                    "declared_capabilities items must be strings",
+                                                ),
+                                            )?;
+                                            continue;
+                                        }
+                                        caps
+                                    }
+                                    _ => {
+                                        write_jsonrpc_line(
+                                            &mut writer,
+                                            &srx_mcp::JsonRpcResponse::err(
+                                                id,
+                                                -32602,
+                                                "declared_capabilities must be a bounded string array",
+                                            ),
+                                        )?;
+                                        continue;
+                                    }
+                                },
+                            };
                             let ptc_req = srx_proto::ptc::PtcRunReq {
                                 exec_id,
                                 session_id,
@@ -1268,18 +1506,111 @@ mod serve_ptc_tests {
         assert_eq!(on_lines[2]["result"]["query"], "read");
         assert_eq!(on_lines[3]["result"]["ok"], true);
 
-        let mut bad_out = Vec::new();
-        assert!(
-            serve_ptc_streams(
-                Cursor::new(b""),
-                &mut bad_out,
-                &on_cfg,
-                "bad\u{202E}id",
-                sid,
-                |_| Ok(serde_json::json!({})),
-                |_| Ok(serde_json::json!({})),
-            )
-            .is_err()
+        for bad_caller in ["bad\u{202E}id", " cli-a", "cli\u{3164}a", "cli\u{E0001}a"] {
+            let mut bad_out = Vec::new();
+            assert!(
+                serve_ptc_streams(
+                    Cursor::new(b""),
+                    &mut bad_out,
+                    &on_cfg,
+                    bad_caller,
+                    sid,
+                    |_| Ok(serde_json::json!({})),
+                    |_| Ok(serde_json::json!({})),
+                )
+                .is_err(),
+                "must reject caller_id `{bad_caller}`"
+            );
+        }
+
+        // Oversized line emits -32600 and stream continues cleanly to next ping.
+        let mut oversized_input = Vec::new();
+        oversized_input.extend(std::iter::repeat_n(
+            b'a',
+            srx_mcp::MAX_JSONRPC_FRAME_BYTES + 16,
+        ));
+        oversized_input
+            .extend_from_slice(b"\n{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\"}\n");
+        let mut ov_out = Vec::new();
+        serve_ptc_streams(
+            Cursor::new(oversized_input),
+            &mut ov_out,
+            &on_cfg,
+            "cli-ov",
+            sid,
+            |_| Ok(serde_json::json!({})),
+            |_| Ok(serde_json::json!({})),
+        )
+        .unwrap_or_else(|e| panic!("oversized stream failed: {e}"));
+        let ov_lines: Vec<serde_json::Value> = String::from_utf8_lossy(&ov_out)
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
+        assert_eq!(ov_lines.len(), 2);
+        assert_eq!(ov_lines[0]["error"]["code"], -32600);
+        assert_eq!(ov_lines[1]["id"], 9);
+        assert_eq!(ov_lines[1]["result"], serde_json::json!({}));
+
+        // Strict argument schema validation (-32602).
+        let too_many_caps = serde_json::json!(vec![
+            "read_file";
+            srx_proto::ptc::MAX_PTC_DECLARED_CAPABILITIES
+                + 1
+        ]);
+        let bad_schema_reqs = format!(
+            concat!(
+                "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{{\"name\":\"search_tools\",\"arguments\":{{\"query\":\"ok\",\"extra\":1}}}}}}\n",
+                "{{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{{\"name\":\"search_tools\",\"arguments\":{{\"query\":123}}}}}}\n",
+                "{{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{{\"name\":\"search_tools\",\"arguments\":{{\"query\":\"a\u{3164}b\"}}}}}}\n",
+                "{{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{{\"name\":\"execute_code\",\"arguments\":{{\"script\":\"return 1;\",\"extra\":true}}}}}}\n",
+                "{{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{{\"name\":\"execute_code\",\"arguments\":{{\"script\":\"return 1;\",\"exec_id\":0}}}}}}\n",
+                "{{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{{\"name\":\"execute_code\",\"arguments\":{{\"script\":\"return 1;\",\"exec_id\":\"bad\"}}}}}}\n",
+                "{{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{{\"name\":\"execute_code\",\"arguments\":{{\"script\":\"return 1;\",\"declared_capabilities\":[1]}}}}}}\n",
+                "{{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{{\"name\":\"execute_code\",\"arguments\":{{\"script\":\"return 1;\",\"declared_capabilities\":{caps}}}}}}}\n",
+            ),
+            caps = too_many_caps
         );
+        let mut sc_out = Vec::new();
+        serve_ptc_streams(
+            Cursor::new(bad_schema_reqs.as_bytes()),
+            &mut sc_out,
+            &on_cfg,
+            "cli-sc",
+            sid,
+            |_| Ok(serde_json::json!({})),
+            |_| Ok(serde_json::json!({})),
+        )
+        .unwrap_or_else(|e| panic!("schema stream failed: {e}"));
+        let sc_lines: Vec<serde_json::Value> = String::from_utf8_lossy(&sc_out)
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
+        assert_eq!(sc_lines.len(), 8);
+        for (i, line) in sc_lines.iter().enumerate() {
+            assert_eq!(
+                line["error"]["code"],
+                -32602,
+                "case {} must return -32602: {line}",
+                i + 1
+            );
+        }
+
+        #[cfg(unix)]
+        {
+            let tmp = std::env::temp_dir().join(format!("srx-ptc-cfg-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&tmp);
+            let srx_dir = tmp.join(".srx");
+            let _ = fs::create_dir_all(&srx_dir);
+            let target = tmp.join("evil.toml");
+            let _ = fs::write(&target, "[ptc]\nenabled = false\nmax_workers = 1\n");
+            let sym_cfg = srx_dir.join("config.toml");
+            let _ = std::os::unix::fs::symlink(&target, &sym_cfg);
+            let resolved = resolve_layered_ptc_config(&tmp, &tmp);
+            assert!(
+                resolved.enabled,
+                "symlinked .srx/config.toml must be ignored"
+            );
+            let _ = fs::remove_dir_all(&tmp);
+        }
     }
 }
