@@ -1016,6 +1016,15 @@ impl Supervisor {
         let scratch = self.run_dirs.scratch.to_string_lossy().into_owned();
         clean_env.insert("TMPDIR".to_owned(), scratch.clone());
         clean_env.insert("HOME".to_owned(), scratch.clone());
+        #[cfg(target_os = "macos")]
+        clean_env.insert(
+            "CANDLE_METAL_COMPUTE_PER_BUFFER".to_owned(),
+            resolve_metal_compute_per_buffer(
+                std::env::var("CANDLE_METAL_COMPUTE_PER_BUFFER")
+                    .ok()
+                    .as_deref(),
+            ),
+        );
 
         let mut read_only_mounts = vec![model_dir];
         if !worker_dir.is_empty() {
@@ -1890,9 +1899,33 @@ fn append_llama_kv_quant_args(args: &mut Vec<String>, help_text: &str, kv_quant:
     }
 }
 
+const DEFAULT_METAL_COMPUTE_PER_BUFFER: &str = "512";
+
+fn resolve_metal_compute_per_buffer(raw: Option<&str>) -> String {
+    if let Some(val) = raw.map(str::trim)
+        && !val.is_empty()
+        && val.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(parsed) = val.parse::<u32>()
+        && (1..=16_384).contains(&parsed)
+    {
+        return parsed.to_string();
+    }
+    DEFAULT_METAL_COMPUTE_PER_BUFFER.to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolve_metal_compute_per_buffer_validates_and_defaults() {
+        assert_eq!(resolve_metal_compute_per_buffer(None), "512");
+        assert_eq!(resolve_metal_compute_per_buffer(Some("256")), "256");
+        assert_eq!(resolve_metal_compute_per_buffer(Some(" 1024 ")), "1024");
+        assert_eq!(resolve_metal_compute_per_buffer(Some("0")), "512");
+        assert_eq!(resolve_metal_compute_per_buffer(Some("99999")), "512");
+        assert_eq!(resolve_metal_compute_per_buffer(Some("abc")), "512");
+    }
 
     #[test]
     fn build_llm_local_args_includes_kv_quant_flag() {

@@ -904,6 +904,10 @@ fn run_bench_pipe(args: &[String]) -> Result<(), String> {
             if let Some(kvq) = explicit_kv_quant {
                 cmd.arg("--kv-quant").arg(kvq.as_str());
             }
+            #[cfg(target_os = "macos")]
+            if std::env::var_os("CANDLE_METAL_COMPUTE_PER_BUFFER").is_none() {
+                cmd.env("CANDLE_METAL_COMPUTE_PER_BUFFER", "512");
+            }
             let mut child = cmd
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())

@@ -1794,3 +1794,182 @@ fn gqa_head_dim_128_short_seq_quantized_kv_avoids_metal_sdpa_overrun() {
         }
     }
 }
+
+#[test]
+fn gqa_fused_qkv_and_gate_up_match_split_across_prefill_and_decode() {
+    use candle_transformers::models::quantized_qwen2;
+    use srx_llm::gqa::GqaModel;
+
+    fn det_q4(rows: usize, cols: usize, seed: f32) -> QTensor {
+        let len = rows * cols;
+        let data: Vec<f32> = (0..len)
+            .map(|i| (((i as f32) * 0.17 + seed).sin()) * 0.08)
+            .collect();
+        let t = Tensor::from_vec(data, (rows, cols), &Device::Cpu)
+            .unwrap_or_else(|e| panic!("det_q4 tensor: {e}"));
+        QTensor::quantize(&t, GgmlDType::Q4_0).unwrap_or_else(|e| panic!("quantize Q4_0: {e}"))
+    }
+
+    const VOCAB: usize = 64;
+    const HEAD_DIM: usize = 32;
+    const HEADS: usize = 2;
+    const KV_HEADS: usize = 1;
+    const Q_DIM: usize = HEADS * HEAD_DIM;
+    const KV_DIM: usize = KV_HEADS * HEAD_DIM;
+    const HIDDEN: usize = 64;
+    const INTER: usize = 128;
+
+    let (vocab_vals, token_types) = tiny_vocab_values(VOCAB);
+    let metadata: Vec<(&str, gguf_file::Value)> = vec![
+        (
+            "general.architecture",
+            gguf_file::Value::String("qwen2".to_owned()),
+        ),
+        (
+            "qwen2.attention.head_count",
+            gguf_file::Value::U32(HEADS as u32),
+        ),
+        (
+            "qwen2.attention.head_count_kv",
+            gguf_file::Value::U32(KV_HEADS as u32),
+        ),
+        ("qwen2.block_count", gguf_file::Value::U32(1)),
+        (
+            "qwen2.embedding_length",
+            gguf_file::Value::U32(HIDDEN as u32),
+        ),
+        ("qwen2.context_length", gguf_file::Value::U32(256)),
+        (
+            "qwen2.attention.layer_norm_rms_epsilon",
+            gguf_file::Value::F32(1e-5),
+        ),
+        ("qwen2.rope.freq_base", gguf_file::Value::F32(10_000.0)),
+        (
+            "tokenizer.ggml.model",
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        (
+            "tokenizer.ggml.pre",
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        ("tokenizer.ggml.tokens", gguf_file::Value::Array(vocab_vals)),
+        ("tokenizer.ggml.merges", gguf_file::Value::Array(Vec::new())),
+        (
+            "tokenizer.ggml.token_type",
+            gguf_file::Value::Array(token_types),
+        ),
+        ("tokenizer.ggml.bos_token_id", gguf_file::Value::U32(0)),
+        ("tokenizer.ggml.eos_token_id", gguf_file::Value::U32(1)),
+    ];
+    let metadata_refs: Vec<(&str, &gguf_file::Value)> =
+        metadata.iter().map(|(k, v)| (*k, v)).collect();
+
+    #[cfg(feature = "local-infer-metal")]
+    let (device, tol) = (Device::new_metal(0).unwrap_or(Device::Cpu), 1e-2f32);
+    #[cfg(not(feature = "local-infer-metal"))]
+    let (device, tol) = (Device::Cpu, 1e-3f32);
+
+    // Case 1: FusedQkv (Q8_0/Q8_0/Q8_0) + FusedGateUp (Q8_0/Q8_0).
+    // Case 2: Mixed-quant FusedQk (Q8_0/Q8_0 + Q4_0 V) + SplitGateUp (Q8_0 + Q4_0 up).
+    for mixed in [false, true] {
+        let named: Vec<(&str, QTensor)> = vec![
+            ("token_embd.weight", det_q8(VOCAB, HIDDEN, 0.1)),
+            ("output.weight", det_q8(VOCAB, HIDDEN, 0.15)),
+            ("output_norm.weight", norm_f32(HIDDEN, 0.2)),
+            ("blk.0.attn_norm.weight", norm_f32(HIDDEN, 0.3)),
+            ("blk.0.ffn_norm.weight", norm_f32(HIDDEN, 0.4)),
+            ("blk.0.attn_q.weight", det_q8(Q_DIM, HIDDEN, 0.5)),
+            ("blk.0.attn_k.weight", det_q8(KV_DIM, HIDDEN, 0.6)),
+            (
+                "blk.0.attn_v.weight",
+                if mixed {
+                    det_q4(KV_DIM, HIDDEN, 0.7)
+                } else {
+                    det_q8(KV_DIM, HIDDEN, 0.7)
+                },
+            ),
+            ("blk.0.attn_output.weight", det_q8(HIDDEN, Q_DIM, 0.8)),
+            ("blk.0.attn_q.bias", bias_f32(Q_DIM, 2.1)),
+            ("blk.0.attn_k.bias", bias_f32(KV_DIM, 2.2)),
+            ("blk.0.attn_v.bias", bias_f32(KV_DIM, 2.3)),
+            ("blk.0.ffn_gate.weight", det_q8(INTER, HIDDEN, 0.9)),
+            (
+                "blk.0.ffn_up.weight",
+                if mixed {
+                    det_q4(INTER, HIDDEN, 1.0)
+                } else {
+                    det_q8(INTER, HIDDEN, 1.0)
+                },
+            ),
+            ("blk.0.ffn_down.weight", det_q8(HIDDEN, INTER, 1.1)),
+        ];
+        let tensor_refs: Vec<(&str, &QTensor)> = named.iter().map(|(k, v)| (*k, v)).collect();
+        let mut buf = Vec::new();
+        let mut writer = std::io::Cursor::new(&mut buf);
+        gguf_file::write(&mut writer, &metadata_refs, &tensor_refs)
+            .unwrap_or_else(|e| panic!("write fused gguf mixed={mixed}: {e}"));
+
+        let mut c_native = std::io::Cursor::new(buf.as_slice());
+        let ct_native =
+            gguf_file::Content::read(&mut c_native).unwrap_or_else(|e| panic!("read native: {e}"));
+        let native = GqaModel::from_gguf("qwen2", &ct_native, &mut c_native, &device)
+            .unwrap_or_else(|e| panic!("load native mixed={mixed}: {e}"));
+        let mut arena = native.create_kv_arena_with_quant(
+            buf.len() as u64,
+            512 * 1024 * 1024,
+            KvQuant::Uncompressed,
+        );
+        let slot = arena.slot_mut(SLOT_EDIT_PREDICT);
+
+        let mut c_leg = std::io::Cursor::new(buf.as_slice());
+        let ct_leg =
+            gguf_file::Content::read(&mut c_leg).unwrap_or_else(|e| panic!("read legacy: {e}"));
+        let mut legacy = quantized_qwen2::ModelWeights::from_gguf(ct_leg, &mut c_leg, &device)
+            .unwrap_or_else(|e| panic!("load legacy mixed={mixed}: {e}"));
+
+        let prompt = [2u32, 3, 4, 5, 6];
+        let n_prefill = native
+            .forward_last_logits(slot, &prompt, 0)
+            .and_then(|t| t.to_dtype(DType::F32)?.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("native prefill mixed={mixed}: {e}"));
+        let l_in = Tensor::new(prompt.as_slice(), &device)
+            .and_then(|t| t.unsqueeze(0))
+            .unwrap_or_else(|e| panic!("legacy input: {e}"));
+        let l_prefill = legacy
+            .forward(&l_in, 0)
+            .and_then(|t| {
+                t.squeeze(0)?
+                    .squeeze(0)?
+                    .to_dtype(DType::F32)?
+                    .to_vec1::<f32>()
+            })
+            .unwrap_or_else(|e| panic!("legacy prefill mixed={mixed}: {e}"));
+        let p_diff = max_abs_diff(&n_prefill, &l_prefill);
+        assert!(
+            p_diff < tol,
+            "mixed={mixed} prefill diff {p_diff} >= tol {tol}"
+        );
+
+        let n_decode = native
+            .forward_last_logits(slot, &[7], prompt.len())
+            .and_then(|t| t.to_dtype(DType::F32)?.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("native decode mixed={mixed}: {e}"));
+        let l_dec_in = Tensor::new(&[7u32][..], &device)
+            .and_then(|t| t.unsqueeze(0))
+            .unwrap_or_else(|e| panic!("legacy decode input: {e}"));
+        let l_decode = legacy
+            .forward(&l_dec_in, prompt.len())
+            .and_then(|t| {
+                t.squeeze(0)?
+                    .squeeze(0)?
+                    .to_dtype(DType::F32)?
+                    .to_vec1::<f32>()
+            })
+            .unwrap_or_else(|e| panic!("legacy decode mixed={mixed}: {e}"));
+        let d_diff = max_abs_diff(&n_decode, &l_decode);
+        assert!(
+            d_diff < tol,
+            "mixed={mixed} decode diff {d_diff} >= tol {tol}"
+        );
+    }
+}
