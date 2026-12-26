@@ -65,6 +65,9 @@ public final class SharbhStore: ObservableObject {
     @Published public var identityStatus: IdentityStatusResponse?
     @Published public var identityDevices: [IdentityDeviceDto] = []
     @Published public var identityRecoverySummary: IdentityRecoveryExportResponse?
+    @Published public var identityFederationBindings: [FederatedAttestationRecordDto] = []
+    @Published public var identityProfiles: [IdentityProfileSummaryDto] = []
+    @Published public var identityRotationChecklist: [String] = []
     @Published public var ideState: IdeStateSummary?
     @Published public var lastIdeImport: IdeImportResult?
     @Published public var lastLearnDraft: LearnDraft?
@@ -1117,6 +1120,18 @@ public final class SharbhStore: ObservableObject {
         do { identityDevices = try await client.identityDevices().devices } catch {
             statusBanner = "Identity devices unavailable: \(error.localizedDescription)"
         }
+        if !client.tvKiosk {
+            if let fed = try? await client.listIdentityFederation() {
+                identityFederationBindings = fed.bindings
+            }
+            if let prof = try? await client.listIdentityProfiles() {
+                identityProfiles = prof.profiles
+            }
+        } else {
+            identityFederationBindings = []
+            identityProfiles = []
+            identityRotationChecklist = []
+        }
     }
 
     public func initIdentity(deviceLabel: String = "Apple Mobile") async {
@@ -1134,6 +1149,9 @@ public final class SharbhStore: ObservableObject {
         do {
             _ = try await client.unlinkIdentity()
             identityRecoverySummary = nil
+            identityFederationBindings = []
+            identityProfiles = []
+            identityRotationChecklist = []
             await refreshIdentity()
         } catch {
             lastErrorMessage = error.localizedDescription
@@ -1173,6 +1191,36 @@ public final class SharbhStore: ObservableObject {
     public func exportIdentityRecovery() async {
         do {
             identityRecoverySummary = try await client.exportIdentityRecovery()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func rotateIdentityRecovery(
+        newPkRecX25519Hex: String,
+        minEnvelopeVer: UInt16 = 2,
+        activeSecretProviders: [String] = []
+    ) async {
+        guard !client.tvKiosk else { return }
+        do {
+            let resp = try await client.rotateIdentityRecovery(
+                newPkRecX25519Hex: newPkRecX25519Hex,
+                minEnvelopeVer: minEnvelopeVer,
+                activeSecretProviders: activeSecretProviders
+            )
+            identityRotationChecklist = resp.rotationChecklist
+            statusBanner = "Recovery key rotated (min v\(resp.minEnvelopeVer))"
+            await refreshIdentity()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func revokeIdentityFederation(attestationIdHex: String) async {
+        guard !client.tvKiosk else { return }
+        do {
+            _ = try await client.revokeIdentityFederation(attestationIdHex: attestationIdHex)
+            await refreshIdentity()
         } catch {
             lastErrorMessage = error.localizedDescription
         }

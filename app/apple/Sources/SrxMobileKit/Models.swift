@@ -2159,11 +2159,12 @@ public enum IdentityFailureCode: UInt8, Codable, Equatable, Sendable {
 }
 
 /// Summary of one vault epoch inside `IdentityStatusResponse`.
-public struct VaultEpochSummaryDto: Codable, Equatable, Sendable {
+public struct VaultEpochSummaryDto: Codable, Equatable, Identifiable, Sendable {
     public let vaultId: IdentityVaultId
     public let currentEpoch: UInt64
     public let envelopeVer: UInt16
 
+    public var id: UInt8 { vaultId.rawValue }
     public var vaultDisplayName: String { vaultId.displayName }
 
     enum CodingKeys: String, CodingKey {
@@ -2393,7 +2394,7 @@ public enum IdentityFederationKind: UInt8, Codable, Equatable, Sendable {
 }
 
 /// Verified federation binding record (`ADR-0031`).
-public struct FederatedAttestationRecordDto: Codable, Equatable, Sendable {
+public struct FederatedAttestationRecordDto: Codable, Equatable, Identifiable, Sendable {
     public let attestationIdHex: String
     public let kind: IdentityFederationKind
     public let issuer: String
@@ -2404,6 +2405,8 @@ public struct FederatedAttestationRecordDto: Codable, Equatable, Sendable {
     public let issuedNs: Int64
     public let expiresNs: Int64
     public let revoked: Bool
+
+    public var id: String { attestationIdHex }
 
     enum CodingKeys: String, CodingKey {
         case attestationIdHex = "attestation_id_hex"
@@ -2449,10 +2452,12 @@ public struct IdentityFederationRevokeResponse: Codable, Equatable, Sendable {
 }
 
 /// Summary of one isolated local `SrxId` profile (`ADR-0031`).
-public struct IdentityProfileSummaryDto: Codable, Equatable, Sendable {
+public struct IdentityProfileSummaryDto: Codable, Equatable, Identifiable, Sendable {
     public let slug: String
     public let active: Bool
     public let isDefault: Bool
+
+    public var id: String { slug }
 
     enum CodingKeys: String, CodingKey {
         case slug

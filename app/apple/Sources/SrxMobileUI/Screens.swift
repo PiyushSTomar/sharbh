@@ -1969,6 +1969,9 @@ struct AdeScreen: View {
     @State private var learnSlug = "team-note"
     @State private var tvPairingCode = ""
     @State private var tvDeviceLabel = "Living Room TV"
+    @State private var rotatePkRecHex = ""
+    @State private var rotateProvidersCsv = ""
+    @State private var rotateRequireXWing = true
     @State private var learnBody = "Keep checks green."
     @State private var subagentMsg = ""
     @State private var scheduleCron = "0 * * * *"
@@ -2185,6 +2188,15 @@ struct AdeScreen: View {
                         if let srxId = store.identityStatus?.srxId {
                             Text(srxId).font(.caption.monospaced())
                         }
+                        if let epochs = store.identityStatus?.vaultEpochs {
+                            let visibleVaults = store.client.tvKiosk
+                                ? epochs.filter { $0.vaultId == .appearanceWallboard }
+                                : epochs
+                            ForEach(visibleVaults) { v in
+                                Text("Vault \(v.vaultId.rawValue) (\(v.vaultId.displayName)) · ep \(v.currentEpoch) · v\(v.envelopeVer)\(v.envelopeVer >= 2 ? " X-Wing" : "")")
+                                    .font(.caption2.monospaced())
+                            }
+                        }
                         ForEach(store.identityDevices) { dev in
                             HStack(spacing: 8) {
                                 Text("\(dev.deviceLabel) · \(dev.surfaceDisplayName) · \(dev.roleDisplayName)\(dev.revoked ? " · revoked" : "")")
@@ -2223,6 +2235,44 @@ struct AdeScreen: View {
                                 Task { await store.linkTvDevice(pairingCode: tvPairingCode, deviceLabel: tvDeviceLabel) }
                             }
                             .buttonStyle(.bordered)
+                            TextField("New Recovery X25519 Hex", text: $rotatePkRecHex)
+                            TextField("BYOK Providers (comma-separated)", text: $rotateProvidersCsv)
+                            Toggle("Require X-Wing (v2)", isOn: $rotateRequireXWing)
+                            Button("Rotate Recovery Key") {
+                                let providers = rotateProvidersCsv
+                                    .split(separator: ",")
+                                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                                    .filter { !$0.isEmpty }
+                                Task {
+                                    await store.rotateIdentityRecovery(
+                                        newPkRecX25519Hex: rotatePkRecHex,
+                                        minEnvelopeVer: rotateRequireXWing ? 2 : 1,
+                                        activeSecretProviders: providers
+                                    )
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            ForEach(store.identityRotationChecklist, id: \.self) { item in
+                                Text("• \(item)").font(.caption2.monospaced())
+                            }
+                            Text("Federation Bindings").font(.caption.bold())
+                            ForEach(store.identityFederationBindings) { binding in
+                                HStack(spacing: 8) {
+                                    Text("\(binding.kind.displayName) · \(binding.issuer) · \(binding.subject)\(binding.revoked ? " · revoked" : "")")
+                                        .font(.caption2.monospaced())
+                                    if !binding.revoked {
+                                        Button("Revoke") {
+                                            Task { await store.revokeIdentityFederation(attestationIdHex: binding.attestationIdHex) }
+                                        }
+                                        .buttonStyle(.bordered)
+                                    }
+                                }
+                            }
+                            Text("Isolated Profiles").font(.caption.bold())
+                            ForEach(store.identityProfiles) { profile in
+                                Text("\(profile.slug)\(profile.isDefault ? " (default)" : "")\(profile.active ? " · active" : "")")
+                                    .font(.caption2.monospaced())
+                            }
                         } else {
                             Text("TV kiosk mode is read-only").font(.caption2)
                         }
