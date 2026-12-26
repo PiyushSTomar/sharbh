@@ -506,6 +506,11 @@ jobs:
           cargo clippy --manifest-path crates/srx-pqc-sys/Cargo.toml --all-targets -- -D warnings
           cargo clippy --manifest-path crates/srx-pqc-sys/Cargo.toml --features rustls-provider --all-targets -- -D warnings
 
+      - name: Clippy opt-in PQC seams (srx-sandbox-sys, srx-verify)
+        run: |
+          CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo clippy -p srx-sandbox-sys --all-targets --features pqc-compsig -- -D warnings
+          CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo clippy -p srx-verify --all-targets --features pqc-archive -- -D warnings
+
       - name: Check srx-pqc-sys against root deny.toml
         if: matrix.os == 'ubuntu-latest'
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2

@@ -72,34 +72,6 @@ const REQUIRED_SYMBOLS: [&str; 27] = [
     "srx_pqc_mcu_vault_zeroize_all",
     "srx_pqc_slhdsa_shake_192s_verify",
 ];
-#[cfg(any(unix, test))]
-const REQUIRED_MAIN_CALLS: [&str; 25] = [
-    "srx_pqc_zeroize",
-    "srx_pqc_ct_eq",
-    "srx_pqc_mlkem768_keypair",
-    "srx_pqc_mlkem768_encapsulate",
-    "srx_pqc_mlkem768_decapsulate",
-    "srx_pqc_mldsa65_keypair",
-    "srx_pqc_mldsa65_sign",
-    "srx_pqc_mldsa65_verify",
-    "srx_pqc_xwing_combine",
-    "srx_pqc_slab_create",
-    "srx_pqc_slab_alloc",
-    "srx_pqc_slab_ct_eq",
-    "srx_pqc_slab_revoke_and_zeroize",
-    "srx_pqc_slab_reap_task",
-    "srx_pqc_slab_destroy",
-    "srx_pqc_compsig_keypair",
-    "srx_pqc_compsig_sign",
-    "srx_pqc_compsig_verify",
-    "srx_pqc_mcu_vault_init",
-    "srx_pqc_mcu_vault_alloc",
-    "srx_pqc_mcu_vault_ct_eq",
-    "srx_pqc_mcu_vault_revoke_and_zeroize",
-    "srx_pqc_mcu_vault_reap_task",
-    "srx_pqc_mcu_vault_zeroize_all",
-    "srx_pqc_slhdsa_shake_192s_verify",
-];
 
 fn print_usage() {
     println!(
@@ -1112,7 +1084,7 @@ fn is_store_mnemonic(mnemonic: &str) -> bool {
 #[cfg(any(unix, test))]
 fn verify_prestrip_disassembly(disasm: &str) -> Result<(), String> {
     let main_lines = extract_function_disasm(disasm, "main")?;
-    for sym in REQUIRED_MAIN_CALLS {
+    for sym in REQUIRED_SYMBOLS {
         if !main_lines.iter().any(|line| line_calls_symbol(line, sym)) {
             return Err(format!(
                 "G17.3 pre-strip disassembly of 'main' missing call/branch to '{sym}'."
@@ -1372,6 +1344,8 @@ mod tests {
 Disassembly of section __TEXT,__text:
 
 0000000100000400 <_main>:
+1000003f8: 940000f8\tbl\t0x1000007e0 <_srx_pqc_abi_version>
+1000003fc: 940000fc\tbl\t0x1000007f0 <_srx_pqc_suite_metadata>
 100000400: 94000100\tbl\t0x100000800 <_srx_pqc_zeroize>
 100000404: 94000110\tbl\t0x100000840 <_srx_pqc_ct_eq>
 100000408: 94000120\tbl\t0x100000880 <_srx_pqc_mlkem768_keypair>
@@ -1413,6 +1387,8 @@ Disassembly of section __TEXT,__text:
 Disassembly of section .text:
 
 0000000000001000 <main>:
+     ff6:\te8 00 00 00 00       \tcallq\t0x10e0 <srx_pqc_abi_version>
+     ffb:\te8 00 00 00 00       \tcallq\t0x10f0 <srx_pqc_suite_metadata>
     1000:\te8 00 00 00 00       \tcallq\t0x1100 <srx_pqc_zeroize>
     1005:\te8 00 00 00 00       \tcall\t0x1110 <srx_pqc_ct_eq>
     100a:\te8 00 00 00 00       \tcallq\t0x1120 <srx_pqc_mlkem768_keypair>
@@ -1451,6 +1427,12 @@ Disassembly of section .text:
             "",
         );
         assert!(verify_prestrip_disassembly(&no_zeroize_call).is_err());
+
+        let no_meta_call = arm64.replace(
+            "1000003fc: 940000fc\tbl\t0x1000007f0 <_srx_pqc_suite_metadata>\n",
+            "",
+        );
+        assert!(verify_prestrip_disassembly(&no_meta_call).is_err());
 
         let no_kem_call = x86_64.replace(
             "    100a:\te8 00 00 00 00       \tcallq\t0x1120 <srx_pqc_mlkem768_keypair>\n",
