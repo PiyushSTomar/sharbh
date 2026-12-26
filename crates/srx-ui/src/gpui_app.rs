@@ -849,6 +849,8 @@ pub struct SharbhDesktopView {
     pub distraction_free: bool,
     pub keymap_preset: srx_kit::KeymapPreset,
     pub imported_sublime_rules: Vec<srx_kit::KeybindingRule>,
+    pub imported_sublime_snippets: Vec<srx_kit::SublimeSnippet>,
+    pub imported_sublime_color_scheme: Option<srx_kit::SublimeColorScheme>,
     pub last_sublime_import_report: Option<srx_kit::ImportReport>,
     pub ui_density: srx_kit::density::UiDensity,
     pending_deferred_sync: bool,
@@ -1244,6 +1246,8 @@ impl SharbhDesktopView {
             distraction_free: false,
             keymap_preset: srx_kit::KeymapPreset::Cua,
             imported_sublime_rules: Vec::new(),
+            imported_sublime_snippets: Vec::new(),
+            imported_sublime_color_scheme: None,
             last_sublime_import_report: None,
             ui_density: if kiosk_tv {
                 srx_kit::density::UiDensity::Comfortable
@@ -5080,6 +5084,91 @@ impl SharbhDesktopView {
             report.skipped_commands.len(),
             report.blocked_safety_chords.len()
         );
+        Ok(report)
+    }
+
+    /// Passively imports a `.sublime-snippet` XML document into `imported_sublime_snippets`.
+    pub fn import_sublime_snippet_text(
+        &mut self,
+        raw_xml: &str,
+    ) -> Result<srx_kit::ImportReport, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let (snippet, report) = srx_kit::import_sublime_snippet_xml(raw_xml)
+            .map_err(|e| SurfaceError::Platform(format!("sublime snippet import failed: {e}")))?;
+        self.imported_sublime_snippets
+            .retain(|s| s.tab_trigger != snippet.tab_trigger);
+        if self.imported_sublime_snippets.len() >= 128 {
+            self.imported_sublime_snippets.remove(0);
+        }
+        let trigger = snippet.tab_trigger.clone();
+        self.imported_sublime_snippets.push(snippet);
+        self.last_sublime_import_report = Some(report.clone());
+        self.status_message = format!("Sublime snippet '{trigger}' imported.");
+        Ok(report)
+    }
+
+    /// Expands an imported `.sublime-snippet` by `tab_trigger` and inserts it at the cursor.
+    pub fn expand_sublime_snippet_trigger(
+        &mut self,
+        trigger: &str,
+    ) -> Result<String, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(snippet) = self
+            .imported_sublime_snippets
+            .iter()
+            .find(|s| s.tab_trigger == trigger)
+            .cloned()
+        else {
+            return Err(SurfaceError::Platform(format!(
+                "unknown sublime snippet trigger `{trigger}`"
+            )));
+        };
+        let filename = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone());
+        let ctx = srx_editor::SnippetContext {
+            filename,
+            clipboard: None,
+            selected_text: None,
+        };
+        let expanded =
+            srx_editor::expand_snippet(&snippet.content, srx_editor::ByteOffset(0), &ctx);
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.insert_text_at_cursor(&expanded.text, kiosk)?;
+        }
+        self.status_message = format!("Expanded snippet '{trigger}'.");
+        Ok(expanded.text)
+    }
+
+    /// Passively imports a `.sublime-color-scheme` JSONC document with WCAG AA verification.
+    pub fn import_sublime_color_scheme_text(
+        &mut self,
+        raw_jsonc: &str,
+    ) -> Result<srx_kit::ImportReport, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let (scheme, report) =
+            srx_kit::import_sublime_color_scheme_jsonc(raw_jsonc).map_err(|e| {
+                SurfaceError::Platform(format!("sublime color scheme import failed: {e}"))
+            })?;
+        let wcag = match scheme.wcag_aa_globals_ok {
+            Some(true) => "WCAG AA pass",
+            Some(false) => "WCAG AA fail",
+            None => "WCAG AA n/a",
+        };
+        let name = scheme.name.clone();
+        let rules_len = scheme.rules.len();
+        self.imported_sublime_color_scheme = Some(scheme);
+        self.last_sublime_import_report = Some(report.clone());
+        self.status_message = format!("Sublime color scheme '{name}': {rules_len} rules ({wcag}).");
         Ok(report)
     }
 

@@ -1013,6 +1013,24 @@ impl IdeWorkbenchController {
             .map_err(|e| SurfaceError::Platform(format!("sublime project import failed: {e}")))
     }
 
+    /// Passively imports a `.sublime-snippet` XML document without DTD or XXE expansion.
+    pub fn import_sublime_snippet(
+        &self,
+        raw_xml: &str,
+    ) -> Result<(srx_kit::SublimeSnippet, srx_kit::ImportReport), SurfaceError> {
+        srx_kit::import_sublime_snippet_xml(raw_xml)
+            .map_err(|e| SurfaceError::Platform(format!("sublime snippet import failed: {e}")))
+    }
+
+    /// Passively imports a `.sublime-color-scheme` JSONC document with WCAG AA validation.
+    pub fn import_sublime_color_scheme(
+        &self,
+        raw_jsonc: &str,
+    ) -> Result<(srx_kit::SublimeColorScheme, srx_kit::ImportReport), SurfaceError> {
+        srx_kit::import_sublime_color_scheme_jsonc(raw_jsonc)
+            .map_err(|e| SurfaceError::Platform(format!("sublime color scheme import failed: {e}")))
+    }
+
     /// Executes an [`IdeAction`] against this controller.
     pub fn apply(&mut self, action: IdeAction) -> Result<(), SurfaceError> {
         match action {

@@ -843,6 +843,10 @@ pub struct VerSurf73Report {
     pub project_guards_ok: bool,
     pub safety_chords_blocked: bool,
     pub macro_bounded_ok: bool,
+    #[serde(default)]
+    pub snippet_xxe_rejected: bool,
+    #[serde(default)]
+    pub color_scheme_guards_ok: bool,
     pub passed: bool,
 }
 
@@ -6074,8 +6078,9 @@ impl DriveRunner {
     /// Runs `VER-SURF-73`: untrusted `.sublime-*` import guards and `SafetyCapsuleLock` preservation.
     pub fn run_ver_surf_73(&self) -> Result<VerSurf73Report, DriveError> {
         use srx_kit::{
-            MAX_SUBLIME_IMPORT_BYTES, MAX_SUBLIME_JSON_DEPTH, import_sublime_keymap_jsonc,
-            import_sublime_macro_jsonc, import_sublime_project_jsonc,
+            MAX_SUBLIME_IMPORT_BYTES, MAX_SUBLIME_JSON_DEPTH, import_sublime_color_scheme_jsonc,
+            import_sublime_keymap_jsonc, import_sublime_macro_jsonc, import_sublime_project_jsonc,
+            import_sublime_snippet_xml,
         };
         let oversized = " ".repeat(MAX_SUBLIME_IMPORT_BYTES + 1);
         let oversized_rejected = import_sublime_keymap_jsonc(&oversized).is_err();
@@ -6123,17 +6128,42 @@ impl DriveRunner {
         let macro_bounded_ok = import_sublime_macro_jsonc(macro_raw, "trim")
             .is_ok_and(|(m, r)| !m.steps.is_empty() && !r.skipped_commands.is_empty());
 
+        let snippet_xxe_rejected = import_sublime_snippet_xml(
+            r#"<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><snippet><content>&e;</content><tabTrigger>x</tabTrigger></snippet>"#,
+        )
+        .is_err()
+            && import_sublime_snippet_xml(
+                r#"<snippet><content><![CDATA[fn ${1:run}() {}]]></content><tabTrigger>fnr</tabTrigger></snippet>"#,
+            )
+            .is_ok_and(|(s, _)| s.tab_trigger == "fnr");
+
+        let color_scheme_guards_ok = import_sublime_color_scheme_jsonc(
+            r##"{ "name": "Verify", "variables": { "bad": "var(bad)", "bg": "#101018", "fg": "#f0f0f8" }, "globals": { "background": "var(bg)", "foreground": "var(fg)" }, "rules": [{ "scope": "keyword", "foreground": "rgb(1,2,3)" }] }"##,
+        )
+        .is_ok_and(|(scheme, rep)| {
+            scheme.wcag_aa_globals_ok == Some(true)
+                && rep.skipped_commands.iter().any(|s| s == "variable:bad")
+                && rep
+                    .skipped_commands
+                    .iter()
+                    .any(|s| s == "rule:0:foreground")
+        });
+
         let passed = oversized_rejected
             && deep_json_rejected
             && project_guards_ok
             && safety_chords_blocked
-            && macro_bounded_ok;
+            && macro_bounded_ok
+            && snippet_xxe_rejected
+            && color_scheme_guards_ok;
         Ok(VerSurf73Report {
             oversized_rejected,
             deep_json_rejected,
             project_guards_ok,
             safety_chords_blocked,
             macro_bounded_ok,
+            snippet_xxe_rejected,
+            color_scheme_guards_ok,
             passed,
         })
     }

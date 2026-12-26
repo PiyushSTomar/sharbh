@@ -1190,6 +1190,8 @@ fn ver_surf_73_untrusted_sublime_imports_fail_closed() {
     assert!(report.project_guards_ok);
     assert!(report.safety_chords_blocked);
     assert!(report.macro_bounded_ok);
+    assert!(report.snippet_xxe_rejected);
+    assert!(report.color_scheme_guards_ok);
     assert!(report.passed);
 }
 

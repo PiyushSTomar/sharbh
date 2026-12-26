@@ -2781,6 +2781,8 @@ fn cmd_import_sublime(
 
     let mut rules = Vec::new();
     let mut settings = std::collections::BTreeMap::new();
+    let mut snippets = Vec::new();
+    let mut color_schemes = Vec::new();
     let mut macro_steps = 0usize;
     let mut snippets_count = 0usize;
     let mut color_schemes_count = 0usize;
@@ -2840,14 +2842,16 @@ fn cmd_import_sublime(
                 rep
             }
             SublimeImportKind::Snippet => {
-                let (_snip, rep) = srx_kit::import_sublime_snippet_xml(&raw)
+                let (snip, rep) = srx_kit::import_sublime_snippet_xml(&raw)
                     .map_err(|e| format!("snippet import failed: {e}"))?;
+                snippets.push(snip);
                 snippets_count = snippets_count.saturating_add(1);
                 rep
             }
             SublimeImportKind::ColorScheme => {
-                let (_scheme, rep) = srx_kit::import_sublime_color_scheme_jsonc(&raw)
+                let (scheme, rep) = srx_kit::import_sublime_color_scheme_jsonc(&raw)
                     .map_err(|e| format!("color scheme import failed: {e}"))?;
+                color_schemes.push(scheme);
                 color_schemes_count = color_schemes_count.saturating_add(1);
                 rep
             }
@@ -2861,7 +2865,8 @@ fn cmd_import_sublime(
             .extend(rep.blocked_safety_chords);
     }
 
-    let rendered_toml = srx_kit::render_imported_sublime_toml(&rules, &settings);
+    let rendered_toml =
+        srx_kit::render_imported_sublime_bundle_toml(&rules, &settings, &snippets, &color_schemes);
     let mut wrote_path = None;
     if write {
         let target_dir = config_dir.unwrap_or_else(|| PathBuf::from(".srx"));
@@ -6977,6 +6982,7 @@ mod tests {
         )
         .unwrap_or_else(|e| panic!("write bad snippet: {e}"));
 
+        let out_dir = dir.join("out");
         assert!(
             cmd_import_sublime(
                 None,
@@ -6985,13 +6991,22 @@ mod tests {
                 None,
                 Some(&snip),
                 Some(&scheme),
-                false,
-                None,
+                true,
+                Some(out_dir.clone()),
                 false,
                 true,
             )
             .is_ok()
         );
+        let rendered = std::fs::read_to_string(out_dir.join("sublime.toml"))
+            .unwrap_or_else(|e| panic!("read sublime.toml: {e}"));
+        assert!(rendered.contains("[[snippets]]"), "got:\n{rendered}");
+        assert!(
+            rendered.contains("tab_trigger = \"lx\""),
+            "got:\n{rendered}"
+        );
+        assert!(rendered.contains("[[color_schemes]]"), "got:\n{rendered}");
+        assert!(rendered.contains("name = \"Demo\""), "got:\n{rendered}");
         assert!(
             cmd_import_sublime(
                 Some(&bad_xxe),

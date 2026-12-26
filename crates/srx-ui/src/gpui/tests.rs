@@ -3220,6 +3220,95 @@ fn gpui_sublime_post_wave4_errata_workflows() {
 }
 
 #[test]
+fn gpui_sublime_wave5_snippet_expansion_and_color_scheme_import() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-sublime-w5-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(std::fs::write(dir.join("main.rs"), "").is_ok());
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+
+    // Valid snippet imports and expands tabstops into the active buffer.
+    let rep = view
+        .import_sublime_snippet_text(
+            r#"<snippet><content><![CDATA[fn ${1:greet}() {}]]></content><tabTrigger>fg</tabTrigger></snippet>"#,
+        )
+        .unwrap_or_else(|e| panic!("snippet import: {e}"));
+    assert_eq!(rep.imported_count, 1);
+    let expanded = view
+        .expand_sublime_snippet_trigger("fg")
+        .unwrap_or_else(|e| panic!("expand snippet: {e}"));
+    assert_eq!(expanded, "fn greet() {}");
+    let line0 = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .map(|d| {
+            d.visible_lines(0, 1)
+                .into_iter()
+                .map(|(_, s)| s)
+                .collect::<String>()
+        })
+        .unwrap_or_default();
+    assert!(line0.contains("fn greet() {}"), "got line0={line0:?}");
+
+    // XXE snippet is rejected fail-closed.
+    assert!(
+        view.import_sublime_snippet_text(
+            r#"<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><snippet><content>&e;</content><tabTrigger>x</tabTrigger></snippet>"#
+        )
+        .is_err()
+    );
+
+    // Valid color scheme records WCAG AA pass.
+    let scheme_rep = view
+        .import_sublime_color_scheme_text(
+            r##"{ "name": "Wave5", "globals": { "background": "#101018", "foreground": "#f0f0f8" }, "rules": [{ "scope": "keyword", "foreground": "#89b4fa" }] }"##,
+        )
+        .unwrap_or_else(|e| panic!("color scheme import: {e}"));
+    assert!(scheme_rep.imported_count >= 3);
+    assert!(view.status_message.contains("WCAG AA pass"));
+    assert_eq!(
+        view.imported_sublime_color_scheme
+            .as_ref()
+            .map(|s| s.name.as_str()),
+        Some("Wave5")
+    );
+
+    // TV kiosk refuses mutating Sublime Wave 5 imports and expansion.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert_eq!(
+        kiosk.import_sublime_snippet_text(
+            "<snippet><content>x</content><tabTrigger>t</tabTrigger></snippet>"
+        ),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.expand_sublime_snippet_trigger("t"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.import_sublime_color_scheme_text("{}"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn active_pacing_tier_drops_to_dormant_0hz_when_terminal_drawer_closed() {
     let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
     view.shell.update_display_refresh_mhz(120_000, 100);
@@ -3792,8 +3881,10 @@ fn identity_popover_toggles_closes_on_escape_filters_tv_kiosk_and_preempts_for_a
         Some(&fed),
         Some(&profiles),
     );
-    view.shell
-        .set_airgap_posture(srx_proto::EgressTier::LanVpnMesh, srx_proto::HostRadioAdvisory::Partial);
+    view.shell.set_airgap_posture(
+        srx_proto::EgressTier::LanVpnMesh,
+        srx_proto::HostRadioAdvisory::Partial,
+    );
     view.shell.set_identity_detail(detail.clone());
 
     assert!(view.focus_input(InputTarget::ChatComposer).is_ok());
@@ -3823,9 +3914,10 @@ fn identity_popover_toggles_closes_on_escape_filters_tv_kiosk_and_preempts_for_a
 
     // TV kiosk filters sensitive lists and keeps only Vault 0.
     let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
-    kiosk
-        .shell
-        .set_airgap_posture(srx_proto::EgressTier::LanVpnMesh, srx_proto::HostRadioAdvisory::Partial);
+    kiosk.shell.set_airgap_posture(
+        srx_proto::EgressTier::LanVpnMesh,
+        srx_proto::HostRadioAdvisory::Partial,
+    );
     kiosk.shell.set_identity_detail(detail);
     let tv_lines = kiosk.shell.identity_detail_lines().join("\n");
     assert!(tv_lines.contains("V0 Appearance & Wallboard"));

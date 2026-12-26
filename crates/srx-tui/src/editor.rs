@@ -13,8 +13,9 @@ use srx_editor::{
 };
 use srx_kit::{
     HOT_EXIT_MAX_BUFFER_COMPACT_BYTES, HOT_EXIT_SCHEMA_VERSION, HotExitDeltaEntry, HotExitManifest,
-    ImportReport, KeymapPreset, import_sublime_keymap_jsonc, profile_hash_8hex,
-    read_manifest_or_quarantine, write_manifest_atomic,
+    ImportReport, KeymapPreset, SublimeColorScheme, SublimeSnippet,
+    import_sublime_color_scheme_jsonc, import_sublime_keymap_jsonc, import_sublime_snippet_xml,
+    profile_hash_8hex, read_manifest_or_quarantine, write_manifest_atomic,
 };
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::CharOffset;
@@ -40,6 +41,8 @@ pub struct TuiEditorState {
     pub recorded_macro: Option<DeclarativeMacro>,
     pub distraction_free: bool,
     pub keymap_preset: KeymapPreset,
+    pub imported_sublime_snippets: Vec<SublimeSnippet>,
+    pub imported_sublime_color_scheme: Option<SublimeColorScheme>,
     pub status_message: String,
     pub dirty: bool,
     pub inline_edit: Option<srx_editor::InlineCommandSession>,
@@ -83,6 +86,8 @@ impl TuiEditorState {
             recorded_macro: None,
             distraction_free: false,
             keymap_preset: KeymapPreset::Cua,
+            imported_sublime_snippets: Vec::new(),
+            imported_sublime_color_scheme: None,
             status_message,
             dirty: false,
             inline_edit: None,
@@ -613,6 +618,67 @@ impl TuiEditorState {
         Ok(report)
     }
 
+    /// Passively imports a `.sublime-snippet` XML document into `imported_sublime_snippets`.
+    pub fn import_sublime_snippet(&mut self, raw_xml: &str) -> Result<ImportReport, TuiError> {
+        let (snippet, report) =
+            import_sublime_snippet_xml(raw_xml).map_err(|e| TuiError::EditorError {
+                detail: format!("sublime snippet import failed: {e}"),
+            })?;
+        self.imported_sublime_snippets
+            .retain(|s| s.tab_trigger != snippet.tab_trigger);
+        if self.imported_sublime_snippets.len() >= 128 {
+            self.imported_sublime_snippets.remove(0);
+        }
+        let trigger = snippet.tab_trigger.clone();
+        self.imported_sublime_snippets.push(snippet);
+        self.status_message = format!("Sublime snippet '{trigger}' imported.");
+        Ok(report)
+    }
+
+    /// Expands an imported `.sublime-snippet` by `tab_trigger` at the primary cursor.
+    pub fn expand_sublime_snippet(&mut self, trigger: &str) -> Result<String, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Snippet expansion blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let Some(snippet) = self
+            .imported_sublime_snippets
+            .iter()
+            .find(|s| s.tab_trigger == trigger)
+            .cloned()
+        else {
+            return Err(TuiError::EditorError {
+                detail: format!("Unknown sublime snippet trigger '{trigger}'."),
+            });
+        };
+        let ctx = srx_editor::SnippetContext {
+            filename: Some(self.rel_path.clone()),
+            clipboard: None,
+            selected_text: None,
+        };
+        let expanded = srx_editor::expand_snippet(&snippet.content, ByteOffset(0), &ctx);
+        self.insert_str(&expanded.text)?;
+        self.status_message = format!("Expanded snippet '{trigger}'.");
+        Ok(expanded.text)
+    }
+
+    /// Passively imports a `.sublime-color-scheme` JSONC document with WCAG AA validation.
+    pub fn import_sublime_color_scheme(
+        &mut self,
+        raw_jsonc: &str,
+    ) -> Result<ImportReport, TuiError> {
+        let (scheme, report) =
+            import_sublime_color_scheme_jsonc(raw_jsonc).map_err(|e| TuiError::EditorError {
+                detail: format!("sublime color scheme import failed: {e}"),
+            })?;
+        let name = scheme.name.clone();
+        let count = scheme.rules.len();
+        self.imported_sublime_color_scheme = Some(scheme);
+        self.status_message = format!("Sublime color scheme '{name}': {count} rules.");
+        Ok(report)
+    }
+
     fn primary_byte_offset(&self) -> ByteOffset {
         let head = self
             .session
@@ -759,5 +825,42 @@ mod tests {
             Some("chg-tui-1".to_owned())
         );
         assert!(ed.inline_edit.is_none());
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5_snippet_and_color_scheme() {
+        let mut ed = TuiEditorState::open_text("demo.rs", "");
+        let rep = ed
+            .import_sublime_snippet(
+                r#"<snippet><content><![CDATA[fn ${1:run}() {}]]></content><tabTrigger>fnr</tabTrigger></snippet>"#,
+            )
+            .unwrap_or_else(|e| panic!("snippet import: {e}"));
+        assert_eq!(rep.imported_count, 1);
+        let expanded = ed
+            .expand_sublime_snippet("fnr")
+            .unwrap_or_else(|e| panic!("expand snippet: {e}"));
+        assert_eq!(expanded, "fn run() {}");
+        assert!(ed.text().contains("fn run() {}"));
+        assert!(ed.dirty);
+
+        assert!(
+            ed.import_sublime_snippet(
+                r#"<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><snippet><content>&e;</content><tabTrigger>x</tabTrigger></snippet>"#
+            )
+            .is_err()
+        );
+
+        let scheme_rep = ed
+            .import_sublime_color_scheme(
+                r##"{ "name": "TuiDark", "globals": { "background": "#101018", "foreground": "#f0f0f8" }, "rules": [{ "scope": "keyword", "foreground": "#89b4fa" }] }"##,
+            )
+            .unwrap_or_else(|e| panic!("color scheme import: {e}"));
+        assert!(scheme_rep.imported_count >= 3);
+        assert_eq!(
+            ed.imported_sublime_color_scheme
+                .as_ref()
+                .map(|s| s.name.as_str()),
+            Some("TuiDark")
+        );
     }
 }

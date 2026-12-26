@@ -308,6 +308,22 @@ pub struct SublimeSnippet {
     pub description: Option<String>,
 }
 
+impl SublimeSnippet {
+    /// Converts this imported Sublime snippet into a shared [`crate::ZedSnippetEntry`].
+    #[must_use]
+    pub fn to_zed_snippet_entry(&self) -> crate::ZedSnippetEntry {
+        crate::ZedSnippetEntry {
+            name: self
+                .description
+                .clone()
+                .unwrap_or_else(|| self.tab_trigger.clone()),
+            prefixes: vec![self.tab_trigger.clone()],
+            body: self.content.clone(),
+            description: self.description.clone(),
+        }
+    }
+}
+
 /// One scoped syntax rule inside a passively imported `.sublime-color-scheme`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SublimeColorRule {
@@ -723,6 +739,46 @@ pub fn render_imported_sublime_toml(
     out
 }
 
+/// Renders imported keybindings, settings, snippets, and color schemes as `<config_dir>/sublime.toml`.
+pub fn render_imported_sublime_bundle_toml(
+    rules: &[KeybindingRule],
+    settings: &BTreeMap<String, Value>,
+    snippets: &[SublimeSnippet],
+    schemes: &[SublimeColorScheme],
+) -> String {
+    let mut out = render_imported_sublime_toml(rules, settings);
+    for snip in snippets {
+        out.push_str(&format!(
+            "\n[[snippets]]\ntab_trigger = {:?}\ncontent = {:?}\n",
+            snip.tab_trigger, snip.content
+        ));
+        if let Some(scope) = &snip.scope {
+            out.push_str(&format!("scope = {scope:?}\n"));
+        }
+        if let Some(desc) = &snip.description {
+            out.push_str(&format!("description = {desc:?}\n"));
+        }
+    }
+    for scheme in schemes {
+        out.push_str(&format!(
+            "\n[[color_schemes]]\nname = {:?}\nglobals_count = {}\nrules_count = {}\n",
+            scheme.name,
+            scheme.globals.len(),
+            scheme.rules.len()
+        ));
+        if let Some(ok) = scheme.wcag_aa_globals_ok {
+            out.push_str(&format!("wcag_aa_globals_ok = {ok}\n"));
+        }
+        if !scheme.globals.is_empty() {
+            out.push_str("[color_schemes.globals]\n");
+            for (k, v) in &scheme.globals {
+                out.push_str(&format!("{k:?} = {v:?}\n"));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -871,6 +927,31 @@ mod tests {
             report
                 .skipped_commands
                 .contains(&"rule:1:font_style".to_owned())
+        );
+    }
+
+    #[test]
+    fn sublime_bundle_toml_and_zed_snippet_conversion_parse_cleanly() {
+        let (snip, _) = import_sublime_snippet_xml(
+            r#"<snippet><content><![CDATA[fn ${1:run}() {}]]></content><tabTrigger>fnr</tabTrigger><scope>source.rust</scope><description>Run fn</description></snippet>"#,
+        )
+        .unwrap_or_else(|e| panic!("snippet: {e}"));
+        let zed = snip.to_zed_snippet_entry();
+        assert_eq!(zed.name, "Run fn");
+        assert_eq!(zed.prefixes, vec!["fnr"]);
+        assert_eq!(zed.body, "fn ${1:run}() {}");
+        assert_eq!(zed.description.as_deref(), Some("Run fn"));
+
+        let (scheme, _) = import_sublime_color_scheme_jsonc(
+            r##"{ "name": "Dark", "globals": { "background": "#101018", "foreground": "#f0f0f8" }, "rules": [{ "scope": "keyword", "foreground": "#89b4fa" }] }"##,
+        )
+        .unwrap_or_else(|e| panic!("scheme: {e}"));
+        let toml = render_imported_sublime_bundle_toml(&[], &BTreeMap::new(), &[snip], &[scheme]);
+        assert!(toml.contains("[[snippets]]"));
+        assert!(toml.contains("[[color_schemes]]"));
+        assert!(
+            toml.parse::<toml_edit::DocumentMut>().is_ok(),
+            "rendered bundle TOML must parse cleanly:\n{toml}"
         );
     }
 }
