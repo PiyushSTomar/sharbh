@@ -1571,34 +1571,67 @@ impl OrchestrationStore {
                 req.approval_id
             )));
         };
+        let recomputed = srx_proto::compute_approval_payload_blake3(
+            row.session_id.as_deref(),
+            row.thread_id.as_deref(),
+            &row.scope,
+            &row.title,
+            row.action_digest.as_deref(),
+        );
+        let expected = match row.stored_blob.as_deref() {
+            Some(raw_blob) => {
+                let stored: [u8; 32] = raw_blob.try_into().map_err(|_| {
+                    DaemonError::Store("corrupted stored approval payload_blake3 length".to_owned())
+                })?;
+                if ct_eq_32(&stored, &[0u8; 32]) {
+                    return Err(DaemonError::Store(
+                        "corrupted all-zero stored approval payload_blake3".to_owned(),
+                    ));
+                }
+                if !ct_eq_32(&stored, &recomputed) {
+                    return Err(DaemonError::Store(
+                        "stored approval payload_blake3 drifted from approval columns".to_owned(),
+                    ));
+                }
+                stored
+            }
+            None => recomputed,
+        };
         if let Some(supplied) = req.payload_blake3 {
             if ct_eq_32(&supplied, &[0u8; 32]) {
                 return Err(DaemonError::BadRequest(
                     "approval payload_blake3 cannot be all-zero".to_owned(),
                 ));
             }
-            let expected = decode_opt_digest32(row.stored_blob).unwrap_or_else(|| {
-                srx_proto::compute_approval_payload_blake3(
-                    row.session_id.as_deref(),
-                    row.thread_id.as_deref(),
-                    &row.scope,
-                    &row.title,
-                    row.action_digest.as_deref(),
-                )
-            });
             if !ct_eq_32(&supplied, &expected) {
                 return Err(DaemonError::BadRequest(
                     "approval payload_blake3 mismatch (TOCTOU rejected)".to_owned(),
                 ));
             }
         }
-        let changed = conn
-            .execute(
-                "UPDATE approvals SET status = ?1, actor = ?2, note = ?3, decided_ns = ?4
-                 WHERE id = ?5 AND status = 'pending'",
-                params![status, req.actor, req.note, now_ns, req.approval_id],
-            )
-            .map_err(store_err)?;
+        let changed = match row.stored_blob.as_deref() {
+            Some(blob_bytes) => conn
+                .execute(
+                    "UPDATE approvals SET status = ?1, actor = ?2, note = ?3, decided_ns = ?4
+                     WHERE id = ?5 AND status = 'pending' AND payload_blake3 = ?6",
+                    params![
+                        status,
+                        req.actor,
+                        req.note,
+                        now_ns,
+                        req.approval_id,
+                        blob_bytes
+                    ],
+                )
+                .map_err(store_err)?,
+            None => conn
+                .execute(
+                    "UPDATE approvals SET status = ?1, actor = ?2, note = ?3, decided_ns = ?4
+                     WHERE id = ?5 AND status = 'pending' AND payload_blake3 IS NULL",
+                    params![status, req.actor, req.note, now_ns, req.approval_id],
+                )
+                .map_err(store_err)?,
+        };
         if changed == 0 {
             return Err(DaemonError::BadRequest(format!(
                 "pending approval not found: {}",
@@ -2731,11 +2764,106 @@ fn is_bidi_or_invisible(c: char) -> bool {
         c,
         '\u{202A}'..='\u{202E}'
             | '\u{2066}'..='\u{2069}'
+            | '\u{200B}'..='\u{200D}'
             | '\u{200E}'
             | '\u{200F}'
             | '\u{061C}'
+            | '\u{2060}'..='\u{2064}'
             | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E007F}'
     )
+}
+
+static PILL_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn sanitize_pill_utf8_stream(raw_payload: &[u8], max_bytes: usize) -> (String, bool) {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum EscState {
+        None,
+        Esc,
+        Csi(usize),
+        Osc(usize),
+        OscEsc(usize),
+    }
+
+    let mut sanitized = String::with_capacity(raw_payload.len().min(max_bytes));
+    let mut truncated = false;
+    let mut state = EscState::None;
+
+    'outer: for chunk in raw_payload.utf8_chunks() {
+        for ch in chunk.valid().chars() {
+            match state {
+                EscState::None => {
+                    if ch == '\x1b' {
+                        state = EscState::Esc;
+                        continue;
+                    }
+                }
+                EscState::Esc => {
+                    state = match ch {
+                        '[' => EscState::Csi(0),
+                        ']' => EscState::Osc(0),
+                        _ => EscState::None,
+                    };
+                    continue;
+                }
+                EscState::Csi(len) => {
+                    if ('@'..='~').contains(&ch) || len >= 64 || ch == '\n' || ch == '\r' {
+                        state = EscState::None;
+                    } else {
+                        state = EscState::Csi(len + 1);
+                    }
+                    continue;
+                }
+                EscState::Osc(len) => {
+                    if ch == '\x07' || len >= 64 || ch == '\n' || ch == '\r' {
+                        state = EscState::None;
+                    } else if ch == '\x1b' {
+                        state = EscState::OscEsc(len + 1);
+                    } else {
+                        state = EscState::Osc(len + 1);
+                    }
+                    continue;
+                }
+                EscState::OscEsc(len) => {
+                    if ch == '\\' || len >= 64 || ch == '\n' || ch == '\r' {
+                        state = EscState::None;
+                    } else {
+                        state = EscState::Osc(len + 1);
+                    }
+                    continue;
+                }
+            }
+            let mapped = if ch == '\n' || ch == '\r' || ch == '\t' {
+                ' '
+            } else if ch.is_control() || is_bidi_or_invisible(ch) {
+                continue;
+            } else {
+                ch
+            };
+            let next_len = sanitized.len().saturating_add(mapped.len_utf8());
+            if next_len > max_bytes {
+                truncated = true;
+                break 'outer;
+            }
+            sanitized.push(mapped);
+        }
+        if !chunk.invalid().is_empty() {
+            state = EscState::None;
+            let next_len = sanitized
+                .len()
+                .saturating_add(char::REPLACEMENT_CHARACTER.len_utf8());
+            if next_len > max_bytes {
+                truncated = true;
+                break;
+            }
+            sanitized.push(char::REPLACEMENT_CHARACTER);
+        }
+    }
+    if !truncated && raw_payload.len() > max_bytes {
+        truncated = true;
+    }
+    (sanitized, truncated)
 }
 
 /// Builds a sanitized `<= 2 KiB` inline pill summary and optionally persists the raw payload
@@ -2752,7 +2880,8 @@ pub fn build_inline_pill_summary(
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+                .map_err(|e| DaemonError::Io(e.to_string()))?;
         }
         reject_if_symlink_or_nondir(dir)?;
         let blob_path = dir.join(format!("{cas_blake3_hex}.blob"));
@@ -2762,24 +2891,51 @@ pub fn build_inline_pill_summary(
                     "refusing symlink or non-regular CAS blob target".to_owned(),
                 ));
             }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if meta.nlink() != 1
+                    || (meta.mode() & 0o077) != 0
+                    || meta.len() != raw_payload.len() as u64
+                {
+                    return Err(DaemonError::BadRequest(
+                        "refusing hardlinked, overly permissive, or mismatched CAS blob target"
+                            .to_owned(),
+                    ));
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                if meta.len() != raw_payload.len() as u64 {
+                    return Err(DaemonError::BadRequest(
+                        "refusing mismatched CAS blob target".to_owned(),
+                    ));
+                }
+            }
         } else {
-            let tmp_path = dir.join(format!(".{cas_blake3_hex}.{}.tmp", std::process::id()));
+            let seq = PILL_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let tmp_path = dir.join(format!(
+                ".{cas_blake3_hex}.{}.{seq}.tmp",
+                std::process::id()
+            ));
             {
                 use std::io::Write;
-                let mut opts = std::fs::OpenOptions::new();
-                opts.write(true).create_new(true);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::OpenOptionsExt;
-                    opts.mode(0o600);
+                let mut file = srx_sys::open_new_private_file(&tmp_path, "pill-cas-tmp")
+                    .map_err(|e| DaemonError::Io(e.to_string()))?;
+                if let Err(e) = file.write_all(raw_payload).and_then(|()| file.sync_all()) {
+                    drop(file);
+                    let _ = std::fs::remove_file(&tmp_path);
+                    return Err(DaemonError::Io(e.to_string()));
                 }
-                let mut file = opts
-                    .open(&tmp_path)
-                    .map_err(|e| DaemonError::Io(e.to_string()))?;
-                file.write_all(raw_payload)
-                    .map_err(|e| DaemonError::Io(e.to_string()))?;
-                file.sync_all()
-                    .map_err(|e| DaemonError::Io(e.to_string()))?;
+            }
+            reject_if_symlink_or_nondir(dir)?;
+            if let Ok(existing) = std::fs::symlink_metadata(&blob_path)
+                && (existing.file_type().is_symlink() || !existing.file_type().is_file())
+            {
+                let _ = std::fs::remove_file(&tmp_path);
+                return Err(DaemonError::BadRequest(
+                    "refusing symlink or non-regular CAS blob target".to_owned(),
+                ));
             }
             if let Err(e) = std::fs::rename(&tmp_path, &blob_path) {
                 let _ = std::fs::remove_file(&tmp_path);
@@ -2788,28 +2944,8 @@ pub fn build_inline_pill_summary(
         }
     }
 
-    let lossy = String::from_utf8_lossy(raw_payload);
-    let mut sanitized =
-        String::with_capacity(lossy.len().min(srx_proto::MAX_INLINE_PILL_SUMMARY_BYTES));
-    let mut truncated = false;
-    for ch in lossy.chars() {
-        let mapped = if ch == '\n' || ch == '\t' {
-            ' '
-        } else if ch.is_control() || is_bidi_or_invisible(ch) {
-            continue;
-        } else {
-            ch
-        };
-        let next_len = sanitized.len().saturating_add(mapped.len_utf8());
-        if next_len > srx_proto::MAX_INLINE_PILL_SUMMARY_BYTES {
-            truncated = true;
-            break;
-        }
-        sanitized.push(mapped);
-    }
-    if !truncated && raw_payload.len() > srx_proto::MAX_INLINE_PILL_SUMMARY_BYTES {
-        truncated = true;
-    }
+    let (sanitized, truncated) =
+        sanitize_pill_utf8_stream(raw_payload, srx_proto::MAX_INLINE_PILL_SUMMARY_BYTES);
     Ok(srx_proto::InlinePillSummary {
         cas_blake3_hex,
         summary_utf8: sanitized,
@@ -3310,6 +3446,124 @@ mod tests {
                 & 0o777;
             assert_eq!(mode, 0o600);
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn batch_av_approval_decide_rejects_corrupted_and_drifted_payload_blake3() {
+        let dir = std::env::temp_dir().join(format!("srxd-ap-drift-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let store = OrchestrationStore::open(&dir, dir.clone())
+            .unwrap_or_else(|e| panic!("open store: {e}"));
+
+        // 1. Wrong-length stored blob fails closed.
+        let r1 = store
+            .approval_create(Some("s-1"), "Deploy staging", "deploy:staging")
+            .unwrap_or_else(|e| panic!("create r1: {e}"));
+        {
+            let conn = store.conn.lock().unwrap_or_else(|e| panic!("lock: {e}"));
+            conn.execute(
+                "UPDATE approvals SET payload_blake3 = ?1 WHERE id = ?2",
+                params![vec![1u8; 16], r1.id],
+            )
+            .unwrap_or_else(|e| panic!("corrupt len: {e}"));
+        }
+        assert!(
+            store
+                .approval_decide(&ApprovalDecideReq {
+                    approval_id: r1.id.clone(),
+                    allow: true,
+                    actor: "op".to_owned(),
+                    note: None,
+                    payload_blake3: r1.payload_blake3,
+                })
+                .is_err()
+        );
+
+        // 2. All-zero stored blob fails closed.
+        let r2 = store
+            .approval_create(Some("s-1"), "Deploy canary", "deploy:canary")
+            .unwrap_or_else(|e| panic!("create r2: {e}"));
+        {
+            let conn = store.conn.lock().unwrap_or_else(|e| panic!("lock: {e}"));
+            conn.execute(
+                "UPDATE approvals SET payload_blake3 = ?1 WHERE id = ?2",
+                params![vec![0u8; 32], r2.id],
+            )
+            .unwrap_or_else(|e| panic!("corrupt zero: {e}"));
+        }
+        assert!(
+            store
+                .approval_decide(&ApprovalDecideReq {
+                    approval_id: r2.id.clone(),
+                    allow: true,
+                    actor: "op".to_owned(),
+                    note: None,
+                    payload_blake3: None,
+                })
+                .is_err()
+        );
+
+        // 3. Column mutation drifting from stored digest fails closed.
+        let r3 = store
+            .approval_create(Some("s-1"), "Original title", "deploy:prod")
+            .unwrap_or_else(|e| panic!("create r3: {e}"));
+        {
+            let conn = store.conn.lock().unwrap_or_else(|e| panic!("lock: {e}"));
+            conn.execute(
+                "UPDATE approvals SET title = 'Mutated title' WHERE id = ?1",
+                params![r3.id],
+            )
+            .unwrap_or_else(|e| panic!("mutate title: {e}"));
+        }
+        assert!(
+            store
+                .approval_decide(&ApprovalDecideReq {
+                    approval_id: r3.id.clone(),
+                    allow: true,
+                    actor: "op".to_owned(),
+                    note: None,
+                    payload_blake3: r3.payload_blake3,
+                })
+                .is_err()
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn batch_av_build_inline_pill_strips_ansi_tags_zw_and_guards_existing_blob() {
+        let dir = std::env::temp_dir().join(format!("srxd-pill-hard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let raw = "\x1b[31mred\x1b[0m\u{E0041}\u{200B}ok\r\nline".as_bytes();
+        let pill =
+            build_inline_pill_summary(raw, Some(&dir)).unwrap_or_else(|e| panic!("pill 1: {e}"));
+        assert_eq!(pill.summary_utf8, "redok  line");
+
+        // Repeated call on the exact same clean blob succeeds.
+        let pill2 =
+            build_inline_pill_summary(raw, Some(&dir)).unwrap_or_else(|e| panic!("pill 2: {e}"));
+        assert_eq!(pill2.cas_blake3_hex, pill.cas_blake3_hex);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let blob_path = dir.join(format!("{}.blob", pill.cas_blake3_hex));
+            // Group/world-readable existing blob is rejected.
+            std::fs::set_permissions(&blob_path, std::fs::Permissions::from_mode(0o644))
+                .unwrap_or_else(|e| panic!("chmod 644: {e}"));
+            assert!(build_inline_pill_summary(raw, Some(&dir)).is_err());
+
+            // Restore 0600 and add hardlink -> rejected.
+            std::fs::set_permissions(&blob_path, std::fs::Permissions::from_mode(0o600))
+                .unwrap_or_else(|e| panic!("chmod 600: {e}"));
+            let link_path = dir.join("extra-link.blob");
+            std::fs::hard_link(&blob_path, &link_path).unwrap_or_else(|e| panic!("hard_link: {e}"));
+            assert!(build_inline_pill_summary(raw, Some(&dir)).is_err());
+        }
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
