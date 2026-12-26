@@ -619,6 +619,43 @@ pub struct SessionKillReq {
     pub session_id: String,
 }
 
+/// Domain-separated `blake3` digest binding an approval request to its immutable payload.
+#[must_use]
+pub fn compute_approval_payload_blake3(
+    session_id: Option<&str>,
+    thread_id: Option<&str>,
+    scope: &str,
+    title: &str,
+    action_digest: Option<&str>,
+) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"srx.approval.payload.v1\0");
+    for field in [
+        session_id.unwrap_or(""),
+        thread_id.unwrap_or(""),
+        scope,
+        title,
+        action_digest.unwrap_or(""),
+    ] {
+        hasher.update(&(field.len() as u64).to_le_bytes());
+        hasher.update(field.as_bytes());
+    }
+    *hasher.finalize().as_bytes()
+}
+
+/// Maximum inline UTF-8 pill summary size before CAS handle truncation (`2 KiB`, Wave 3).
+pub const MAX_INLINE_PILL_SUMMARY_BYTES: usize = 2_048;
+
+/// Bounded inline pill summary paired with its full content-addressed `blake3` handle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InlinePillSummary {
+    pub cas_blake3_hex: String,
+    pub summary_utf8: String,
+    pub total_bytes: u64,
+    pub truncated: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PendingApprovalRecord {
@@ -635,6 +672,24 @@ pub struct PendingApprovalRecord {
     pub action_digest: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action_risk: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_blake3: Option<[u8; 32]>,
+}
+
+impl PendingApprovalRecord {
+    /// Returns the stored or canonically derived `blake3` payload fingerprint.
+    #[must_use]
+    pub fn canonical_payload_blake3(&self) -> [u8; 32] {
+        self.payload_blake3.unwrap_or_else(|| {
+            compute_approval_payload_blake3(
+                self.session_id.as_deref(),
+                self.thread_id.as_deref(),
+                &self.scope,
+                &self.title,
+                self.action_digest.as_deref(),
+            )
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -644,6 +699,8 @@ pub struct ApprovalDecideReq {
     pub allow: bool,
     pub actor: String,
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_blake3: Option<[u8; 32]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -4049,6 +4106,7 @@ mod opencode_phase1_tests {
             thread_id: Some("thr-9".into()),
             action_digest: Some("0123456789abcdef".into()),
             action_risk: Some("Non-Reversible".into()),
+            payload_blake3: None,
         };
         let bound_json = serde_json::to_string(&bound).unwrap_or_default();
         assert!(bound_json.contains("thread_id"));
@@ -4057,6 +4115,69 @@ mod opencode_phase1_tests {
         assert_eq!(
             serde_json::from_str::<PendingApprovalRecord>(&bound_json).ok(),
             Some(bound)
+        );
+    }
+
+    #[test]
+    fn approval_payload_blake3_and_inline_pill_summary_roundtrip() {
+        let d1 = compute_approval_payload_blake3(
+            Some("s-1"),
+            Some("t-1"),
+            "git:force_push",
+            "Force push main",
+            Some("abcd"),
+        );
+        let d2 = compute_approval_payload_blake3(
+            Some("s-1"),
+            Some("t-1"),
+            "git:force_push",
+            "Force push main",
+            Some("abcd"),
+        );
+        let d3 = compute_approval_payload_blake3(
+            Some("s-1"),
+            Some("t-1"),
+            "git:status",
+            "Force push main",
+            Some("abcd"),
+        );
+        assert_eq!(d1, d2);
+        assert_ne!(d1, d3);
+
+        let legacy_req = r#"{"approval_id":"ap-1","allow":true,"actor":"op","note":null}"#;
+        let parsed_legacy: ApprovalDecideReq = serde_json::from_str(legacy_req)
+            .unwrap_or_else(|e| panic!("legacy req failed: {e}"));
+        assert_eq!(parsed_legacy.payload_blake3, None);
+
+        let bound_req = ApprovalDecideReq {
+            approval_id: "ap-1".into(),
+            allow: true,
+            actor: "op".into(),
+            note: Some("ok".into()),
+            payload_blake3: Some(d1),
+        };
+        let json = serde_json::to_string(&bound_req).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<ApprovalDecideReq>(&json).ok(),
+            Some(bound_req)
+        );
+        assert!(
+            serde_json::from_str::<ApprovalDecideReq>(
+                r#"{"approval_id":"ap-1","allow":true,"actor":"op","note":null,"extra":1}"#
+            )
+            .is_err()
+        );
+
+        let pill = InlinePillSummary {
+            cas_blake3_hex: "00".repeat(32),
+            summary_utf8: "hello".into(),
+            total_bytes: 5,
+            truncated: false,
+        };
+        let pill_json = serde_json::to_string(&pill).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<InlinePillSummary>(&pill_json).ok(),
+            Some(pill)
         );
     }
 }

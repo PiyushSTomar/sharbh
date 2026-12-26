@@ -7225,7 +7225,7 @@ impl SharbhDesktopView {
         approval_id: String,
         allow: bool,
     ) -> Result<(), SurfaceError> {
-        if let Some(rec) = self
+        let bound_digest = if let Some(rec) = self
             .shell
             .live_state()
             .approvals
@@ -7236,7 +7236,10 @@ impl SharbhDesktopView {
                 u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX)
             });
             crate::daemon::check_approval_dwell(rec, allow, elapsed_ms)?;
-        }
+            Some(rec.canonical_payload_blake3())
+        } else {
+            None
+        };
         let _ = self
             .shell
             .dispatch_live_action(DesktopLiveAction::DecideApproval(ApprovalDecideReq {
@@ -7244,6 +7247,7 @@ impl SharbhDesktopView {
                 allow,
                 actor: "desktop-user".to_owned(),
                 note: None,
+                payload_blake3: bound_digest,
             }))?;
         let verb = if allow { "Approved" } else { "Denied" };
         self.status_message = format!("{verb} {approval_id}.");

@@ -2544,6 +2544,7 @@ fn safety_capsule_keyboard_navigation_and_morph_popover_home_end() {
             thread_id: None,
             action_digest: None,
             action_risk: None,
+            payload_blake3: None,
         },
         srx_proto::PendingApprovalRecord {
             id: "ap-2".to_owned(),
@@ -2556,6 +2557,7 @@ fn safety_capsule_keyboard_navigation_and_morph_popover_home_end() {
             thread_id: None,
             action_digest: None,
             action_risk: None,
+            payload_blake3: None,
         },
     ];
     view.shell.set_live_state_for_test(live);

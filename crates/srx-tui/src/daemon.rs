@@ -2748,6 +2748,7 @@ impl DaemonBridge {
                     allow,
                     actor: "tui-operator".to_owned(),
                     note,
+                    payload_blake3: None,
                 })?;
                 let _ = Self::new(self.state_dir.clone()).sync_into(app);
                 let summary = app.scrub_text(&format!(

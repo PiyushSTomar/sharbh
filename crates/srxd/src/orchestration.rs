@@ -327,8 +327,9 @@ CREATE TABLE IF NOT EXISTS approvals (
     created_ns    INTEGER NOT NULL,
     decided_ns    INTEGER,
     thread_id     TEXT,
-    action_digest TEXT,
-    action_risk   TEXT
+    action_digest  TEXT,
+    action_risk    TEXT,
+    payload_blake3 BLOB
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS paired_devices (
@@ -1457,6 +1458,13 @@ impl OrchestrationStore {
         let risk = action_risk
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| infer_action_risk(scope).to_owned());
+        let payload_blake3 = srx_proto::compute_approval_payload_blake3(
+            session_id,
+            thread_id,
+            scope,
+            title,
+            Some(&digest),
+        );
         let rec = PendingApprovalRecord {
             id: uuid::Uuid::now_v7().to_string(),
             session_id: session_id.map(ToOwned::to_owned),
@@ -1468,11 +1476,12 @@ impl OrchestrationStore {
             thread_id: thread_id.map(ToOwned::to_owned),
             action_digest: Some(digest),
             action_risk: Some(risk),
+            payload_blake3: Some(payload_blake3),
         };
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         conn.execute(
-            "INSERT INTO approvals (id, session_id, title, scope, status, created_ns, thread_id, action_digest, action_risk)
-             VALUES (?1, ?2, ?3, ?4, 'pending', ?5, ?6, ?7, ?8)",
+            "INSERT INTO approvals (id, session_id, title, scope, status, created_ns, thread_id, action_digest, action_risk, payload_blake3)
+             VALUES (?1, ?2, ?3, ?4, 'pending', ?5, ?6, ?7, ?8, ?9)",
             params![
                 rec.id,
                 rec.session_id,
@@ -1481,7 +1490,8 @@ impl OrchestrationStore {
                 rec.created_ns,
                 rec.thread_id,
                 rec.action_digest,
-                rec.action_risk
+                rec.action_risk,
+                payload_blake3.as_slice()
             ],
         )
         .map_err(store_err)?;
@@ -1492,12 +1502,13 @@ impl OrchestrationStore {
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, session_id, title, scope, status, created_ns, decided_ns, thread_id, action_digest, action_risk
+                "SELECT id, session_id, title, scope, status, created_ns, decided_ns, thread_id, action_digest, action_risk, payload_blake3
                  FROM approvals ORDER BY created_ns DESC",
             )
             .map_err(store_err)?;
         let rows = stmt
             .query_map([], |r| {
+                let blob: Option<Vec<u8>> = r.get(10)?;
                 Ok(PendingApprovalRecord {
                     id: r.get(0)?,
                     session_id: r.get(1)?,
@@ -1509,6 +1520,7 @@ impl OrchestrationStore {
                     thread_id: r.get(7)?,
                     action_digest: r.get(8)?,
                     action_risk: r.get(9)?,
+                    payload_blake3: decode_opt_digest32(blob),
                 })
             })
             .map_err(store_err)?;
@@ -1527,6 +1539,59 @@ impl OrchestrationStore {
         let now_ns = SystemClock.now_ns();
         let status = if req.allow { "allowed" } else { "denied" };
         let conn = self.conn.lock().map_err(|_| lock_err())?;
+        struct PendingApprovalRow {
+            session_id: Option<String>,
+            title: String,
+            scope: String,
+            thread_id: Option<String>,
+            action_digest: Option<String>,
+            stored_blob: Option<Vec<u8>>,
+        }
+        let pending_row = conn
+            .query_row(
+                "SELECT session_id, title, scope, thread_id, action_digest, payload_blake3
+                 FROM approvals WHERE id = ?1 AND status = 'pending'",
+                params![req.approval_id],
+                |r| {
+                    Ok(PendingApprovalRow {
+                        session_id: r.get(0)?,
+                        title: r.get(1)?,
+                        scope: r.get(2)?,
+                        thread_id: r.get(3)?,
+                        action_digest: r.get(4)?,
+                        stored_blob: r.get(5)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(store_err)?;
+        let Some(row) = pending_row else {
+            return Err(DaemonError::BadRequest(format!(
+                "pending approval not found: {}",
+                req.approval_id
+            )));
+        };
+        if let Some(supplied) = req.payload_blake3 {
+            if ct_eq_32(&supplied, &[0u8; 32]) {
+                return Err(DaemonError::BadRequest(
+                    "approval payload_blake3 cannot be all-zero".to_owned(),
+                ));
+            }
+            let expected = decode_opt_digest32(row.stored_blob).unwrap_or_else(|| {
+                srx_proto::compute_approval_payload_blake3(
+                    row.session_id.as_deref(),
+                    row.thread_id.as_deref(),
+                    &row.scope,
+                    &row.title,
+                    row.action_digest.as_deref(),
+                )
+            });
+            if !ct_eq_32(&supplied, &expected) {
+                return Err(DaemonError::BadRequest(
+                    "approval payload_blake3 mismatch (TOCTOU rejected)".to_owned(),
+                ));
+            }
+        }
         let changed = conn
             .execute(
                 "UPDATE approvals SET status = ?1, actor = ?2, note = ?3, decided_ns = ?4
@@ -1541,10 +1606,11 @@ impl OrchestrationStore {
             )));
         }
         conn.query_row(
-            "SELECT id, session_id, title, scope, status, created_ns, decided_ns, thread_id, action_digest, action_risk
+            "SELECT id, session_id, title, scope, status, created_ns, decided_ns, thread_id, action_digest, action_risk, payload_blake3
              FROM approvals WHERE id = ?1",
             params![req.approval_id],
             |r| {
+                let blob: Option<Vec<u8>> = r.get(10)?;
                 Ok(PendingApprovalRecord {
                     id: r.get(0)?,
                     session_id: r.get(1)?,
@@ -1556,6 +1622,7 @@ impl OrchestrationStore {
                     thread_id: r.get(7)?,
                     action_digest: r.get(8)?,
                     action_risk: r.get(9)?,
+                    payload_blake3: decode_opt_digest32(blob),
                 })
             },
         )
@@ -2617,11 +2684,13 @@ fn ensure_approvals_binding_cols(conn: &Connection) -> Result<(), DaemonError> {
     let mut has_thread_id = false;
     let mut has_action_digest = false;
     let mut has_action_risk = false;
+    let mut has_payload_blake3 = false;
     for col in cols {
         match col.map_err(store_err)?.as_str() {
             "thread_id" => has_thread_id = true,
             "action_digest" => has_action_digest = true,
             "action_risk" => has_action_risk = true,
+            "payload_blake3" => has_payload_blake3 = true,
             _ => {}
         }
     }
@@ -2637,7 +2706,119 @@ fn ensure_approvals_binding_cols(conn: &Connection) -> Result<(), DaemonError> {
         conn.execute("ALTER TABLE approvals ADD COLUMN action_risk TEXT", [])
             .map_err(store_err)?;
     }
+    if !has_payload_blake3 {
+        conn.execute("ALTER TABLE approvals ADD COLUMN payload_blake3 BLOB", [])
+            .map_err(store_err)?;
+    }
     Ok(())
+}
+
+fn decode_opt_digest32(blob: Option<Vec<u8>>) -> Option<[u8; 32]> {
+    let bytes = blob?;
+    bytes.as_slice().try_into().ok()
+}
+
+fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    for i in 0..32 {
+        diff |= a[i] ^ b[i];
+    }
+    std::hint::black_box(diff) == 0
+}
+
+fn is_bidi_or_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{061C}'
+            | '\u{FEFF}'
+    )
+}
+
+/// Builds a sanitized `<= 2 KiB` inline pill summary and optionally persists the raw payload
+/// inside `cas_dir` under `<blake3>.blob` with owner-only permissions (`0o600`).
+pub fn build_inline_pill_summary(
+    raw_payload: &[u8],
+    cas_dir: Option<&Path>,
+) -> Result<srx_proto::InlinePillSummary, DaemonError> {
+    let hash = blake3::hash(raw_payload);
+    let cas_blake3_hex = hash.to_hex().to_string();
+    if let Some(dir) = cas_dir {
+        reject_if_symlink_or_nondir(dir)?;
+        std::fs::create_dir_all(dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        }
+        reject_if_symlink_or_nondir(dir)?;
+        let blob_path = dir.join(format!("{cas_blake3_hex}.blob"));
+        if let Ok(meta) = std::fs::symlink_metadata(&blob_path) {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(DaemonError::BadRequest(
+                    "refusing symlink or non-regular CAS blob target".to_owned(),
+                ));
+            }
+        } else {
+            let tmp_path = dir.join(format!(".{cas_blake3_hex}.{}.tmp", std::process::id()));
+            {
+                use std::io::Write;
+                let mut opts = std::fs::OpenOptions::new();
+                opts.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    opts.mode(0o600);
+                }
+                let mut file = opts
+                    .open(&tmp_path)
+                    .map_err(|e| DaemonError::Io(e.to_string()))?;
+                file.write_all(raw_payload)
+                    .map_err(|e| DaemonError::Io(e.to_string()))?;
+                file.sync_all()
+                    .map_err(|e| DaemonError::Io(e.to_string()))?;
+            }
+            if let Err(e) = std::fs::rename(&tmp_path, &blob_path) {
+                let _ = std::fs::remove_file(&tmp_path);
+                return Err(DaemonError::Io(e.to_string()));
+            }
+        }
+    }
+
+    let lossy = String::from_utf8_lossy(raw_payload);
+    let mut sanitized = String::with_capacity(
+        lossy
+            .len()
+            .min(srx_proto::MAX_INLINE_PILL_SUMMARY_BYTES),
+    );
+    let mut truncated = false;
+    for ch in lossy.chars() {
+        let mapped = if ch == '\n' || ch == '\t' {
+            ' '
+        } else if ch.is_control() || is_bidi_or_invisible(ch) {
+            continue;
+        } else {
+            ch
+        };
+        let next_len = sanitized.len().saturating_add(mapped.len_utf8());
+        if next_len > srx_proto::MAX_INLINE_PILL_SUMMARY_BYTES {
+            truncated = true;
+            break;
+        }
+        sanitized.push(mapped);
+    }
+    if !truncated && raw_payload.len() > srx_proto::MAX_INLINE_PILL_SUMMARY_BYTES {
+        truncated = true;
+    }
+    Ok(srx_proto::InlinePillSummary {
+        cas_blake3_hex,
+        summary_utf8: sanitized,
+        total_bytes: raw_payload.len() as u64,
+        truncated,
+    })
 }
 
 fn default_action_digest(
@@ -3027,6 +3208,7 @@ mod tests {
                 allow: true,
                 actor: "operator".to_owned(),
                 note: None,
+                payload_blake3: bound.payload_blake3,
             })
             .unwrap_or_else(|e| panic!("decide approval: {e}"));
         assert_eq!(decided.status, "allowed");
@@ -3040,6 +3222,97 @@ mod tests {
         assert_eq!(default_rec.action_digest.as_deref().map(str::len), Some(16));
         assert_eq!(default_rec.action_risk.as_deref(), Some("Reversible"));
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn approval_decide_verifies_payload_blake3_and_rejects_toctou_mismatch() {
+        let dir = std::env::temp_dir().join(format!("srxd-ap-toctou-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let store = OrchestrationStore::open(&dir, dir.clone())
+            .unwrap_or_else(|e| panic!("open store: {e}"));
+        let rec = store
+            .approval_create(Some("s-1"), "Deploy prod", "deploy:prod")
+            .unwrap_or_else(|e| panic!("create: {e}"));
+        let expected = rec
+            .payload_blake3
+            .unwrap_or_else(|| panic!("expected payload_blake3"));
+
+        // All-zero digest fails closed leaving approval pending.
+        assert!(
+            store
+                .approval_decide(&ApprovalDecideReq {
+                    approval_id: rec.id.clone(),
+                    allow: true,
+                    actor: "op".to_owned(),
+                    note: None,
+                    payload_blake3: Some([0u8; 32]),
+                })
+                .is_err()
+        );
+        // Mismatched digest fails closed leaving approval pending.
+        let mut wrong = expected;
+        wrong[0] ^= 0xff;
+        assert!(
+            store
+                .approval_decide(&ApprovalDecideReq {
+                    approval_id: rec.id.clone(),
+                    allow: true,
+                    actor: "op".to_owned(),
+                    note: None,
+                    payload_blake3: Some(wrong),
+                })
+                .is_err()
+        );
+        let still_pending = store
+            .approval_list()
+            .unwrap_or_else(|e| panic!("list: {e}"));
+        assert_eq!(still_pending[0].status, "pending");
+
+        // Exact digest succeeds.
+        let decided = store
+            .approval_decide(&ApprovalDecideReq {
+                approval_id: rec.id.clone(),
+                allow: true,
+                actor: "op".to_owned(),
+                note: Some("verified".to_owned()),
+                payload_blake3: Some(expected),
+            })
+            .unwrap_or_else(|e| panic!("decide: {e}"));
+        assert_eq!(decided.status, "allowed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn build_inline_pill_summary_caps_2kib_strips_bidi_and_writes_cas_blob() {
+        let dir = std::env::temp_dir().join(format!("srxd-pill-cas-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let mut raw = "safe\u{202E}prefix\tline\n".as_bytes().to_vec();
+        raw.extend(std::iter::repeat_n(b'A', 4_500));
+        let pill = build_inline_pill_summary(&raw, Some(&dir))
+            .unwrap_or_else(|e| panic!("pill summary: {e}"));
+        assert!(pill.truncated);
+        assert_eq!(pill.total_bytes, raw.len() as u64);
+        assert!(pill.summary_utf8.len() <= srx_proto::MAX_INLINE_PILL_SUMMARY_BYTES);
+        assert!(!pill.summary_utf8.contains('\u{202E}'));
+        assert!(!pill.summary_utf8.contains('\n'));
+        assert!(!pill.summary_utf8.contains('\t'));
+
+        let blob_path = dir.join(format!("{}.blob", pill.cas_blake3_hex));
+        let saved = std::fs::read(&blob_path).unwrap_or_else(|e| panic!("read blob: {e}"));
+        assert_eq!(saved, raw);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&blob_path)
+                .unwrap_or_else(|e| panic!("stat blob: {e}"))
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

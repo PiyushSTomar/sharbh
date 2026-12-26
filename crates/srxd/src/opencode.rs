@@ -1776,6 +1776,7 @@ impl DaemonRuntime {
                 "signed:{}:bio={}",
                 req.key_alg, req.biometric_verified
             )),
+            payload_blake3: None,
         })?;
         self.append_oc_audit(
             "srxd:approval",

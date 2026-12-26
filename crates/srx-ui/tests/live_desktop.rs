@@ -735,6 +735,7 @@ mod unix_desktop_tests {
                                     thread_id: None,
                                     action_digest: None,
                                     action_risk: None,
+                                    payload_blake3: None,
                                 };
                                 serde_json::to_vec(&vec![ap]).unwrap_or_default()
                             }
@@ -747,6 +748,7 @@ mod unix_desktop_tests {
                                     allow: true,
                                     actor: "desktop".to_owned(),
                                     note: None,
+                                    payload_blake3: None,
                                 });
                                 let ap = PendingApprovalRecord {
                                     id: req.approval_id,
@@ -759,6 +761,7 @@ mod unix_desktop_tests {
                                     thread_id: None,
                                     action_digest: None,
                                     action_risk: None,
+                                    payload_blake3: req.payload_blake3,
                                 };
                                 serde_json::to_vec(&ap).unwrap_or_default()
                             }
@@ -1235,6 +1238,7 @@ mod unix_desktop_tests {
                 allow: true,
                 actor: "desktop".to_owned(),
                 note: None,
+                payload_blake3: None,
             }))
             .unwrap_or_else(|e| panic!("decide approval: {e}"));
         assert!(matches!(decided, DesktopLiveResult::Approval(a) if a.status == "allowed"));
@@ -1266,6 +1270,7 @@ mod unix_desktop_tests {
                 allow: true,
                 actor: "tv".to_owned(),
                 note: None,
+                payload_blake3: None,
             })),
             Err(SurfaceError::TvKioskReadOnly)
         ));

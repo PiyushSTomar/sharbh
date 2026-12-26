@@ -1371,6 +1371,7 @@ async fn handle_client(
                 allow: signed_req.allow,
                 actor: format!("p256-verified:{}", signed_req.device_id),
                 note: Some(format!("signed:p256:bio={}", signed_req.biometric_verified)),
+                payload_blake3: None,
             };
             let forward_bytes = match serde_json::to_vec(&forward) {
                 Ok(b) => b,

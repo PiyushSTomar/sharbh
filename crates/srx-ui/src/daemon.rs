@@ -3567,6 +3567,7 @@ mod ipc_worker_tests {
             thread_id: Some("thr-42".to_owned()),
             action_digest: Some("0123456789abcdef".to_owned()),
             action_risk: Some("Non-Reversible".to_owned()),
+            payload_blake3: None,
         };
         assert!(is_non_reversible_approval(&non_rev));
         assert!(check_approval_dwell(&non_rev, true, 0).is_err());

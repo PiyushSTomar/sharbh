@@ -2179,6 +2179,7 @@ fn dispatch(
                         allow: allow_val,
                         actor: "web-operator".to_owned(),
                         note: None,
+                        payload_blake3: None,
                     };
                     match decide_daemon_approval(sd, &req_body) {
                         Ok(rec) => {

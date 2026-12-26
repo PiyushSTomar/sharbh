@@ -1560,6 +1560,7 @@ fn ver_surf_67_daemon_bridge_rbac_and_live_unix_ipc() {
                 thread_id: None,
                 action_digest: None,
                 action_risk: None,
+                payload_blake3: None,
             };
             let mut sessions: Vec<LiveSessionInfo> = Vec::new();
             let mut pty_buf = String::new();
@@ -2028,6 +2029,7 @@ fn ver_surf_67_hardening_daemon_ipc_symlinks_validation_and_diff_redaction() {
                 allow: true,
                 actor: "op".to_owned(),
                 note: None,
+                payload_blake3: None,
             },
         ),
         Err(WebError::BadRequest(_))
@@ -2040,6 +2042,7 @@ fn ver_surf_67_hardening_daemon_ipc_symlinks_validation_and_diff_redaction() {
                 allow: true,
                 actor: "op\nbad".to_owned(),
                 note: None,
+                payload_blake3: None,
             },
         ),
         Err(WebError::BadRequest(_))
@@ -2052,6 +2055,7 @@ fn ver_surf_67_hardening_daemon_ipc_symlinks_validation_and_diff_redaction() {
                 allow: true,
                 actor: "op".to_owned(),
                 note: Some("x".repeat(513)),
+                payload_blake3: None,
             },
         ),
         Err(WebError::BadRequest(_))
@@ -2080,6 +2084,7 @@ fn ver_surf_67_hardening_daemon_ipc_symlinks_validation_and_diff_redaction() {
                 allow: true,
                 actor: "op".to_owned(),
                 note: None,
+                payload_blake3: None,
             },
         ),
         Err(WebError::Forbidden(_))
@@ -2099,6 +2104,7 @@ fn ver_surf_67_hardening_daemon_ipc_symlinks_validation_and_diff_redaction() {
                 allow: true,
                 actor: "op".to_owned(),
                 note: None,
+                payload_blake3: None,
             },
         ),
         Err(WebError::Forbidden(_))
@@ -2127,6 +2133,7 @@ fn ver_surf_67_hardening_daemon_ipc_symlinks_validation_and_diff_redaction() {
             thread_id: None,
             action_digest: None,
             action_risk: None,
+            payload_blake3: None,
         };
         if let Ok((mut stream, _)) = listener.accept() {
             let mut rx = StreamSeqTracker::new();

@@ -160,6 +160,7 @@ fn handle_approval_modal_key(app: &mut TuiApp, key: KeyEvent, bridge: Option<&Da
                     allow,
                     actor: "srx-tui".to_owned(),
                     note: None,
+                    payload_blake3: None,
                 };
                 match b.decide_approval(&req) {
                     Ok(_) => app.push_chat_line(&format!(

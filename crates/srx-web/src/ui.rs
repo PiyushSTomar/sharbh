@@ -6198,6 +6198,7 @@ mod wave2_ui_tests {
             thread_id: None,
             action_digest: None,
             action_risk: None,
+            payload_blake3: None,
         });
         let pending_html = render_workspace_page(&WorkspaceView {
             egress: EgressTier::AirgapLocal,
