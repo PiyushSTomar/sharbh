@@ -638,4 +638,277 @@ mod unix_live_relay_sync_tests {
         let _ = std::fs::remove_dir_all(&dir_air);
         Ok(())
     }
+
+    #[cfg(feature = "identity-pqc")]
+    #[tokio::test]
+    async fn live_two_host_xwing_v2_blind_mailbox_sync_and_downgrade_rejection()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use srx_collab::{
+            IdentityError, derive_recovery_xwing_keypair, enforce_min_envelope_ver,
+            open_vault_snapshot_v2_xwing, seal_vault_snapshot_v2_xwing,
+        };
+        use srx_proto::IdentityFailureCode;
+
+        if !srx_sandbox_sys::pqc::is_pqc_archive_linked() {
+            assert!(derive_recovery_xwing_keypair(&[0x55u8; 32]).is_err());
+            return Ok(());
+        }
+
+        let Some(srxd_bin) = find_srxd() else {
+            return Err("srxd binary not built; run `cargo build -p srxd` first".into());
+        };
+        let token = "tok-live-xwing-v2";
+
+        let (dir_a, guard_a, port_a, stop_a, task_a) =
+            spawn_srxd_and_gateway(&srxd_bin, "pa", "lan", token).await?;
+        let (dir_b, guard_b, port_b, stop_b, task_b) =
+            spawn_srxd_and_gateway(&srxd_bin, "pb", "lan", token).await?;
+
+        // 1. Init Host A and export SRX-RK1- Recovery Kit.
+        let (head, body) = http_post(
+            port_a,
+            "/api/v1/identity/init",
+            token,
+            &json!({
+                "device_label": "Host A PQC Studio",
+                "export_recovery_kit": true,
+                "source_trust_rank": 4,
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let init_a: Value = serde_json::from_str(&body)?;
+        let srx_id = parse_srx_id(init_a["srx_id"].as_str().ok_or("missing srx_id")?)?;
+        let kit = init_a["recovery_kit"]
+            .as_str()
+            .ok_or("missing recovery_kit")?;
+        let master_seed = decode_recovery_kit(kit)?;
+        let root_sk = SigningKey::from_bytes(&derive_root_ed25519_seed(&master_seed));
+        let writer_id = root_sk.verifying_key().to_bytes();
+        let writer_cert = DeviceCert {
+            srx_id,
+            node_id: writer_id,
+            device_label: "Host A PQC Studio".to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: VAULT_MASK_ALL_V020,
+            role: SignerRole::DeviceAdmin,
+            issued_entry_hash: hex_decode_32(
+                init_a["genesis_entry_hash_hex"]
+                    .as_str()
+                    .ok_or("missing genesis_entry_hash_hex")?,
+            )?,
+        };
+
+        // Initialize Host B so both daemons are active under lan egress.
+        let (head, body) = http_post(
+            port_b,
+            "/api/v1/identity/init",
+            token,
+            &json!({ "device_label": "Host B PQC Mobile", "export_recovery_kit": false })
+                .to_string(),
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+
+        // 2. Rotate Host A policy to min_envelope_ver = 2 and verify export reflects it.
+        let new_pk_x = derive_recovery_xwing_keypair(&[0x61u8; 32])?;
+        let new_pk_x25519_hex = hex_encode(&new_pk_x.x25519.public_key());
+        let (head, body) = http_post(
+            port_a,
+            "/api/v1/identity/recovery/rotate",
+            token,
+            &json!({
+                "new_pk_rec_x25519_hex": new_pk_x25519_hex,
+                "min_envelope_ver": 2,
+                "active_secret_providers": ["anthropic"],
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let rot: Value = serde_json::from_str(&body)?;
+        assert_eq!(rot["min_envelope_ver"], json!(2));
+
+        let (head, body) = http_get(port_a, "/api/v1/identity/recovery/export", Some(token)).await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let exported: Value = serde_json::from_str(&body)?;
+        assert_eq!(exported["min_envelope_ver"], json!(2));
+
+        // 3. Derive Host B deterministic X-Wing keypair from the SRX-RK1- seed.
+        let host_b_xwing = derive_recovery_xwing_keypair(&master_seed)?;
+        assert_eq!(host_b_xwing.public_key_bytes().len(), 1216);
+        let wrong_xwing = derive_recovery_xwing_keypair(&[0x99u8; 32])?;
+        let host_b_node_id = SigningKey::from_bytes(&[0x41u8; 32])
+            .verifying_key()
+            .to_bytes();
+        let host_b_x_v1 = X25519Key::from_secret_bytes([0x42u8; 32]);
+
+        let store_a = LocalCrdtStore::new();
+        store_a.apply_op(
+            VAULT_WORKSPACE_DOC_ID,
+            CrdtOp {
+                op_id: [0x51u8; 32],
+                lamport: 1,
+                peer_id: writer_id,
+                key: "pqc_mode".to_owned(),
+                value: Some("xwing-v2".to_owned()),
+                inverse_of: None,
+                deleted: false,
+            },
+        )?;
+        let frame_v1 = store_a.export_shallow_snapshot_frame(VAULT_WORKSPACE_DOC_ID)?;
+
+        // 4. Downgrade rejection over live BlindMailbox HTTP (classical v1 rejected under min_ver = 2).
+        let downgraded_v1 = seal_vault_snapshot(
+            srx_id,
+            VaultId::Workspace,
+            1,
+            &writer_cert,
+            &root_sk,
+            &[(host_b_node_id, host_b_x_v1.public_key())],
+            &frame_v1,
+        )?;
+        assert_eq!(downgraded_v1.header.envelope_ver, 1);
+        let v1_padded = pad_mailbox_ciphertext(&postcard::to_allocvec(&downgraded_v1)?)?;
+        let (head, body) = http_post(
+            port_a,
+            "/api/v1/identity/mailbox/deposit",
+            token,
+            &json!({
+                "envelope_id_hex": hex_encode(&[0xD1u8; 16]),
+                "recipient_node_id_hex": hex_encode(&host_b_node_id),
+                "sender_node_id_hex": hex_encode(&writer_id),
+                "ttl_secs": 300,
+                "ciphertext_hex": hex_encode(&v1_padded),
+            })
+            .to_string(),
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+
+        let (head, body) = http_post(
+            port_a,
+            "/api/v1/identity/mailbox/drain",
+            token,
+            &json!({ "recipient_node_id_hex": hex_encode(&host_b_node_id) }).to_string(),
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let drain_v1: Value = serde_json::from_str(&body)?;
+        let v1_envs = drain_v1["envelopes"]
+            .as_array()
+            .ok_or("missing v1 envelopes")?;
+        assert_eq!(v1_envs.len(), 1);
+        let v1_bytes = unpad_mailbox_ciphertext(&hex_decode_vec(
+            v1_envs[0]["ciphertext_hex"].as_str().ok_or("v1 hex")?,
+        )?)?;
+        let rx_v1: VaultCipherEnvelope = postcard::from_bytes(&v1_bytes)?;
+        assert!(matches!(
+            enforce_min_envelope_ver(&rx_v1.header, 2),
+            Err(IdentityError::Failure(
+                IdentityFailureCode::EnvelopeDowngradeRejected,
+                _
+            ))
+        ));
+
+        // 5. Live X-Wing v2 sync over BlindMailbox HTTP (plus duplicate 409 replay protection).
+        let v2_env = seal_vault_snapshot_v2_xwing(
+            srx_id,
+            VaultId::Workspace,
+            1,
+            &writer_cert,
+            &root_sk,
+            &[(host_b_node_id, host_b_xwing.public_key_bytes())],
+            &frame_v1,
+        )?;
+        assert_eq!(v2_env.header.envelope_ver, 2);
+        assert_eq!(v2_env.header.stanzas[0].encap_pk.len(), 1120);
+        let v2_padded = pad_mailbox_ciphertext(&postcard::to_allocvec(&v2_env)?)?;
+        let v2_dep_body = json!({
+            "envelope_id_hex": hex_encode(&[0xD2u8; 16]),
+            "recipient_node_id_hex": hex_encode(&host_b_node_id),
+            "sender_node_id_hex": hex_encode(&writer_id),
+            "ttl_secs": 300,
+            "ciphertext_hex": hex_encode(&v2_padded),
+        })
+        .to_string();
+        let (head, body) = http_post(
+            port_a,
+            "/api/v1/identity/mailbox/deposit",
+            token,
+            &v2_dep_body,
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let (head, _) = http_post(
+            port_a,
+            "/api/v1/identity/mailbox/deposit",
+            token,
+            &v2_dep_body,
+        )
+        .await?;
+        assert!(head.contains("409"), "duplicate deposit must return 409: {head}");
+
+        let (head, body) = http_post(
+            port_a,
+            "/api/v1/identity/mailbox/drain",
+            token,
+            &json!({ "recipient_node_id_hex": hex_encode(&host_b_node_id) }).to_string(),
+        )
+        .await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let drain_v2: Value = serde_json::from_str(&body)?;
+        let v2_envs = drain_v2["envelopes"]
+            .as_array()
+            .ok_or("missing v2 envelopes")?;
+        assert_eq!(v2_envs.len(), 1);
+        let v2_bytes = unpad_mailbox_ciphertext(&hex_decode_vec(
+            v2_envs[0]["ciphertext_hex"].as_str().ok_or("v2 hex")?,
+        )?)?;
+        let rx_v2: VaultCipherEnvelope = postcard::from_bytes(&v2_bytes)?;
+        assert!(enforce_min_envelope_ver(&rx_v2.header, 2).is_ok());
+
+        let opened = open_vault_snapshot_v2_xwing(
+            &rx_v2,
+            &writer_cert,
+            host_b_node_id,
+            &host_b_xwing,
+            1,
+            2,
+        )?;
+        let store_b = LocalCrdtStore::new();
+        store_b.import_shallow_snapshot(VAULT_WORKSPACE_DOC_ID, &opened)?;
+        assert_eq!(
+            store_b.snapshot_map(VAULT_WORKSPACE_DOC_ID)?,
+            store_a.snapshot_map(VAULT_WORKSPACE_DOC_ID)?
+        );
+
+        // Wrong X-Wing keypair and epoch rollback fail closed.
+        assert!(
+            open_vault_snapshot_v2_xwing(&rx_v2, &writer_cert, host_b_node_id, &wrong_xwing, 1, 2)
+                .is_err()
+        );
+        assert!(
+            open_vault_snapshot_v2_xwing(
+                &rx_v2,
+                &writer_cert,
+                host_b_node_id,
+                &host_b_xwing,
+                2,
+                2
+            )
+            .is_err()
+        );
+
+        stop_a.notify_waiters();
+        stop_b.notify_waiters();
+        let _ = task_a.await;
+        let _ = task_b.await;
+        drop(guard_a);
+        drop(guard_b);
+        let _ = std::fs::remove_dir_all(&dir_a);
+        let _ = std::fs::remove_dir_all(&dir_b);
+        Ok(())
+    }
 }
