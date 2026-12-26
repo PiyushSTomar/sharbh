@@ -3197,7 +3197,9 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
     assert!(web_css.contains("border: 1px dashed var(--srx-border-strong)"));
     assert!(web_css.contains("--srx-r-sm: 2px"));
     assert!(web_css.contains("color-mix(in srgb, var(--srx-panel) 84%, transparent)"));
-    assert!(web_css.contains("animation: orbit-beam 5.5s linear infinite"));
+    assert!(web_css.contains("animation: orbit-beam 280ms ease-out 1"));
+    assert!(!web_css.contains("orbit-beam 5.5s linear infinite"));
+    assert!(!web_home.contains("role=\"radiogroup\""));
     let web_showcase = fs::read_to_string(web_out.join("showcase/index.html"))
         .unwrap_or_else(|e| panic!("read web showcase: {e}"));
     for needle in [
@@ -3205,9 +3207,11 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         "540 Hz",
         "zone-0-demo",
         "morph-pop-link",
+        "role=\"group\"",
     ] {
         assert!(web_showcase.contains(needle), "missing {needle}");
     }
+    assert!(!web_showcase.contains("role=\"radiogroup\""));
     assert!(!web_showcase.contains("<script"));
     let _ = fs::remove_dir_all(&web_out);
 

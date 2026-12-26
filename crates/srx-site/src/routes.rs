@@ -841,7 +841,7 @@ fn page_shell_with_meta(
 {mobile_nav}\
 <div id=\"morph-popover\" class=\"morph-popover\" popover=\"auto\" aria-label=\"Morph fidelity level\">\n\
 <div class=\"pop-head\"><strong>Morph Fidelity</strong><button type=\"button\" class=\"pop-close\" popovertarget=\"morph-popover\" popovertargetaction=\"hide\">Esc</button></div>\n\
-<div class=\"morph-slider\" role=\"radiogroup\" aria-label=\"Morph fidelity level\">\n\
+<div class=\"morph-slider\" role=\"group\" aria-label=\"Morph fidelity level\">\n\
 <span class=\"morph-thumb\" aria-hidden=\"true\"></span>\n\
 <label class=\"morph-opt\" for=\"morph-auto\" title=\"Auto adaptive fidelity\">Auto</label>\n\
 <label class=\"morph-opt\" for=\"morph-f0\" title=\"F0 Terminal\">F0</label>\n\
@@ -856,10 +856,10 @@ fn page_shell_with_meta(
 <span class=\"morph-cap morph-cap--f1\">F1 Embedded keeps static flat panels for low-power devices.</span>\n\
 <span class=\"morph-cap morph-cap--f2\">F2 Flat (default) uses calm solid surfaces, 1 px hairlines, zero blur, and zero shadows.</span>\n\
 <span class=\"morph-cap morph-cap--f3\">F3 Balanced keeps subtle depth with static borders.</span>\n\
-<span class=\"morph-cap morph-cap--f4\">F4 Full unlocks frosted glass cards, specular highlights, radiant auras, and fast orbital glow.</span>\n\
+<span class=\"morph-cap morph-cap--f4\">F4 Full unlocks frosted glass cards, specular highlights, radiant auras, and a finite 280 ms settle pass.</span>\n\
 </p>\n\
 <div class=\"theme-divider\"><div class=\"theme-section-lbl\">Density</div>\
-<div class=\"density-slider\" role=\"radiogroup\" aria-label=\"UI density mode\">\
+<div class=\"density-slider\" role=\"group\" aria-label=\"UI density mode\">\
 <label class=\"density-opt\" for=\"density-compact\">Compact</label>\
 <label class=\"density-opt\" for=\"density-normal\">Normal</label>\
 <label class=\"density-opt\" for=\"density-comfortable\">Comfortable</label>\
