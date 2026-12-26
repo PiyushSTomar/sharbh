@@ -182,6 +182,7 @@ struct UpdateReport {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PreKind {
+    Checkpoint,
     Alpha,
     Beta,
     Rc,
@@ -212,20 +213,35 @@ impl SemVer {
         let pre = match pre_str {
             None => None,
             Some(p) => {
-                let (kind_s, num_s) = p
-                    .split_once('.')
-                    .ok_or_else(|| format!("invalid prerelease in '{raw}'"))?;
-                let kind = match kind_s {
-                    "alpha" => PreKind::Alpha,
-                    "beta" => PreKind::Beta,
-                    "rc" => PreKind::Rc,
-                    _ => return Err(format!("unsupported prerelease tag '{kind_s}' in '{raw}'")),
-                };
-                let num = parse_num(num_s, raw)?;
-                if num == 0 {
-                    return Err(format!("prerelease number must be >= 1 in '{raw}'"));
+                if let Some(r_num) = p.strip_prefix('r')
+                    && !r_num.is_empty()
+                    && !r_num.contains('.')
+                {
+                    let num = parse_num(r_num, raw)?;
+                    if num == 0 {
+                        return Err(format!("prerelease number must be >= 1 in '{raw}'"));
+                    }
+                    Some((PreKind::Checkpoint, num))
+                } else {
+                    let (kind_s, num_s) = p
+                        .split_once('.')
+                        .ok_or_else(|| format!("invalid prerelease in '{raw}'"))?;
+                    let kind = match kind_s {
+                        "alpha" => PreKind::Alpha,
+                        "beta" => PreKind::Beta,
+                        "rc" => PreKind::Rc,
+                        _ => {
+                            return Err(format!(
+                                "unsupported prerelease tag '{kind_s}' in '{raw}'"
+                            ));
+                        }
+                    };
+                    let num = parse_num(num_s, raw)?;
+                    if num == 0 {
+                        return Err(format!("prerelease number must be >= 1 in '{raw}'"));
+                    }
+                    Some((kind, num))
                 }
-                Some((kind, num))
             }
         };
         Ok(Self {
@@ -238,17 +254,18 @@ impl SemVer {
 
     fn key(&self) -> (u64, u64, u64, u8, u64) {
         let (rank, num) = match self.pre {
-            Some((PreKind::Alpha, n)) => (0, n),
-            Some((PreKind::Beta, n)) => (1, n),
-            Some((PreKind::Rc, n)) => (2, n),
-            None => (3, 0),
+            Some((PreKind::Checkpoint, n)) => (0, n),
+            Some((PreKind::Alpha, n)) => (1, n),
+            Some((PreKind::Beta, n)) => (2, n),
+            Some((PreKind::Rc, n)) => (3, n),
+            None => (4, 0),
         };
         (self.major, self.minor, self.patch, rank, num)
     }
 
     fn default_channel(&self) -> &'static str {
         match self.pre {
-            Some((PreKind::Alpha, _)) => "alpha",
+            Some((PreKind::Checkpoint | PreKind::Alpha, _)) => "alpha",
             Some((PreKind::Beta, _)) => "beta",
             Some((PreKind::Rc, _)) => "rc",
             None => "stable",
@@ -907,7 +924,7 @@ fn parse_sha256sums(text: &str) -> Result<BTreeMap<String, String>, String> {
             return Err(format!("invalid SHA-256 hash '{hash}' in SHA256SUMS"));
         }
         if name.is_empty()
-            || name.starts_with('.')
+            || (name.starts_with('.') && name != ".SRCINFO")
             || name.contains('/')
             || name.contains('\\')
             || name.contains("..")
@@ -947,7 +964,7 @@ fn parse_feed_and_select_artifact(
         .get("tag")
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| "release feed missing tag".to_owned())?;
-    if tag != format!("v{version}") {
+    if !tag_matches_version(tag, version) {
         return Err(format!(
             "release feed tag '{tag}' does not match version '{version}'"
         ));
@@ -1157,6 +1174,16 @@ fn resolve_online_tag(channel: &str) -> Result<String, String> {
     Err(format!(
         "no published release found for channel '{channel}'"
     ))
+}
+
+fn tag_matches_version(tag: &str, version: &str) -> bool {
+    let base = format!("v{version}");
+    if tag == base {
+        return true;
+    }
+    let prefix = format!("{base}-r");
+    tag.strip_prefix(&prefix)
+        .is_some_and(|rest| parse_num(rest, tag).is_ok_and(|n| n >= 1))
 }
 
 fn tag_matches_channel(tag: &str, channel: &str) -> bool {
@@ -1682,7 +1709,7 @@ pub fn cmd_update(args: UpdateArgs) -> Result<ExitCode, String> {
             temp_dl_dir = Some(dir.clone());
             let sums_dst = dir.join("SHA256SUMS");
             let sig_dst = dir.join("SHA256SUMS.sig");
-            let feed_name = format!("release-{tag}.json");
+            let feed_name = format!("channel-{channel}.json");
             let feed_dst = dir.join(&feed_name);
             download_https_file(
                 &format!("{ALLOWED_DOWNLOAD_PREFIX}{tag}/SHA256SUMS"),
@@ -1832,6 +1859,9 @@ mod tests {
     #[test]
     fn semver_ordering_handles_prereleases_and_stable() {
         let ordered = [
+            "0.0.1-r1",
+            "0.0.1-r2",
+            "0.0.1-alpha.1",
             "0.0.1",
             "0.1.0-alpha.1",
             "0.1.0-alpha.2",
@@ -1845,6 +1875,25 @@ mod tests {
             let b = SemVer::parse(pair[1]).unwrap_or_else(|e| panic!("parse {}: {e}", pair[1]));
             assert!(is_newer(&b, &a), "expected {} > {}", pair[1], pair[0]);
             assert!(!is_newer(&a, &b));
+        }
+    }
+
+    #[test]
+    fn checkpoint_tags_parse_order_and_match_alpha_channel() {
+        assert!(tag_matches_channel("v0.0.1-r2", "alpha"));
+        assert!(!tag_matches_channel("v0.0.1-r2", "stable"));
+        assert!(SemVer::parse("v0.0.1-r0").is_err());
+        assert!(SemVer::parse("v0.0.1-r01").is_err());
+        assert!(tag_matches_version("v0.0.1-r2", "0.0.1"));
+        assert!(tag_matches_version("v0.0.1", "0.0.1"));
+        assert!(!tag_matches_version("v0.0.2-r1", "0.0.1"));
+        assert!(!tag_matches_version("v0.0.1-r0", "0.0.1"));
+
+        let ok_sums = format!("{}  .SRCINFO\n", "a".repeat(64));
+        assert!(parse_sha256sums(&ok_sums).is_ok());
+        for bad in [".env", ".evil", ".."] {
+            let bad_sums = format!("{}  {bad}\n", "a".repeat(64));
+            assert!(parse_sha256sums(&bad_sums).is_err());
         }
     }
 
