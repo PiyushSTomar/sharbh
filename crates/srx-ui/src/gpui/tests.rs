@@ -3561,18 +3561,41 @@ fn gpui_wave3_unified_tool_router_orthogonality_and_badges() {
     assert_eq!(view.active_input, InputTarget::QuickOpen);
 
     assert!(view.open_tool(srx_kit::ToolId::Browser).is_ok());
-    assert_eq!(view.active_tab, DesktopTab::Preview);
+    assert!(view.inspector_open);
+    assert_eq!(view.inspector_tab, InspectorTab::Browser);
+    assert_eq!(view.current_drawer_tool(), Some(srx_kit::ToolId::Browser));
+    assert_eq!(view.active_tab, DesktopTab::Editor);
     assert_eq!(
         view.preview_mode,
         crate::subsystems::PreviewSurfaceMode::Browser
     );
+    assert_eq!(
+        view.workbench_layout_v2_snapshot().active_drawer_tool,
+        "browser"
+    );
 
     assert!(view.open_tool(srx_kit::ToolId::Media).is_ok());
-    assert_eq!(view.active_tab, DesktopTab::Preview);
+    assert!(view.inspector_open);
+    assert_eq!(view.inspector_tab, InspectorTab::Media);
+    assert_eq!(view.current_drawer_tool(), Some(srx_kit::ToolId::Media));
+    assert_eq!(view.active_tab, DesktopTab::Editor);
     assert_eq!(
         view.preview_mode,
         crate::subsystems::PreviewSurfaceMode::Media
     );
+    assert_eq!(
+        view.workbench_layout_v2_snapshot().active_drawer_tool,
+        "media"
+    );
+
+    assert!(view.open_tool(srx_kit::ToolId::BlockStack).is_ok());
+    assert!(view.inspector_open);
+    assert_eq!(view.inspector_tab, InspectorTab::BlockStack);
+    assert_eq!(
+        view.current_drawer_tool(),
+        Some(srx_kit::ToolId::BlockStack)
+    );
+    assert_eq!(view.active_tab, DesktopTab::Editor);
 
     assert!(view.open_tool(srx_kit::ToolId::Plugins).is_ok());
     assert_eq!(view.inspector_tab, InspectorTab::Plugins);
@@ -3609,6 +3632,7 @@ fn gpui_wave3_unified_tool_router_orthogonality_and_badges() {
         "tools: media",
         "tools: plugins",
         "tools: background tasks",
+        "tools: block stack",
     ] {
         assert!(
             view.execute_palette_action(action).is_ok(),

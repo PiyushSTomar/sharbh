@@ -1038,3 +1038,42 @@ fn wave3_tools_pill_and_progressive_editor_tab_strip_headless_e2e() {
 
     let _ = std::fs::remove_dir_all(&ws);
 }
+
+#[test]
+fn wave3_browser_and_media_right_drawer_render_headless_e2e() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let initial_tab = view.read_with(vcx, |v, _| v.active_tab);
+
+    view.update(vcx, |v, cx| {
+        assert!(v.open_tool(srx_kit::ToolId::Browser).is_ok());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert!(
+        vcx.debug_bounds("insp-browser-body").is_some(),
+        "insp-browser-body must render in right ToolDrawer"
+    );
+    let after_browser_tab = view.read_with(vcx, |v, _| v.active_tab);
+    assert_eq!(
+        after_browser_tab, initial_tab,
+        "opening Browser tool in right drawer must not hijack active_tab"
+    );
+
+    view.update(vcx, |v, cx| {
+        assert!(v.open_tool(srx_kit::ToolId::Media).is_ok());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert!(
+        vcx.debug_bounds("insp-media-body").is_some(),
+        "insp-media-body must render in right ToolDrawer"
+    );
+    let after_media_tab = view.read_with(vcx, |v, _| v.active_tab);
+    assert_eq!(
+        after_media_tab, initial_tab,
+        "opening Media tool in right drawer must not hijack active_tab"
+    );
+}

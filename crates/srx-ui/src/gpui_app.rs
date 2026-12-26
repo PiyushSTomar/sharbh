@@ -347,6 +347,8 @@ pub enum InspectorTab {
     Notebooks,
     Plugins,
     BlockStack,
+    Browser,
+    Media,
 }
 
 /// Active tab inside the bottom workbench drawer (`Terminal`, `Problems`, `Output`, `Debug Console`, `Tasks`, `Processes`).
@@ -870,6 +872,8 @@ impl SharbhDesktopView {
             "plugins" => InspectorTab::Plugins,
             "background_tasks" => InspectorTab::Agents,
             "block_stack" => InspectorTab::BlockStack,
+            "browser" => InspectorTab::Browser,
+            "media" => InspectorTab::Media,
             _ => InspectorTab::Diff,
         };
         let bottom_drawer_tab = BottomDrawerTab::Terminal;
@@ -3392,6 +3396,8 @@ impl SharbhDesktopView {
             InspectorTab::Notebooks => "notebooks",
             InspectorTab::Plugins => "plugins",
             InspectorTab::BlockStack => "block_stack",
+            InspectorTab::Browser => "browser",
+            InspectorTab::Media => "media",
         };
         let center_split = match self.center_split {
             CenterSplitMode::SideBySide => "side_by_side",
@@ -3675,6 +3681,8 @@ impl SharbhDesktopView {
             InspectorTab::Plugins => "plugins",
             InspectorTab::Agents => "background_tasks",
             InspectorTab::BlockStack => "block_stack",
+            InspectorTab::Browser => "browser",
+            InspectorTab::Media => "media",
             _ => "review",
         };
         WorkbenchLayoutV2 {
@@ -3868,6 +3876,9 @@ impl SharbhDesktopView {
         Some(match self.inspector_tab {
             InspectorTab::Plugins => srx_kit::ToolId::Plugins,
             InspectorTab::Agents => srx_kit::ToolId::BackgroundTasks,
+            InspectorTab::BlockStack => srx_kit::ToolId::BlockStack,
+            InspectorTab::Browser => srx_kit::ToolId::Browser,
+            InspectorTab::Media => srx_kit::ToolId::Media,
             _ => srx_kit::ToolId::Review,
         })
     }
@@ -4024,24 +4035,34 @@ impl SharbhDesktopView {
             }
             srx_kit::ToolId::Browser => {
                 self.active_drawer_tool = srx_kit::ToolId::Browser;
+                self.inspector_tab = InspectorTab::Browser;
                 self.preview_mode = crate::subsystems::PreviewSurfaceMode::Browser;
-                self.active_tab = DesktopTab::Preview;
+                if !self.inspector_open {
+                    self.push_focus_frame(PartRegion::MainStage, None);
+                    self.inspector_open = true;
+                }
                 if self.shell.live_state().connected {
                     let _ = self.probe_webview_health();
                 }
                 self.status_message =
                     "Browser tool active (@eN preview; OS Open in Browser for live sites)."
                         .to_owned();
-                self.mark_region_dirty(PartRegion::MainStage);
+                self.mark_region_dirty(PartRegion::DiffDrawer);
+                self.persist_workbench_layout();
             }
             srx_kit::ToolId::Media => {
                 self.active_drawer_tool = srx_kit::ToolId::Media;
+                self.inspector_tab = InspectorTab::Media;
                 self.preview_mode = crate::subsystems::PreviewSurfaceMode::Media;
-                self.active_tab = DesktopTab::Preview;
+                if !self.inspector_open {
+                    self.push_focus_frame(PartRegion::MainStage, None);
+                    self.inspector_open = true;
+                }
                 self.status_message =
                     "Media tool active (inline rasters <= 10 MiB; OS Open in Viewer for PDF/A/V)."
                         .to_owned();
-                self.mark_region_dirty(PartRegion::MainStage);
+                self.mark_region_dirty(PartRegion::DiffDrawer);
+                self.persist_workbench_layout();
             }
             srx_kit::ToolId::Plugins => {
                 self.active_drawer_tool = srx_kit::ToolId::Plugins;
@@ -4068,6 +4089,7 @@ impl SharbhDesktopView {
             }
             srx_kit::ToolId::BlockStack => {
                 self.active_drawer_tool = srx_kit::ToolId::BlockStack;
+                self.inspector_tab = InspectorTab::BlockStack;
                 if !self.inspector_open {
                     self.push_focus_frame(PartRegion::MainStage, None);
                     self.inspector_open = true;
@@ -4079,6 +4101,8 @@ impl SharbhDesktopView {
         if matches!(
             tool,
             srx_kit::ToolId::Review
+                | srx_kit::ToolId::Browser
+                | srx_kit::ToolId::Media
                 | srx_kit::ToolId::Plugins
                 | srx_kit::ToolId::BackgroundTasks
                 | srx_kit::ToolId::BlockStack
@@ -5305,6 +5329,7 @@ impl SharbhDesktopView {
             ("Tools: Media", "Drawer", "eye"),
             ("Tools: Plugins", "Drawer", "layers"),
             ("Tools: Background Tasks", "Drawer", "play"),
+            ("Tools: Block Stack", "Drawer", "layers"),
             ("Workspace: Split Pane Right", "Split", "split-h"),
             ("Workspace: Split Pane Down", "Split", "split-v"),
             ("Workspace: Close Pane", "Split", "x"),
@@ -5778,6 +5803,10 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("tools: background tasks");
                 self.apply_action_status(res);
             }
+            "Tools: Block Stack" => {
+                let res = self.execute_palette_action("tools: block stack");
+                self.apply_action_status(res);
+            }
             "Editor: Keymap Vim" => {
                 let res = self.execute_palette_action("editor: keymap vim");
                 self.apply_action_status(res);
@@ -6239,6 +6268,9 @@ impl SharbhDesktopView {
             }
             "tools: background tasks" => {
                 self.open_tool(srx_kit::ToolId::BackgroundTasks)?;
+            }
+            "tools: block stack" => {
+                self.open_tool(srx_kit::ToolId::BlockStack)?;
             }
             "view: toggle distraction-free" => {
                 let _ = self.toggle_distraction_free()?;
