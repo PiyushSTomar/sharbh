@@ -62,6 +62,7 @@ impl SupportedKxGroup for X25519MlKem768Group {
         if ek.len() != PQC_MLKEM768_EK_BYTES
             || is_all_zero(&ek)
             || mlkem_dk.len() != PQC_MLKEM768_DK_BYTES
+            || is_all_zero(&mlkem_dk)
             || classical.pub_key().len() != X25519_PUB_LEN
             || is_all_zero(classical.pub_key())
         {
@@ -164,6 +165,9 @@ impl ActiveKeyExchange for ActiveX25519MlKem768 {
             mlkem_dk,
             ..
         } = *self;
+        if mlkem_dk.len() != PQC_MLKEM768_DK_BYTES || is_all_zero(&mlkem_dk) {
+            return Err(INVALID_KEY_SHARE);
+        }
 
         let cl_ss = classical.complete(classical_pk)?;
         let pq_ss = Zeroizing::new(
@@ -194,7 +198,14 @@ impl ActiveKeyExchange for ActiveX25519MlKem768 {
         self: Box<Self>,
         peer_pub_key: &[u8],
     ) -> Result<SharedSecret, Error> {
-        self.classical.complete(peer_pub_key)
+        if peer_pub_key.len() != X25519_PUB_LEN || is_all_zero(peer_pub_key) {
+            return Err(INVALID_KEY_SHARE);
+        }
+        let ss = self.classical.complete(peer_pub_key)?;
+        if ss.secret_bytes().len() != X25519_PUB_LEN || is_all_zero(ss.secret_bytes()) {
+            return Err(INVALID_KEY_SHARE);
+        }
+        Ok(ss)
     }
 
     fn pub_key(&self) -> &[u8] {
@@ -228,6 +239,11 @@ pub fn build_pqc_tls13_client_config(roots: RootCertStore) -> Result<ClientConfi
             ARCHIVE_MISSING_ERR.to_owned(),
         ));
     }
+    if roots.is_empty() {
+        return Err(SandboxError::HelperSpawnFailed(
+            "TLS root certificate store must not be empty".to_owned(),
+        ));
+    }
     let cfg = ClientConfig::builder_with_provider(Arc::new(pqc_ring_provider()))
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| SandboxError::HelperSpawnFailed(format!("rustls PQC TLS 1.3 failed: {e}")))?
@@ -258,5 +274,8 @@ mod tests {
                 .start_and_complete(&[0u8; CLIENT_SHARE_LEN])
                 .is_err()
         );
+        assert!(X25519MLKEM768.usable_for_version(ProtocolVersion::TLSv1_3));
+        assert!(!X25519MLKEM768.usable_for_version(ProtocolVersion::TLSv1_2));
+        assert!(build_pqc_tls13_client_config(RootCertStore::empty()).is_err());
     }
 }
