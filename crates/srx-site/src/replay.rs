@@ -16,7 +16,11 @@ const REPLAY_SAMPLE_FIXTURE_JSON: &str = r##"{"dsse_json":"{\"schema_version\":1
 
 /// Deterministic synthetic Ed25519-signed FinOps cost-cap sample (`audit-roi/v1`).
 /// Verified byte-for-byte against `crates/srx/src/drill.rs::tests::replay_finops_sample_fixture_verifies_and_rejects_one_byte_tamper`.
-const REPLAY_FINOPS_SAMPLE_FIXTURE_JSON: &str = r##"{"dsse_json":"{\"schema_version\":1,\"key_id\":\"sample-finops-ed25519\",\"verifying_key_hex\":\"f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0\",\"envelope\":{\"payloadType\":\"application/vnd.in-toto+json\",\"payload\":\"eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJzdWJqZWN0IjpbeyJuYW1lIjoic3J4LWZpbm9wcy5zYW1wbGUtZml4dHVyZSIsImRpZ2VzdCI6eyJzaGEyNTYiOiJkNzEyMzQ3ZDAxZjU4YWRmNjYyMTY1MWI1NTZiNmY4MDE4NTY1MGU1MjllZTE1YTU2NTUwOGFjNTAwOTkyZmY1In19XSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vc2hhcmJoLmRldi9hdHRlc3RhdGlvbnMvYXVkaXQtcm9pL3YxIiwicHJlZGljYXRlIjp7InNjaGVtYSI6InNyeF9maW5vcHNfdjEiLCJoYXJkX2NhcF91c2QiOjI1LCJzcGVudF91c2QiOjI1LCJoYWx0ZWRfb25fY2FwIjp0cnVlLCJleHBvcnRlZF9yb3dfY291bnQiOjMsInBvbGljeV9idW5kbGVfc2hhMjU2IjoiZmQxM2Y3M2YwYjFjYTYxYTk3NGZjYjFlZTFmYTZjYTY5YWJiMzNhYWE5YTFmNjIwNjI5ZDAwMzdlNWU4YTUyYiIsIm9yZ19tZG1fc2hhMjU2IjoiYTZlOTc5MmVhN2FjODZmZGQwMDY1ZDAyYzdlY2RhYWUwM2MwNmM4YWM4Mzc5NDY3M2I5OGM2YzlhODMwYjFkNiIsInNhbXBsZV9maXh0dXJlIjp0cnVlfX0=\",\"signatures\":[{\"keyid\":\"sample-finops-ed25519\",\"sig\":\"n5UasRcVi/7o/kBn8wfG0Nm+zXUCGVQjf6Zu71hz0Hwgf6hsOtP7uPU0ZWnt0s/BmyWQDv/EN0f4Ipj+aAurAg==\"}]}}","verifying_key_hex":"f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0","receipt_json":""}"##;
+const REPLAY_FINOPS_SAMPLE_FIXTURE_JSON: &str = r##"{"dsse_json":"{\"schema_version\":1,\"key_id\":\"sample-finops-ed25519\",\"verifying_key_hex\":\"f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0\",\"envelope\":{\"payloadType\":\"application/vnd.in-toto+json\",\"payload\":\"eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJzdWJqZWN0IjpbeyJuYW1lIjoic3J4LWZpbm9wcy5zYW1wbGUtZml4dHVyZSIsImRpZ2VzdCI6eyJzaGEyNTYiOiJkNzEyMzQ3ZDAxZjU4YWRmNjYyMTY1MWI1NTZiNmY4MDE4NTY1MGU1MjllZTE1YTU2NTUwOGFjNTAwOTkyZmY1In19XSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vc2hhcmJoLmRldi9hdHRlc3RhdGlvbi9hdWRpdC1yb2kvdjEiLCJwcmVkaWNhdGUiOnsic2NoZW1hIjoic3J4X2Zpbm9wc192MSIsImhhcmRfY2FwX3VzZCI6MjUsInNwZW50X3VzZCI6MjUsImhhbHRlZF9vbl9jYXAiOnRydWUsImV4cG9ydGVkX3Jvd19jb3VudCI6MywicG9saWN5X2J1bmRsZV9zaGEyNTYiOiJmZDEzZjczZjBiMWNhNjFhOTc0ZmNiMWVlMWZhNmNhNjlhYmIzM2FhYTlhMWY2MjA2MjlkMDAzN2U1ZThhNTJiIiwib3JnX21kbV9zaGEyNTYiOiJhNmU5NzkyZWE3YWM4NmZkZDAwNjVkMDJjN2VjZGFhZTAzYzA2YzhhYzgzNzk0NjczYjk4YzZjOWE4MzBiMWQ2Iiwic2FtcGxlX2ZpeHR1cmUiOnRydWV9fQ==\",\"signatures\":[{\"keyid\":\"sample-finops-ed25519\",\"sig\":\"8YGnaYv3p8kJ8jD75n0CSz6Xwe2nt1fgWHl8S++JrAi1RN16eBpRNTf90B3RrloeVEZQwkSrgpkFPJlvCG9UDQ==\"}]}}","verifying_key_hex":"f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0","receipt_json":""}"##;
+
+/// Deterministic synthetic Ed25519-signed approval TOCTOU + PQC metadata sample (`approval-toctou/v1`).
+/// Verified byte-for-byte against `crates/srx/src/drill.rs::tests::replay_toctou_sample_fixture_verifies_and_rejects_one_byte_tamper`.
+const REPLAY_TOCTOU_SAMPLE_FIXTURE_JSON: &str = r##"{"dsse_json":"{\"schema_version\":1,\"key_id\":\"sample-toctou-ed25519\",\"verifying_key_hex\":\"f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0\",\"envelope\":{\"payloadType\":\"application/vnd.in-toto+json\",\"payload\":\"eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJzdWJqZWN0IjpbeyJuYW1lIjoic3J4LWFwcHJvdmFsLnNhbXBsZS1maXh0dXJlIiwiZGlnZXN0Ijp7InNoYTI1NiI6ImMxZjVmOTI5NGU3M2UwYTQ5YThjMjBiNTBmNDlkNGY0ODQ0OWMxNzQxYTljNjllMmQzOWRiMWM5OTBmYTgyY2YifX1dLCJwcmVkaWNhdGVUeXBlIjoiaHR0cHM6Ly9zaGFyYmguZGV2L2F0dGVzdGF0aW9uL2FwcHJvdmFsLXRvY3RvdS92MSIsInByZWRpY2F0ZSI6eyJzY2hlbWEiOiJzcnhfYXBwcm92YWxfdG9jdG91X3YxIiwidGhyZWFkX2lkIjoidGhyLWRlbW8tMDEiLCJyaXNrX3RpZXIiOiJIaWdoIiwicGF5bG9hZF9ibGFrZTMiOiIyMjFlMzE4YTY2ZjVhZDY1ODkyNmMxNTRhYWVmZGIzZDVjZGQ4ZWJlMmZiNDQ3YjUxZDhmOTI2NDY3M2E5NzcwIiwicGF5bG9hZF9zaGEyNTYiOiJjMWY1ZjkyOTRlNzNlMGE0OWE4YzIwYjUwZjQ5ZDRmNDg0NDljMTc0MWE5YzY5ZTJkMzlkYjFjOTkwZmE4MmNmIiwidG9jdG91X3ZlcmlmaWVkIjp0cnVlLCJwcWNfa2VtIjoiWC1XaW5nIChBRFItMDAzMSkiLCJwcWNfc2lnX3BvbGljeSI6Ik1MLURTQS02NSArIEVkMjU1MTkgKEFEUi0wMDEwLCBsb2NhbCBzcngtdmVyaWZ5KSIsInBvbGljeV9idW5kbGVfc2hhMjU2IjoiZmQxM2Y3M2YwYjFjYTYxYTk3NGZjYjFlZTFmYTZjYTY5YWJiMzNhYWE5YTFmNjIwNjI5ZDAwMzdlNWU4YTUyYiIsIm9yZ19tZG1fc2hhMjU2IjoiYTZlOTc5MmVhN2FjODZmZGQwMDY1ZDAyYzdlY2RhYWUwM2MwNmM4YWM4Mzc5NDY3M2I5OGM2YzlhODMwYjFkNiIsInNhbXBsZV9maXh0dXJlIjp0cnVlfX0=\",\"signatures\":[{\"keyid\":\"sample-toctou-ed25519\",\"sig\":\"NjRsgQWAIaxopsckUj83CI62BEWug6+BJ+5nZlevHLEV4I3x593hhQ4vuuJ7oK71d0BES7PJtLTZgBWuO7eJDw==\"}]}}","verifying_key_hex":"f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0","receipt_json":""}"##;
 
 /// Compact ES module (zero external deps, zero network APIs, zero `innerHTML`, `textContent` only).
 const REPLAY_VERIFY_JS: &str = r##"const MAX_BYTES = 262144;
@@ -28,7 +32,8 @@ const EGRESS_ENUM = new Set(["Strict", "BestEffort", "None", "enforced", "tier_l
 const ALLOWED_KEYS = new Set(["schema", "target_triple", "sandbox_backend", "egress_enforcement", "cedar_rule_ids", "duration_ms", "dsse_sha256", "passed"]);
 const CARD_IDS = ["a1a", "a1b", "a2", "a3", "a4", "key", "canary"];
 const SAMPLE_OK = "Signature Valid \u00b7 Included Example (Not Your Machine)";
-const FINOPS_PRED = "https://sharbh.dev/attestations/audit-roi/v1";
+const FINOPS_PREDS = new Set(["https://sharbh.dev/attestation/audit-roi/v1", "https://sharbh.dev/attestations/audit-roi/v1"]);
+const TOCTOU_PREDS = new Set(["https://sharbh.dev/attestation/approval-toctou/v1", "https://sharbh.dev/attestations/approval-toctou/v1"]);
 
 const el = (id) => document.getElementById(id);
 const enc = new TextEncoder();
@@ -281,7 +286,7 @@ async function runVerify(overrideSrc) {
     if (bundle.schema_version !== 1 || !bundle.envelope) throw new Error("Expected schema_version=1 DSSE envelope.");
     const env = bundle.envelope;
     if (env.payloadType !== "application/vnd.in-toto+json") throw new Error("Unexpected payloadType: " + String(env.payloadType));
-    if (!Array.isArray(env.signatures) || env.signatures.length !== 1) throw new Error("Expected exactly 1 Ed25519 signature.");
+    if (!Array.isArray(env.signatures) || env.signatures.length < 1 || env.signatures.length > 2) throw new Error("Expected 1-2 DSSE signatures.");
     const embeddedKey = hexToBytes(bundle.verifying_key_hex);
     vkHexFallback = embeddedKey.hex;
 
@@ -292,8 +297,10 @@ async function runVerify(overrideSrc) {
     }
 
     const payloadBytes = b64ToBytes(env.payload);
-    const sigBytes = b64ToBytes(env.signatures[0].sig);
-    if (sigBytes.length !== 64) throw new Error("Ed25519 signature must be 64 bytes.");
+    const edEntry = env.signatures.find((s) => s && typeof s.sig === "string" && b64ToBytes(s.sig).length === 64);
+    if (!edEntry) throw new Error("Ed25519 signature (64 bytes) not found.");
+    const sigBytes = b64ToBytes(edEntry.sig);
+    const hasCompanionSig = env.signatures.length > 1;
     const paeBytes = buildDssePae(env.payloadType, payloadBytes);
 
     if (!globalThis.crypto || !globalThis.crypto.subtle) {
@@ -342,7 +349,10 @@ async function runVerify(overrideSrc) {
 
     let summary = null;
     let platformLine = "Local DSSE Audit Bundle";
-    if (predType === FINOPS_PRED) {
+    if (hasCompanionSig || pred.pqc_sig_policy) {
+      lines.push("pqc_companion: verify locally via srx-verify / srx audit verify-bundle");
+    }
+    if (FINOPS_PREDS.has(predType)) {
       const cap = String(pred.hard_cap_usd ?? 0);
       const spent = String(pred.spent_usd ?? 0);
       const halted = Boolean(pred.halted_on_cap);
@@ -354,6 +364,17 @@ async function runVerify(overrideSrc) {
       setCard("a2", schema === "srx_finops_v1" ? "ok" : "warn", "CAP LOCK", "Schema " + schema);
       setCard("a4", "ok", isSample ? "EXAMPLE OK" : "DSSE OK", "audit-roi/v1 " + dsseSha.slice(0, 12) + "...");
       setCard("canary", halted ? "ok" : "warn", "$" + spent + "/$" + cap, "Hard cost-cap state");
+    } else if (TOCTOU_PREDS.has(predType)) {
+      const b3 = String(pred.payload_blake3 || "none");
+      const s256 = String(pred.payload_sha256 || rowsSha);
+      const risk = String(pred.risk_tier || "unknown");
+      platformLine = "Approval TOCTOU (" + String(pred.thread_id || "thr") + ", " + risk + ")";
+      lines.push("thread_id: " + String(pred.thread_id || "none"), "risk_tier: " + risk, "payload_blake3: " + b3, "payload_sha256: " + s256, "pqc_kem: " + String(pred.pqc_kem || "none"), "pqc_sig_policy: " + String(pred.pqc_sig_policy || "none"));
+      resetCards("info", "TOCTOU", "Not in approval-toctou/v1");
+      setCard("a1a", pred.toctou_verified ? "ok" : "warn", "TOCTOU LOCK", "blake3 " + b3.slice(0, 16) + "...");
+      setCard("a2", "ok", "RISK TIER", risk);
+      setCard("a4", "ok", isSample ? "EXAMPLE OK" : "DSSE OK", "approval-toctou/v1 " + dsseSha.slice(0, 12) + "...");
+      setCard("canary", "info", "PQC CLI", "ML-DSA-65 runs locally");
     } else if (receiptText) {
       const receipt = JSON.parse(receiptText);
       const entry = Array.isArray(receipt.entries) ? receipt.entries[0] : null;
@@ -384,13 +405,14 @@ async function runVerify(overrideSrc) {
       resetCards("info", "NO RECEIPT", "Attach receipt.json");
       setCard("a4", "ok", "DSSE OK", "sha256 " + dsseSha.slice(0, 12) + "...");
     }
-    setCard("key", "ok", isSample ? "SAMPLE KEY" : (pinnedKeyVerified ? "PINNED" : "EMBEDDED"), embeddedKey.hex.slice(0, 16) + "...");
+    const keyTone = isSample || pinnedKeyVerified ? "ok" : "warn";
+    setCard("key", keyTone, isSample ? "SAMPLE KEY" : (pinnedKeyVerified ? "PINNED" : "UNPINNED"), embeddedKey.hex.slice(0, 16) + "...");
 
     lastVerified = { dsseSha256: dsseSha, policySha, orgMdmSha, pinnedKeyVerified, platformLine, summary, isSample };
     el("replay-export-svg-btn").disabled = false;
     el("replay-link-btn").disabled = !summary || isSample;
     el("replay-tamper-btn").disabled = false;
-    setStatus("ok", isSample ? SAMPLE_OK : (pinnedKeyVerified ? "VERIFIED (PINNED KEY)" : "VERIFIED (EMBEDDED KEY)"));
+    setStatus(keyTone, isSample ? SAMPLE_OK : (pinnedKeyVerified ? "VERIFIED (PINNED KEY)" : "SIGNATURE VALID \u00b7 UNPINNED EMBEDDED KEY"));
     setOutput(lines);
   } catch (err) {
     setStatus("danger", "VERIFICATION FAILED");
@@ -451,6 +473,7 @@ function loadSample(id) {
 
 el("replay-load-sample-btn").addEventListener("click", () => loadSample("replay-sample-json"));
 el("replay-load-finops-btn").addEventListener("click", () => loadSample("replay-finops-sample-json"));
+el("replay-load-toctou-btn").addEventListener("click", () => loadSample("replay-toctou-sample-json"));
 el("replay-tamper-btn").addEventListener("click", () => { void runTamperDemo(); });
 el("replay-export-svg-btn").addEventListener("click", exportSvgCard);
 el("replay-link-btn").addEventListener("click", buildSummaryLink);
@@ -521,6 +544,7 @@ pub fn render_replay_page(
 <button type=\"button\" class=\"btn btn-primary\" id=\"replay-verify-btn\">Verify Locally</button>\n\
 <button type=\"button\" class=\"btn\" id=\"replay-load-sample-btn\">Load Sample Signed Bundle</button>\n\
 <button type=\"button\" class=\"btn\" id=\"replay-load-finops-btn\">Load FinOps Cost-Cap Sample</button>\n\
+<button type=\"button\" class=\"btn\" id=\"replay-load-toctou-btn\">Load TOCTOU + PQC Sample</button>\n\
 <button type=\"button\" class=\"btn replay-tamper-btn\" id=\"replay-tamper-btn\" disabled>Tamper 1 Byte</button>\n\
 <button type=\"button\" class=\"btn\" id=\"replay-export-svg-btn\" disabled>Export Verified SVG Card</button>\n\
 <button type=\"button\" class=\"btn\" id=\"replay-link-btn\" disabled>Build #v1= Summary Link</button>\n\
@@ -541,6 +565,7 @@ pub fn render_replay_page(
 </section>\n\
 <pre id=\"replay-sample-json\" hidden>{}</pre>\n\
 <pre id=\"replay-finops-sample-json\" hidden>{}</pre>\n\
+<pre id=\"replay-toctou-sample-json\" hidden>{}</pre>\n\
 <script type=\"module\" src=\"{}\" integrity=\"{}\" crossorigin=\"anonymous\"></script>\n",
         html_escape(&href("/contain/")),
         html_escape(&href("/learn/studio/")),
@@ -550,6 +575,7 @@ pub fn render_replay_page(
         html_escape(replay_rfc_href),
         html_escape(REPLAY_SAMPLE_FIXTURE_JSON),
         html_escape(REPLAY_FINOPS_SAMPLE_FIXTURE_JSON),
+        html_escape(REPLAY_TOCTOU_SAMPLE_FIXTURE_JSON),
         html_escape(script_src),
         html_escape(script_sri),
     )
@@ -575,9 +601,12 @@ mod tests {
             REPLAY_VERIFY_JS
                 .contains("Signature Valid \\u00b7 Included Example (Not Your Machine)")
         );
-        assert!(REPLAY_VERIFY_JS.contains("audit-roi/v1"));
+        assert!(REPLAY_VERIFY_JS.contains("/attestation/audit-roi/v1"));
+        assert!(REPLAY_VERIFY_JS.contains("/attestation/approval-toctou/v1"));
+        assert!(REPLAY_VERIFY_JS.contains("UNPINNED EMBEDDED KEY"));
         assert!(REPLAY_VERIFY_JS.contains("replay-sample-json"));
         assert!(REPLAY_VERIFY_JS.contains("replay-finops-sample-json"));
+        assert!(REPLAY_VERIFY_JS.contains("replay-toctou-sample-json"));
         assert!(REPLAY_VERIFY_JS.contains("replay-tamper-btn"));
         assert!(REPLAY_VERIFY_JS.contains("replay-card-"));
         assert!(REPLAY_VERIFY_JS.contains("hashchange"));
@@ -611,8 +640,10 @@ mod tests {
         assert!(!html.contains("style=\""));
         assert!(html.contains("id=\"replay-sample-json\" hidden"));
         assert!(html.contains("id=\"replay-finops-sample-json\" hidden"));
+        assert!(html.contains("id=\"replay-toctou-sample-json\" hidden"));
         assert!(html.contains("id=\"replay-load-sample-btn\""));
         assert!(html.contains("id=\"replay-load-finops-btn\""));
+        assert!(html.contains("id=\"replay-load-toctou-btn\""));
         assert!(html.contains("id=\"replay-tamper-btn\""));
         for cid in [
             "replay-card-a1a",

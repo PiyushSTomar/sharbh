@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-25
 * **Version:** `0.0.1`
-* **Status:** Implemented (Phases 3-12 merged)
+* **Status:** Implemented (Phases 3-13 merged; Wave E Phases 14-16 planned)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -283,3 +283,23 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 26. [x] Add `G15` auto-fix, `?` `Err`-exit `ensures`, and PQC zeroization preset to `sn-island` plus `stage1 == stage2` card on `shulni.dev`.
 27. [x] Add `SafetyCapsuleCard` BiDi/control sanitization preset to `pn-island` plus 3-OS `OsLeafBridge` card on `prangri.dev`.
 28. [x] Add compact `Act-2 Labs` (`<= 10%`) footer band on `/learn/studio/` and `/labs/`, and run final local browser audit across all four tabs and Replay v3.
+
+### Phase 13 — Replay Studio v4 and Offline Compliance Pack (Wave E)
+
+29. [x] Fix singular `/attestation/` URI drift in `crates/srx-site/src/replay.rs` (keeping plural fallback), support 1–2 signature multi-sig envelopes with PQC CLI note, and mark unpinned embedded keys amber (`UNPINNED EMBEDDED KEY`).
+30. [x] Add `approval-toctou/v1` (`payload_blake3` + `ADR-0031` `X-Wing` / `ADR-0010` `ML-DSA-65` metadata) sample fixture and `#replay-load-toctou-btn` under `<= 8,192 B` gzip.
+31. [x] Add conflict-guarded `srx demo --pack <dir>` (`0700` dir / `0600` files, CSP-locked zero-JS `index.html`, `Local Demo Pack · Ephemeral Key` watermark, and `Unavailable_NoArchive` PQC status when `SRX_PQC_SYS_LIB_DIR` is absent).
+
+### Phase 14 — Guided Tour, 12 Cedar Scenarios, and PTC/Outliner Proofs (Wave E)
+
+32. [ ] Consolidate `0 B` JS guided tour into existing `/` micro-playground and expand `scenarios/showcase.{yaml,json}` to `12` real `baseline.cedar` scenarios (`inv-16g`, `inv-10`).
+33. [ ] Add build-verified `0 B` JS PTC v0.2 (`CMD_PTC_RESUME`) and multi-surface Outliner traces with cross-crate golden tests.
+
+### Phase 15 — Trika Act-2 Interactive Proofs (Wave E)
+
+34. [ ] Add `sn-lsp` mechanical quick-fix preview (`srx_sn::inspect::build_fix_plan`) in `sn-island` within `<= 204,800 B` gzip and `< 4,096 B` raw `boot.js`.
+35. [ ] Add `OverlayDispatcher` Band 2 hit-test and `F0`–`F4` adaptive fidelity proof in `pn-island` within `<= 122,880 B` gzip and `< 4,096 B` raw `boot.js`.
+
+### Phase 16 — `cagebench v0.0.3` Sync and Real Confinement Pipeline (Wave E)
+
+36. [ ] Sync `/benchmarks/` from `cagebench v0.0.2` to `v0.0.3` (`ADR-0023`) and add opt-in clean-room Sharbh adapter recipe plus `cargo xtask bench cagebench`.
