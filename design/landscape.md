@@ -1044,6 +1044,14 @@
 | **Harvester** (`harvester`) | Open-source, **Apache-2.0** | Go (`go 1.26.4`) K8s HCI | Bare-metal VMs + Longhorn (`v1.9.1`, `5,268` stars). | **Interop** | Audit VM action RBAC and clone webhooks (see [harvester](../dossiers/harvester/README.md)). |
 | **Woodpecker CI** (`woodpecker`) | Open-source, **Apache-2.0** | Go (`go 1.27.0`) CI/CD | Container server/agent CI (`v3.21.0`, `8,457` stars). | **Interop** | Pin `v3.21.0+`; isolate clone creds & streams (see [woodpecker](../dossiers/woodpecker/README.md)). |
 | **Backstage** (`backstage`) | Open-source, **Apache-2.0** | TypeScript IDP framework | Software catalog + Scaffolder (`v1.58.0`, `35,123` stars). | **Interop** | Read `catalog-info.yaml`; patch Scaffolder (see [backstage](../dossiers/backstage/README.md)). |
+| **Incus** (`incus`) | Open-source, **Apache-2.0** | Go container/VM daemon | System containers + QEMU VMs + TLS SDK (`v7.8.0`, `7,002` stars). | **Interop** | Vault TLS certs; gate admin socket in `srx-policy` (see [incus](../dossiers/incus/README.md)). |
+| **Portainer** (`portainer`) | Open-source CE, **`Zlib`** *(BE commercial)* | TypeScript + Go UI | Docker/Swarm/K8s console (`2.45.6` LTS, `39,069` stars). | **Interop** | External UI only; zero Cargo linkage or Docker socket (see [portainer](../dossiers/portainer/README.md)). |
+| **k3d** (`k3d`) | Open-source, **MIT** | Go k3s-in-Docker CLI | Ephemeral multi-node k3s + `proxy/` LB (`v5.9.0`, `6,660` stars). | **Interop** | Isolated CI dev clusters; separate kubeconfig (see [k3d](../dossiers/k3d/README.md)). |
+| **Containerlab** (`containerlab`) | Open-source, **BSD-3-Clause** | Go network lab CLI | `nodes/`, `netem/`, `capture/`, `cert/` (`v0.83.0`, `3,036` stars). | **Interop** | Disposable Linux CI runner only; no laptop root (see [containerlab](../dossiers/containerlab/README.md)). |
+| **Chaos Mesh** (`chaos-mesh`) | Open-source, **Apache-2.0** | Go K8s chaos operator | Pod/Net/IO/DNS/Time CRDs + `workflow/` (`v2.8.10`, `8,028` stars). | **Interop** | Staging-only namespaces gated via `srx-policy` (see [chaos-mesh](../dossiers/chaos-mesh/README.md)). |
+| **Litmus** (`litmus`) | Open-source, **Apache-2.0** | Go ChaosCenter + hub | Multi-cluster portal + ChaosHub (`3.33.0`, `5,766` stars). | **Interop** | Staging-only SSO portal; audit waivers (see [litmus](../dossiers/litmus/README.md)). |
+| **OpenEBS** (`openebs`) | Open-source, **Apache-2.0** | Rust (`mayastor/`) + Helm | NVMe-oF + Local PV storage (`v4.6.2`, `9,867` stars). | **Interop** | Read-only pool diagnostics; block PVC deletes (see [openebs](../dossiers/openebs/README.md)). |
+| **KubeVela** (`kubevela`) | Open-source, **Apache-2.0** | Go OAM controller | `vela-templates/`, `.clomonitor.yml` (`v1.12.0`, `7,950` stars). | **Interop** | Scoped namespace RBAC + reviewed Git specs (see [kubevela](../dossiers/kubevela/README.md)). |
 
 ---
 

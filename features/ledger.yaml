@@ -1404,6 +1404,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: chaos-mesh
+    name: Chaos Mesh
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/chaos-mesh/README.md
+    local_checkout: null
+    upstream_repo: chaos-mesh/chaos-mesh
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: checkov
     name: Checkov
     track: "Section 6. Security, Vulnerability & Code-Review Agentic Harnesses"
@@ -2036,6 +2048,18 @@ sources:
     dossier_path: dossiers/containerd-buildkit-kata-gvisor/README.md
     local_checkout: null
     upstream_repo: containerd/containerd
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: containerlab
+    name: Containerlab
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, BSD-3-Clause (LICENSE verified verbatim, Copyright 2021 Nokia)"
+    dossier_path: dossiers/containerlab/README.md
+    local_checkout: null
+    upstream_repo: srl-labs/containerlab
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -4440,6 +4464,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: incus
+    name: Incus
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (COPYING verified verbatim)"
+    dossier_path: dossiers/incus/README.md
+    local_checkout: null
+    upstream_repo: lxc/incus
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: infire
     name: Infire
     track: Section 8A. Local LLM Inference Engines
@@ -4664,6 +4700,18 @@ sources:
     dossier_path: dossiers/k0s/README.md
     local_checkout: null
     upstream_repo: k0sproject/k0s
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: k3d
+    name: k3d
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, MIT (LICENSE verified verbatim, Copyright 2019-2023 Thorsten Klein)"
+    dossier_path: dossiers/k3d/README.md
+    local_checkout: null
+    upstream_repo: k3d-io/k3d
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -5160,6 +5208,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: kubevela
+    name: KubeVela
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/kubevela/README.md
+    local_checkout: null
+    upstream_repo: kubevela/kubevela
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: kubevirt
     name: KubeVirt
     track: "Section 16B. Cloud-Native Container, Orchestration & Infrastructure Targets"
@@ -5409,6 +5469,18 @@ sources:
     local_checkout: null
     upstream_repo: BerriAI/litellm
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: litmus
+    name: Litmus (LitmusChaos)
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE and NOTICE.md verified)"
+    dossier_path: dossiers/litmus/README.md
+    local_checkout: null
+    upstream_repo: litmuschaos/litmus
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -6948,6 +7020,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: openebs
+    name: OpenEBS
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE and NOTICE.md verified)"
+    dossier_path: dossiers/openebs/README.md
+    local_checkout: null
+    upstream_repo: openebs/openebs
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: openfga
     name: OpenFGA
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -7604,6 +7688,18 @@ sources:
     dossier_path: dossiers/polars/README.md
     local_checkout: null
     upstream_repo: pola-rs/polars
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: portainer
+    name: Portainer
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive CE, Zlib (LICENSE verified verbatim, Copyright 2018 Portainer.io); commercial Business Edition..."
+    dossier_path: dossiers/portainer/README.md
+    local_checkout: null
+    upstream_repo: portainer/portainer
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -48841,6 +48937,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 6851a3c82ac7dbf6
+  - id: FEAT-CHAOS-MESH-001
+    kind: feature
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubernetes CRD API (api/, config/, manifests/)"
+    summary: "Models pod, network, disk, DNS, time, and JVM faults declaratively as Kubernetes Custom Resources."
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c6ca6933401018fc
+  - id: FEAT-CHAOS-MESH-002
+    kind: feature
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Reconciliation controllers (controllers/, pkg/)"
+    summary: "Orchestrates fault scheduling, steady-state enforcement, and automatic cleanup inside target namespaces."
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7d31f34596208b68
+  - id: FEAT-CHAOS-MESH-003
+    kind: feature
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Chaos workflow engine (workflow/)
+    summary: Chains multi-step sequential and parallel fault experiments into reproducible resilience tests.
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6ddd28817135a9e5
+  - id: FEAT-CHAOS-MESH-004
+    kind: feature
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dashboard UI (ui/)
+    summary: "Exposes experiment creation, live status graphs, and audit history over RBAC-scoped APIs."
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 51c87de0286a7975
+  - id: FEAT-CHAOS-MESH-005
+    kind: feature
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Packaging & charts (helm/, env-images.yaml, build/)"
+    summary: Publishes synchronized Helm releases (chart-2.8.10) and helper image manifests.
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eca8a21cfb3be5a3
+  - id: FEAT-CHAOS-MESH-006
+    kind: feature
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "End-to-end verification (e2e-test/, test/, examples/)"
+    summary: Validates fault injection and recovery semantics across live Kubernetes clusters.
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7f075952b9e6e630
+  - id: FEAT-CHAOS-MESH-007
+    kind: feature
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Code quality gates (revive.toml, .prettierrc, codecov.yml)"
+    summary: "Enforces Go linting, formatting, and test coverage across 1,072 forks."
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 85a48b9fdae170dd
+  - id: FEAT-CHAOS-MESH-008
+    kind: feature
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Security transparency (security-insights.yml, SECURITY.md)"
+    summary: Publishes machine-readable OpenSSF security posture metadata.
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 68fc86a4bcec2017
+  - id: FEAT-CHAOS-MESH-009
+    kind: feature
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Open CNCF governance (GOVERNANCE.md, ADOPTERS.md, MAINTAINERS.md, ROADMAP.md)"
+    summary: Prevents single-vendor lock-in and guides multi-org stewardship.
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4ef214412deacb18
+  - id: FEAT-CHAOS-MESH-010
+    kind: feature
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Agent contributor docs (AGENTS.md, CLAUDE.md)"
+    summary: Documents repo conventions cleanly for AI-assisted maintenance.
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d93e2c68a4783394
+  - id: FEAT-CHAOS-MESH-011
+    kind: feature
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh executes local ADE tasks cleanly without fault-injection daemons, and invokes Apache-2.0 Chaos Mesh strictly inside staging/CI Kubernetes clusters (k3d, containerlab peer..."
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9a08a084614561e3
+  - id: FEAT-CHAOS-MESH-012
+    kind: feature
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a mature Apache-2.0 CNCF chaos operator (8,028 stars, 1,072 forks, v2.8.10, char..."
+    summary: "Offers a mature Apache-2.0 CNCF chaos operator (8,028 stars, 1,072 forks, v2.8.10, chart-2.8.10) with declarative CRDs, workflow/ chaining, ui/, and security-insights.yml."
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L199
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 47c4ea509a503cde
   - id: FEAT-CHECKOV-001
     kind: feature
     source_slug: checkov
@@ -66101,6 +66437,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 8f392825c2671ffa
+  - id: FEAT-CONTAINERLAB-001
+    kind: feature
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Declarative lab engine (core/, cmd/, main.go)"
+    summary: Orchestrates multi-vendor containerized router and host topologies from version-controlled YAML definitions.
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 660145a756176526
+  - id: FEAT-CONTAINERLAB-002
+    kind: feature
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Plug-in node & link abstractions (nodes/, links/)"
+    summary: Separates network OS adapters from veth-pair point-to-point wiring cleanly.
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a6c85675e4d22c4f
+  - id: FEAT-CONTAINERLAB-003
+    kind: feature
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Runtime abstraction layer (runtime/, labruntime/)"
+    summary: Decouples lab scheduling across container backends uniformly.
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 12662912f1f44e55
+  - id: FEAT-CONTAINERLAB-004
+    kind: feature
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Network impairment & telemetry (netem/, capture/)"
+    summary: Injects latency/packet loss and captures live traffic directly from lab interfaces.
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 33133f569cfe4bc3
+  - id: FEAT-CONTAINERLAB-005
+    kind: feature
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Management & certificate automation (mgmt/, cert/, netconf/)"
+    summary: "Automates lab management bridges, TLS CA issuance, and NETCONF interactions."
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e3b36545e9b6d39e
+  - id: FEAT-CONTAINERLAB-006
+    kind: feature
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: VM-node bridging (virt/)
+    summary: Extends container topologies cleanly to virtualized network appliances where needed.
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31896984f91fee63
+  - id: FEAT-CONTAINERLAB-007
+    kind: feature
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Topology validation (schemas/, lab-examples/)"
+    summary: Provides formal schemas and runnable reference labs for reproducible verification.
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: acb6306537bfb451
+  - id: FEAT-CONTAINERLAB-008
+    kind: feature
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Nix & Go release tooling (flake.nix, flake.lock, goreleaser.dockerfile, .golangci.yml)"
+    summary: Keeps builds deterministic and linted across contributors.
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 67d2df2073215cd4
+  - id: FEAT-CONTAINERLAB-009
+    kind: feature
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Docs & Python tooling (docs/, mkdocs.yml, pyproject.toml, uv.lock)"
+    summary: Powers documentation macros and verification helpers.
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 63483272eae1df0a
+  - id: FEAT-CONTAINERLAB-010
+    kind: feature
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Agent config metadata (AGENTS.md, .cursor/, .devcontainer/)"
+    summary: Guides AI-assisted contributor workflows cleanly inside the repo.
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9dd9e95cbfd4377c
+  - id: FEAT-CONTAINERLAB-011
+    kind: feature
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps core ADE crates lightweight and network-agnostic; it invokes BSD-3-Clause containerlab strictly out-of-process inside isolated CI labs when engineers validate routi...
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: afef8753fa7a2d43
+  - id: FEAT-CONTAINERLAB-012
+    kind: feature
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Ships a focused, active BSD-3-Clause Go lab tool (3,036 stars, 545 forks, 32 issues, v0..."
+    summary: "Ships a focused, active BSD-3-Clause Go lab tool (3,036 stars, 545 forks, 32 issues, v0.83.0) combining nodes/, links/, netem/, capture/, cert/, netconf/, virt/, and schemas/."
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L199
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 82088770603926d5
   - id: FEAT-CONTEXT-MODE-001
     kind: feature
     source_slug: context-mode
@@ -127341,6 +127917,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 5a156437350d31bf
+  - id: FEAT-INCUS-001
+    kind: feature
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Unified system container & VM daemon (cmd/, internal/)"
+    summary: Orchestrates both lightweight Linux system containers and QEMU-backed VMs behind one Go REST daemon.
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a2eca70e976a992d
+  - id: FEAT-INCUS-002
+    kind: feature
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go SDK & remote client (client/)
+    summary: Provides a typed client library driving remote cluster operations over TLS-authenticated sockets.
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2fb04091b11126d7
+  - id: FEAT-INCUS-003
+    kind: feature
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shared protocol primitives (shared/)
+    summary: "Centralizes API types, certificate helpers, and cross-component utilities cleanly."
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 11085fe3551344e1
+  - id: FEAT-INCUS-004
+    kind: feature
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Observability dashboards (grafana/)
+    summary: Ships ready-to-import metrics dashboards for monitoring container and VM resource utilization.
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d9c7b9ef7bf8ec11
+  - id: FEAT-INCUS-005
+    kind: feature
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Reproducible build & lint gates (Makefile, shell.nix, staticcheck.conf, .golangci.yml)"
+    summary: "Standardizes builds, Nix shells, and strict Go static analysis."
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cb2db5d3003dcdb1
+  - id: FEAT-INCUS-006
+    kind: feature
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Automated release pipeline (.goreleaser.yaml)
+    summary: Produces multi-architecture binaries and signed distribution artifacts consistently.
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 55f9fd2c1c7a0aae
+  - id: FEAT-INCUS-007
+    kind: feature
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Localization assets (po/)
+    summary: Tracks community translations for CLI and error output strings.
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1d81d38fe138caac
+  - id: FEAT-INCUS-008
+    kind: feature
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Comprehensive verification suite (test/)
+    summary: "Exercises container lifecycle, storage, networking, and clustering workflows end to end."
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ccd683d3e2a04f3c
+  - id: FEAT-INCUS-009
+    kind: feature
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Contributor and agent docs (doc/, AGENTS.md, .devcontainer/)"
+    summary: "Documents REST endpoints, administration workflows, and AI-assisted development conventions."
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ceafa51fa70d09e4
+  - id: FEAT-INCUS-010
+    kind: feature
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Security posture files (SECURITY.md, .oss-scanner, COPYING)"
+    summary: "Declares disclosure policy, automated scanner integration, and verified Apache-2.0 licensing."
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c764d87dc4a98d0b
+  - id: FEAT-INCUS-011
+    kind: feature
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps local agent isolation lightweight inside pure-Rust srx-sandbox, and invokes Apache-2.0 Incus strictly out-of-process when operators manage system containers or VM l..."
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f0b9f2b58213a1a3
+  - id: FEAT-INCUS-012
+    kind: feature
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides an exceptionally clean Apache-2.0 Go manager (7,002 stars, 40 issues, v7.8.0) ..."
+    summary: "Provides an exceptionally clean Apache-2.0 Go manager (7,002 stars, 40 issues, v7.8.0) unifying Linux system containers, QEMU VMs, TLS client SDKs, and LTS tracks (v6.0.7, v7.0.2)."
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L199
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 39a4a6f2d44a9108
   - id: FEAT-INFIRE-001
     kind: feature
     source_slug: infire
@@ -133121,6 +133937,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 0ec959ebf3c46123
+  - id: FEAT-K3D-001
+    kind: feature
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "k3s-in-Docker orchestration (cmd/, pkg/, main.go)"
+    summary: Wraps CNCF k3s server and agent nodes inside lightweight Docker containers for fast local clusters.
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 277957fa6d8a9123
+  - id: FEAT-K3D-002
+    kind: feature
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Built-in load-balancer proxy (proxy/)
+    summary: Routes external host traffic cleanly into multi-node k3d clusters through a separate Go module (go.work).
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f09158cf3e81f868
+  - id: FEAT-K3D-003
+    kind: feature
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-module workspace (go.work, go.work.sum)"
+    summary: Coordinates main CLI builds with the proxy/ binary cleanly.
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7eb3f3277e4c5bf8
+  - id: FEAT-K3D-004
+    kind: feature
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Vendored dependency tree (vendor/)
+    summary: Pins Go dependencies locally inside the repository for deterministic offline builds.
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 23b522125c9989cd
+  - id: FEAT-K3D-005
+    kind: feature
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Container & bake builds (Dockerfile, docker-bake.hcl)"
+    summary: Automates reproducible container images across architectures.
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 78346a3172a5b63e
+  - id: FEAT-K3D-006
+    kind: feature
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Generated CLI docs (docgen/, docs/, mkdocs.yml)"
+    summary: Publishes synchronized flag and command references automatically.
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f1cf6d6e6ecf78ed
+  - id: FEAT-K3D-007
+    kind: feature
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Packaging installers (install.sh, deploy-aur.sh, scripts/)"
+    summary: Supports curl-based installation and Arch Linux AUR publishing.
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ab63be3102f239d3
+  - id: FEAT-K3D-008
+    kind: feature
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Integration test harness (tests/)
+    summary: "Validates cluster lifecycle, networking, and registry operations end to end."
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d25520bd52717ee
+  - id: FEAT-K3D-009
+    kind: feature
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Version & release ledger (version/, CHANGELOG.md)"
+    summary: Tracks v5.x releases and breaking changes transparently.
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1a301f1c9b02bad2
+  - id: FEAT-K3D-010
+    kind: feature
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Agent guidance (CLAUDE.md)
+    summary: Documents repository conventions for AI-assisted contributors.
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2fc0629ba065d09f
+  - id: FEAT-K3D-011
+    kind: feature
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh executes pure-Rust ADE tasks without requiring Docker or Kubernetes locally, and invokes MIT k3d strictly out-of-process when developers test Kubernetes manifests or oper..."
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 24d3c3c17b51b38d
+  - id: FEAT-K3D-012
+    kind: feature
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Combines a compact MIT Go CLI (6,660 stars, v5.9.0), built-in proxy/ load balancer, ven..."
+    summary: "Combines a compact MIT Go CLI (6,660 stars, v5.9.0), built-in proxy/ load balancer, vendor/ offline builds, and fast CNCF k3s multi-node clusters."
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e116cbecd2e00058
   - id: FEAT-K3S-001
     kind: feature
     source_slug: k3s
@@ -144781,6 +145837,226 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 1b2953af70295284
+  - id: FEAT-KUBEVELA-001
+    kind: feature
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "OAM Application CRDs (apis/, config/)"
+    summary: "Models multi-component cloud applications, traits, and policies cleanly using Open Application Model abstractions."
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d7e2fb6ae46cd55e
+  - id: FEAT-KUBEVELA-002
+    kind: feature
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Core controller & CLI (cmd/, pkg/, references/)"
+    summary: "Reconciles application definitions continuously while packaging the vela CLI binary (Dockerfile.cli, .krew.yaml)."
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b790d5538bc74c39
+  - id: FEAT-KUBEVELA-003
+    kind: feature
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Reusable delivery blueprints (vela-templates/)
+    summary: "Standardizes trait, component, and workflow step templates across engineering teams."
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2e3c39576f82608e
+  - id: FEAT-KUBEVELA-004
+    kind: feature
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Packaging & Helm charts (charts/, Dockerfile, version/)"
+    summary: Ships versioned control-plane charts synchronized with v1.12.0.
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 07f32b68487c61cf
+  - id: FEAT-KUBEVELA-005
+    kind: feature
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Design specs & documentation (design/, docs/, CHANGELOG/)"
+    summary: Records architectural decisions and release evolution transparently.
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ff1d65c54adbe39f
+  - id: FEAT-KUBEVELA-006
+    kind: feature
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "End-to-end & unit suites (e2e/, test/, hack/)"
+    summary: "Validates application rollouts, traits, and CLI flows inside Kubernetes clusters."
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bc0fa02397ced5bb
+  - id: FEAT-KUBEVELA-007
+    kind: feature
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Static analysis & coverage (.golangci.yml, staticcheck.conf, codecov.yml, .goreleaser.y..."
+    summary: Enforces Go code quality and automated multi-arch releases.
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b08c99cfc6c96cd5
+  - id: FEAT-KUBEVELA-008
+    kind: feature
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CNCF compliance checks (.clomonitor.yml, security-insights.yml)"
+    summary: Publishes automated scorecard and security metadata continuously.
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 04d8e4ad65e902bd
+  - id: FEAT-KUBEVELA-009
+    kind: feature
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Community governance (GOVERNANCE.md, COMMUNITY.md, OWNERS_ALIASES, ISSUE_TRIAGE.md)"
+    summary: Documents open maintainer rotation and triage workflows.
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c88df788814cd33e
+  - id: FEAT-KUBEVELA-010
+    kind: feature
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh focuses on fast pure-Rust local authoring and verification (srxd, srx-verify), and treats Apache-2.0 KubeVela strictly as an optional external Interop delivery target for..."
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6e9f9e9cb9ece286
+  - id: FEAT-KUBEVELA-011
+    kind: feature
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers an active Apache-2.0 CNCF delivery engine (7,950 stars, 1,111 forks, 191 issues,..."
+    summary: "Offers an active Apache-2.0 CNCF delivery engine (7,950 stars, 1,111 forks, 191 issues, v1.12.0) with OAM CRDs, vela-templates/, .clomonitor.yml, security-insights.yml, and .kre..."
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L198
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 95fed4fa7a4f59b2
   - id: FEAT-KUBEVIRT-001
     kind: feature
     source_slug: kubevirt
@@ -150761,6 +152037,246 @@ items:
     approved_at: 2026-12-20
     decision_note: "Approved clean-room MIT pure-Rust concept from Disqualified dossier; zero code, prompt, or schema reuse."
     fingerprint: b399c3b26d31ceaa
+  - id: FEAT-LITMUS-001
+    kind: feature
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: ChaosCenter control plane (chaoscenter/)
+    summary: "Centralizes experiment scheduling, GitOps syncing, RBAC, and team collaboration across target clusters."
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 671e30782b07b110
+  - id: FEAT-LITMUS-002
+    kind: feature
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Chaos engineering framework (chaos-engineering/)
+    summary: "Holds core experiment workflows, maturity tracking, and architecture resources."
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2405ec06e2036acf
+  - id: FEAT-LITMUS-003
+    kind: feature
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Monitoring integrations (monitoring/)
+    summary: Connects fault-injection timelines directly with observability dashboards to validate SLO impact.
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6b56ca5a6425132c
+  - id: FEAT-LITMUS-004
+    kind: feature
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Experiment maturity taxonomy (CHAOS_EXPERIMENT_MATURITY.md)
+    summary: Classifies community experiments by verification rigor and production readiness.
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7a1ea89b6c787ccf
+  - id: FEAT-LITMUS-005
+    kind: feature
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Policy-as-code exceptions (ignore.rego)
+    summary: "Uses Rego rules alongside .trivyignore, .hadolint.yaml, and .gitleaksignore for CI security gating."
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d035bbbacabfb10d
+  - id: FEAT-LITMUS-006
+    kind: feature
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "License audit hygiene (fossa.md, NOTICE.md, LICENSE)"
+    summary: Tracks third-party attributions cleanly under Apache-2.0.
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a415f349d68733e3
+  - id: FEAT-LITMUS-007
+    kind: feature
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Community proposals & roadmap (proposals/, ROADMAP.md, GOVERNANCE.md)"
+    summary: Documents open CNCF feature evolution and contributor roles (community-roles.md).
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d23517e5adc7fd62
+  - id: FEAT-LITMUS-008
+    kind: feature
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Adopter registry & demos (adopters/, ADOPTERS.md, USERS.md, demo/)"
+    summary: Provides onboarding examples and real-world deployment references.
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f6280c84364314e2
+  - id: FEAT-LITMUS-009
+    kind: feature
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Documentation & translations (mkdocs/, translations/, SETUP.md)"
+    summary: Publishes localized setup guides and training materials (TRAINING_AND_COURSES.md).
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 52f6618a384e1c28
+  - id: FEAT-LITMUS-010
+    kind: feature
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dev pipeline config (okteto-pipeline.yaml, scripts/, resources/)"
+    summary: Automates preview environments and shared Kubernetes manifests.
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ec9f6c3acbc1c480
+  - id: FEAT-LITMUS-011
+    kind: feature
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps local ADE runtime clean and unprivileged, and invokes Apache-2.0 Litmus strictly out-of-process in staging/CI clusters when SREs rely on ChaosHub workflows (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fd8068905c0af375
+  - id: FEAT-LITMUS-012
+    kind: feature
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Combines Apache-2.0 CNCF governance (5,766 stars, 3.33.0), chaoscenter/, ChaosHub catal..."
+    summary: "Combines Apache-2.0 CNCF governance (5,766 stars, 3.33.0), chaoscenter/, ChaosHub catalog, CHAOS_EXPERIMENT_MATURITY.md, and CI policy files (ignore.rego, fossa.md, NOTICE.md)."
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L199
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ce03f0371a9940d0
   - id: FEAT-LIVEKIT-AGENTS-001
     kind: feature
     source_slug: livekit-agents
@@ -191441,6 +192957,226 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a62e45a75267451d
+  - id: FEAT-OPENEBS-001
+    kind: feature
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Mayastor NVMe-oF engine (mayastor/)
+    summary: Anchors high-performance replicated block storage designed for stateful Kubernetes workloads.
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: be620afdfc55e09a
+  - id: FEAT-OPENEBS-002
+    kind: feature
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Rust workspace (Cargo.toml, Cargo.lock, clippy.toml)"
+    summary: Builds the kubectl plugin and upgrade tooling in memory-safe Rust with strict lint checks.
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: abe20d6ce9ac6b6c
+  - id: FEAT-OPENEBS-003
+    kind: feature
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Umbrella Helm charts (charts/)
+    summary: Unifies local PV and replicated storage engine deployments behind versioned charts (v4.6.2).
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ce0e8a5710ee568f
+  - id: FEAT-OPENEBS-004
+    kind: feature
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Upgrade orchestration (openebs-upgrade/)
+    summary: Automates safe schema and control-plane transitions across v4.x releases.
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9f788e22898e1df0
+  - id: FEAT-OPENEBS-005
+    kind: feature
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubectl plugin (plugin/, .krew.yaml)"
+    summary: Exposes operational diagnostics and pool inspection directly through kubectl Krew.
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 92684b7861b252dd
+  - id: FEAT-OPENEBS-006
+    kind: feature
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Architecture design docs (designs/)
+    summary: Records technical RFCs and storage engine trade-offs inside the repository.
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7897ae3620a5200a
+  - id: FEAT-OPENEBS-007
+    kind: feature
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Reproducible Nix builds (nix/, default.nix, shell.nix)"
+    summary: Pins developer and CI toolchains reproducibly without host drift.
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5df9b26abf774bed
+  - id: FEAT-OPENEBS-008
+    kind: feature
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Pre-commit & hygiene gates (.pre-commit-config.yaml, .codespell-ignores.txt, commitlint..."
+    summary: "Enforces formatting, spelling, and conventional commit discipline."
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f46b3a4974023a3d
+  - id: FEAT-OPENEBS-009
+    kind: feature
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Security governance (SECURITY.md, SECURITY_CONTACTS.md, GOVERNANCE.md, NOTICE.md)"
+    summary: Publishes transparent CNCF disclosure contacts and attribution notices.
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ba8a0dedea467b2c
+  - id: FEAT-OPENEBS-010
+    kind: feature
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: VCS and Worktrees
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps local workstation state in lightweight local files and Git worktrees, and integrates Apache-2.0 OpenEBS strictly out-of-process as a Kubernetes storage Interop targ..."
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 87c039fb61381d43
+  - id: FEAT-OPENEBS-011
+    kind: feature
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers a leading Apache-2.0 CNCF storage platform (9,867 stars, 35 issues, v4.6.2) co..."
+    summary: "Delivers a leading Apache-2.0 CNCF storage platform (9,867 stars, 35 issues, v4.6.2) combining mayastor/ NVMe-oF performance, umbrella charts/, openebs-upgrade/, and clean Rust ..."
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L198
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d76a489667e1d9cd
   - id: FEAT-OPENFGA-001
     kind: feature
     source_slug: openfga
@@ -209581,6 +211317,226 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 9aa922a67db9ae06
+  - id: FEAT-PORTAINER-001
+    kind: feature
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Go API & control backend (api/, pkg/, go.mod, go.sum)"
+    summary: "Manages Docker, Docker Swarm, Kubernetes, and Edge environments through a unified REST API."
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b047a836265a51cf
+  - id: FEAT-PORTAINER-002
+    kind: feature
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "TypeScript web console (app/, webpack/, package.json, pnpm-lock.yaml)"
+    summary: "Delivers guided stack deployment, logs, exec terminals, and RBAC administration."
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 92a12e86f9769c34
+  - id: FEAT-PORTAINER-003
+    kind: feature
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Typed OpenAPI bridge (openapi-ts.config.ts)
+    summary: Generates TypeScript API bindings directly from backend specifications to reduce schema drift.
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ce9ed7bde8264846
+  - id: FEAT-PORTAINER-004
+    kind: feature
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Packaging & distribution (build/, distribution/, dev/)"
+    summary: "Automates container builds, local development stacks, and multi-arch releases."
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d09db3064b6355a3
+  - id: FEAT-PORTAINER-005
+    kind: feature
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Template engine (mustache-templates/, translations/)"
+    summary: Renders reusable app templates and localized UI strings.
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2a8f2733eb0e87d8
+  - id: FEAT-PORTAINER-006
+    kind: feature
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Static analysis & test suite (analysis/, vitest.config.mts, .golangci.yaml)"
+    summary: Runs frontend Vitest checks and backend Go lint gates continuously.
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: df161d91312ff9cf
+  - id: FEAT-PORTAINER-007
+    kind: feature
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Component previewing (.storybook/)
+    summary: Isolates reusable UI components outside full backend stacks.
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c623abadfa413b4c
+  - id: FEAT-PORTAINER-008
+    kind: feature
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Attribution hygiene (ATTRIBUTIONS.md, LICENSE)"
+    summary: Tracks third-party license notices cleanly alongside Zlib CE terms.
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5f023e4752b68ce5
+  - id: FEAT-PORTAINER-009
+    kind: feature
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Security disclosure (SECURITY.md)
+    summary: "Documents vulnerability reporting procedures for a widely deployed admin UI (39,069 stars)."
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6d0f2c3635bb0aff
+  - id: FEAT-PORTAINER-010
+    kind: feature
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Zero Cargo linkage boundary
+    summary: Sharbh treats Portainer strictly as an external out-of-process Interop console and never links Zlib web/Go artifacts into Cargo crates (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a0a8def93e807fd2
+  - id: FEAT-PORTAINER-011
+    kind: feature
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the most widely adopted open-source Docker and Kubernetes web console (39,069 st..."
+    summary: "Offers the most widely adopted open-source Docker and Kubernetes web console (39,069 stars, 2.45.6 LTS, Zlib CE) with a typed openapi-ts.config.ts frontend."
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L198
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 742b7ba2f221535e
   - id: FEAT-PORTKEY-GATEWAY-001
     kind: feature
     source_slug: portkey-gateway
@@ -302461,6 +304417,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 8d676f53737594b8
+  - id: PAIN-CHAOS-MESH-001
+    kind: pain-point
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Deep kernel/pod fault coverage vs. privileged daemon risk
+    summary: Offers broader native fault types than user-space proxies at the cost of running privileged daemons on target nodes.
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L106
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a6e0e2602e8ede75
+  - id: PAIN-CHAOS-MESH-002
+    kind: pain-point
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Built-in ui/ dashboard vs. RBAC hardening
+    summary: Simplifies SRE workflows while adding a sensitive browser-facing attack surface requiring tight auth.
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L107
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fb616ff4e620c59c
+  - id: PAIN-CHAOS-MESH-003
+    kind: pain-point
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Kubernetes-only operator vs. pure-Rust ADE
+    summary: Sharbh keeps srxd unprivileged and treats Chaos Mesh strictly as CI/staging Interop.
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L108
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b71085c658b2b12d
+  - id: PAIN-CHAOS-MESH-004
+    kind: pain-point
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running privileged fault-injection daemons without strict namespace allowlists.
+    summary: Running privileged fault-injection daemons without strict namespace allowlists.
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bd9cf1306fa490ac
+  - id: PAIN-CHAOS-MESH-005
+    kind: pain-point
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing browser-facing chaos dashboards with weak RBAC or anonymous access.
+    summary: Exposing browser-facing chaos dashboards with weak RBAC or anonymous access.
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f3ada63aff279dea
+  - id: PAIN-CHAOS-MESH-006
+    kind: pain-point
+    source_slug: chaos-mesh
+    source_name: Chaos Mesh
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Triggering untracked ad-hoc experiments disconnected from Git-reviewed manifests.
+    summary: Triggering untracked ad-hoc experiments disconnected from Git-reviewed manifests.
+    origin: dossier
+    origin_ref: dossiers/chaos-mesh/README.md#L211
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 48aaa475700274a6
   - id: PAIN-CHECKOV-001
     kind: pain-point
     source_slug: checkov
@@ -312481,6 +314557,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a93799a601e6695b
+  - id: PAIN-CONTAINERLAB-001
+    kind: pain-point
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Containerized speed vs. full ASIC fidelity
+    summary: "Boots multi-node topologies in seconds relative to legacy heavy VMs, though hardware-offload features stay emulated."
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L106
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 55ec7ee120267b4c
+  - id: PAIN-CONTAINERLAB-002
+    kind: pain-point
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Rich built-in netem/capture/cert vs. elevated privileges
+    summary: Streamlines testing at the cost of root/CAP_NET_ADMIN lab runner posture.
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L107
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5e3cd46e5a6544e1
+  - id: PAIN-CONTAINERLAB-003
+    kind: pain-point
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Go CLI vs. embedded Rust
+    summary: Sharbh keeps core ADE binaries privilege-free by treating containerlab strictly as Interop.
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L108
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 109e00318279db2c
+  - id: PAIN-CONTAINERLAB-004
+    kind: pain-point
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Requiring CAP_NET_ADMIN/root privileges on developer workstations.
+    summary: Requiring CAP_NET_ADMIN/root privileges on developer workstations.
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 39ba25467a96c161
+  - id: PAIN-CONTAINERLAB-005
+    kind: pain-point
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Mixing ephemeral lab CA generation with production credential stores.
+    summary: Mixing ephemeral lab CA generation with production credential stores.
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L210
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a03c51ed293d81ce
+  - id: PAIN-CONTAINERLAB-006
+    kind: pain-point
+    source_slug: containerlab
+    source_name: Containerlab
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Bundling curl-pipe bootstrap scripts (get.sh) instead of signed deterministic packages.
+    summary: Bundling curl-pipe bootstrap scripts (get.sh) instead of signed deterministic packages.
+    origin: dossier
+    origin_ref: dossiers/containerlab/README.md#L211
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dc2bb39c7729045e
   - id: PAIN-CONTEXT-MODE-001
     kind: pain-point
     source_slug: context-mode
@@ -345041,6 +347237,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 905ae0a71d1cc6e6
+  - id: PAIN-INCUS-001
+    kind: pain-point
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Full OS system containers vs. OCI app containers
+    summary: "Ideal for multi-process dev VMs and systemd environments, heavier than single-process OCI sandboxes."
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L106
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 804f0fd285a53e37
+  - id: PAIN-INCUS-002
+    kind: pain-point
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Community governance vs. vendor backing
+    summary: Independent linuxcontainers.org stewardship avoids single-vendor lock-in (40 open issues) while lacking massive enterprise sales armies.
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L107
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7211fed3a228660f
+  - id: PAIN-INCUS-003
+    kind: pain-point
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Go daemon vs. embedded Rust
+    summary: Sharbh avoids pulling Go/QEMU host dependencies into srxd and integrates strictly as Interop.
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L108
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 33c08bfbb74b2c1e
+  - id: PAIN-INCUS-004
+    kind: pain-point
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing a root-equivalent local admin socket inside agent execution contexts.
+    summary: Exposing a root-equivalent local admin socket inside agent execution contexts.
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5c98bf9dbfb993c6
+  - id: PAIN-INCUS-005
+    kind: pain-point
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Requiring a Linux host kernel daemon for everyday local workstation isolation.
+    summary: Requiring a Linux host kernel daemon for everyday local workstation isolation.
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6c50e96f4c9c106e
+  - id: PAIN-INCUS-006
+    kind: pain-point
+    source_slug: incus
+    source_name: Incus
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Splitting CLI management from receipt-backed audit trails.
+    summary: Splitting CLI management from receipt-backed audit trails.
+    origin: dossier
+    origin_ref: dossiers/incus/README.md#L211
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3ddd92d37adad773
   - id: PAIN-INFIRE-001
     kind: pain-point
     source_slug: infire
@@ -348201,6 +350517,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: fa85d5bb138a3548
+  - id: PAIN-K3D-001
+    kind: pain-point
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Fast k3s boot vs. Docker dependency
+    summary: "Starts far faster than heavy VMs (minikube), yet requires a running Docker daemon on the host."
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b757a135a5a79f5b
+  - id: PAIN-K3D-002
+    kind: pain-point
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Built-in proxy/ LB vs. extra module complexity
+    summary: Simplifies local ingress testing at the cost of maintaining go.work and custom load-balancer images.
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c1d3193592ba39d4
+  - id: PAIN-K3D-003
+    kind: pain-point
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded Rust
+    summary: Sharbh avoids pulling Docker/Go dependencies into srxd (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L108
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c2830d49e68248f5
+  - id: PAIN-K3D-004
+    kind: pain-point
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Requiring privileged Docker daemon access inside coding-agent sandboxes.
+    summary: Requiring privileged Docker daemon access inside coding-agent sandboxes.
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a607a41419d862c5
+  - id: PAIN-K3D-005
+    kind: pain-point
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Piping unverified remote install.sh scripts instead of signed package artifacts.
+    summary: Piping unverified remote install.sh scripts instead of signed package artifacts.
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e7d42d41124ebd60
+  - id: PAIN-K3D-006
+    kind: pain-point
+    source_slug: k3d
+    source_name: k3d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Slow minor release cycles allowing multi-quarter issue accumulation (249 issues).
+    summary: Slow minor release cycles allowing multi-quarter issue accumulation (249 issues).
+    origin: dossier
+    origin_ref: dossiers/k3d/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8e4bc35ce33f6237
   - id: PAIN-K3S-001
     kind: pain-point
     source_slug: k3s
@@ -354701,6 +357137,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e6bff268ec6449cd
+  - id: PAIN-KUBEVELA-001
+    kind: pain-point
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Portable OAM abstraction vs. raw Kubernetes simplicity
+    summary: Simplifies developer self-service across big fleets while adding an extra CRD layer to debug during outages.
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L105
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 02dcd03db6d9f699
+  - id: PAIN-KUBEVELA-002
+    kind: pain-point
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Extensible vela-templates/ vs. RBAC blast radius
+    summary: High flexibility requires strict template code review and scoped service accounts.
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L106
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 149d00ce9704e692
+  - id: PAIN-KUBEVELA-003
+    kind: pain-point
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Out-of-process Interop vs. embedded Rust
+    summary: Sharbh avoids pulling Go/Kubernetes delivery controllers into srxd (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L107
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 940c9f1742fb66e5
+  - id: PAIN-KUBEVELA-004
+    kind: pain-point
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Granting broad cluster-admin RBAC to generic template reconciliation loops.
+    summary: Granting broad cluster-admin RBAC to generic template reconciliation loops.
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cfa09f2bdd35c124
+  - id: PAIN-KUBEVELA-005
+    kind: pain-point
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Forcing extra CRD abstraction layers on small local-first repositories.
+    summary: Forcing extra CRD abstraction layers on small local-first repositories.
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 759c2823230705a3
+  - id: PAIN-KUBEVELA-006
+    kind: pain-point
+    source_slug: kubevela
+    source_name: KubeVela
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Unpinned community addons bypassing immutable supply-chain verification.
+    summary: Unpinned community addons bypassing immutable supply-chain verification.
+    origin: dossier
+    origin_ref: dossiers/kubevela/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4ee60f7dde10bb23
   - id: PAIN-KUBEVIRT-001
     kind: pain-point
     source_slug: kubevirt
@@ -357541,6 +360097,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 031b1de480a6c561
+  - id: PAIN-LITMUS-001
+    kind: pain-point
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Rich chaoscenter/ + ChaosHub UX vs. lighter CRD-only operators
+    summary: "Great for enterprise teams sharing catalogs, heavier to host than minimal declarative Chaos Mesh manifests."
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L106
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e979291ad2ee9283
+  - id: PAIN-LITMUS-002
+    kind: pain-point
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Multi-cluster portal vs. blast radius
+    summary: Centralized management eases cross-team governance while raising the value of chaoscenter/ credentials.
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L107
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e0d4cf883c65add0
+  - id: PAIN-LITMUS-003
+    kind: pain-point
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Go/web platform vs. pure-Rust ADE
+    summary: Sharbh avoids hosting portal infrastructure inside srxd (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L108
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8bf8079f4c6b9755
+  - id: PAIN-LITMUS-004
+    kind: pain-point
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Centralizing multi-cluster fault-injection credentials inside a broad web portal withou...
+    summary: Centralizing multi-cluster fault-injection credentials inside a broad web portal without strict SSO/network isolation.
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 346c6a120c66107b
+  - id: PAIN-LITMUS-005
+    kind: pain-point
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing indefinite .trivyignore/.gitleaksignore suppressions without expiry review.
+    summary: Allowing indefinite .trivyignore/.gitleaksignore suppressions without expiry review.
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 79313e250d9d51cd
+  - id: PAIN-LITMUS-006
+    kind: pain-point
+    source_slug: litmus
+    source_name: Litmus (LitmusChaos)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Heavy multi-service portal footprints required solely to verify basic resilience logic.
+    summary: Heavy multi-service portal footprints required solely to verify basic resilience logic.
+    origin: dossier
+    origin_ref: dossiers/litmus/README.md#L211
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5cd633d9a9de8c93
   - id: PAIN-LIVEKIT-AGENTS-001
     kind: pain-point
     source_slug: livekit-agents
@@ -379201,6 +381877,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 17419c1d68b72e8e
+  - id: PAIN-OPENEBS-001
+    kind: pain-point
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: NVMe-oF performance (mayastor/) vs. hardware demands
+    summary: Delivers low-latency replicated storage at the cost of dedicated hugepages and CPU cores on worker nodes.
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L105
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d7976c26ea3efb46
+  - id: PAIN-OPENEBS-002
+    kind: pain-point
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Umbrella repo (35 issues) vs. submodule complexity
+    summary: Keeps top-level triage crisp while spreading deep engine implementation across mayastor/ submodules (.gitmodules).
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L106
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e5f9af220d00e181
+  - id: PAIN-OPENEBS-003
+    kind: pain-point
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Out-of-process Interop vs. embedded Rust
+    summary: "Even though OpenEBS uses Rust (Cargo.toml), Sharbh keeps zero Kubernetes storage crates inside srxd (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L107
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 004c4c9f5ea50562
+  - id: PAIN-OPENEBS-004
+    kind: pain-point
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Requiring hugepages, pinned CPUs, or privileged storage pods for local developer tooling."
+    summary: "Requiring hugepages, pinned CPUs, or privileged storage pods for local developer tooling."
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c22a249904b063f3
+  - id: PAIN-OPENEBS-005
+    kind: pain-point
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing unguarded agent access to destructive storage-management APIs.
+    summary: Allowing unguarded agent access to destructive storage-management APIs.
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eeb40ca9f47a567b
+  - id: PAIN-OPENEBS-006
+    kind: pain-point
+    source_slug: openebs
+    source_name: OpenEBS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Tracking complex .gitmodules engine states without unified digest receipts.
+    summary: Tracking complex .gitmodules engine states without unified digest receipts.
+    origin: dossier
+    origin_ref: dossiers/openebs/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e1f29c14e205a2cf
   - id: PAIN-OPENFGA-001
     kind: pain-point
     source_slug: openfga
@@ -389721,6 +392517,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a89dba9003ec21e4
+  - id: PAIN-PORTAINER-001
+    kind: pain-point
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: All-in-one GUI convenience vs. blast radius
+    summary: "Makes container administration accessible fast, yet centralizes root-equivalent credentials in one browser-facing service."
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L105
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1da2c36077a6de07
+  - id: PAIN-PORTAINER-002
+    kind: pain-point
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: TypeScript + Go monolith vs. native Rust
+    summary: Delivers rich browser ergonomics while consuming heavier runtime complexity than a minimal CLI or srxd panel.
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L106
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 64af8cbeb009a183
+  - id: PAIN-PORTAINER-003
+    kind: pain-point
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Open-core CE (Zlib) vs. full Apache-2.0
+    summary: "Permissive CE works cleanly for external ops, though enterprise governance features require commercial BE licensing."
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L107
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9512a5bd5edbb7d2
+  - id: PAIN-PORTAINER-004
+    kind: pain-point
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Centralizing root-equivalent Docker sockets behind a browser-facing admin console.
+    summary: Centralizing root-equivalent Docker sockets behind a browser-facing admin console.
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L208
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 90966a37eb397295
+  - id: PAIN-PORTAINER-005
+    kind: pain-point
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Open-core feature gating that splits basic RBAC and auditing into proprietary BE builds.
+    summary: Open-core feature gating that splits basic RBAC and auditing into proprietary BE builds.
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L209
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b516bcb780d93e3e
+  - id: PAIN-PORTAINER-006
+    kind: pain-point
+    source_slug: portainer
+    source_name: Portainer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Click-ops workflow drift disconnected from signed Git commits.
+    summary: Click-ops workflow drift disconnected from signed Git commits.
+    origin: dossier
+    origin_ref: dossiers/portainer/README.md#L210
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-26
+    last_seen: 2026-12-26
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 19d7f11958bdeb83
   - id: PAIN-PORTKEY-GATEWAY-001
     kind: pain-point
     source_slug: portkey-gateway

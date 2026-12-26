@@ -1074,3 +1074,11 @@
 | Harvester | [harvester](./harvester/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Woodpecker CI | [woodpecker](./woodpecker/README.md) | Open-source, **Apache-2.0** | **Interop** |
 | Backstage | [backstage](./backstage/README.md) | Open-source, **Apache-2.0** | **Interop** |
+| Incus | [incus](./incus/README.md) | Open-source, **Apache-2.0** *(system containers & VMs)* | **Interop** |
+| Portainer | [portainer](./portainer/README.md) | Open-source CE, **`Zlib`** *(external UI only; BE commercial)* | **Interop** |
+| k3d | [k3d](./k3d/README.md) | Open-source, **MIT** *(formerly `rancher/k3d`)* | **Interop** |
+| Containerlab | [containerlab](./containerlab/README.md) | Open-source, **BSD-3-Clause** *(network topology labs)* | **Interop** |
+| Chaos Mesh | [chaos-mesh](./chaos-mesh/README.md) | Open-source, **Apache-2.0** *(formerly `pingcap/chaos-mesh`)* | **Interop** |
+| Litmus | [litmus](./litmus/README.md) | Open-source, **Apache-2.0** *(ChaosCenter + ChaosHub)* | **Interop** |
+| OpenEBS | [openebs](./openebs/README.md) | Open-source, **Apache-2.0** *(Rust `mayastor/` + Local PV)* | **Interop** |
+| KubeVela | [kubevela](./kubevela/README.md) | Open-source, **Apache-2.0** *(formerly `oam-dev/kubevela`)* | **Interop** |

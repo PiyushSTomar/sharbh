@@ -246,6 +246,9 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `jetpack-io/devbox` | [devbox](./devbox/README.md) | Transferred to `jetify-com/devbox` (verified 2026-12-26) |
 | `affaan-m/everything-claude-code` | [ecc](./ecc/README.md) | Renamed to `affaan-m/ECC` (verified 2026-12-26) |
 | `google/gvisor` | [gvisor](./gvisor/README.md) | Transferred to `gvisor/gvisor` (verified 2026-12-26) |
+| `rancher/k3d` | [k3d](./k3d/README.md) | Transferred to `k3d-io/k3d` (verified 2026-12-26) |
+| `pingcap/chaos-mesh` | [chaos-mesh](./chaos-mesh/README.md) | Transferred to `chaos-mesh/chaos-mesh` (verified 2026-12-26) |
+| `oam-dev/kubevela` | [kubevela](./kubevela/README.md) | Transferred to `kubevela/kubevela` (verified 2026-12-26) |
 
 ---
 
