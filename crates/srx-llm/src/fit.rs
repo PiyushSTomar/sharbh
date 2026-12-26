@@ -143,9 +143,9 @@ pub enum KvQuantMode {
     /// Uncompressed 16-bit floating-point KV cache (`2` bytes/element; Metal default).
     #[default]
     F16,
-    /// Symmetric per-head-token 8-bit KV cache (`U8` + `F16` scale; `SRX_LLM_LOCAL_KV_QUANT=q8_0`).
+    /// Symmetric per-32-element-block 8-bit KV cache (`U8` + `F16` scale; `SRX_LLM_LOCAL_KV_QUANT=q8_0`).
     Q8_0,
-    /// 4-bit compressed KV cache (`4` bits/element + per-token scale; `srx-llm-local` and `llama-server`).
+    /// Asymmetric per-32-element-block 4-bit KV cache (`4` bits/element + `F16` scale and min; `srx-llm-local` and `llama-server`).
     Q4_0,
 }
 
@@ -173,10 +173,17 @@ impl KvQuantMode {
 
     /// Returns K+V cache bytes per token across `layers`, `kv_heads`, and `head_dim`.
     pub fn kv_bytes_per_token(self, layers: u32, kv_heads: u32, head_dim: u32) -> u128 {
+        let n_groups: u128 = if head_dim >= 32 && head_dim.is_multiple_of(32) {
+            u128::from(head_dim / 32)
+        } else {
+            1
+        };
         let per_vec_bytes = match self {
             Self::F16 => u128::from(head_dim).saturating_mul(2),
-            Self::Q8_0 => u128::from(head_dim).saturating_add(2),
-            Self::Q4_0 => u128::from(head_dim.div_ceil(2)).saturating_add(2),
+            Self::Q8_0 => u128::from(head_dim).saturating_add(n_groups.saturating_mul(2)),
+            Self::Q4_0 => {
+                u128::from(head_dim.div_ceil(2)).saturating_add(n_groups.saturating_mul(4))
+            }
         };
         2u128
             .saturating_mul(u128::from(layers))
@@ -3340,8 +3347,8 @@ mod tests {
         let f16 = KvQuantMode::F16.kv_bytes_per_token(36, 8, 128);
         let q8 = KvQuantMode::Q8_0.kv_bytes_per_token(36, 8, 128);
         let q4 = KvQuantMode::Q4_0.kv_bytes_per_token(36, 8, 128);
-        assert!(q8 * 100 < f16 * 52, "q8={q8} f16={f16}");
-        assert!(q4 * 100 < f16 * 27, "q4={q4} f16={f16}");
+        assert!(q8 * 100 < f16 * 55, "q8={q8} f16={f16}");
+        assert!(q4 * 100 < f16 * 32, "q4={q4} f16={f16}");
     }
 
     #[test]
@@ -3369,7 +3376,7 @@ mod tests {
         assert_eq!(f16.kv_quant, None);
         assert_eq!(q8.kv_quant.as_deref(), Some("Q8_0"));
         assert!(
-            q8.kv_cache_mib * 2 < f16.kv_cache_mib + 100,
+            q8.kv_cache_mib * 100 < f16.kv_cache_mib * 55,
             "q8={} f16={}",
             q8.kv_cache_mib,
             f16.kv_cache_mib

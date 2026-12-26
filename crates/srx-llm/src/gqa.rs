@@ -1968,7 +1968,10 @@ fn run_gqa_layers(
     } else {
         None
     };
-    let metal_swa_mask = if seq_len > 1 && use_metal_sdpa && swa_active {
+    let metal_attn_mask = if seq_len > 1
+        && use_metal_sdpa
+        && (swa_active || metal_sdpa_causal_overruns(spec.head_dim, seq_len, eff_kv_len))
+    {
         let m_f32 = build_additive_causal_mask_f32(
             seq_len,
             index_pos,
@@ -2061,7 +2064,7 @@ fn run_gqa_layers(
             } else {
                 q
             };
-            let (sdpa_mask, do_causal) = if let Some(ref m) = metal_swa_mask {
+            let (sdpa_mask, do_causal) = if let Some(ref m) = metal_attn_mask {
                 (Some(m), false)
             } else {
                 (None, seq_len > 1)
@@ -2121,6 +2124,24 @@ fn run_gqa_layers(
 
 fn is_sdpa_supported_head_dim(head_dim: usize) -> bool {
     matches!(head_dim, 32 | 64 | 72 | 80 | 96 | 128 | 256 | 512)
+}
+
+/// Returns `true` when `candle-metal-kernels 0.11.1` `steel_attention` with `do_causal = true`
+/// computes `kb_lim > params->NK` and reads `K`/`V` past `eff_kv_len`.
+fn metal_sdpa_causal_overruns(head_dim: usize, seq_len: usize, eff_kv_len: usize) -> bool {
+    if seq_len <= 1 || eff_kv_len < seq_len {
+        return false;
+    }
+    let (bq, bk) = if head_dim == 512 {
+        (8usize, 8usize)
+    } else if head_dim < 128 {
+        (32usize, 32usize)
+    } else {
+        (32usize, 16usize)
+    };
+    let nq = seq_len.div_ceil(bq);
+    let q_max = nq.saturating_mul(bq).saturating_add(eff_kv_len - seq_len);
+    q_max.div_ceil(bk) > eff_kv_len.div_ceil(bk)
 }
 
 fn apply_rope(

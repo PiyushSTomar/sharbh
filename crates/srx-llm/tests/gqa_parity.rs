@@ -1663,3 +1663,134 @@ fn gguf_load_rejects_symlink_and_directory_fail_closed() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn gqa_head_dim_128_short_seq_quantized_kv_avoids_metal_sdpa_overrun() {
+    use srx_llm::gqa::GqaModel;
+
+    const VOCAB: usize = 64;
+    const HEAD_DIM: usize = 128;
+    const HEADS: usize = 2;
+    const KV_HEADS: usize = 1;
+    const Q_DIM: usize = HEADS * HEAD_DIM;
+    const KV_DIM: usize = KV_HEADS * HEAD_DIM;
+    const HIDDEN: usize = 256;
+    const INTER: usize = 256;
+
+    let (vocab_vals, token_types) = tiny_vocab_values(VOCAB);
+    let metadata: Vec<(&str, gguf_file::Value)> = vec![
+        (
+            "general.architecture",
+            gguf_file::Value::String("qwen2".to_owned()),
+        ),
+        (
+            "qwen2.attention.head_count",
+            gguf_file::Value::U32(HEADS as u32),
+        ),
+        (
+            "qwen2.attention.head_count_kv",
+            gguf_file::Value::U32(KV_HEADS as u32),
+        ),
+        ("qwen2.block_count", gguf_file::Value::U32(1)),
+        (
+            "qwen2.embedding_length",
+            gguf_file::Value::U32(HIDDEN as u32),
+        ),
+        ("qwen2.context_length", gguf_file::Value::U32(256)),
+        (
+            "qwen2.attention.layer_norm_rms_epsilon",
+            gguf_file::Value::F32(1e-5),
+        ),
+        ("qwen2.rope.freq_base", gguf_file::Value::F32(10_000.0)),
+        (
+            "tokenizer.ggml.model",
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        (
+            "tokenizer.ggml.pre",
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        ("tokenizer.ggml.tokens", gguf_file::Value::Array(vocab_vals)),
+        ("tokenizer.ggml.merges", gguf_file::Value::Array(Vec::new())),
+        (
+            "tokenizer.ggml.token_type",
+            gguf_file::Value::Array(token_types),
+        ),
+        ("tokenizer.ggml.bos_token_id", gguf_file::Value::U32(0)),
+        ("tokenizer.ggml.eos_token_id", gguf_file::Value::U32(1)),
+    ];
+    let metadata_refs: Vec<(&str, &gguf_file::Value)> =
+        metadata.iter().map(|(k, v)| (*k, v)).collect();
+    let named: Vec<(&str, QTensor)> = vec![
+        ("token_embd.weight", det_q8(VOCAB, HIDDEN, 0.1)),
+        ("output.weight", det_q8(VOCAB, HIDDEN, 0.15)),
+        ("output_norm.weight", norm_f32(HIDDEN, 0.2)),
+        ("blk.0.attn_norm.weight", norm_f32(HIDDEN, 0.3)),
+        ("blk.0.ffn_norm.weight", norm_f32(HIDDEN, 0.4)),
+        ("blk.0.attn_q.weight", det_q8(Q_DIM, HIDDEN, 0.5)),
+        ("blk.0.attn_k.weight", det_q8(KV_DIM, HIDDEN, 0.6)),
+        ("blk.0.attn_v.weight", det_q8(KV_DIM, HIDDEN, 0.7)),
+        ("blk.0.attn_output.weight", det_q8(HIDDEN, Q_DIM, 0.8)),
+        ("blk.0.attn_q.bias", bias_f32(Q_DIM, 2.1)),
+        ("blk.0.attn_k.bias", bias_f32(KV_DIM, 2.2)),
+        ("blk.0.attn_v.bias", bias_f32(KV_DIM, 2.3)),
+        ("blk.0.ffn_gate.weight", det_q8(INTER, HIDDEN, 0.9)),
+        ("blk.0.ffn_up.weight", det_q8(INTER, HIDDEN, 1.0)),
+        ("blk.0.ffn_down.weight", det_q8(HIDDEN, INTER, 1.1)),
+    ];
+    let tensor_refs: Vec<(&str, &QTensor)> = named.iter().map(|(k, v)| (*k, v)).collect();
+    let mut buf = Vec::new();
+    let mut writer = std::io::Cursor::new(&mut buf);
+    gguf_file::write(&mut writer, &metadata_refs, &tensor_refs)
+        .unwrap_or_else(|e| panic!("write head_dim=128 gguf: {e}"));
+
+    #[cfg(feature = "local-infer-metal")]
+    let device = Device::new_metal(0).unwrap_or(Device::Cpu);
+    #[cfg(not(feature = "local-infer-metal"))]
+    let device = Device::Cpu;
+
+    let mut cur = std::io::Cursor::new(buf.as_slice());
+    let ct = gguf_file::Content::read(&mut cur).unwrap_or_else(|e| panic!("read gguf: {e}"));
+    let model = GqaModel::from_gguf("qwen2", &ct, &mut cur, &device)
+        .unwrap_or_else(|e| panic!("load qwen2 head_dim=128: {e}"));
+
+    let prompt: Vec<u32> = (2..16).collect();
+    let mut ref_prefill = Vec::new();
+    let mut ref_decode = Vec::new();
+    for quant in [KvQuant::Uncompressed, KvQuant::Q8_0, KvQuant::Q4_0] {
+        let mut arena =
+            model.create_kv_arena_with_quant(buf.len() as u64, 512 * 1024 * 1024, quant);
+        let slot = arena.slot_mut(SLOT_EDIT_PREDICT);
+        let p_logits = model
+            .forward_last_logits(slot, &prompt, 0)
+            .and_then(|t| t.to_dtype(DType::F32)?.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("prefill {quant:?}: {e}"));
+        assert!(
+            p_logits.iter().all(|v| v.is_finite()),
+            "{quant:?} short seq=14 prefill produced non-finite logit"
+        );
+        let d_logits = model
+            .forward_last_logits(slot, &[16], prompt.len())
+            .and_then(|t| t.to_dtype(DType::F32)?.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("decode {quant:?}: {e}"));
+        assert!(
+            d_logits.iter().all(|v| v.is_finite()),
+            "{quant:?} decode after seq=14 prefill produced non-finite logit"
+        );
+        match quant {
+            KvQuant::Uncompressed => {
+                ref_prefill = p_logits;
+                ref_decode = d_logits;
+            }
+            KvQuant::Q8_0 => {
+                let p_diff = max_abs_diff(&p_logits, &ref_prefill);
+                let d_diff = max_abs_diff(&d_logits, &ref_decode);
+                assert!(
+                    p_diff < 0.25 && d_diff < 0.25,
+                    "Q8_0 head_dim=128 drift: prefill={p_diff}, decode={d_diff}"
+                );
+            }
+            KvQuant::Q4_0 => {}
+        }
+    }
+}

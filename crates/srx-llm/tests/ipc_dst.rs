@@ -2746,6 +2746,19 @@ async fn e2e_serve_local_crash_breaker_rolls_back_to_interop_and_route_explain_r
                         ))
                         .await;
                 }
+                srx_proto::rpc_kind::CMD_LLM_POOL_HYDRATE => {
+                    let _ = to_serve_bridge
+                        .send((
+                            FrameFlags::RESPONSE,
+                            RpcEnvelope {
+                                proto_version: ProtoVersion::CURRENT,
+                                kind: env.kind,
+                                body_bytes: b"{\"accounts\":[],\"quotas\":[]}".to_vec(),
+                                ext_bytes: reply_ext,
+                            },
+                        ))
+                        .await;
+                }
                 CMD_LEASE_REQUEST => {
                     let now_ns = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
