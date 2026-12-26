@@ -940,6 +940,65 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                     resync_required: false,
                 })
             }
+            MobileRequest::OutlinerFrame { frame } => {
+                if session.lifecycle == LifecyclePhase::SuspendNow {
+                    Err(MobileError::Codec(
+                        "cannot process outliner frame while suspended".to_owned(),
+                    ))
+                } else if let Some(target) = frame.target.as_deref()
+                    && !srx_policy::is_safe_vault_rel_path(target)
+                {
+                    Err(MobileError::Codec(format!(
+                        "unsafe outliner target path: {target}"
+                    )))
+                } else {
+                    let response = srx_kit::OutlinerFrameResponse {
+                        graph_rev: 0,
+                        active_slug: frame.target.clone(),
+                        rel_path: frame.target,
+                        blocks_rendered: 0,
+                        backlink_count: 0,
+                        neighbor_count: 0,
+                        diagnostic: if session.surface == crate::SurfaceKind::TvKiosk {
+                            Some("read-only tv kiosk".to_owned())
+                        } else {
+                            None
+                        },
+                    };
+                    session.push_event(MobileEvent::OutlinerUpdated {
+                        response: response.clone(),
+                    });
+                    Ok(MobileResponse::OutlinerFrameReply { response })
+                }
+            }
+            MobileRequest::QueueOfflineOutlinerDraft {
+                idempotency_key,
+                body,
+                requires_approval,
+                target_vault_id,
+                target_rel_path,
+                capture_utc_date,
+            } => {
+                if session.surface == crate::SurfaceKind::TvKiosk {
+                    Err(MobileError::TvRemoteConfirmRejected)
+                } else if session.lifecycle == LifecyclePhase::SuspendNow {
+                    Err(MobileError::Codec(
+                        "cannot queue outliner draft while suspended".to_owned(),
+                    ))
+                } else {
+                    session
+                        .drafts
+                        .enqueue_outliner(
+                            idempotency_key,
+                            body,
+                            requires_approval,
+                            target_vault_id,
+                            target_rel_path,
+                            capture_utc_date,
+                        )
+                        .map(|count| MobileResponse::DraftQueued { count })
+                }
+            }
         };
 
         match resp_res {

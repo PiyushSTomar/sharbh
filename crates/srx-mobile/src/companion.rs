@@ -488,11 +488,23 @@ pub struct OfflineDraft {
     pub idempotency_key: IdempotencyKey,
     pub body: String,
     pub requires_approval: bool,
+    #[serde(default)]
+    pub target_vault_id: Option<[u8; 32]>,
+    #[serde(default)]
+    pub target_rel_path: Option<String>,
+    #[serde(default)]
+    pub capture_utc_date: Option<String>,
 }
 
 impl Drop for OfflineDraft {
     fn drop(&mut self) {
         self.body.zeroize();
+        if let Some(p) = self.target_rel_path.as_mut() {
+            p.zeroize();
+        }
+        if let Some(d) = self.capture_utc_date.as_mut() {
+            d.zeroize();
+        }
     }
 }
 
@@ -656,8 +668,39 @@ impl OfflineDraftQueue {
             idempotency_key,
             body,
             requires_approval,
+            target_vault_id: None,
+            target_rel_path: None,
+            capture_utc_date: None,
         });
         Ok(self.queue.len())
+    }
+
+    /// Validates an optional vault target path, scrubs secrets, and enqueues an outliner draft.
+    pub fn enqueue_outliner(
+        &mut self,
+        idempotency_key: IdempotencyKey,
+        body: impl Into<String>,
+        requires_approval: bool,
+        target_vault_id: Option<[u8; 32]>,
+        target_rel_path: Option<String>,
+        capture_utc_date: Option<String>,
+    ) -> Result<usize, MobileError> {
+        if let Some(rel) = target_rel_path.as_deref()
+            && !srx_policy::is_safe_vault_rel_path(rel)
+        {
+            return Err(MobileError::Codec(format!(
+                "unsafe vault target path: {rel}"
+            )));
+        }
+        let count = self.enqueue(idempotency_key, body, requires_approval)?;
+        if let Some(back) = self.queue.back_mut()
+            && back.idempotency_key == idempotency_key
+        {
+            back.target_vault_id = target_vault_id;
+            back.target_rel_path = target_rel_path;
+            back.capture_utc_date = capture_utc_date;
+        }
+        Ok(count)
     }
 
     /// Replays queued drafts once in FIFO order. Does not auto-approve mutations.

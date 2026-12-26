@@ -959,11 +959,17 @@ fn mobile_echo_draft_encryption_context_receipt_and_ffi_trailing()
                 idempotency_key: IdempotencyKey([20u8; 16]),
                 body: "clean first".to_owned(),
                 requires_approval: false,
+                target_vault_id: None,
+                target_rel_path: None,
+                capture_utc_date: None,
             },
             srx_mobile::OfflineDraft {
                 idempotency_key: IdempotencyKey([21u8; 16]),
                 body: "ghp_secret1234567890".to_owned(),
                 requires_approval: false,
+                target_vault_id: None,
+                target_rel_path: None,
+                capture_utc_date: None,
             },
         ];
         let mut pt = postcard::to_allocvec(&bad_vec)?;

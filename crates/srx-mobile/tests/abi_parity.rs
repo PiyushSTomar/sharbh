@@ -746,6 +746,117 @@ fn android_main_activity_never_falls_back_to_unsigned_approval() {
 }
 
 #[test]
+fn postcard_outliner_tail_variants_preserve_order_and_scrub_drafts() {
+    use srx_mobile::{MobileEvent, MobileRequest, MobileResponse};
+
+    let grid_req = postcard::to_allocvec(&MobileRequest::ApplyTerminalGridPatch {
+        session_id: [0u8; 16],
+        rows: Vec::new(),
+    })
+    .unwrap_or_else(|e| panic!("grid req: {e}"));
+    let outliner_req = postcard::to_allocvec(&MobileRequest::OutlinerFrame {
+        frame: srx_kit::OutlinerFrameRequest {
+            vault_root: "/vault".to_owned(),
+            action: srx_kit::OutlinerFrameAction::OpenJournal,
+            target: None,
+            query_expr: None,
+            include_unlinked: false,
+            depth: 1,
+            limit: 20,
+        },
+    })
+    .unwrap_or_else(|e| panic!("outliner req: {e}"));
+    let draft_req = postcard::to_allocvec(&MobileRequest::QueueOfflineOutlinerDraft {
+        idempotency_key: srx_proto::IdempotencyKey([1u8; 16]),
+        body: "- safe note".to_owned(),
+        requires_approval: false,
+        target_vault_id: None,
+        target_rel_path: Some("journals/2026_12_26.md".to_owned()),
+        capture_utc_date: Some("2026-12-26".to_owned()),
+    })
+    .unwrap_or_else(|e| panic!("outliner draft req: {e}"));
+    assert_eq!(grid_req.first().copied(), Some(26u8));
+    assert_eq!(outliner_req.first().copied(), Some(27u8));
+    assert_eq!(draft_req.first().copied(), Some(28u8));
+
+    let sse_resp = postcard::to_allocvec(&MobileResponse::SseChunkApplied {
+        last_seq: 0,
+        resync_required: false,
+    })
+    .unwrap_or_else(|e| panic!("sse resp: {e}"));
+    let outliner_resp = postcard::to_allocvec(&MobileResponse::OutlinerFrameReply {
+        response: srx_kit::OutlinerFrameResponse {
+            graph_rev: 1,
+            active_slug: None,
+            rel_path: None,
+            blocks_rendered: 0,
+            backlink_count: 0,
+            neighbor_count: 0,
+            diagnostic: None,
+        },
+    })
+    .unwrap_or_else(|e| panic!("outliner resp: {e}"));
+    assert_eq!(sse_resp.first().copied(), Some(21u8));
+    assert_eq!(outliner_resp.first().copied(), Some(22u8));
+
+    let grid_ev = postcard::to_allocvec(&MobileEvent::TerminalGridPatch {
+        session_id: [0u8; 16],
+        rows: Vec::new(),
+    })
+    .unwrap_or_else(|e| panic!("grid ev: {e}"));
+    let outliner_ev = postcard::to_allocvec(&MobileEvent::OutlinerUpdated {
+        response: srx_kit::OutlinerFrameResponse {
+            graph_rev: 1,
+            active_slug: None,
+            rel_path: None,
+            blocks_rendered: 0,
+            backlink_count: 0,
+            neighbor_count: 0,
+            diagnostic: None,
+        },
+    })
+    .unwrap_or_else(|e| panic!("outliner ev: {e}"));
+    assert_eq!(grid_ev.first().copied(), Some(7u8));
+    assert_eq!(outliner_ev.first().copied(), Some(8u8));
+
+    let mut q = srx_mobile::OfflineDraftQueue::new();
+    assert!(
+        q.enqueue_outliner(
+            srx_proto::IdempotencyKey([2u8; 16]),
+            "safe draft",
+            false,
+            None,
+            Some("../escape.md".to_owned()),
+            None,
+        )
+        .is_err()
+    );
+    assert!(
+        q.enqueue_outliner(
+            srx_proto::IdempotencyKey([3u8; 16]),
+            "token ghp_1234567890abcdef1234567890abcdef1234",
+            false,
+            None,
+            Some("journals/2026_12_26.md".to_owned()),
+            None,
+        )
+        .is_err()
+    );
+    assert_eq!(
+        q.enqueue_outliner(
+            srx_proto::IdempotencyKey([4u8; 16]),
+            "- Daily capture",
+            false,
+            None,
+            Some("journals/2026_12_26.md".to_owned()),
+            Some("2026-12-26".to_owned()),
+        )
+        .ok(),
+        Some(1)
+    );
+}
+
+#[test]
 fn postcard_frozen_discriminants_match_golden_wire_bytes() {
     use srx_mobile::{
         EditorViewportDiff, LifecyclePhase, MobileAppearanceState, MobileEvent, MobileRequest,

@@ -361,6 +361,17 @@ pub enum MobileRequest {
         session_id: [u8; 16],
         rows: Vec<TerminalGridRow>,
     },
+    OutlinerFrame {
+        frame: srx_kit::OutlinerFrameRequest,
+    },
+    QueueOfflineOutlinerDraft {
+        idempotency_key: IdempotencyKey,
+        body: String,
+        requires_approval: bool,
+        target_vault_id: Option<[u8; 32]>,
+        target_rel_path: Option<String>,
+        capture_utc_date: Option<String>,
+    },
 }
 
 /// Coarse response envelope returned by `srx_mobile_send_frame`.
@@ -447,6 +458,9 @@ pub enum MobileResponse {
         last_seq: u64,
         resync_required: bool,
     },
+    OutlinerFrameReply {
+        response: srx_kit::OutlinerFrameResponse,
+    },
 }
 
 /// Event emitted to host UIs via `srx_mobile_poll_event`.
@@ -476,6 +490,9 @@ pub enum MobileEvent {
     TerminalGridPatch {
         session_id: [u8; 16],
         rows: Vec<TerminalGridRow>,
+    },
+    OutlinerUpdated {
+        response: srx_kit::OutlinerFrameResponse,
     },
 }
 
