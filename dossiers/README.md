@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 856 (7 manual source-level audits + 849 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 266 | `Foundation`: 65 | `Interop`: 407 | `Disqualified`: 118
+* **Total Tool Dossiers:** 857 (7 manual source-level audits + 850 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 266 | `Foundation`: 65 | `Interop`: 407 | `Disqualified`: 119
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 31 ADRs | 20 feature docs (16 subsystem) | 353 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -234,6 +234,7 @@
 | OpenCode Desktop | [opencode-desktop](./opencode-desktop/README.md) | Open-source, **MIT** | **Supersede** |
 | Zed Delta & DeltaDB | [zed-delta](./zed-delta/README.md) | **Proprietary** desktop/CLI; `delta-claude` **AGPL-3.0**; DeltaDB closed | **Supersede** |
 | RSCode | [rscode](./rscode/README.md) | Open-source, **Apache-2.0** *(VS Code `MIT` preserved in `NOTICE.txt`)* | **Supersede** |
+| Logseq | [logseq](./logseq/README.md) | Copyleft, **AGPL-3.0-or-later** *(clean-room UX analysis only)* | **Disqualified** |
 | Helix | [helix](./helix/README.md) | Open-source, **MPL-2.0** | **Supersede** |
 | Lapce & Floem | [lapce-floem](./lapce-floem/README.md) | `lapce` **Apache-2.0** (maint. mode); `floem` **MIT** | **Supersede** |
 | Cline | [cline](./cline/README.md) | Open-source, **Apache-2.0** | **Supersede** |
