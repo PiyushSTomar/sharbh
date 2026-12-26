@@ -2141,3 +2141,4 @@ CI executes every gate below before any commit lands on `main`.
 | [`RFC 9221`](https://www.rfc-editor.org/rfc/rfc9221) | `adopt` | [transport](../research/transport.md) | Unreliable datagrams carry low-latency ephemeral updates without head-of-line blocking. |
 | [`2309.16395v1`](https://arxiv.org/abs/2309.16395v1) | `counterpoint` | [transport](../research/transport.md) | User-space QUIC 10G variance motivates UDP buffer tuning and TCP/TLS fallback. |
 | [`2203.11977v1`](https://arxiv.org/abs/2203.11977v1) | `counterpoint` | [transport](../research/transport.md) | Middlebox fallback stalls motivate explicit block-versus-congestion timeout classification. |
+| [`10.23919/cnsm67658.2025.11297480`](https://doi.org/10.23919/cnsm67658.2025.11297480) | `threat` | [transport](../research/transport.md) | Peers manipulate QUIC congestion parameters to starve links; enforce server-side fair quotas in `srx-relay`. |

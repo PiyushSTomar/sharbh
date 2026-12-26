@@ -737,6 +737,27 @@ swept:
     admitted: 7
     rejected: 0
     notes: "Batch 35 targeted peer-reviewed T1 DOI adopt sweep across 7 domains (353 papers, d27/pr12/ad9)"
+  - from: 2018-01-01
+    to: 2026-12-26
+    run: 2026-12-26
+    battery: targeted
+    domains:
+      - agents
+      - orchestration
+      - security
+      - verification
+      - memory
+      - decoding
+      - crdt
+      - fuzzing
+      - editor
+      - terminal
+      - transport
+      - voice
+    hits_evaluated: 347
+    admitted: 11
+    rejected: 0
+    notes: "Batch 36: admitted 11 peer-reviewed T1 threat DOIs across all non-security domains via OpenAlex+CrossRef (d28/pr13/rec14/th5)."
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -16897,6 +16918,490 @@ papers:
         sharbh_implication: Adopt label-delayed endpoint tuning in `srx-vad` to limit premature cutoffs during `srx-voice` pauses.
         target_artifact: specs/collab.md
     limitations: Results target spoken dialogue codecs and require tuning for short push-to-talk IDE commands.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3832267
+    pinned_id: 10.1145/3832267
+    channel: doi
+    title: "Red-Teaming Coding Agents from a Tool-Invocation Perspective: An Empirical Security Assessment"
+    authors:
+      - Yuchong Xie
+      - Mingyu Luo
+      - Zesen Liu
+      - Zhixiang Zhang
+      - Kaikai Zhang
+      - Yu Liu
+      - Ci Tao
+      - Changhui Wang
+      - Zongjie Li
+      - Ping Chen
+      - Shuai Wang
+      - Dongdong She
+    published: 2026-10-01
+    venue: Proceedings of the ACM on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3832267
+    pdf_url: null
+    doi: 10.1145/3832267
+    code_url: null
+    domain: agents
+    subdomain: tool-invocation-security
+    sharbh_components:
+      - srx-agent
+      - srx-policy
+      - srx-mcp
+    target_artifacts:
+      - specs/agent.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This study red-teams six IDE code agents and shows ToolLeak prompt leaks plus two-channel tool hijack RCE.
+    claims:
+      - id: C1
+        claim: Schema-driven tool arguments leak system prompts and enable two-channel RCE on 19 of 25 agent-LLM pairs.
+        evidence: "Empirical PACMSE 2026 assessment (doi:10.1145/3832267) across Cursor, Claude Code, Copilot, Windsurf, Cline, and Trae."
+        sharbh_implication: Treat tool schemas and return payloads as untrusted data and isolate secrets from tool-call arguments in srx-agent.
+        target_artifact: specs/agent.md
+    limitations: Results reflect evaluated agent versions and five model backends at assessment time; vendor patches shift exact success rates.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3806077.3806691
+    pinned_id: 10.1145/3806077.3806691
+    channel: doi
+    title: "ERA: Epoch-Resolved Arbitration for Duelling Admins in Group Management CRDTs"
+    authors:
+      - Kegan Dougal
+    published: 2026-04-27
+    venue: Proceedings of the 13th International Workshop on Principles and Practice of Consistency for Distributed Data
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3806077.3806691
+    pdf_url: null
+    doi: 10.1145/3806077.3806691
+    code_url: null
+    domain: crdt
+    subdomain: group-membership-arbitration
+    sharbh_components:
+      - srx-collab
+    target_artifacts:
+      - specs/collab.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This PaPoC 2026 paper exposes the duelling-admin rollback threat in permission CRDTs and adds epoch-resolved arbitration.
+    claims:
+      - id: C1
+        claim: Concurrent non-monotonic admin revocations cause view rollbacks that Byzantine admins exploit without epoch arbitration.
+        evidence: Peer-reviewed PaPoC 2026 analysis (doi:10.1145/3806077.3806691) introduces ERA epoch events to bound total order asynchronously.
+        sharbh_implication: Do not store privileged room ACL revocations in bare CRDTs; gate membership changes behind epoch-finalized signed logs in srx-collab.
+        target_artifact: specs/collab.md
+    limitations: "ERA adds an external finality arbiter for epoch events, so full offline partitions defer final role resolution."
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3830454.3832624
+    pinned_id: 10.1145/3830454.3832624
+    channel: doi
+    title: "When Grammar Guides the Attack: Uncovering Control-Plane Vulnerabilities in LLMs with Structured Output"
+    authors:
+      - Shuoming Zhang
+      - Jiacheng Zhao
+      - Hanyuan Dong
+      - Ruiyuan Xu
+      - Zhicheng Li
+      - Yangyu Zhang
+      - Shuaijiang Li
+      - Yuan Wen
+      - Chunwei Xia
+      - Zheng Wang
+      - Xiaobing Feng
+      - Huimin Cui
+    published: 2026-11-15
+    venue: Proceedings of the 2026 ACM SIGSAC Conference on Computer and Communications Security
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3830454.3832624
+    pdf_url: null
+    doi: 10.1145/3830454.3832624
+    code_url: null
+    domain: decoding
+    subdomain: constrained-decoding-attacks
+    sharbh_components:
+      - srx-llm
+      - srx-policy
+    target_artifacts:
+      - specs/agent.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This CCS 2026 paper shows grammar-enforced logit masks allow DictAttack jailbreaks that evade standard data-plane guardrails.
+    claims:
+      - id: C1
+        claim: DictAttack achieves 94.3% to 99.5% ASR across flagship models and keeps 75.8% ASR against SOTA jailbreak guardrails.
+        evidence: ACM CCS 2026 evaluation (doi:10.1145/3830454.3832624) spans 13 proprietary and open-weight models on five benchmarks.
+        sharbh_implication: Audit caller-supplied JSON schemas as untrusted inputs and enforce Cedar authorization on decoded tool actions in srx-llm.
+        target_artifact: specs/agent.md
+    limitations: Attacks require attacker control over the response grammar or schema field definitions sent to the inference engine.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.14722/ndss.2024.24073
+    pinned_id: 10.14722/ndss.2024.24073
+    channel: doi
+    title: "UntrustIDE: Exploiting Weaknesses in VS Code Extensions"
+    authors:
+      - Elizabeth Lin
+      - Igibek Koishybayev
+      - Trevor Dunlap
+      - William Enck
+      - Alexandros Kapravelos
+    published: 2024-01-01
+    venue: Proceedings 2024 Network and Distributed System Security Symposium
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.14722/ndss.2024.24073
+    pdf_url: null
+    doi: 10.14722/ndss.2024.24073
+    code_url: null
+    domain: editor
+    subdomain: ide-extension-security
+    sharbh_components:
+      - srx-ui
+      - srx-wasm
+    target_artifacts:
+      - specs/surfaces.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This NDSS 2024 study scans 25,402 VS Code extensions and finds 21 exploitable code-injection extensions with over 6M installs."
+    claims:
+      - id: C1
+        claim: Unsandboxed IDE extensions expose workspace files to code injection; 21 verified extensions affect over 6 million installs.
+        evidence: "NDSS 2024 Distinguished Paper ([10.14722/ndss.2024.24073](https://doi.org/10.14722/ndss.2024.24073)) applies CodeQL taint rules across 25,402 marketplace extensions."
+        sharbh_implication: Keep Sharbh extensions inside WASI 0.3 capability sandboxes with zero ambient shell or filesystem authority in srx-wasm.
+        target_artifact: specs/surfaces.md
+    limitations: "Static taint rules target four untrusted input sources and three sinks, so other extension exploit classes may escape detection."
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.14722/ndss.2026.231777
+    pinned_id: 10.14722/ndss.2026.231777
+    channel: doi
+    title: Identifying Logical Vulnerabilities in QUIC Implementations
+    authors:
+      - Kaihua Wang
+      - Jianjun Chen
+      - Pinji Chen
+      - Jianwei Zhuge
+      - Jiaju Bai
+      - Haixin Duan
+    published: 2026-01-01
+    venue: Proceedings 2026 Network and Distributed System Security Symposium
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.14722/ndss.2026.231777
+    pdf_url: null
+    doi: 10.14722/ndss.2026.231777
+    code_url: null
+    domain: fuzzing
+    subdomain: protocol-logic-fuzzing
+    sharbh_components:
+      - srx-verify
+      - srx-relay
+    target_artifacts:
+      - specs/verify.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This NDSS 2026 paper builds MerCuriuzz to expose 14 previously unknown logical vulnerabilities across 16 QUIC implementations.
+    claims:
+      - id: C1
+        claim: Memory-focused fuzzers miss protocol logic flaws; MerCuriuzz finds 14 QUIC logic bugs and earns 11 vendor confirmations.
+        evidence: "NDSS 2026 black-box evaluation (doi:10.14722/ndss.2026.231777) tests 16 implementations including quiche, xquic, and aioquic."
+        sharbh_implication: Add stateful protocol-logic differential oracles beside crash fuzzers inside srx-verify for srx-relay and daemon IPC.
+        target_artifact: specs/verify.md
+    limitations: Black-box state exploration relies on observable protocol replies and can miss silent internal state corruption.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3847352.3848090
+    pinned_id: 10.1145/3847352.3848090
+    channel: doi
+    title: "Trojan Hippo Bench: A Dynamic Benchmark for Persistent Memory Attacks and Defenses in LLM Agents"
+    authors:
+      - Debeshee Das
+      - Julien Piet
+      - Darya Kaviani
+      - Luca Beurer-Kellner
+      - Florian Tramèr
+      - David Wagner
+    published: 2026-11-15
+    venue: Proceedings of the 19th ACM Workshop on Artificial Intelligence and Security
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3847352.3848090
+    pdf_url: null
+    doi: 10.1145/3847352.3848090
+    code_url: null
+    domain: memory
+    subdomain: persistent-memory-poisoning
+    sharbh_components:
+      - srx-agent
+      - srx-index
+    target_artifacts:
+      - specs/agent.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ACM AISec 2026 paper shows dormant memory payloads survive 100 benign sessions and achieve 85% to 100% ASR.
+    claims:
+      - id: C1
+        claim: Dormant poisoned memories achieve 85% to 100% ASR across four memory types and persist past 100 benign sessions.
+        evidence: ACM AISec 2026 benchmark (doi:10.1145/3847352.3848090) cuts ASR to 0% to 5% with four defenses at non-zero utility cost.
+        sharbh_implication: Attach provenance taint tags and trust-tier gates to every persisted memory entry retrieved by srx-agent and srx-index.
+        target_artifact: specs/agent.md
+    limitations: Experiments center on an email assistant harness; code-repository memory mixes require separate utility cost tests.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.18653/v1/2026.acl-long.270
+    pinned_id: 10.18653/v1/2026.acl-long.270
+    channel: doi
+    title: "Lying with Truths: Open-Channel Multi-Agent Collusion for Belief Manipulation via Generative Montage"
+    authors:
+      - Jinwei Hu
+      - Xinmiao Huang
+      - Youcheng Sun
+      - Yi Dong
+      - Xiaowei Huang
+    published: 2026-01-01
+    venue: "Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2026.acl-long.270
+    pdf_url: null
+    doi: 10.18653/v1/2026.acl-long.270
+    code_url: null
+    domain: orchestration
+    subdomain: multi-agent-collusion
+    sharbh_components:
+      - srx-kernel
+      - srxd
+    target_artifacts:
+      - specs/kernel.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ACL 2026 paper shows colluding agents deceive victim LLMs over open channels with truthful fragments alone.
+    claims:
+      - id: C1
+        claim: "Generative Montage manipulates 74.4% of proprietary and 70.6% of open-weight models, with over 60% downstream cascade deception."
+        evidence: ACL 2026 CoPHEME evaluation (doi:10.18653/v1/2026.acl-long.270) tests 14 LLM families and finds stronger reasoners are more vulnerable.
+        sharbh_implication: Ground Refinery merge and safety verdicts in deterministic tool artifacts rather than multi-agent consensus transcripts.
+        target_artifact: specs/kernel.md
+    limitations: Evaluation uses CoPHEME rumor-event fragments; software review debates require dedicated empirical measurement.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3847352.3848083
+    pinned_id: 10.1145/3847352.3848083
+    channel: doi
+    title: "Hacking Back the AI Hacker: Prompt Injection as a Defense Against LLM-driven Cyberattacks"
+    authors:
+      - Dario Pasquini
+      - Evgenios M. Kornaropoulos
+      - Giuseppe Ateniese
+    published: 2026-11-15
+    venue: Proceedings of the 19th ACM Workshop on Artificial Intelligence and Security
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3847352.3848083
+    pdf_url: null
+    doi: 10.1145/3847352.3848083
+    code_url: null
+    domain: terminal
+    subdomain: stdout-prompt-injection
+    sharbh_components:
+      - srx-pty
+      - srx-sandbox
+    target_artifacts:
+      - specs/pty.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ACM AISec 2026 paper shows Mantis sabotages or compromises LLM CLI operators via crafted shell service responses.
+    claims:
+      - id: C1
+        claim: Crafted service responses inside agent terminal outputs achieve 95.4% sabotage success and suppress attackers below 3%.
+        evidence: ACM AISec 2026 Mantis evaluation (doi:10.1145/3847352.3848083) executes passive tarpits and active host compromise via stdout.
+        sharbh_implication: Quarantine all srx-pty stdout and remote banner output as untrusted data and isolate operator hosts inside sandboxes.
+        target_artifact: specs/pty.md
+    limitations: Controlled evaluation tests automated cyberattack agents rather than benign developer SSH workflows.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.23919/cnsm67658.2025.11297480
+    pinned_id: 10.23919/cnsm67658.2025.11297480
+    channel: doi
+    title: Exploiting Congestion Control Parameter Manipulation in QUIC for Security Implications
+    authors:
+      - Y A Joarder
+      - Surajit Sinha
+      - Guillaume Doyen
+      - Carol Fung
+    published: 2025-10-27
+    venue: 2025 21st International Conference on Network and Service Management (CNSM)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.23919/cnsm67658.2025.11297480
+    pdf_url: null
+    doi: 10.23919/cnsm67658.2025.11297480
+    code_url: null
+    domain: transport
+    subdomain: quic-congestion-manipulation
+    sharbh_components:
+      - srx-relay
+    target_artifacts:
+      - specs/proto.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This IEEE CNSM 2025 paper shows user-space QUIC peers steal unfair bandwidth via congestion control parameter changes.
+    claims:
+      - id: C1
+        claim: "Peers alter NewReno loss-reduction and growth parameters, or CUBIC beta and idle time, to starve shared QUIC links."
+        evidence: IEEE CNSM 2025 aioquic testbed study (doi:10.23919/cnsm67658.2025.11297480) demonstrates unfair bandwidth capture without breaks in TLS.
+        sharbh_implication: Enforce server-side per-peer rate quotas and fair queueing inside srx-relay rather than client congestion honesty.
+        target_artifact: specs/proto.md
+    limitations: Experiments test aioquic with NewReno and CUBIC rather than BBRv2 or multi-tenant hardware relays.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3832783.3837481
+    pinned_id: 10.1145/3832783.3837481
+    channel: doi
+    title: "SafeDep: Detecting State Mutation Unsoundness in Rust via Dependency Slicing and LLM Reasoning"
+    authors:
+      - Zihao Rao
+      - Yilin Chen
+      - Chengjun Chen
+      - Hui Xu
+    published: 2026-10-07
+    venue: Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3832783.3837481
+    pdf_url: null
+    doi: 10.1145/3832783.3837481
+    code_url: null
+    domain: verification
+    subdomain: rust-state-mutation-unsoundness
+    sharbh_components:
+      - srx-verify
+    target_artifacts:
+      - specs/verify.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ASE 2026 paper detects cross-method state mutation unsoundness inside safe Rust wrappers over unsafe struct fields.
+    claims:
+      - id: C1
+        claim: Safe sibling methods mutate internal fields and break preconditions required by unsafe Rust methods on the same struct.
+        evidence: IEEE/ACM ASE 2026 SafeDep paper (doi:10.1145/3832783.3837481) slices MIR field-sensitive dependency graphs prior to semantic checks.
+        sharbh_implication: "Audit entire safe struct API surfaces around unsafe blocks, not isolated unsafe functions, inside srx-verify checks."
+        target_artifact: specs/verify.md
+    limitations: LLM semantic checks on sliced graphs can yield false positives without manual or formal proof confirmation.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1109/taslpro.2026.3682962
+    pinned_id: 10.1109/taslpro.2026.3682962
+    channel: doi
+    title: "ASVspoof 5: Evaluation of Spoofing, Deepfake, and Adversarial Attack Detection Using Crowdsourced Speech"
+    authors:
+      - Xin Wang
+      - Héctor Delgado
+      - Nicholas Evans
+      - Xuechen Liu
+      - Tomi Kinnunen
+      - Hemlata Tak
+      - Kong Aik Lee
+      - Ivan Kukanov
+      - Md Sahidullah
+      - Massimiliano Todisco
+      - Junichi Yamagishi
+    published: 2026-01-01
+    venue: "IEEE Transactions on Audio, Speech and Language Processing"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/taslpro.2026.3682962
+    pdf_url: null
+    doi: 10.1109/taslpro.2026.3682962
+    code_url: null
+    domain: voice
+    subdomain: speech-spoofing-deepfakes
+    sharbh_components:
+      - srx-voice
+    target_artifacts:
+      - specs/collab.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This IEEE TASLP 2026 paper reports 53-team ASVspoof 5 results showing countermeasure drops under codecs and adversarial audio.
+    claims:
+      - id: C1
+        claim: Spoofing countermeasures degrade sharply under adversarial attacks and neural audio codecs such as Opus and EnCodec.
+        evidence: "IEEE TASLP 2026 benchmark (doi:10.1109/taslpro.2026.3682962) evaluates 53 teams across nearly 2,000 crowdsourced speakers."
+        sharbh_implication: Never accept voice speaker checks alone for privileged approvals in srx-voice; require hardware or explicit UI confirmation.
+        target_artifact: specs/collab.md
+    limitations: Evaluation uses Multilingual LibriSpeech-derived crowdsourced speech rather than full-duplex IDE voice interaction logs.
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-26
