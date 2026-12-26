@@ -7,8 +7,8 @@
 * **References:** [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Enterprise Architecture](./enterprise.md) | [Containment Proof](./proof.md) | [Venture Readiness](./venture.md) | [Dedicated Platforms](./platforms.md) | [ADE Landscape Matrix](./landscape.md) | [Release Roadmap](./roadmap.md) | [Web Portal Design](./portal.md) | [Font Specification](./font.md) | [Brand Specification](./brand.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Dossier Catalog](../dossiers/README.md) | [Design Index](./README.md)
 
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 836 (7 manual source-level audits + 829 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 266 | `Foundation`: 65 | `Interop`: 392 | `Disqualified`: 113
+* **Total Tool Dossiers:** 840 (7 manual source-level audits + 833 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 266 | `Foundation`: 65 | `Interop`: 394 | `Disqualified`: 115
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 31 ADRs | 20 feature docs (16 subsystem) | 337 papers
 <!-- srx:sync:end:design_index_stats -->
