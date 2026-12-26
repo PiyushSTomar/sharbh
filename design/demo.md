@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-25
 * **Version:** `0.0.1`
-* **Status:** Implemented (Phases 3-9 merged)
+* **Status:** Implemented (Phases 3-12 merged)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -280,6 +280,6 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 
 ### Phase 12 — Trika Federated Native Proof Studios (Wave D)
 
-26. [ ] Add `G15` auto-fix, `?` `Err`-exit `ensures`, and PQC zeroization preset to `sn-island` plus `stage1 == stage2` card on `shulni.dev`.
-27. [ ] Add `SafetyCapsuleCard` BiDi/control sanitization preset to `pn-island` plus 3-OS `OsLeafBridge` card on `prangri.dev`.
-28. [ ] Add compact `Act-2 Labs` (`<= 10%`) footer band on `/learn/studio/` and `/labs/`, and run final local browser audit across all four tabs and Replay v3.
+26. [x] Add `G15` auto-fix, `?` `Err`-exit `ensures`, and PQC zeroization preset to `sn-island` plus `stage1 == stage2` card on `shulni.dev`.
+27. [x] Add `SafetyCapsuleCard` BiDi/control sanitization preset to `pn-island` plus 3-OS `OsLeafBridge` card on `prangri.dev`.
+28. [x] Add compact `Act-2 Labs` (`<= 10%`) footer band on `/learn/studio/` and `/labs/`, and run final local browser audit across all four tabs and Replay v3.

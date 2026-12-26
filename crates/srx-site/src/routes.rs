@@ -1199,7 +1199,11 @@ fn render_policy_studio_page(data: &SiteData, resolver: &UrlResolver) -> String 
 <a class=\"btn\" href=\"{}\">Open Attack vs. Contain</a>\
 <a class=\"btn\" href=\"{}\">Launch 6 Arcade Labs</a>\
 <a class=\"btn\" href=\"{}\">Read Sandbox Spec</a>\
-</p>\n",
+</p>\n\
+<aside class=\"card\" aria-label=\"Act-2 Labs federated studios\">\n\
+<div class=\"eyebrow\">ACT-2 LABS (&le; 10%) &middot; TRACK A ZERO-DEPENDENCY INDEPENDENCE (ADR-0009)</div>\n\
+<p class=\"muted\">Sharbh Track A stays permanently in pure Rust with zero Cargo edges to Track B. Explore optional federated studios separately: <a href=\"https://shulni.dev/learn/studio/\" rel=\"noopener noreferrer\">Shulni Compiler Studio</a> (<code>Real Compiler Front-End &middot; SMT Proof Runs Locally</code>) &middot; <a href=\"https://prangri.dev/play/studio/\" rel=\"noopener noreferrer\">Prangri SBC Studio</a> (<code>Real Software Framebuffer &middot; OS Bridges Run Locally</code>).</p>\n\
+</aside>\n",
         html_escape(&resolver.href("/")),
         html_escape(&resolver.href("/learn/")),
         icon("shield"),
@@ -1862,9 +1866,6 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "voice-kit" => Some("Guide &middot; Verbal Identity Kit"),
         "fonts" => Some("Guide &middot; Nerd Font Guide"),
         "font-suite" => Some("Guide &middot; Font Suite Spec"),
-        "codemode" => Some("Guide &middot; Code Mode v0.2"),
-        "outliner" => Some("Guide &middot; Logseq Outliner"),
-        "quota" => Some("Guide &middot; Quota &amp; Rotation"),
         "landscape" => Some("Guide &middot; Landscape Matrix"),
         "principles" => Some("Guide &middot; Principles Record"),
         "gui" => Some("Guide &middot; GUI Pointer"),
@@ -4348,7 +4349,11 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 </tbody></table></div>\n\
 <p class=\"prose\">Two missed quarterly cycles or a failed Wave 0 gate trigger public archival per <code>ADR-0009</code> without affecting Act-1 <code>Sharbh</code>.</p>\n\
 <p class=\"prose\">Enterprise pilot inquiries: <!--email_off--><code>pilots@sharbh.dev</code><!--/email_off--> (plain text; zero trackers, zero forms).</p>\n\
-<p><a class=\"btn\" href=\"{}\">Benchmarks {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a> <a class=\"btn\" href=\"{}\">Venture Readiness {}</a></p>\n",
+<p><a class=\"btn\" href=\"{}\">Benchmarks {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a> <a class=\"btn\" href=\"{}\">Venture Readiness {}</a></p>\n\
+<aside class=\"card\" aria-label=\"Act-2 Labs federated studios\">\n\
+<div class=\"eyebrow\">ACT-2 LABS (&le; 10%) &middot; TRACK A ZERO-DEPENDENCY INDEPENDENCE (ADR-0009)</div>\n\
+<p class=\"muted\">Sharbh Track A stays permanently in pure Rust with zero Cargo edges to Track B. Explore optional federated studios separately: <a href=\"https://shulni.dev/learn/studio/\" rel=\"noopener noreferrer\">Shulni Compiler Studio</a> (<code>Real Compiler Front-End &middot; SMT Proof Runs Locally</code>) &middot; <a href=\"https://prangri.dev/play/studio/\" rel=\"noopener noreferrer\">Prangri SBC Studio</a> (<code>Real Software Framebuffer &middot; OS Bridges Run Locally</code>).</p>\n\
+</aside>\n",
         icon("external-link"),
         icon("external-link"),
         resolver.href("/benchmarks/"),
