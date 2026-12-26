@@ -481,7 +481,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 * [design/marketplace.md](./design/marketplace.md) — Federated marketplace catalog, static discovery, and verified distribution.
 * [design/plugins.md](./design/plugins.md) — Unified plugin ecosystem (`ADR-0015`), `plugin.toml`, and `O(1)` `Cedar` templates.
 * [design/ptc.md](./design/ptc.md) — Pure-Rust read-only `srx-ptc` Code Mode (`v0.1.0` `0G`, `FF-039`), hybrid discovery, and VM taint tracking.
-* [design/codemode.md](./design/codemode.md) — Code Mode `v0.2.0` extensions (`ADR-0029`, proposed `ADR-0031`): sequential mutations, AEAD resume, trace UI, and BYO MCP.
+* [design/codemode.md](./design/codemode.md) — Code Mode `v0.2.0` extensions (`ADR-0029`, proposed `ADR-0032`): sequential mutations, AEAD resume, trace UI, and BYO MCP.
 * [design/blobs.md](./design/blobs.md) — Content-verified blob and BitTorrent distribution (`srx-blob`, `ADR-0016`).
 * [design/inference.md](./design/inference.md) — Local-first hybrid LLM inference (`ADR-0011`), `WeightCasStore`, and KV telemetry.
 * [design/quota.md](./design/quota.md) — Subscription quota tracking (`31 d`), sticky multi-account rotation, `TrustRing` policy, and `v0.1` minimal 3-tool canvas (`ADR-0030`).
@@ -499,6 +499,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 * [design/icons.md](./design/icons.md) — Clean-room `Apache-2.0` vector icon system (`srx-icons` and `srx-font`).
 * [design/workbench.md](./design/workbench.md) — Native GPUI desktop workbench redesign RFC.
 * [design/shell.md](./design/shell.md) — Minimal 2-zone resting shell, unconditional `srx-kit::tools` contract, and lazy out-of-process `srx-webview` supervision.
+* [design/view.md](./design/view.md) — Two-phase Universal View (`srx-kit::view`, `srx-ref://`, 6 surface-native views, and 16-tab retirement).
 * [design/diligence.md](./design/diligence.md) — M0 CISO discovery guide and 90-second technical angel diligence brief.
 * [design/faq.md](./design/faq.md) — Enterprise security, zero-custody, licensing, and Design Partner pilot FAQ.
 * [design/proof.md](./design/proof.md) — Offline 4-layer security containment proof (`srx verify drill`, `sharbh.attack-proof/v1`).

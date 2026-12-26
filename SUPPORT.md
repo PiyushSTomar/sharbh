@@ -42,6 +42,7 @@ Sharbh holds pre-code architecture specifications at version `0.0.1`. Read the d
 * **Apache-2.0 icon system (`srx-icons`):** [design/icons.md](./design/icons.md)
 * **GPUI desktop workbench RFC:** [design/workbench.md](./design/workbench.md)
 * **Minimal 2-zone shell and unified tools:** [design/shell.md](./design/shell.md)
+* **Two-phase Universal View (`srx-kit::view`):** [design/view.md](./design/view.md)
 * **M0 CISO and angel diligence brief:** [design/diligence.md](./design/diligence.md)
 * **Enterprise security and pilot FAQ:** [design/faq.md](./design/faq.md)
 * **Offline 4-layer containment proof:** [design/proof.md](./design/proof.md)

@@ -5,7 +5,7 @@
 * **Status:** Draft
 * **Date:** 2026-12-26
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **References:** [Design Index](./README.md) | [Workbench Pointer](./workbench.md) | [Shell Pointer](./shell.md) | [Outliner Parity](./outliner.md) | [Adaptive Fidelity](./morph.md) | [Sublime Parity](./sublime.md) | [OpenCode Surfaces](./opencode.md) | [T3 Code Parity](./t3code.md) | [Zed Parity](./zed.md) | [Surfaces Spec](../specs/surfaces.md) | [Protocol Spec](../specs/proto.md) | [Kernel Spec](../specs/kernel.md) | [Feature Freeze](../features/freeze.md) | [Journeys Catalog](../journeys/README.md) | [ADR-0001](../adr/0001-ui.md) | Proposed `adr/0031-view.md` (note: `design/codemode.md` also proposes `ADR-0031`; assign next free ADR slot on creation)
+* **References:** [Design Index](./README.md) | [Workbench Pointer](./workbench.md) | [Shell Pointer](./shell.md) | [Outliner Parity](./outliner.md) | [Adaptive Fidelity](./morph.md) | [Sublime Parity](./sublime.md) | [OpenCode Surfaces](./opencode.md) | [T3 Code Parity](./t3code.md) | [Zed Parity](./zed.md) | [Surfaces Spec](../specs/surfaces.md) | [Protocol Spec](../specs/proto.md) | [Kernel Spec](../specs/kernel.md) | [Feature Freeze](../features/freeze.md) | [Journeys Catalog](../journeys/README.md) | [ADR-0001](../adr/0001-ui.md) | Proposed `adr/0033-view.md` (next free ADR slot after accepted `ADR-0031` and proposed `ADR-0032`)
 
 ---
 
@@ -13,7 +13,7 @@
 
 Developers switch between terminals, code editors, agent threads, diff reviewers, and project notes dozens of times each hour. Sharbh currently splits these workflows across 16 flat desktop tabs, three separate chat state models, four layout trees, and five overlapping shell documents.
 
-**Universal View** (`design/view.md`, `adr/0031-view.md`, `crates/srx-kit/src/view.rs`) replaces that fragmentation with one semantic view model across all six Sharbh surfaces (`Desktop`, `TUI`, `Web`, `Mobile`, `CLI`, and `TV`). Each surface renders its own native Universal View with local layout geometry while sharing one pure-data `srx-kit` contract and zero-duplication references (`srx-ref://`) over existing `srxd` and `srx-vcs` stores.
+**Universal View** (`design/view.md`, `adr/0033-view.md`, `crates/srx-kit/src/view.rs`) replaces that fragmentation with one semantic view model across all six Sharbh surfaces (`Desktop`, `TUI`, `Web`, `Mobile`, `CLI`, and `TV`). Each surface renders its own native Universal View with local layout geometry while sharing one pure-data `srx-kit` contract and zero-duplication references (`srx-ref://`) over existing `srxd` and `srx-vcs` stores.
 
 The design derives clean-room `Apache-2.0` user workflows from eight reference tools:
 
@@ -47,7 +47,7 @@ Delivery splits into two phases so `v0.1.0` ships cleanly without second-system 
 * **Single unconditional view contract in `srx-kit`:** Define `crates/srx-kit/src/view.rs` outside `#[cfg(feature = "editor")]`, `wasm32`-clean, `#![forbid(unsafe_code)]`, and `K-INV-15` clean. Provide a disjoint `srx-ref://` jump router, priority-ranked `ViewFacet` projection compiler, and deterministic navigation reducer.
 * **Six surface-native Universal Views with local geometry:** Project `ViewFacet` cleanly onto Desktop (`srx-ui`, 6 `PartRegion` hosts + generalized `WorkspaceSplitState` + wired `MultiBuffer`), TUI (`srx-tui`, `>= 100` col 2-pane / `80x24` `tui_mini`), Web (`srx-web`, `0 B JS` strict-CSP SSR + `/editor` `wasm32` island `<= 2.0 MiB` gzip), Mobile (`srx-mobile`, frozen 8-symbol `srx_mobile.h` C-ABI), CLI (`srx view`), and TV (`--kiosk-tv`, `<= 2 Hz` read-only 2×2 `NormalizedTileGrid` inside `5%` overscan).
 * **Zero-chrome resting ergonomics and hard safety boundaries:** Keep Sublime-minimal resting chrome with a slim 1-line `Zone 0` strip (`Workspace / Worktree` breadcrumb, `Goto (Cmd+P)` pill, and `Esc`-immune `Alt+A` Approval Beacon). Enforce the 4-Mode Input Domain Contract (`NAV`, `OUTLINE`, `CODE`, `PTY RAW`), `Cmd+P` prefix-steered omnibar, `Primary+K` two-stroke chords, and per-client focus presence with explicit opt-in `TransferManifest` handoff.
-* **Zero-regression tab retirement and authority consolidation:** Retire all 16 legacy `DesktopTab`s, `self.ag`, and `self.zed_agent` via a Strangler Fig facade while maintaining `96/96` wired `journeys/` contracts (`cargo xtask journeys check --base-ref origin/main` and `verify`). Establish a 1-hop Authority Pyramid (`adr/0031-view.md`, `design/view.md`, `specs/surfaces.md`, `specs/proto.md`).
+* **Zero-regression tab retirement and authority consolidation:** Retire all 16 legacy `DesktopTab`s, `self.ag`, and `self.zed_agent` via a Strangler Fig facade while maintaining `96/96` wired `journeys/` contracts (`cargo xtask journeys check --base-ref origin/main` and `verify`). Establish a 1-hop Authority Pyramid (`adr/0033-view.md`, `design/view.md`, `specs/surfaces.md`, `specs/proto.md`).
 * **Strict resource and compatibility budgets:** Preserve `< 100 ms` Frame 0, `Dormant0Hz` (`0` idle wakeups/min), `< 50 MiB` `srxd` idle RSS, `<= 180 MiB` Desktop base PSS, frozen `38` `v0.1.0` runtime crates (`44` total), untouched `srx-kernel.db` (`user_version = 10`), untouched `delta_state.json` (`schema_ver = 1`), and lossless rollback via additive `universal-layout.v1.json`.
 
 ### Phase 2 (`v0.2.0` Virtual Reference Graph & Outliner Extensions)
@@ -126,7 +126,7 @@ flowchart LR
 
 **1-Hop Authority Pyramid:**
 
-* `adr/0031-view.md` — Locks the two-phase Universal View architecture, `DesktopTab` retirement, `srxd` presence model, and Track B `Prangri` `StranglerSeam` boundary.
+* `adr/0033-view.md` — Locks the two-phase Universal View architecture, `DesktopTab` retirement, `srxd` presence model, and Track B `Prangri` `StranglerSeam` boundary.
 * `specs/surfaces.md` — Owns normative `srx-kit::view` contracts, 4-Mode Input Domain rules, 6-surface degradation rules, and ASD-STE100 UI glossary.
 * `specs/proto.md` — Sole authoritative registry for `CapFlags` (`UNIVERSAL_VIEW_V1 = 1 << 34`) and opcodes (`0x00D5..=0x00D8`, reusing `0x0810..=0x0817`).
 * `design/view.md` — Single design authority; `design/workbench.md`, `design/shell.md`, and `design/antigravity.md` collapse to 1-hop pointers.
@@ -294,7 +294,7 @@ Placed **unconditionally** outside `#[cfg(feature = "editor")]` and `#[cfg(not(t
 ## Detailed Implementation Plan
 
 > [!NOTE]
-> **Live `origin/main` Reconciliation (Discovered Before Step 5):** On current `origin/main` (`5f0cd8c6`), `adr/0030-quota.md`, `design/outliner.md` (`FF-227`–`FF-230`), `crates/srx-kit/src/logseq.rs`, `crates/srx-kit/src/outliner.rs`, `crates/srx-index/src/{graph,query,vault}.rs`, `crates/srx/src/notes.rs`, and opcodes `CMD_GRAPH_STATUS..=CMD_OUTLINER_PATCH_FILE` (`0x0810..=0x0817`) already exist. This plan reuses those live modules directly instead of duplicating them, moves the ADR slot to `adr/0031-view.md`, and shrinks new `CMD_VIEW_*` opcodes to `0x00D5..=0x00D8` (`0x0810..=0x0817` already cover status, reindex, pages, backlinks, ref resolution, queries, neighbors, and hash-guarded patch writes). Step 6.1 formally reconciles every divergence against `concepts_brief.md`.
+> **Live `origin/main` Reconciliation (Discovered Before Step 5):** On current `origin/main` (`5f0cd8c6`), `adr/0030-quota.md`, `design/outliner.md` (`FF-227`–`FF-230`), `crates/srx-kit/src/logseq.rs`, `crates/srx-kit/src/outliner.rs`, `crates/srx-index/src/{graph,query,vault}.rs`, `crates/srx/src/notes.rs`, and opcodes `CMD_GRAPH_STATUS..=CMD_OUTLINER_PATCH_FILE` (`0x0810..=0x0817`) already exist. This plan reuses those live modules directly instead of duplicating them, moves the ADR slot to `adr/0033-view.md`, and shrinks new `CMD_VIEW_*` opcodes to `0x00D5..=0x00D8` (`0x0810..=0x0817` already cover status, reindex, pages, backlinks, ref resolution, queries, neighbors, and hash-guarded patch writes). Step 6.1 formally reconciles every divergence against `concepts_brief.md`.
 
 ### Target Files to Create/Modify
 
@@ -303,7 +303,7 @@ Placed **unconditionally** outside `#[cfg(feature = "editor")]` and `#[cfg(not(t
 1. **`dossiers/logseq/README.md`** (**Create**)
    * **Type / Scope:** Clean-room dossier (`Disqualified`, `AGPL-3.0`)
    * **Proposed Changes:** Document Logseq (`AGPL-3.0` clean-room IP quarantine; observable UX concepts only) with `## How Sharbh Surpasses or Uses This` and all six analytical frameworks (`SWOT`, `STRIDE`, `TCO`, `JTBD`, `FMEA`, `GTM`). Register in `dossiers/README.md` and `dossiers/sources.md`.
-2. **`adr/0031-view.md`** (**Create**) and **`adr/README.md`** (**Modify**)
+2. **`adr/0033-view.md`** (**Create**) and **`adr/README.md`** (**Modify**)
    * **Type / Scope:** Architecture Decision Record (next free slot after `adr/0030-quota.md`)
    * **Proposed Changes:** Lock the two-phase Universal View architecture (`v0.1.0` shell + `srx-ref://` router + 16-tab retirement; `v0.2.0` outliner/embed/query unification over existing `0x0810..=0x0817`), per-client focus presence, `universal-layout.v1.json`, and Track B `Prangri` `StranglerSeam` boundary. Update `adr/0001-ui.md` to drop its stale `design/shell.md` link.
 3. **`design/view.md`** (**Create**), **`design/README.md`** (**Modify**), and **`design/{workbench,shell,antigravity,outliner,opencode,t3code,zed,sublime}.md`** (**Modify**)

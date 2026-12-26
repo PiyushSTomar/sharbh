@@ -5457,6 +5457,7 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
         "guides/codemode/index.html",
         "guides/quota/index.html",
         "guides/outliner/index.html",
+        "guides/view/index.html",
         "guides/shop/index.html",
     ] {
         let html = fs::read_to_string(gh_out.join(rel))
@@ -5476,6 +5477,7 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
     assert!(gh_docs.contains("Guide &middot; Code Mode v0.2.0"));
     assert!(gh_docs.contains("Guide &middot; Quota &amp; Rotation"));
     assert!(gh_docs.contains("Guide &middot; Logseq Outliner"));
+    assert!(gh_docs.contains("Guide &middot; Universal View"));
     assert!(gh_docs.contains("Guide &middot; Community Shop"));
     let _ = fs::remove_dir_all(&gh_out);
 
@@ -5503,6 +5505,7 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
         "docs/guides/codemode/index.html",
         "docs/guides/quota/index.html",
         "docs/guides/outliner/index.html",
+        "docs/guides/view/index.html",
         "docs/guides/shop/index.html",
     ] {
         let html = fs::read_to_string(web_out.join(rel))
@@ -5522,6 +5525,7 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
     assert!(web_docs.contains("Guide &middot; Code Mode v0.2.0"));
     assert!(web_docs.contains("Guide &middot; Quota &amp; Rotation"));
     assert!(web_docs.contains("Guide &middot; Logseq Outliner"));
+    assert!(web_docs.contains("Guide &middot; Universal View"));
     assert!(web_docs.contains("Guide &middot; Community Shop"));
 
     let brand_html = fs::read_to_string(web_out.join("brand/index.html"))

@@ -83,7 +83,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/marketplace.md](./design/marketplace.md) — Federated marketplace catalog, static discovery, and verified distribution.\n\
              * [design/plugins.md](./design/plugins.md) — Unified plugin ecosystem (`ADR-0015`), `plugin.toml`, and `O(1)` `Cedar` templates.\n\
              * [design/ptc.md](./design/ptc.md) — Pure-Rust read-only `srx-ptc` Code Mode (`v0.1.0` `0G`, `FF-039`), hybrid discovery, and VM taint tracking.\n\
-             * [design/codemode.md](./design/codemode.md) — Code Mode `v0.2.0` extensions (`ADR-0029`, proposed `ADR-0031`): sequential mutations, AEAD resume, trace UI, and BYO MCP.\n\
+             * [design/codemode.md](./design/codemode.md) — Code Mode `v0.2.0` extensions (`ADR-0029`, proposed `ADR-0032`): sequential mutations, AEAD resume, trace UI, and BYO MCP.\n\
              * [design/blobs.md](./design/blobs.md) — Content-verified blob and BitTorrent distribution (`srx-blob`, `ADR-0016`).\n\
              * [design/inference.md](./design/inference.md) — Local-first hybrid LLM inference (`ADR-0011`), `WeightCasStore`, and KV telemetry.\n\
              * [design/quota.md](./design/quota.md) — Subscription quota tracking (`31 d`), sticky multi-account rotation, `TrustRing` policy, and `v0.1` minimal 3-tool canvas (`ADR-0030`).\n\
@@ -101,6 +101,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/icons.md](./design/icons.md) — Clean-room `Apache-2.0` vector icon system (`srx-icons` and `srx-font`).\n\
              * [design/workbench.md](./design/workbench.md) — Native GPUI desktop workbench redesign RFC.\n\
              * [design/shell.md](./design/shell.md) — Minimal 2-zone resting shell, unconditional `srx-kit::tools` contract, and lazy out-of-process `srx-webview` supervision.\n\
+             * [design/view.md](./design/view.md) — Two-phase Universal View (`srx-kit::view`, `srx-ref://`, 6 surface-native views, and 16-tab retirement).\n\
              * [design/diligence.md](./design/diligence.md) — M0 CISO discovery guide and 90-second technical angel diligence brief.\n\
              * [design/faq.md](./design/faq.md) — Enterprise security, zero-custody, licensing, and Design Partner pilot FAQ.\n\
              * [design/proof.md](./design/proof.md) — Offline 4-layer security containment proof (`srx verify drill`, `sharbh.attack-proof/v1`).\n\
@@ -192,6 +193,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Apache-2.0 icon system (`srx-icons`):** [design/icons.md](./design/icons.md)\n\
              * **GPUI desktop workbench RFC:** [design/workbench.md](./design/workbench.md)\n\
              * **Minimal 2-zone shell and unified tools:** [design/shell.md](./design/shell.md)\n\
+             * **Two-phase Universal View (`srx-kit::view`):** [design/view.md](./design/view.md)\n\
              * **M0 CISO and angel diligence brief:** [design/diligence.md](./design/diligence.md)\n\
              * **Enterprise security and pilot FAQ:** [design/faq.md](./design/faq.md)\n\
              * **Offline 4-layer containment proof:** [design/proof.md](./design/proof.md)\n\

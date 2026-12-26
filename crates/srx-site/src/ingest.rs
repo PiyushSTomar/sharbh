@@ -2071,6 +2071,7 @@ fn load_guide_docs(root: &Path) -> Result<Vec<DocPage>, SiteError> {
         ("icons", "design/icons.md"),
         ("workbench", "design/workbench.md"),
         ("shell", "design/shell.md"),
+        ("view", "design/view.md"),
         ("mesh", "design/mesh.md"),
         ("narrative", "design/narrative.md"),
         ("pitch", "design/pitch.md"),

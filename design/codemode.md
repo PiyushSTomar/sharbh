@@ -5,7 +5,7 @@
 * **Status:** Draft
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Date:** `2026-12-26`
-* **Scope:** `v0.2.0` extensions to pure-Rust `srx-ptc` `Code Mode` (`FF-039`, [ADR-0029](../adr/0029-ptc.md), proposed `ADR-0031`): sequential in-script mutations with atomic local rollback, OS-keychain-backed AEAD `srx-ptc-ckpt-v1` resume on `CMD_PTC_RESUME` (`0x0331`), five-surface headless `srx-kit` trace UI, opt-in inbound BYO MCP, and local `llguidance` grammar guidance.
+* **Scope:** `v0.2.0` extensions to pure-Rust `srx-ptc` `Code Mode` (`FF-039`, [ADR-0029](../adr/0029-ptc.md), proposed `ADR-0032`): sequential in-script mutations with atomic local rollback, OS-keychain-backed AEAD `srx-ptc-ckpt-v1` resume on `CMD_PTC_RESUME` (`0x0331`), five-surface headless `srx-kit` trace UI, opt-in inbound BYO MCP, and local `llguidance` grammar guidance.
 * **Cross-References:** [ADR-0029: Pure-Rust PTC](../adr/0029-ptc.md) | [ADR-0007: PTC and Extension Boundary](../adr/0007-sandbox.md) | [ADR-0015: Unified Plugin Ecosystem](../adr/0015-plugin.md) | [PTC 0G Design](./ptc.md) | [Design Index](./README.md) | [Roadmap](./roadmap.md) | [Proto Spec](../specs/proto.md) | [Sandbox Spec](../specs/sandbox.md) | [Agent Spec](../specs/agent.md) | [Surfaces Spec](../specs/surfaces.md)
 
 ---
@@ -237,8 +237,8 @@ Lower TCO comes from keeping all state in existing SQLite + `CAS` storage with z
 3. **Phase 3 — Five-Surface Trace UI (`srx-kit`, `srx-ui`, `srx-tui`, `srx-web`, `srx-mobile`):**
    * Create `crates/srx-kit/src/ptc_trace.rs` (`PtcTraceViewModel`, `PtcStepRow`, `PtcApprovalBanner`, `PtcRollbackAction`).
    * Wire Desktop, TUI, read-only Web share, Mobile `ApprovalReady`, and read-only TV `StatusBar` pill (`INV-SURF-10`).
-4. **Phase 4 — Opt-In BYO MCP, Local Grammar, Tests, and `ADR-0031`:**
+4. **Phase 4 — Opt-In BYO MCP, Local Grammar, Tests, and `ADR-0032`:**
    * Add opt-in inbound MCP server adapter stamping `TrustRank::UntrustedExternal`.
    * Add `crates/srx-llm/src/ptc_grammar.lark` wired via `GrammarConstraint::Ebnf` (`--features local-infer`) plus parser parity test.
    * Add crash-restart resume, nonce replay, drift reject, LIFO rollback, `UndoToast`, and TV read-only tests.
-   * Accept proposed `ADR-0031` and sync specs and `features/freeze.md`.
+   * Accept proposed `ADR-0032` and sync specs and `features/freeze.md`.
