@@ -2288,7 +2288,9 @@ fn run_demo_lab(
             let sig = sk.sign(&pae);
             let vk = VerifyingKey::from_bytes(&pk_bytes)
                 .map_err(|e| format!("finops verifying key: {e}"))?;
-            let sig_ok = vk.verify_strict(&pae, &Signature::from_bytes(&sig.to_bytes())).is_ok();
+            let sig_ok = vk
+                .verify_strict(&pae, &Signature::from_bytes(&sig.to_bytes()))
+                .is_ok();
             let mut tampered = pae.clone();
             if let Some(last) = tampered.last_mut() {
                 *last ^= 1;
@@ -3061,8 +3063,7 @@ mod tests {
         let env = &dsse["envelope"];
         let payload_type = env["payloadType"].as_str().ok_or("payloadType")?;
         let payload_bytes = decode_base64_std(env["payload"].as_str().ok_or("payload")?)?;
-        let sig_bytes =
-            decode_base64_std(env["signatures"][0]["sig"].as_str().ok_or("sig")?)?;
+        let sig_bytes = decode_base64_std(env["signatures"][0]["sig"].as_str().ok_or("sig")?)?;
         let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| "sig len")?;
         let sig = Signature::from_bytes(&sig_arr);
         let pae_head = format!(
@@ -3082,11 +3083,15 @@ mod tests {
         let replay_rs = fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../srx-site/src/replay.rs"),
         )?;
-        if let Some(pos) = replay_rs.find("const REPLAY_FINOPS_SAMPLE_FIXTURE_JSON: &str = r##\"")
-        {
-            let rest = &replay_rs[pos + "const REPLAY_FINOPS_SAMPLE_FIXTURE_JSON: &str = r##\"".len()..];
+        if let Some(pos) = replay_rs.find("const REPLAY_FINOPS_SAMPLE_FIXTURE_JSON: &str = r##\"") {
+            let rest =
+                &replay_rs[pos + "const REPLAY_FINOPS_SAMPLE_FIXTURE_JSON: &str = r##\"".len()..];
             let end = rest.find("\"##;").ok_or("missing closing marker")?;
-            assert_eq!(&rest[..end], expected, "REPLAY_FINOPS_SAMPLE_FIXTURE_JSON drift");
+            assert_eq!(
+                &rest[..end],
+                expected,
+                "REPLAY_FINOPS_SAMPLE_FIXTURE_JSON drift"
+            );
         }
         Ok(())
     }

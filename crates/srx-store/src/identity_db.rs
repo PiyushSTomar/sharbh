@@ -1051,14 +1051,26 @@ impl IdentityStore {
             .map_err(|e| KernelError::Storage(format!("query list_federated_bindings: {e}")))?;
         let mut out = Vec::new();
         for row in rows {
-            let (id_b, kind_i, issuer, subject, audience, jwks_kid, did_web, issued_ns, expires_ns, revoked_i) =
+            let (
+                id_b,
+                kind_i,
+                issuer,
+                subject,
+                audience,
+                jwks_kid,
+                did_web,
+                issued_ns,
+                expires_ns,
+                revoked_i,
+            ) =
                 row.map_err(|e| KernelError::Storage(format!("read federated_binding row: {e}")))?;
             let kind_u8 = u8::try_from(kind_i)
                 .map_err(|_| KernelError::Storage("invalid federation kind".to_owned()))?;
             out.push(FederatedBindingRow {
                 attestation_id: vec_to_32(&id_b)?,
-                kind: FederationKind::from_wire(kind_u8)
-                    .ok_or_else(|| KernelError::Storage(format!("unknown FederationKind {kind_u8}")))?,
+                kind: FederationKind::from_wire(kind_u8).ok_or_else(|| {
+                    KernelError::Storage(format!("unknown FederationKind {kind_u8}"))
+                })?,
                 issuer,
                 subject,
                 audience,

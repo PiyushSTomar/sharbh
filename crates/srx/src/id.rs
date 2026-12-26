@@ -2192,10 +2192,7 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     );
                 } else {
                     for p in &resp.profiles {
-                        println!(
-                            "{} active={} default={}",
-                            p.slug, p.active, p.is_default
-                        );
+                        println!("{} active={} default={}", p.slug, p.active, p.is_default);
                     }
                 }
                 Ok(())

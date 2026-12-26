@@ -371,9 +371,24 @@ fn identity_db_migrates_v2_to_v3_and_enforces_federation_and_profile_walls() {
     assert!(listed[0].revoked);
 
     // Profile slug validation and isolation walls.
-    assert_eq!(validate_profile_slug("work-2").ok(), Some("work-2".to_owned()));
-    for bad in ["", "default", "Work", "../escape", "a/b", "-lead", "a.b", "a b"] {
-        assert!(validate_profile_slug(bad).is_err(), "expected bad slug rejected: {bad}");
+    assert_eq!(
+        validate_profile_slug("work-2").ok(),
+        Some("work-2".to_owned())
+    );
+    for bad in [
+        "",
+        "default",
+        "Work",
+        "../escape",
+        "a/b",
+        "-lead",
+        "a.b",
+        "a b",
+    ] {
+        assert!(
+            validate_profile_slug(bad).is_err(),
+            "expected bad slug rejected: {bad}"
+        );
     }
     assert_eq!(
         resolve_profile_state_dir(&dir, "default").ok(),

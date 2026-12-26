@@ -2789,11 +2789,8 @@ pub fn build_inline_pill_summary(
     }
 
     let lossy = String::from_utf8_lossy(raw_payload);
-    let mut sanitized = String::with_capacity(
-        lossy
-            .len()
-            .min(srx_proto::MAX_INLINE_PILL_SUMMARY_BYTES),
-    );
+    let mut sanitized =
+        String::with_capacity(lossy.len().min(srx_proto::MAX_INLINE_PILL_SUMMARY_BYTES));
     let mut truncated = false;
     for ch in lossy.chars() {
         let mapped = if ch == '\n' || ch == '\t' {

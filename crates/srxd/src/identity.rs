@@ -14,15 +14,15 @@ use srx_kernel::{AuditCategory, AuditLedger, AuditOutboxEntry, OutboxSeq};
 use srx_policy::{IdentityPolicyContext, PolicyContext, PolicyRequest, PolicyVerdict};
 use srx_proto::{
     ActionRisk, AdeSpanEvent, AgentMode, EXT_TAG_IDENTITY_CTX, EXT_TAG_REQ_ID, EgressTier,
-    FederatedAttestationRecord, IdDeviceAddReq, IdDeviceAddResp, IdDeviceListResp,
-    IdDeviceRecord, IdDeviceRevokeReq, IdDeviceRevokeResp, IdFederationBindReq,
-    IdFederationBindResp, IdFederationListResp, IdFederationRevokeReq, IdFederationRevokeResp,
-    IdInitReq, IdInitResp, IdLinkTvReq, IdLinkTvResp, IdLogKind, IdProfileListResp,
-    IdRecoveryExportResp, IdRecoveryRotateReq, IdRecoveryRotateResp, IdStatusResp, IdUnlinkResp,
-    IdVaultPurgeChunkReq, IdVaultPurgeChunkResp, IdVaultSyncReq, IdVaultSyncResp, IdentityCtxTlv,
-    IdentityFailureCode, IdentityProfileSummary, PolicyVaultApplyReq, PolicyVaultApplyResp,
-    SessionId, SignerRole, SpanBucket, SurfaceKind, TrustRank, VAULT_MASK_ALL_V020,
-    VAULT_MASK_DISPLAY, VaultEpochSummary, VaultId, decode_ext_tlv,
+    FederatedAttestationRecord, IdDeviceAddReq, IdDeviceAddResp, IdDeviceListResp, IdDeviceRecord,
+    IdDeviceRevokeReq, IdDeviceRevokeResp, IdFederationBindReq, IdFederationBindResp,
+    IdFederationListResp, IdFederationRevokeReq, IdFederationRevokeResp, IdInitReq, IdInitResp,
+    IdLinkTvReq, IdLinkTvResp, IdLogKind, IdProfileListResp, IdRecoveryExportResp,
+    IdRecoveryRotateReq, IdRecoveryRotateResp, IdStatusResp, IdUnlinkResp, IdVaultPurgeChunkReq,
+    IdVaultPurgeChunkResp, IdVaultSyncReq, IdVaultSyncResp, IdentityCtxTlv, IdentityFailureCode,
+    IdentityProfileSummary, PolicyVaultApplyReq, PolicyVaultApplyResp, SessionId, SignerRole,
+    SpanBucket, SurfaceKind, TrustRank, VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultEpochSummary,
+    VaultId, decode_ext_tlv,
 };
 use srx_store::{FederatedBindingRow, IdentityRootRow, IdentityStore, validate_profile_slug};
 use srx_sys::{OsClock, SystemClock};

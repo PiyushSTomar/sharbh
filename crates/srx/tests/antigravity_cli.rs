@@ -374,8 +374,8 @@ mod unix_antigravity_cli_tests {
             "usage: {}",
             String::from_utf8_lossy(&usage.stderr)
         );
-        let uj: Value = serde_json::from_slice(&usage.stdout)
-            .unwrap_or_else(|e| panic!("parse usage: {e}"));
+        let uj: Value =
+            serde_json::from_slice(&usage.stdout).unwrap_or_else(|e| panic!("parse usage: {e}"));
         assert!(uj.get("active_model").is_some());
 
         // 8. headless -p "/goal ..." with --thinking and live srxd dispatch + --resume stream-json
@@ -477,7 +477,9 @@ mod unix_antigravity_cli_tests {
             .filter_map(|l| serde_json::from_str::<Value>(l).ok())
             .collect();
         assert!(
-            acp_lines.iter().any(|v| v["id"] == 1 && v.get("result").is_some()),
+            acp_lines
+                .iter()
+                .any(|v| v["id"] == 1 && v.get("result").is_some()),
             "missing initialize result: {acp_stdout}"
         );
         let acp_sched_id = acp_lines
@@ -486,13 +488,20 @@ mod unix_antigravity_cli_tests {
             .and_then(|v| v["result"]["automation_id"].as_str())
             .unwrap_or_default()
             .to_owned();
-        assert!(!acp_sched_id.is_empty(), "missing acp schedule id: {acp_stdout}");
         assert!(
-            acp_lines.iter().any(|v| v["id"] == 3 && v.get("result").is_some()),
+            !acp_sched_id.is_empty(),
+            "missing acp schedule id: {acp_stdout}"
+        );
+        assert!(
+            acp_lines
+                .iter()
+                .any(|v| v["id"] == 3 && v.get("result").is_some()),
             "missing browser/open result: {acp_stdout}"
         );
         assert!(
-            acp_lines.iter().any(|v| v["id"] == 4 && v.get("result").is_some()),
+            acp_lines
+                .iter()
+                .any(|v| v["id"] == 4 && v.get("result").is_some()),
             "missing browser/logs result: {acp_stdout}"
         );
 

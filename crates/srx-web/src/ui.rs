@@ -6976,30 +6976,31 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
                 envelope_ver: 2,
             }],
         };
-        let pq_view = IdentityStatusView::from_status_resp(&pq_status, Some(EgressTier::LanVpnMesh))
-            .with_v040_details(
-                Some(&srx_proto::IdFederationListResp {
-                    bindings: vec![srx_proto::FederatedAttestationRecord {
-                        attestation_id_hex: "0123456789abcdef".to_owned(),
-                        kind: srx_proto::FederationKind::OidcJwks,
-                        issuer: "https://idp.example.com".to_owned(),
-                        subject: "alice@example.com".to_owned(),
-                        audience: "sharbh".to_owned(),
-                        jwks_kid: "kid-1".to_owned(),
-                        did_web: None,
-                        issued_ns: 1,
-                        expires_ns: 2,
-                        revoked: false,
-                    }],
-                }),
-                Some(&srx_proto::IdProfileListResp {
-                    profiles: vec![srx_proto::IdentityProfileSummary {
-                        slug: "work".to_owned(),
-                        active: true,
-                        is_default: false,
-                    }],
-                }),
-            );
+        let pq_view =
+            IdentityStatusView::from_status_resp(&pq_status, Some(EgressTier::LanVpnMesh))
+                .with_v040_details(
+                    Some(&srx_proto::IdFederationListResp {
+                        bindings: vec![srx_proto::FederatedAttestationRecord {
+                            attestation_id_hex: "0123456789abcdef".to_owned(),
+                            kind: srx_proto::FederationKind::OidcJwks,
+                            issuer: "https://idp.example.com".to_owned(),
+                            subject: "alice@example.com".to_owned(),
+                            audience: "sharbh".to_owned(),
+                            jwks_kid: "kid-1".to_owned(),
+                            did_web: None,
+                            issued_ns: 1,
+                            expires_ns: 2,
+                            revoked: false,
+                        }],
+                    }),
+                    Some(&srx_proto::IdProfileListResp {
+                        profiles: vec![srx_proto::IdentityProfileSummary {
+                            slug: "work".to_owned(),
+                            active: true,
+                            is_default: false,
+                        }],
+                    }),
+                );
         let pq_badge = render_identity_status_badge_html(EgressTier::LanVpnMesh, &pq_view);
         assert!(pq_badge.contains("ID:2D+PQ"));
         assert!(pq_badge.contains("title=\"ID:2D+PQ | 1 fed | 1 prof (work)\""));

@@ -20,27 +20,26 @@ use srx_proto::{
     CustomizationEntryDto, CustomizationListResp, DiffCommentAddReq, DiffCommentListReq,
     DiffCommentRecord, DiffCommentResolveReq, DiffCommentResolveResp, EgressTier, GateRecord,
     GateResolveReq, GateResolveResp, HoldReason, IdDeviceListResp, IdFederationListResp,
-    IdProfileListResp, IdStatusResp, IndexStatusResp,
-    LearnApplyReq, LearnApplyResp, LearnDraftReq, LearnDraftResp, LiveSessionInfo,
-    LoopStartRequest, LoopStartResponse, MachineManageReq, MachineRecord, McpCallReq, McpCallResp,
-    McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeReq, McpProbeResp,
-    McpRevokeReq, McpRevokeResp, McpStatusResp, MediaStatRangeReq, MediaStatRangeResp,
-    MeshTrustTier, PairApproveReq, PairCreateReq, PairRevokeReq, PairedDeviceRecord,
-    PendingApprovalRecord, PinSyncReq, PinSyncResp, PlanGetResponse, PlanListResponse,
-    PlanMutationOp, PlanMutationResponse, PluginUiSlotActionReq, PluginUiSlotActionResp,
-    RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq, ScheduleCreateReq,
-    ScheduleIdReq, ScheduleRecord, ScheduleToggleReq, SessionForkReq, SessionForkResp,
-    SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SubagentDto,
-    SubagentKillReq, SubagentKillResp, SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq,
-    SwarmEventSubscribeRequest, SwarmPushEvent, ThreadArchiveReq, ThreadCheckpointCreateReq,
-    ThreadCheckpointListReq, ThreadCheckpointRecord, ThreadCheckpointRevertReq,
-    ThreadCheckpointRevertResp, ThreadCreateReq, ThreadHandoffReq, ThreadHandoffResp,
-    ThreadQueueItem, ThreadQueueListReq, ThreadQueuePushReq, ThreadRecord, ThreadSwitchModelReq,
-    UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp, VoiceSessionReq, VoiceSessionResp,
-    WebviewHealthResp, WebviewRestartReq, WebviewRestartResp, WorkDispatchRequest,
-    WorkDispatchResponse, WorktreeCardUpdateReq, WorktreeCommitReq, WorktreeCommitResp,
-    WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq, WorktreePrDraftResp,
-    WorktreePushReq, WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
+    IdProfileListResp, IdStatusResp, IndexStatusResp, LearnApplyReq, LearnApplyResp, LearnDraftReq,
+    LearnDraftResp, LiveSessionInfo, LoopStartRequest, LoopStartResponse, MachineManageReq,
+    MachineRecord, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq,
+    McpGrantsListResp, McpProbeReq, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
+    MediaStatRangeReq, MediaStatRangeResp, MeshTrustTier, PairApproveReq, PairCreateReq,
+    PairRevokeReq, PairedDeviceRecord, PendingApprovalRecord, PinSyncReq, PinSyncResp,
+    PlanGetResponse, PlanListResponse, PlanMutationOp, PlanMutationResponse, PluginUiSlotActionReq,
+    PluginUiSlotActionResp, RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq,
+    ScheduleCreateReq, ScheduleIdReq, ScheduleRecord, ScheduleToggleReq, SessionForkReq,
+    SessionForkResp, SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq,
+    SessionWriteReq, SubagentDto, SubagentKillReq, SubagentKillResp, SubagentMessageReq,
+    SubagentMessageResp, SubagentSpawnReq, SwarmEventSubscribeRequest, SwarmPushEvent,
+    ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq, ThreadCheckpointRecord,
+    ThreadCheckpointRevertReq, ThreadCheckpointRevertResp, ThreadCreateReq, ThreadHandoffReq,
+    ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq, ThreadQueuePushReq, ThreadRecord,
+    ThreadSwitchModelReq, UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp, VoiceSessionReq,
+    VoiceSessionResp, WebviewHealthResp, WebviewRestartReq, WebviewRestartResp,
+    WorkDispatchRequest, WorkDispatchResponse, WorktreeCardUpdateReq, WorktreeCommitReq,
+    WorktreeCommitResp, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq,
+    WorktreePrDraftResp, WorktreePushReq, WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
 };
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -1483,9 +1482,12 @@ mod unix {
                 if !status.active {
                     return base;
                 }
-                let fed =
-                    call_json::<super::IdFederationListResp>(&mut client, CMD_ID_FEDERATION_LIST, &[])
-                        .ok();
+                let fed = call_json::<super::IdFederationListResp>(
+                    &mut client,
+                    CMD_ID_FEDERATION_LIST,
+                    &[],
+                )
+                .ok();
                 let prof =
                     call_json::<super::IdProfileListResp>(&mut client, CMD_ID_PROFILE_LIST, &[])
                         .ok();
@@ -1924,9 +1926,10 @@ mod unix {
         if !status.active {
             return Ok(base);
         }
-        let fed = call_json::<super::IdFederationListResp>(&mut client, CMD_ID_FEDERATION_LIST, &[])
-            .ok();
-        let prof = call_json::<super::IdProfileListResp>(&mut client, CMD_ID_PROFILE_LIST, &[]).ok();
+        let fed =
+            call_json::<super::IdFederationListResp>(&mut client, CMD_ID_FEDERATION_LIST, &[]).ok();
+        let prof =
+            call_json::<super::IdProfileListResp>(&mut client, CMD_ID_PROFILE_LIST, &[]).ok();
         Ok(base.with_v040_details(fed.as_ref(), prof.as_ref()))
     }
 
@@ -1963,8 +1966,7 @@ mod unix {
 
     pub fn list_identity_profiles(state_dir: &Path) -> Result<super::IdProfileListResp, WebError> {
         let mut client = connect(state_dir)?;
-        let mut resp: super::IdProfileListResp =
-            call_json(&mut client, CMD_ID_PROFILE_LIST, &[])?;
+        let mut resp: super::IdProfileListResp = call_json(&mut client, CMD_ID_PROFILE_LIST, &[])?;
         resp.profiles.truncate(MAX_DAEMON_ITEMS);
         for profile in &mut resp.profiles {
             profile.slug = sanitize_inline_label(&profile.slug, MAX_ID_BYTES);
@@ -3802,9 +3804,7 @@ pub fn list_daemon_identity_devices(state_dir: &Path) -> Result<IdDeviceListResp
 }
 
 /// Lists sanitized `v0.4.0` federated attestation bindings for an Operator or Observer session.
-pub fn list_daemon_identity_federation(
-    state_dir: &Path,
-) -> Result<IdFederationListResp, WebError> {
+pub fn list_daemon_identity_federation(state_dir: &Path) -> Result<IdFederationListResp, WebError> {
     #[cfg(unix)]
     {
         unix::list_identity_federation(state_dir)

@@ -41,7 +41,10 @@ mod unix_antigravity_desktop_e2e {
             if cand.is_file() {
                 return cand;
             }
-            if dir.file_name().is_some_and(|n| n == "debug" || n == "release") {
+            if dir
+                .file_name()
+                .is_some_and(|n| n == "debug" || n == "release")
+            {
                 break;
             }
             cursor = dir.parent();

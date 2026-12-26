@@ -125,7 +125,9 @@ pub struct DecodedRasterImage {
 /// Decodes local PNG, JPEG, or WebP bytes off the UI thread with strict pixel and memory caps.
 ///
 /// Strips EXIF and auxiliary metadata by returning pure RGBA8 pixel buffers.
-pub fn decode_local_raster_bounded(raw_bytes: &[u8]) -> Result<DecodedRasterImage, MediaStreamError> {
+pub fn decode_local_raster_bounded(
+    raw_bytes: &[u8],
+) -> Result<DecodedRasterImage, MediaStreamError> {
     use image::imageops::FilterType;
     use image::{ImageFormat, ImageReader, Limits};
     use std::io::Cursor;

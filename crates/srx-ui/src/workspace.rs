@@ -2589,10 +2589,8 @@ mod tests {
         let line0 = "pub fn item_0() -> usize { 0 }";
         let cached = doc.cached_syntax_highlights_for_line(0, line0);
         assert!(
-            cached
-                .iter()
-                .any(|(r, role)| &line0[r.clone()] == "pub"
-                    && *role == crate::syntax::SyntaxRole::Keyword)
+            cached.iter().any(|(r, role)| &line0[r.clone()] == "pub"
+                && *role == crate::syntax::SyntaxRole::Keyword)
         );
         assert!(doc.ensure_derived_fresh());
         assert!(!doc.derived_dirty);

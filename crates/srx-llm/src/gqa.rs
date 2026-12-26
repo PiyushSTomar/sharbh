@@ -646,7 +646,9 @@ impl GqaModel {
                 if !prob.is_finite() {
                     candle_core::bail!("non-finite softmax probability in speculative verifier");
                 }
-                let bps = (prob.clamp(0.0, 1.0) * 10_000.0).round().clamp(0.0, 10_000.0) as u16;
+                let bps = (prob.clamp(0.0, 1.0) * 10_000.0)
+                    .round()
+                    .clamp(0.0, 10_000.0) as u16;
                 target_probs_bps.push(bps);
             }
         } else {

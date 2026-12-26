@@ -151,11 +151,17 @@ mod unix_antigravity_relay_tests {
         .await;
         assert!(h.starts_with("HTTP/1.1 200 OK"), "{h} {b}");
         let sa: Value = serde_json::from_str(&b).unwrap_or_default();
-        let sa_id = sa["conversation_id"].as_str().unwrap_or_default().to_owned();
+        let sa_id = sa["conversation_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         assert!(!sa_id.is_empty());
 
         let (h, b) = http_get(port, "/api/v1/subagents", root_token).await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains(&sa_id), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains(&sa_id),
+            "{h} {b}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -164,7 +170,10 @@ mod unix_antigravity_relay_tests {
             &json!({ "conversation_id": sa_id, "message": "Status check" }).to_string(),
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"inbox_len\":2"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"inbox_len\":2"),
+            "{h} {b}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -173,7 +182,10 @@ mod unix_antigravity_relay_tests {
             &json!({ "conversation_id": sa_id, "kill_all": false }).to_string(),
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"killed_count\":1"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"killed_count\":1"),
+            "{h} {b}"
+        );
 
         // 3. Schedules create -> list -> toggle -> run-now -> delete
         let (h, b) = http_post(
@@ -189,7 +201,10 @@ mod unix_antigravity_relay_tests {
         assert!(!sc_id.is_empty());
 
         let (h, b) = http_get(port, "/api/v1/schedules", root_token).await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains(&sc_id), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains(&sc_id),
+            "{h} {b}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -198,7 +213,10 @@ mod unix_antigravity_relay_tests {
             &json!({ "automation_id": sc_id, "enabled": false }).to_string(),
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"enabled\":false"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"enabled\":false"),
+            "{h} {b}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -220,7 +238,10 @@ mod unix_antigravity_relay_tests {
 
         // 4. Customizations + /learn draft -> bad digest rejected -> confirmed apply
         let (h, b) = http_get(port, "/api/v1/customizations", root_token).await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"rules\""), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"rules\""),
+            "{h} {b}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -232,7 +253,10 @@ mod unix_antigravity_relay_tests {
         assert!(h.starts_with("HTTP/1.1 200 OK"), "{h} {b}");
         let dj: Value = serde_json::from_str(&b).unwrap_or_default();
         let md = dj["markdown"].as_str().unwrap_or_default().to_owned();
-        let sha = dj["content_sha256_hex"].as_str().unwrap_or_default().to_owned();
+        let sha = dj["content_sha256_hex"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
 
         let (h, _b) = http_post(
             port,
@@ -247,7 +271,10 @@ mod unix_antigravity_relay_tests {
             .to_string(),
         )
         .await;
-        assert!(!h.starts_with("HTTP/1.1 200 OK"), "bad digest must fail: {h}");
+        assert!(
+            !h.starts_with("HTTP/1.1 200 OK"),
+            "bad digest must fail: {h}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -282,7 +309,10 @@ mod unix_antigravity_relay_tests {
             r#"{"profile":"default","url":"https://1password.com/login","elements":[]}"#,
         )
         .await;
-        assert!(!h.starts_with("HTTP/1.1 200 OK"), "vault domain must block: {h} {b}");
+        assert!(
+            !h.starts_with("HTTP/1.1 200 OK"),
+            "vault domain must block: {h} {b}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -291,11 +321,17 @@ mod unix_antigravity_relay_tests {
             r#"{"profile":"default","max_tokens":1500}"#,
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"elements\""), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"elements\""),
+            "{h} {b}"
+        );
 
         // 6. Usage summary
         let (h, b) = http_get(port, "/api/v1/usage", root_token).await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"active_model\""), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"active_model\""),
+            "{h} {b}"
+        );
 
         // 7. TV kiosk paired device is read-only and denied on mutations
         let (tv_h, tv_b) = http_post(
@@ -327,7 +363,10 @@ mod unix_antigravity_relay_tests {
             r#"{"type_name":"research","role":"Blocked","prompt":"Denied","workspace_mode":"inherit"}"#,
         )
         .await;
-        assert!(k_post.starts_with("HTTP/1.1 403"), "tv kiosk must be 403: {k_post}");
+        assert!(
+            k_post.starts_with("HTTP/1.1 403"),
+            "tv kiosk must be 403: {k_post}"
+        );
         let (k_set, _kb) = http_post(
             port,
             "/api/v1/settings/antigravity",
@@ -335,7 +374,10 @@ mod unix_antigravity_relay_tests {
             r#"{"preset":"strict"}"#,
         )
         .await;
-        assert!(k_set.starts_with("HTTP/1.1 403"), "tv kiosk must be 403: {k_set}");
+        assert!(
+            k_set.starts_with("HTTP/1.1 403"),
+            "tv kiosk must be 403: {k_set}"
+        );
 
         shutdown.notify_waiters();
         let _ = srv.await;

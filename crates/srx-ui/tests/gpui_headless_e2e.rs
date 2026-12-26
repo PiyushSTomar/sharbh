@@ -651,14 +651,20 @@ fn quota_popover_renders_switches_window_persists_sidecar_and_closes_on_escape()
         cx.notify();
     });
     vcx.run_until_parked();
-    assert!(vcx.refresh().is_ok(), "quota popover open render must succeed");
+    assert!(
+        vcx.refresh().is_ok(),
+        "quota popover open render must succeed"
+    );
 
     view.update(vcx, |v, cx| {
         v.select_quota_window("rolling_7d");
         cx.notify();
     });
     vcx.run_until_parked();
-    assert!(vcx.refresh().is_ok(), "quota popover 7d render must succeed");
+    assert!(
+        vcx.refresh().is_ok(),
+        "quota popover 7d render must succeed"
+    );
 
     let sidecar = dir.join(srx_ui::QUOTA_PANEL_FILENAME);
     let saved = srx_ui::load_or_default_quota_panel_file(&sidecar)

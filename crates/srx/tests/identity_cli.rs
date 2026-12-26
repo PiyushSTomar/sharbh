@@ -605,7 +605,9 @@ fn identity_cli_v030_rotate_purge_and_policy_apply_offline_and_daemon()
 -> Result<(), Box<dyn std::error::Error>> {
     use ed25519_dalek::{Signer, SigningKey};
     use srx_collab::canonical_approval_receipt_digest;
-    use srx_proto::{ApprovalDecision, ApprovalReceipt, ContentDigest, HardwareSig, SessionId, Sha256Digest};
+    use srx_proto::{
+        ApprovalDecision, ApprovalReceipt, ContentDigest, HardwareSig, SessionId, Sha256Digest,
+    };
     use srx_store::IdentityStore;
 
     let state = temp_dir("v030-off");
@@ -623,7 +625,15 @@ fn identity_cli_v030_rotate_purge_and_policy_apply_offline_and_daemon()
 
     // 1. Offline recovery rotate: rejects missing args, updates export, sorts checklist, rejects downgrade.
     let missing_rot = Command::new(SRX_BIN)
-        .args(["id", "recovery", "rotate", "--offline", "--state-dir", sdir, "--json"])
+        .args([
+            "id",
+            "recovery",
+            "rotate",
+            "--offline",
+            "--state-dir",
+            sdir,
+            "--json",
+        ])
         .output()?;
     assert!(!missing_rot.status.success());
 
@@ -802,7 +812,16 @@ fn identity_cli_v030_rotate_purge_and_policy_apply_offline_and_daemon()
 
     // 4. Reject --vault 5 while allowing --vault 2..=4 syntax check offline.
     let bad_vault = Command::new(SRX_BIN)
-        .args(["id", "sync", "--vault", "5", "--offline", "--state-dir", sdir, "--json"])
+        .args([
+            "id",
+            "sync",
+            "--vault",
+            "5",
+            "--offline",
+            "--state-dir",
+            sdir,
+            "--json",
+        ])
         .output()?;
     assert!(!bad_vault.status.success());
     let v2_sync = run_srx(&[
@@ -937,9 +956,8 @@ fn b64url_nopad(input: &[u8]) -> String {
     let mut out = String::with_capacity((input.len() * 4).div_ceil(3));
     let mut i = 0;
     while i + 3 <= input.len() {
-        let n = (u32::from(input[i]) << 16)
-            | (u32::from(input[i + 1]) << 8)
-            | u32::from(input[i + 2]);
+        let n =
+            (u32::from(input[i]) << 16) | (u32::from(input[i + 1]) << 8) | u32::from(input[i + 2]);
         out.push(T[((n >> 18) & 63) as usize] as char);
         out.push(T[((n >> 12) & 63) as usize] as char);
         out.push(T[((n >> 6) & 63) as usize] as char);

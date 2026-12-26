@@ -184,7 +184,10 @@ fn gqa_verify_speculative_batch_accepts_target_matches_rolls_back_kv_on_reject_a
             "llama.attention.head_count_kv",
             gguf_file::Value::U32(HEADS_KV as u32),
         ),
-        ("llama.context_length", gguf_file::Value::U32(CONTEXT as u32)),
+        (
+            "llama.context_length",
+            gguf_file::Value::U32(CONTEXT as u32),
+        ),
         (
             "llama.attention.layer_norm_rms_epsilon",
             gguf_file::Value::F32(1e-5),
@@ -229,10 +232,26 @@ fn gqa_verify_speculative_batch_accepts_target_matches_rolls_back_kv_on_reject_a
     let mut kv_ref = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
     model.forward_prefill_chunk(&mut kv_ref, &[2, 3], 0)?;
     let anchor = 4u32;
-    let t0 = argmax(&model.forward_last_logits(&mut kv_ref, &[anchor], 2)?.to_vec1::<f32>()?)?;
-    let t1 = argmax(&model.forward_last_logits(&mut kv_ref, &[t0], 3)?.to_vec1::<f32>()?)?;
-    let t2 = argmax(&model.forward_last_logits(&mut kv_ref, &[t1], 4)?.to_vec1::<f32>()?)?;
-    let t3 = argmax(&model.forward_last_logits(&mut kv_ref, &[t2], 5)?.to_vec1::<f32>()?)?;
+    let t0 = argmax(
+        &model
+            .forward_last_logits(&mut kv_ref, &[anchor], 2)?
+            .to_vec1::<f32>()?,
+    )?;
+    let t1 = argmax(
+        &model
+            .forward_last_logits(&mut kv_ref, &[t0], 3)?
+            .to_vec1::<f32>()?,
+    )?;
+    let t2 = argmax(
+        &model
+            .forward_last_logits(&mut kv_ref, &[t1], 4)?
+            .to_vec1::<f32>()?,
+    )?;
+    let t3 = argmax(
+        &model
+            .forward_last_logits(&mut kv_ref, &[t2], 5)?
+            .to_vec1::<f32>()?,
+    )?;
 
     // Case A: Tokenizer mismatch fails closed without mutating KV.
     let mut kv_a = KvSlot::new(1, HEADS_KV, HEAD_DIM, CONTEXT, DType::F32, device.clone());
@@ -245,7 +264,8 @@ fn gqa_verify_speculative_batch_accepts_target_matches_rolls_back_kv_on_reject_a
         draft_tokens: vec![t0, t1, t2],
         draft_probs_bps: vec![500, 500, 500],
     };
-    let resp_a = model.verify_speculative_batch(&mut kv_a, anchor, &bad_req, &tok_sha, &[0, 0, 0])?;
+    let resp_a =
+        model.verify_speculative_batch(&mut kv_a, anchor, &bad_req, &tok_sha, &[0, 0, 0])?;
     assert_eq!(resp_a.hold_reason, Some(HoldReason::PolicyDenied));
     assert_eq!(resp_a.accepted_count, 0);
     assert_eq!(resp_a.bonus_token, None);
@@ -256,7 +276,8 @@ fn gqa_verify_speculative_batch_accepts_target_matches_rolls_back_kv_on_reject_a
         tokenizer_sha256: tok_sha,
         ..bad_req.clone()
     };
-    let resp_b = model.verify_speculative_batch(&mut kv_a, anchor, &ok_req, &tok_sha, &[0, 0, 0])?;
+    let resp_b =
+        model.verify_speculative_batch(&mut kv_a, anchor, &ok_req, &tok_sha, &[0, 0, 0])?;
     assert_eq!(resp_b.hold_reason, None);
     assert_eq!(resp_b.accepted_count, 3);
     assert_eq!(resp_b.bonus_token, Some(t3));

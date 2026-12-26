@@ -4243,8 +4243,8 @@ mod opencode_phase1_tests {
         assert_ne!(d1, d3);
 
         let legacy_req = r#"{"approval_id":"ap-1","allow":true,"actor":"op","note":null}"#;
-        let parsed_legacy: ApprovalDecideReq = serde_json::from_str(legacy_req)
-            .unwrap_or_else(|e| panic!("legacy req failed: {e}"));
+        let parsed_legacy: ApprovalDecideReq =
+            serde_json::from_str(legacy_req).unwrap_or_else(|e| panic!("legacy req failed: {e}"));
         assert_eq!(parsed_legacy.payload_blake3, None);
 
         let bound_req = ApprovalDecideReq {

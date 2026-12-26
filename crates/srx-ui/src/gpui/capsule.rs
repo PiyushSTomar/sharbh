@@ -91,11 +91,8 @@ pub fn render_approval_capsule(
                 )
                 .child({
                     let digest = ap.canonical_payload_blake3();
-                    let short_hex: String = digest
-                        .iter()
-                        .take(8)
-                        .map(|b| format!("{b:02x}"))
-                        .collect();
+                    let short_hex: String =
+                        digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
                     div()
                         .text_xs()
                         .text_color(rgba8(cap.fg()))

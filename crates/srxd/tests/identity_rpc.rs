@@ -799,7 +799,11 @@ fn identity_v030_vault_rpcs_enforce_approval_rotation_and_purge()
     let wrong_sig_apply = serde_json::to_vec(&PolicyVaultApplyReq {
         vault_epoch: 1,
         policy_digest_hex: policy_digest_hex.clone(),
-        approval_receipt: Some(signed_policy_receipt(&wrong_sk, policy_digest, i64::MAX / 2)),
+        approval_receipt: Some(signed_policy_receipt(
+            &wrong_sk,
+            policy_digest,
+            i64::MAX / 2,
+        )),
     })?;
     let (wrong_bytes, _) = rt.handle_rpc(
         SocketPlane::Client,
@@ -843,9 +847,8 @@ fn b64url_nopad(input: &[u8]) -> String {
     let mut out = String::with_capacity((input.len() * 4).div_ceil(3));
     let mut i = 0;
     while i + 3 <= input.len() {
-        let n = (u32::from(input[i]) << 16)
-            | (u32::from(input[i + 1]) << 8)
-            | u32::from(input[i + 2]);
+        let n =
+            (u32::from(input[i]) << 16) | (u32::from(input[i + 1]) << 8) | u32::from(input[i + 2]);
         out.push(T[((n >> 18) & 63) as usize] as char);
         out.push(T[((n >> 12) & 63) as usize] as char);
         out.push(T[((n >> 6) & 63) as usize] as char);

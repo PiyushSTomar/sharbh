@@ -8,7 +8,10 @@ use std::path::PathBuf;
 
 fn unquote_yaml(raw: &str) -> String {
     let trimmed = raw.trim();
-    if let Some(inner) = trimmed.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
+    if let Some(inner) = trimmed
+        .strip_prefix('\'')
+        .and_then(|s| s.strip_suffix('\''))
+    {
         return inner.replace("''", "'");
     }
     if let Some(inner) = trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
@@ -95,7 +98,8 @@ fn grammar_yaml_matches_live_llguidance_token_masks() {
             "case {id} accepted mismatch: got {outcome:?}"
         );
         assert_eq!(
-            outcome.accepted_bytes, expected_bytes,
+            outcome.accepted_bytes,
+            expected_bytes,
             "case {id} accepted_bytes mismatch: got {outcome:?} (input len={})",
             input.len()
         );

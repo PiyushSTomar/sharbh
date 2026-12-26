@@ -8,8 +8,8 @@ use crate::gpui::tokens::{
 };
 use crate::gpui_app::{DesktopTab, SettingsSection, SharbhDesktopView};
 use gpui::{
-    Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
+    Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use srx_kit::BackdropMode;
 use srx_proto::FidelityProfile;
@@ -2610,7 +2610,10 @@ pub fn render_quota_popover(
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgba8(fg))
-                            .child(format!("{} · {} ({})", w.provider, w.handle_label, w.account_fp))
+                            .child(format!(
+                                "{} · {} ({})",
+                                w.provider, w.handle_label, w.account_fp
+                            ))
                             .child(pct_txt),
                     )
                     .child(

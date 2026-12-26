@@ -163,7 +163,11 @@ mod unix_tui_antigravity_tests {
         let scheds = bridge
             .schedule_list()
             .unwrap_or_else(|e| panic!("schedule_list: {e}"));
-        assert!(scheds.iter().any(|s| s.automation_id == sched.automation_id));
+        assert!(
+            scheds
+                .iter()
+                .any(|s| s.automation_id == sched.automation_id)
+        );
         let toggled = bridge
             .schedule_toggle(&ScheduleToggleReq {
                 automation_id: sched.automation_id.clone(),
@@ -246,7 +250,9 @@ mod unix_tui_antigravity_tests {
             .unwrap_or_else(|e| panic!("draw aux pane: {e}"));
         let aux_text = buffer_text(term.backend());
         assert!(
-            aux_text.contains("Background") || aux_text.contains("Subagents") || aux_text.contains("Aux"),
+            aux_text.contains("Background")
+                || aux_text.contains("Subagents")
+                || aux_text.contains("Aux"),
             "unexpected AuxPane render: {aux_text}"
         );
 

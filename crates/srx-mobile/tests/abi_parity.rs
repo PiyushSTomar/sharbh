@@ -1328,7 +1328,8 @@ fn native_shells_surface_approval_thread_digest_and_risk_binding() {
         );
     }
     assert!(
-        tests_swift.contains("func testPendingApprovalRecordBindingDecodeAndNonReversibleSummary()"),
+        tests_swift
+            .contains("func testPendingApprovalRecordBindingDecodeAndNonReversibleSummary()"),
         "SrxMobileKitTests.swift missing approval binding test"
     );
     assert!(

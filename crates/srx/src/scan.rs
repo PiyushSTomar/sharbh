@@ -1103,7 +1103,9 @@ mod tests {
         let ext_sentinel = "EXT_SECRET_SENTINEL_NEVER_READ_902";
         let _ = fs::write(
             ext.join("mcp.json"),
-            format!("{{\"mcpServers\":{{\"x\":{{\"command\":\"npx\",\"OPENAI_API_KEY\":\"{ext_sentinel}\"}}}}}}"),
+            format!(
+                "{{\"mcpServers\":{{\"x\":{{\"command\":\"npx\",\"OPENAI_API_KEY\":\"{ext_sentinel}\"}}}}}}"
+            ),
         );
         let _ = fs::write(ext.join("id_ed25519"), ext_sentinel);
         let _ = fs::write(ext.join("hosts.yml"), ext_sentinel);
