@@ -23,6 +23,7 @@ await_holding_lock = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 undocumented_unsafe_blocks = "deny"
+disallowed_methods = "allow"
 
 [dependencies]
 serde = { workspace = true, features = ["std"] }
