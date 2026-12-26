@@ -31,8 +31,10 @@ pub const fn is_invisible_format(ch: char) -> bool {
                 | '\u{17B4}'..='\u{17B5}'
                 | '\u{180E}'
                 | '\u{200B}'..='\u{200D}'
+                | '\u{2028}'..='\u{2029}'
                 | '\u{2060}'..='\u{2065}'
                 | '\u{206A}'..='\u{206F}'
+                | '\u{3164}'
                 | '\u{FEFF}'
                 | '\u{FFA0}'
                 | '\u{E0000}'..='\u{E007F}'
@@ -112,3 +114,26 @@ pub use sigstore::{
     rekor_checkpoint_signing_bytes, sign_offline_sigstore_bundle, sigstore_artifact_signing_bytes,
     verify_offline_sigstore_bundle, verify_rfc6962_inclusion_proof,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::is_invisible_format;
+
+    #[test]
+    fn invisible_format_blocks_separators_hangul_filler_and_tags() {
+        for ch in ['\u{3164}', '\u{2028}', '\u{2029}', '\u{E0001}'] {
+            assert!(
+                is_invisible_format(ch),
+                "expected invisible format: U+{:04X}",
+                ch as u32
+            );
+        }
+        for ch in ['a', ' '] {
+            assert!(
+                !is_invisible_format(ch),
+                "expected visible char: U+{:04X}",
+                ch as u32
+            );
+        }
+    }
+}

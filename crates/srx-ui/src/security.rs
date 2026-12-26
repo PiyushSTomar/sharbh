@@ -405,6 +405,9 @@ impl Osc8LinkGuard {
         if raw.len() > 4096
             || raw.bytes().any(|b| b < 0x20 || b == 0x7F)
             || raw.chars().any(char::is_whitespace)
+            || raw
+                .chars()
+                .any(|c| c.is_control() || is_invisible_format(c))
         {
             return Err(SurfaceError::PreviewHostBlocked {
                 url: raw.to_owned(),
@@ -1029,5 +1032,27 @@ mod browser_url_policy_tests {
                 "Osc8LinkGuard must block `{forged}`"
             );
         }
+        for bad_osc8 in [
+            "https://example.com/\u{202E}evil",
+            "https://example.com/\u{009B}31m",
+            "https://example.com/\u{3164}x",
+            "https://example.com/\u{E0001}x",
+        ] {
+            assert!(
+                matches!(
+                    osc8.validate(bad_osc8),
+                    Err(SurfaceError::PreviewHostBlocked { .. })
+                ),
+                "Osc8LinkGuard must block `{bad_osc8}`"
+            );
+        }
+        assert!(matches!(
+            deep.validate_with_egress(
+                "sharbh://v1/open-workspace?\u{3164}x",
+                2_000,
+                EgressTier::InternetRelay,
+            ),
+            Err(SurfaceError::PreviewHostBlocked { .. })
+        ));
     }
 }

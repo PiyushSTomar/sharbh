@@ -5947,6 +5947,12 @@ fn dispatch(
                 },
                 None => None,
             };
+            if cfg.egress == EgressTier::AirgapLocal {
+                return HttpResponse::json(
+                    200,
+                    json!(srx_kit::BlobSurfaceView::for_airgap_override()),
+                );
+            }
             let Some(sd) = cfg.state_dir.as_deref() else {
                 return HttpResponse::json(200, json!(srx_kit::BlobSurfaceView::empty(cfg.egress)));
             };

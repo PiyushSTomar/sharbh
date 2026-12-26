@@ -3677,7 +3677,9 @@ pub fn validate_blob_filter_name(name: &str) -> Result<String, WebError> {
     let clean = name.trim();
     if clean.is_empty()
         || clean.len() > srx_kit::MAX_BLOB_LABEL_BYTES
-        || clean.chars().any(char::is_control)
+        || clean
+            .chars()
+            .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
         || clean.contains('/')
         || clean.contains('\\')
         || clean.contains("..")
@@ -3689,12 +3691,17 @@ pub fn validate_blob_filter_name(name: &str) -> Result<String, WebError> {
     Ok(clean.to_owned())
 }
 
-/// Validates a blob stop identifier (`1..=128` bytes, no controls or whitespace).
+/// Validates a blob stop identifier (`1..=128` bytes, no controls, invisible chars, whitespace, or path traversal).
 pub fn validate_blob_stop_id(id: &str) -> Result<String, WebError> {
     let clean = id.trim();
     if clean.is_empty()
         || clean.len() > srx_kit::MAX_BLOB_LABEL_BYTES
-        || clean.chars().any(|c| c.is_control() || c.is_whitespace())
+        || clean
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || srx_policy::is_invisible_format(c))
+        || clean.contains('/')
+        || clean.contains('\\')
+        || clean.contains("..")
     {
         return Err(WebError::BadRequest(
             "Blob stop id must be 1..=128 non-whitespace printable bytes.".to_owned(),
@@ -3703,14 +3710,14 @@ pub fn validate_blob_stop_id(id: &str) -> Result<String, WebError> {
     Ok(clean.to_owned())
 }
 
-/// Validates a blob explain target (`1..=2048` bytes, no ASCII control characters).
+/// Validates a blob explain target (`1..=2048` bytes, no control or invisible format characters).
 pub fn validate_blob_explain_target(target: &str) -> Result<String, WebError> {
     let clean = target.trim();
     if clean.is_empty()
         || clean.len() > 2048
         || clean
             .chars()
-            .any(|c| matches!(c, '\u{0000}'..='\u{001F}' | '\u{007F}'))
+            .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
     {
         return Err(WebError::BadRequest(
             "Blob explain target must be 1..=2048 bytes without control characters.".to_owned(),
@@ -3729,6 +3736,9 @@ pub fn query_daemon_blob_surface(
         Some(raw) => Some(validate_blob_filter_name(raw)?),
         None => None,
     };
+    if egress == EgressTier::AirgapLocal {
+        return Ok(srx_kit::BlobSurfaceView::for_airgap_override());
+    }
     #[cfg(unix)]
     {
         unix::query_blob_surface(state_dir, egress, filter)

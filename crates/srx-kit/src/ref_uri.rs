@@ -112,7 +112,7 @@ fn validate_rel_path(path: &str, field: &'static str) -> Result<(), SrxRefUriErr
 }
 
 fn parse_positive_u32(raw: &str, field: &'static str) -> Result<u32, SrxRefUriError> {
-    if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+    if raw.is_empty() || raw.starts_with('0') || !raw.bytes().all(|b| b.is_ascii_digit()) {
         return Err(SrxRefUriError::InvalidNumber { field });
     }
     let val = raw
@@ -191,9 +191,9 @@ impl SrxRefUri {
                 limit: MAX_SRX_REF_URI_BYTES,
             });
         }
-        if raw.bytes().any(|b| b < 0x20 || b == 0x7F) {
+        if raw.chars().any(char::is_control) {
             return Err(SrxRefUriError::ForbiddenCharacter {
-                reason: "ASCII control character",
+                reason: "control character",
             });
         }
         if raw.chars().any(char::is_whitespace) {
@@ -408,14 +408,20 @@ mod tests {
             "srx-ref://thread/s1?relay=https://evil.example",
             "srx-ref://file/wt/src/lib.rs with space",
             "srx-ref://file/wt/src/\0lib.rs",
+            "srx-ref://file/wt/src/\u{009B}31mlib.rs",
             "srx-ref://file/wt/src/\u{202E}lib.rs",
+            "srx-ref://file/wt/src/\u{3164}lib.rs",
+            "srx-ref://file/wt/src/\u{E0001}lib.rs",
             "srx-ref://file/wt/src/lib.rs:0",
+            "srx-ref://file/wt/src/lib.rs:01",
             "srx-ref://file/wt/src/lib.rs:10:0",
+            "srx-ref://file/wt/src/lib.rs:10:02",
             "srx-ref://file/wt/C:/foo.rs",
             "srx-ref://file/wt/src/lib.rs#frag",
             "srx-ref://diff/wt/a.rs#deadbeef",
             uppercase_hex.as_str(),
             "srx-ref://thread/s1#0",
+            "srx-ref://thread/s1#01",
             "srx-ref://tool/not_a_tool",
             "srx-ref://unknown/x",
             "srx-ref://delta/..",

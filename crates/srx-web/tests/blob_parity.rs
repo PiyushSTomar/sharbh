@@ -142,14 +142,16 @@ fn web_blob_routes_enforce_auth_rbac_kiosk_and_bounds() -> Result<(), Box<dyn st
     assert!(view.entries.is_empty());
 
     // 3. Invalid filter query rejected even without state_dir.
-    let (s, body) = call_once(
-        &srv,
-        "GET",
-        "/api/v1/daemon/blobs?name=../etc",
-        "",
-        Some(&op_tok),
-    )?;
-    assert_eq!(s, 400, "bad filter body: {body}");
+    for bad_name in [
+        "../etc",
+        "weights%E3%85%A4",
+        "weights%E2%80%AE",
+        "weights%C2%9B",
+    ] {
+        let path = format!("/api/v1/daemon/blobs?name={bad_name}");
+        let (s, body) = call_once(&srv, "GET", &path, "", Some(&op_tok))?;
+        assert_eq!(s, 400, "bad filter body for {bad_name}: {body}");
+    }
 
     // 4. Observer can read status, cannot stop transfers.
     let (s, _) = call_once(&srv, "GET", "/api/v1/daemon/blobs", "", Some(&obs_tok))?;
@@ -169,6 +171,12 @@ fn web_blob_routes_enforce_auth_rbac_kiosk_and_bounds() -> Result<(), Box<dyn st
         r#"{"id":""}"#.to_owned(),
         r#"{"id":"has space"}"#.to_owned(),
         r#"{"id":"bad\u0007id"}"#.to_owned(),
+        r#"{"id":"bad\u009Bid"}"#.to_owned(),
+        r#"{"id":"bad\u3164id"}"#.to_owned(),
+        r#"{"id":"bad\u202Eid"}"#.to_owned(),
+        "{\"id\":\"bad\u{E0001}id\"}".to_owned(),
+        r#"{"id":"../x"}"#.to_owned(),
+        r#"{"id":"a/b"}"#.to_owned(),
         format!(r#"{{"id":"{}"}}"#, "a".repeat(5000)),
     ] {
         let (s, body) = call_once(
@@ -185,6 +193,10 @@ fn web_blob_routes_enforce_auth_rbac_kiosk_and_bounds() -> Result<(), Box<dyn st
         r#"{"target":""}"#.to_owned(),
         r#"{"target":"ok","extra":true}"#.to_owned(),
         r#"{"target":"bad\u0000target"}"#.to_owned(),
+        r#"{"target":"bad\u009Btarget"}"#.to_owned(),
+        r#"{"target":"bad\u3164target"}"#.to_owned(),
+        r#"{"target":"bad\u202Etarget"}"#.to_owned(),
+        "{\"target\":\"bad\u{E0001}target\"}".to_owned(),
         format!(r#"{{"target":"{}"}}"#, "t".repeat(5000)),
     ] {
         let (s, body) = call_once(
@@ -196,6 +208,29 @@ fn web_blob_routes_enforce_auth_rbac_kiosk_and_bounds() -> Result<(), Box<dyn st
         )?;
         assert_eq!(s, 400, "expected 400 for {bad_explain}: {body}");
     }
+
+    // 6. AirgapLocal fails closed without attempting daemon IPC.
+    let airgap_srv = Arc::new(WebServer::bind(WebSecurityConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        egress: EgressTier::AirgapLocal,
+        state_dir: Some(std::path::PathBuf::from(
+            "/nonexistent/srx-airgap-blob-state",
+        )),
+        ..WebSecurityConfig::default()
+    })?);
+    let airgap_tok = mint_operator_token(&airgap_srv)?;
+    let (s, body) = call_once(
+        &airgap_srv,
+        "GET",
+        "/api/v1/daemon/blobs",
+        "",
+        Some(&airgap_tok),
+    )?;
+    assert_eq!(s, 200, "airgap blobs body: {body}");
+    let airgap_view: srx_kit::BlobSurfaceView = serde_json::from_str(&body)?;
+    assert_eq!(airgap_view.egress_tier, EgressTier::AirgapLocal);
+    assert_eq!(airgap_view.active_count, 0);
+    assert!(airgap_view.entries.is_empty());
 
     Ok(())
 }
