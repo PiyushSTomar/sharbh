@@ -19,6 +19,7 @@ pub fn run(repo_root: &Path) -> Result<(), String> {
     check_zero_entitlement_boundary(repo_root, &mut errors);
     check_trinity_nx_parity(repo_root, &mut errors);
     check_trinity_icon_ir_parity(repo_root, &mut errors);
+    check_trinity_og_card_parity(repo_root, &mut errors);
     check_website_propagation_triggers(repo_root, &mut errors);
     check_clippy_profiles(repo_root, &mut errors);
     check_k_inv_15_source_walls(repo_root, &mut errors);
@@ -2890,6 +2891,85 @@ fn check_trinity_icon_ir_parity(repo_root: &Path, errors: &mut Vec<String>) {
                 Err(e) => errors.push(format!("Cannot inspect '{rel}': {e}")),
             }
         }
+    }
+}
+
+fn check_trinity_og_card_parity(repo_root: &Path, errors: &mut Vec<String>) {
+    const CANON: &str = "crates/srx-site/src/og_card.rs";
+    let Ok(canonical) = fs::read(repo_root.join(CANON)) else {
+        return;
+    };
+    let targets: &[(&str, &str)] = &[
+        (
+            "prangri/Cargo.toml",
+            "prangri/crates/pn-site/src/core/og_card.rs",
+        ),
+        ("shulni/Cargo.toml", "shulni/crates/sn-site/src/og_card.rs"),
+    ];
+    for &(sentinel, rel) in targets {
+        if !repo_root.join(sentinel).is_file() {
+            continue;
+        }
+        let path = repo_root.join(rel);
+        if !path.exists() {
+            continue;
+        }
+        match fs::read(&path) {
+            Ok(bytes) if bytes == canonical => {}
+            Ok(_) => errors.push(format!(
+                "Cross-Trinity og_card.rs drift: '{rel}' differs from '{CANON}'."
+            )),
+            Err(e) => errors.push(format!("Cannot read '{rel}': {e}")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod trinity_og_card_parity_tests {
+    use super::check_trinity_og_card_parity;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn og_card_parity_passes_on_match_and_detects_drift() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-og-card-parity-{}",
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        let canon = dir.join("crates/srx-site/src/og_card.rs");
+        fs::create_dir_all(canon.parent().ok_or("canonical og_card parent missing")?)?;
+        fs::write(&canon, b"// og_card\n")?;
+
+        // Uninitialized submodule skips cleanly.
+        let mut errs = Vec::new();
+        check_trinity_og_card_parity(&dir, &mut errs);
+        assert!(errs.is_empty(), "unexpected errors: {errs:?}");
+
+        // Initialized submodule without mirror skips cleanly.
+        fs::create_dir_all(dir.join("shulni"))?;
+        fs::write(dir.join("shulni/Cargo.toml"), "[workspace]\n")?;
+        let mut errs = Vec::new();
+        check_trinity_og_card_parity(&dir, &mut errs);
+        assert!(errs.is_empty(), "unexpected errors: {errs:?}");
+
+        // Byte-identical mirror passes.
+        let mirror = dir.join("shulni/crates/sn-site/src/og_card.rs");
+        fs::create_dir_all(mirror.parent().ok_or("mirror og_card parent missing")?)?;
+        fs::write(&mirror, b"// og_card\n")?;
+        let mut errs = Vec::new();
+        check_trinity_og_card_parity(&dir, &mut errs);
+        assert!(errs.is_empty(), "unexpected errors: {errs:?}");
+
+        // Drifted mirror fails.
+        fs::write(&mirror, b"// drift\n")?;
+        let mut errs = Vec::new();
+        check_trinity_og_card_parity(&dir, &mut errs);
+        assert_eq!(errs.len(), 1, "expected 1 error, got: {errs:?}");
+        assert!(errs[0].contains("og_card.rs drift"));
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
     }
 }
 

@@ -15,6 +15,7 @@ pub mod learn;
 pub mod manifest;
 pub mod markdown;
 pub mod nx;
+pub mod og_card;
 pub mod pages;
 pub mod pages_deploy;
 pub mod replay;
