@@ -291,6 +291,88 @@ fn evaluate_gate_status(
     (GateStatus::BlockedMissingPrereq, Ok(()))
 }
 
+fn parse_pkg_config_flags(raw: &str) -> Result<Vec<OsString>, String> {
+    let mut flags = Vec::new();
+    for token in raw.split_whitespace() {
+        let allowed = token.starts_with("-I")
+            || token.starts_with("-L")
+            || token.starts_with("-l")
+            || token.starts_with("-D")
+            || token.starts_with("-Wl,")
+            || !token.starts_with('-');
+        if !allowed {
+            return Err(format!("Unexpected pkg-config flag '{token}'."));
+        }
+        flags.push(OsString::from(token));
+    }
+    if flags.is_empty() {
+        return Err("pkg-config returned no flags for libdrm.".to_owned());
+    }
+    Ok(flags)
+}
+
+fn probe_libdrm_flags() -> Result<Vec<OsString>, String> {
+    let mut cmd = Command::new("pkg-config");
+    cmd.args(["--cflags", "--libs", "libdrm"]);
+    let out = run_sn_command_bounded(&mut cmd, SN_PROBE_TIMEOUT)
+        .map_err(|e| format!("Failed invoking pkg-config for libdrm: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "pkg-config --cflags --libs libdrm failed ({}): {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    parse_pkg_config_flags(&stdout)
+}
+
+fn build_sbc_drm_compile_args(
+    src: &Path,
+    out_bin: &Path,
+    libdrm_flags: &[OsString],
+) -> Vec<OsString> {
+    let mut args = vec![
+        OsString::from("-std=c11"),
+        OsString::from("-pedantic-errors"),
+        OsString::from("-Wall"),
+        OsString::from("-Wextra"),
+        OsString::from("-Werror"),
+        OsString::from("-ffp-contract=off"),
+        OsString::from("-DSRX_SBC_STANDALONE"),
+        OsString::from("-DSRX_SBC_HAS_DRM"),
+        src.as_os_str().to_owned(),
+    ];
+    args.extend(libdrm_flags.iter().cloned());
+    args.push(OsString::from("-o"));
+    args.push(out_bin.as_os_str().to_owned());
+    args
+}
+
+fn verify_sbc_drm_probe_output(stdout: &str) -> Result<(), String> {
+    for needle in [
+        "sbc probe ok:",
+        "drm_dev=",
+        "selected_fmt=",
+        "vm_rss_kib=",
+        "idle_timers=0",
+    ] {
+        if !stdout.contains(needle) {
+            return Err(format!(
+                "SBC DRM probe output missing expected marker '{needle}'."
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn verify_sbc_json_passed(stdout: &str, label: &str) -> Result<(), String> {
+    if !stdout.contains("\"passed\":true") {
+        return Err(format!("{label} did not report \"passed\":true."));
+    }
+    Ok(())
+}
+
 fn collect_probe_hardware_prereqs() -> Vec<String> {
     let mut missing = Vec::new();
     for tool in [
@@ -307,6 +389,11 @@ fn collect_probe_hardware_prereqs() -> Vec<String> {
     if !Path::new("/dev/dri/card0").exists() {
         missing.push(
             "/dev/dri/card0 absent (physical SBC KMS/DRM G14 probe deferred to hardware)"
+                .to_owned(),
+        );
+    } else if probe_libdrm_flags().is_err() {
+        missing.push(
+            "pkg-config libdrm not available (install libdrm-dev for physical SBC KMS/DRM G14 probe)"
                 .to_owned(),
         );
     }
@@ -742,6 +829,117 @@ fn run_probe_hardware_checks(repo_root: &Path) -> Result<(), String> {
             String::from_utf8_lossy(&g0_out.stderr).trim()
         ));
     }
+
+    // Step 3: Live KMS/DRM C11 plane + GAMMA_LUT + VmRSS probe (Linux /dev/dri/card0).
+    let sbc_c = require_submodule_file(repo_root, "prangri/probes/sbc/main.c", "prangri")?;
+    let tc = C11Toolchain::detect()?;
+    if tc.is_msvc {
+        return Err(
+            "Live KMS/DRM SBC probe requires a Linux POSIX C11 compiler, not MSVC.".to_owned(),
+        );
+    }
+    let libdrm_flags = probe_libdrm_flags()?;
+    let drm_tmp_root = repo_root.join("target/sn-probe-hw-drm-tmp");
+    let _ = fs::remove_dir_all(&drm_tmp_root);
+    fs::create_dir_all(&drm_tmp_root)
+        .map_err(|e| format!("Failed creating '{}': {e}", drm_tmp_root.display()))?;
+    let drm_bin = drm_tmp_root.join(format!("sbc_drm_probe{}", std::env::consts::EXE_SUFFIX));
+    let drm_res = (|| -> Result<(), String> {
+        let mut cc_cmd = Command::new(&tc.bin);
+        cc_cmd.args(build_sbc_drm_compile_args(&sbc_c, &drm_bin, &libdrm_flags));
+        run_cmd(
+            &mut cc_cmd,
+            &format!("{} compile live SBC DRM probe", tc.bin),
+        )?;
+
+        let mut probe_cmd = Command::new(&drm_bin);
+        let probe_out = run_sn_command_bounded(&mut probe_cmd, SN_HW_PROBE_TIMEOUT)
+            .map_err(|e| format!("Failed running live SBC DRM probe: {e}"))?;
+        let probe_stdout = String::from_utf8_lossy(&probe_out.stdout);
+        let probe_trimmed = probe_stdout.trim();
+        if !probe_trimmed.is_empty() {
+            println!("{probe_trimmed}");
+        }
+        if !probe_out.status.success() {
+            return Err(format!(
+                "Live SBC DRM probe failed ({}): {} {}",
+                probe_out.status,
+                probe_trimmed,
+                String::from_utf8_lossy(&probe_out.stderr).trim()
+            ));
+        }
+        verify_sbc_drm_probe_output(probe_trimmed)
+    })();
+    let _ = fs::remove_dir_all(&drm_tmp_root);
+    drm_res?;
+
+    // Step 4: Prangri pn-sbc G14 and G13 release harnesses with Linux VmRSS gate.
+    let sbc_probe_manifest =
+        require_submodule_file(repo_root, "prangri/probes/sbc/Cargo.toml", "prangri")?;
+    let mut g14_cmd = Command::new(crate::dispatch::resolved_cargo_program());
+    g14_cmd
+        .args(["run", "--release", "--quiet", "--manifest-path"])
+        .arg(&sbc_probe_manifest)
+        .args([
+            "--bin",
+            "pn-sbc-g14-bench",
+            "--",
+            "--frames",
+            "300",
+            "--require-linux-rss",
+        ]);
+    if let Ok(raw_out) = std::env::var("SRX_BENCH_G14_OUT") {
+        let trimmed = raw_out.trim();
+        if !trimmed.is_empty() {
+            let resolved = resolve_repo_output_path(repo_root, trimmed);
+            g14_cmd.args(["--out-json"]).arg(resolved);
+        }
+    }
+    let g14_out = run_sn_command_bounded(&mut g14_cmd, SN_HW_PROBE_TIMEOUT)
+        .map_err(|e| format!("Failed invoking pn-sbc-g14-bench: {e}"))?;
+    let g14_stdout = String::from_utf8_lossy(&g14_out.stdout);
+    let g14_trimmed = g14_stdout.trim();
+    if !g14_trimmed.is_empty() {
+        println!("{g14_trimmed}");
+    }
+    if !g14_out.status.success() {
+        return Err(format!(
+            "pn-sbc-g14-bench failed ({}): {} {}",
+            g14_out.status,
+            g14_trimmed,
+            String::from_utf8_lossy(&g14_out.stderr).trim()
+        ));
+    }
+    verify_sbc_json_passed(g14_trimmed, "pn-sbc-g14-bench")?;
+
+    let mut g13_cmd = Command::new(crate::dispatch::resolved_cargo_program());
+    g13_cmd
+        .args(["run", "--release", "--quiet", "--manifest-path"])
+        .arg(&sbc_probe_manifest)
+        .args(["--bin", "pn-sbc-g13-soak", "--", "--frames", "1000"]);
+    if let Ok(raw_out) = std::env::var("SRX_BENCH_G13_OUT") {
+        let trimmed = raw_out.trim();
+        if !trimmed.is_empty() {
+            let resolved = resolve_repo_output_path(repo_root, trimmed);
+            g13_cmd.args(["--out-json"]).arg(resolved);
+        }
+    }
+    let g13_out = run_sn_command_bounded(&mut g13_cmd, SN_HW_PROBE_TIMEOUT)
+        .map_err(|e| format!("Failed invoking pn-sbc-g13-soak: {e}"))?;
+    let g13_stdout = String::from_utf8_lossy(&g13_out.stdout);
+    let g13_trimmed = g13_stdout.trim();
+    if !g13_trimmed.is_empty() {
+        println!("{g13_trimmed}");
+    }
+    if !g13_out.status.success() {
+        return Err(format!(
+            "pn-sbc-g13-soak failed ({}): {} {}",
+            g13_out.status,
+            g13_trimmed,
+            String::from_utf8_lossy(&g13_out.stderr).trim()
+        ));
+    }
+    verify_sbc_json_passed(g13_trimmed, "pn-sbc-g13-soak")?;
 
     Ok(())
 }
@@ -3443,6 +3641,61 @@ srx_lint\tsrx-lint\ttrack_b\tSRX_BACKEND_SRX_LINT
                 None,
             )
             .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn parse_pkg_config_flags_accepts_lib_flags_and_rejects_bad_input() -> Result<(), String> {
+        let parsed =
+            parse_pkg_config_flags("-I/usr/include/libdrm -L/usr/lib -ldrm -Wl,-rpath=/usr/lib")?;
+        assert_eq!(
+            parsed,
+            vec![
+                OsString::from("-I/usr/include/libdrm"),
+                OsString::from("-L/usr/lib"),
+                OsString::from("-ldrm"),
+                OsString::from("-Wl,-rpath=/usr/lib"),
+            ]
+        );
+        assert!(parse_pkg_config_flags("   ").is_err());
+        assert!(parse_pkg_config_flags("--bad-flag -ldrm").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn build_sbc_drm_compile_args_includes_strict_c11_and_drm_flags() {
+        let args = build_sbc_drm_compile_args(
+            Path::new("prangri/probes/sbc/main.c"),
+            Path::new("target/sbc_drm_probe"),
+            &[
+                OsString::from("-I/usr/include/libdrm"),
+                OsString::from("-ldrm"),
+            ],
+        );
+        assert!(args.contains(&OsString::from("-std=c11")));
+        assert!(args.contains(&OsString::from("-pedantic-errors")));
+        assert!(args.contains(&OsString::from("-Werror")));
+        assert!(args.contains(&OsString::from("-DSRX_SBC_STANDALONE")));
+        assert!(args.contains(&OsString::from("-DSRX_SBC_HAS_DRM")));
+        assert!(args.contains(&OsString::from("-I/usr/include/libdrm")));
+        assert!(args.contains(&OsString::from("-ldrm")));
+        assert_eq!(args.last(), Some(&OsString::from("target/sbc_drm_probe")));
+    }
+
+    #[test]
+    fn verify_sbc_outputs_check_required_markers() -> Result<(), String> {
+        verify_sbc_drm_probe_output(
+            "sbc probe ok: c8+rgb565 paths verified, drm_dev=/dev/dri/card0, has_c8=1, has_gamma_lut=1, selected_fmt=1, vm_rss_kib=2048, idle_timers=0",
+        )?;
+        assert!(
+            verify_sbc_drm_probe_output("sbc probe ok: c8+rgb565 paths verified, idle_timers=0")
+                .is_err()
+        );
+        verify_sbc_json_passed("{\"mode\":\"headless-sbc-g14\",\"passed\":true}", "g14")?;
+        assert!(
+            verify_sbc_json_passed("{\"mode\":\"headless-sbc-g14\",\"passed\":false}", "g14")
+                .is_err()
         );
         Ok(())
     }

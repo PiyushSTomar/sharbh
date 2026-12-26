@@ -68,6 +68,8 @@ jobs:
         shell: bash
         env:
           SRX_BENCH_G0_OUT: m4-g0-results.json
+          SRX_BENCH_G14_OUT: m4-g14-results.json
+          SRX_BENCH_G13_OUT: m4-g13-results.json
           SRX_BENCH_OUT_JSON: m4-g2-results.json
           INPUT_MODEL_URL: ${{ inputs.model_url }}
           VAR_MODEL_URL: ${{ vars.SRX_BENCH_MODEL_URL }}
@@ -121,8 +123,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo run --release --manifest-path prangri/probes/sbc/Cargo.toml --bin pn-sbc-g14-bench -- --frames 300 2>&1 | tee m4-prangri-sbc.log
-          cargo run --release --manifest-path prangri/probes/sbc/Cargo.toml --bin pn-sbc-g13-soak -- --frames 1000 2>&1 | tee -a m4-prangri-sbc.log
+          cargo run --release --manifest-path prangri/probes/sbc/Cargo.toml --bin pn-sbc-g14-bench -- --frames 300 --out-json m4-g14-headless.json 2>&1 | tee m4-prangri-sbc.log
+          cargo run --release --manifest-path prangri/probes/sbc/Cargo.toml --bin pn-sbc-g13-soak -- --frames 1000 --out-json m4-g13-headless.json 2>&1 | tee -a m4-prangri-sbc.log
 
       - name: Capture Act-2 enterprise gate ledger snapshot
         if: always()
