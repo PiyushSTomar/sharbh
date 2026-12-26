@@ -26,7 +26,7 @@ const WEBSITE_REDIRECTS: &str = "/audit/* /tools/:splat 301\n/download /download
 
 const WEBSITE_HEADERS_REPLAY_BLOCK: &str = "\n/contain/replay/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'none'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
 const WEBSITE_HEADERS_ISLAND_BLOCK: &str = "\n/learn/studio/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
-const WEBSITE_HEADERS_FLAGSHIP_BLOCK: &str = "\n/learn/play/metro/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/vault/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/breaker/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
+const WEBSITE_HEADERS_FLAGSHIP_BLOCK: &str = "\n/learn/play/metro/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/vault/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/breaker/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/bastion/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
 
 fn is_pre_ga(data: &SiteData) -> bool {
     data.release_manifest.is_none()
@@ -546,6 +546,7 @@ fn page_shell_with_meta(
         "/learn/play/metro/" => Some(1u32),
         "/learn/play/vault/" => Some(2u32),
         "/learn/play/breaker/" => Some(3u32),
+        "/learn/play/bastion/" => Some(4u32),
         _ => None,
     };
     let (flagship_css_link, flagship_script_tag) = if target == SiteTarget::Website
@@ -2130,6 +2131,10 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         (
             "/learn/play/breaker/",
             "Vault Breaker — 3D Containment Lab (WebGL2 PBR)",
+        ),
+        (
+            "/learn/play/bastion/",
+            "Cyber Bastion — 3D Containment Lab (WebGL2 PBR)",
         ),
         ("/config/", "Settings & DX Reference"),
         ("/migrate/opencode/", "OpenCode Migration Guide"),
@@ -4675,6 +4680,12 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         "Vault Breaker (Flagship Brick-Breaker)",
         "Tier-2 WebGL2 PBR 3D physics Brick-Breaker with security gates, laser bolts, and refractive crystals.",
         &render_flagship_page("breaker", &href_fn, flagship_on),
+    );
+    insert(
+        "/learn/play/bastion/",
+        "Cyber Bastion (Flagship Tower Defense)",
+        "Tier-2 WebGL2 PBR 3D Tactical Tower Defense with Cedar Firewall EMP pulses and refractive Prism Spires.",
+        &render_flagship_page("bastion", &href_fn, flagship_on),
     );
 
     let zed_body = render_zed_delta_page(resolver, &p, mode);

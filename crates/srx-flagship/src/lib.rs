@@ -359,4 +359,63 @@ mod tests {
         assert!(!frame.refractive.is_empty());
         assert!(emit_boot_js().contains("pointermove"));
     }
+
+    #[test]
+    fn tower_build_upgrade_combat_mutator_and_render() {
+        use crate::core::protocol::{GAME_ID_TOWER, IN_SWAP};
+        use crate::core::tower::{TowerGame, TowerKind};
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_TOWER, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("tower init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok());
+        assert!(eng.last_draw_calls() <= 40);
+
+        let mut g = TowerGame::new(SharbhWorld, 20_812, 0, 0);
+        let (cr, cc) = (g.cursor_r, g.cursor_c);
+        // Build Pulse turret (50) and upgrade to Level 2 (50).
+        let mut aud = Vec::new();
+        g.tick(
+            0.016,
+            InputState {
+                actions: IN_SWAP,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert_eq!(g.towers.len(), 1);
+        assert_eq!(g.towers[0].kind, TowerKind::Pulse);
+        assert_eq!(g.towers[0].level, 1);
+        assert_eq!(g.credits, 130);
+
+        // Rising edge upgrade.
+        g.tick(0.016, InputState::default(), &mut aud);
+        g.tick(
+            0.016,
+            InputState {
+                actions: IN_SWAP,
+                sel_row: cr as u8,
+                sel_col: cc as u8,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert_eq!(g.towers[0].level, 2);
+        assert_eq!(g.credits, 80);
+
+        // Simulate 6s so Wave 1 spawns, Pulse fires, and CedarFirewall EMP triggers.
+        for _ in 0..360 {
+            g.tick(1.0 / 60.0, InputState::default(), &mut aud);
+        }
+        assert!(
+            g.score > 55,
+            "combat/EMP should raise score above build+upgrade"
+        );
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(!frame.refractive.is_empty());
+        assert!(emit_boot_js().contains("towerCell"));
+    }
 }
