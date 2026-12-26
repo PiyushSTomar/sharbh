@@ -3728,6 +3728,115 @@ fn quota_popover_toggles_switches_window_blocks_tv_kiosk_and_preempts_for_approv
 }
 
 #[test]
+fn identity_popover_toggles_closes_on_escape_filters_tv_kiosk_and_preempts_for_approval() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    // No-op while identity is inactive.
+    view.open_identity_popover();
+    assert!(!view.identity_popover_open);
+
+    let status = srx_proto::IdStatusResp {
+        active: true,
+        srx_id: Some("srx:id:1122334455667788".to_owned()),
+        egress_tier: srx_proto::EgressTier::LanVpnMesh,
+        device_count: 2,
+        revoked_count: 1,
+        vault_epochs: vec![
+            srx_proto::VaultEpochSummary {
+                vault_id: srx_proto::VaultId::AppearanceWallboard,
+                current_epoch: 1,
+                envelope_ver: 1,
+            },
+            srx_proto::VaultEpochSummary {
+                vault_id: srx_proto::VaultId::Secrets,
+                current_epoch: 4,
+                envelope_ver: 2,
+            },
+        ],
+    };
+    let devices = srx_proto::IdDeviceListResp {
+        srx_id: Some("srx:id:1122334455667788".to_owned()),
+        devices: vec![srx_proto::IdDeviceRecord {
+            node_id_hex: "aabbccddeeff0011".to_owned(),
+            device_label: "studio-mac".to_owned(),
+            surface_kind: srx_proto::SurfaceKind::DesktopGui,
+            vault_mask: 0b1_1111,
+            role: srx_proto::SignerRole::DeviceAdmin,
+            revoked: false,
+        }],
+    };
+    let fed = srx_proto::IdFederationListResp {
+        bindings: vec![srx_proto::FederatedAttestationRecord {
+            attestation_id_hex: "0123456789abcdef".to_owned(),
+            kind: srx_proto::FederationKind::OidcJwks,
+            issuer: "https://idp.example.com".to_owned(),
+            subject: "SRX-RK1-SECRET".to_owned(),
+            audience: "sharbh".to_owned(),
+            jwks_kid: "kid-1".to_owned(),
+            did_web: None,
+            issued_ns: 1,
+            expires_ns: 2,
+            revoked: false,
+        }],
+    };
+    let profiles = srx_proto::IdProfileListResp {
+        profiles: vec![srx_proto::IdentityProfileSummary {
+            slug: "work-eu".to_owned(),
+            active: true,
+            is_default: false,
+        }],
+    };
+    let detail = srx_kit::IdentityDetailView::from_responses(
+        &status,
+        Some(srx_proto::EgressTier::LanVpnMesh),
+        Some(&devices),
+        Some(&fed),
+        Some(&profiles),
+    );
+    view.shell
+        .set_airgap_posture(srx_proto::EgressTier::LanVpnMesh, srx_proto::HostRadioAdvisory::Partial);
+    view.shell.set_identity_detail(detail.clone());
+
+    assert!(view.focus_input(InputTarget::ChatComposer).is_ok());
+    view.open_identity_popover();
+    assert!(view.identity_popover_open);
+    assert_eq!(view.active_input, InputTarget::None);
+
+    // Escape closes identity popover and restores prior focus.
+    assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+    assert!(!view.identity_popover_open);
+    assert_eq!(view.active_input, InputTarget::ChatComposer);
+
+    // Toggle opens and closes cleanly.
+    view.toggle_identity_popover();
+    assert!(view.identity_popover_open);
+    view.toggle_identity_popover();
+    assert!(!view.identity_popover_open);
+
+    // Approval capsule preempts an open identity popover and blocks reopening.
+    view.open_identity_popover();
+    assert!(view.identity_popover_open);
+    view.open_approval_capsule();
+    assert!(view.approval_capsule_open);
+    assert!(!view.identity_popover_open);
+    view.open_identity_popover();
+    assert!(!view.identity_popover_open);
+
+    // TV kiosk filters sensitive lists and keeps only Vault 0.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    kiosk
+        .shell
+        .set_airgap_posture(srx_proto::EgressTier::LanVpnMesh, srx_proto::HostRadioAdvisory::Partial);
+    kiosk.shell.set_identity_detail(detail);
+    let tv_lines = kiosk.shell.identity_detail_lines().join("\n");
+    assert!(tv_lines.contains("V0 Appearance & Wallboard"));
+    assert!(tv_lines.contains("Kiosk mode"));
+    assert!(!tv_lines.contains("studio-mac"));
+    assert!(!tv_lines.contains("idp.example.com"));
+    assert!(!tv_lines.contains("work-eu"));
+    assert!(!tv_lines.contains("Secrets"));
+}
+
+#[test]
 fn inline_quickfix_reanchors_across_edits_and_blocks_kiosk() {
     let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
     let tmp = std::env::temp_dir().join(format!("srx-ui-inline-reanchor-{}", std::process::id()));

@@ -10661,6 +10661,13 @@ impl SharbhDesktopView {
             }
             return false;
         }
+        if self.identity_popover_open {
+            if lower_key == "escape" {
+                self.close_overlays();
+                return true;
+            }
+            return false;
+        }
         if self.settings_open {
             match lower_key.as_str() {
                 "escape" => {

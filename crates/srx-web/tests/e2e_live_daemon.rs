@@ -4674,4 +4674,195 @@ done\n",
         let _ = fs::remove_dir_all(&lan_state);
         let _ = fs::remove_dir_all(&lan_work);
     }
+
+    #[test]
+    fn live_srxd_identity_detail_panel_and_tv_kiosk_isolation() {
+        let srxd_bin = find_srxd();
+        let state_dir = temp_dir("id-state");
+        let work_dir = temp_dir("id-work");
+
+        let _srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args([
+                    "--state-dir",
+                    &state_dir.to_string_lossy(),
+                    "--workspace",
+                    &work_dir.to_string_lossy(),
+                    "--egress",
+                    "lan",
+                ])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+        let sock_path = state_dir.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !sock_path.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(sock_path.exists(), "srxd client.sock did not appear");
+
+        // Initialize SrxId and enroll a second device over real srxd client.sock RPC.
+        let mut rpc = LocalRpcClient::connect(&sock_path, SocketPlane::Client)
+            .unwrap_or_else(|e| panic!("connect srxd client.sock: {e}"));
+        let init_req = srx_proto::IdInitReq {
+            device_label: "workstation-e2e".to_owned(),
+            export_recovery_kit: true,
+            source_trust_rank: 4,
+        };
+        let init_bytes = rpc
+            .call_raw(
+                srx_proto::CMD_ID_INIT,
+                serde_json::to_vec(&init_req).unwrap_or_default(),
+            )
+            .unwrap_or_else(|e| panic!("CMD_ID_INIT failed: {e}"));
+        let init_resp: srx_proto::IdInitResp =
+            serde_json::from_slice(&init_bytes).unwrap_or_else(|e| panic!("decode init: {e}"));
+        assert!(
+            init_resp
+                .recovery_kit
+                .as_deref()
+                .is_some_and(|rk| rk.starts_with("SRX-RK1-")),
+            "expected SRX-RK1- recovery kit from CMD_ID_INIT"
+        );
+        let add_req = srx_proto::IdDeviceAddReq {
+            node_id_hex: "11".repeat(32),
+            device_label: "tablet-e2e".to_owned(),
+            surface_kind: srx_proto::SurfaceKind::Tablet,
+            vault_mask: Some(srx_proto::VAULT_MASK_ALL_V020),
+        };
+        let _ = rpc
+            .call_raw(
+                srx_proto::CMD_ID_DEVICE_ADD,
+                serde_json::to_vec(&add_req).unwrap_or_default(),
+            )
+            .unwrap_or_else(|e| panic!("CMD_ID_DEVICE_ADD failed: {e}"));
+        drop(rpc);
+
+        let server = Arc::new(
+            WebServer::bind(WebSecurityConfig {
+                bind: "127.0.0.1:0".to_owned(),
+                root_dir: None,
+                workspace_dir: Some(work_dir.clone()),
+                state_dir: Some(state_dir.clone()),
+                relay_urls: Vec::new(),
+                egress: EgressTier::LanVpnMesh,
+                allow_remote: false,
+            })
+            .unwrap_or_else(|e| panic!("bind web server: {e}")),
+        );
+        let addr = server.local_addr();
+
+        // Operator workspace HTML renders read-only Identity detail panel with zero JS/inline styles/recovery kit.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let op_page = send_http(addr, "POST", "/pair/local", &[], "");
+        let _ = h.join();
+        assert_eq!(op_page.status, 200);
+        assert!(op_page.body.contains("id=\"srx-identity-detail\""));
+        assert!(op_page.body.contains("data-readonly=\"true\""));
+        assert!(op_page.body.contains("workstation-e2e"));
+        assert!(op_page.body.contains("tablet-e2e"));
+        assert!(!op_page.body.to_ascii_lowercase().contains("<script"));
+        assert!(!op_page.body.to_ascii_lowercase().contains("style=\""));
+        assert!(!op_page.body.contains("SRX-RK1-"));
+        let op_bearer = format!("Bearer {}", extract_form_token(&op_page.body));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let st_resp = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/identity",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(st_resp.status, 200, "{}", st_resp.body);
+        let st_json: Value = serde_json::from_str(&st_resp.body).unwrap_or_default();
+        assert_eq!(st_json["active"], true);
+        assert_eq!(st_json["device_count"], 2);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let dev_resp = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/identity/devices",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(dev_resp.status, 200, "{}", dev_resp.body);
+        assert!(dev_resp.body.contains("workstation-e2e"));
+        assert!(dev_resp.body.contains("tablet-e2e"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let prof_resp = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/identity/profiles",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(prof_resp.status, 200, "{}", prof_resp.body);
+
+        // TV wallboard shows only the compact badge with zero detail/device/recovery leaks.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let tv = send_http(addr, "GET", "/tv", &[], "");
+        let _ = h.join();
+        assert_eq!(tv.status, 200);
+        assert!(tv.body.contains("ID:2D"));
+        assert!(!tv.body.to_ascii_lowercase().contains("<form"));
+        assert!(!tv.body.to_ascii_lowercase().contains("<script"));
+        assert!(!tv.body.to_ascii_lowercase().contains("style=\""));
+        assert!(!tv.body.contains("SRX-RK1-"));
+        assert!(!tv.body.contains("workstation-e2e"));
+        assert!(!tv.body.contains("tablet-e2e"));
+        assert!(!tv.body.contains("srx-identity-detail"));
+
+        // KioskViewer can read status badge (200) but is denied device/federation/profile lists (403).
+        let h = spawn_one_shot(Arc::clone(&server));
+        let inv = send_http(
+            addr,
+            "POST",
+            "/api/v1/workspace/invite",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            r#"{"role":"KioskViewer","ttl_secs":60}"#,
+        );
+        let _ = h.join();
+        assert_eq!(inv.status, 200, "{}", inv.body);
+        let iv: Value = serde_json::from_str(&inv.body).unwrap_or_default();
+        let handoff = iv["handoff_path"].as_str().unwrap_or("").to_owned();
+        let h = spawn_one_shot(Arc::clone(&server));
+        let kiosk_page = send_http(addr, "POST", &handoff, &[], "");
+        let _ = h.join();
+        assert_eq!(kiosk_page.status, 200);
+        let kiosk_bearer = format!("Bearer {}", extract_form_token(&kiosk_page.body));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let k_status = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/identity",
+            &[("Authorization", &kiosk_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(k_status.status, 200);
+        for route in [
+            "/api/v1/daemon/identity/devices",
+            "/api/v1/daemon/identity/federation",
+            "/api/v1/daemon/identity/profiles",
+        ] {
+            let h = spawn_one_shot(Arc::clone(&server));
+            let resp = send_http(addr, "GET", route, &[("Authorization", &kiosk_bearer)], "");
+            let _ = h.join();
+            assert_eq!(resp.status, 403, "expected 403 for KioskViewer on {route}");
+        }
+
+        drop(_srxd);
+        let _ = fs::remove_dir_all(&state_dir);
+        let _ = fs::remove_dir_all(&work_dir);
+    }
 }
