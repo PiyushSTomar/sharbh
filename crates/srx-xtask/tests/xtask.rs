@@ -2134,6 +2134,7 @@ fn about_toml_audit_and_release_attest_dry_run() {
     let accepted = audit_about_toml(&dir).unwrap_or_else(|e| panic!("audit clean about.toml: {e}"));
     assert_eq!(accepted, vec!["MIT".to_owned(), "Apache-2.0".to_owned()]);
     assert!(run_attest(&dir, &["--dry-run".to_owned()]).is_ok());
+    assert!(run_attest(&dir, &["--dry-run".to_owned(), "--pqc".to_owned()]).is_ok());
 
     let _ = fs::write(
         dir.join("about.toml"),

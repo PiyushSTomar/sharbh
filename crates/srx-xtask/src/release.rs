@@ -1448,10 +1448,10 @@ fn print_usage() {
     );
     println!("  assemble [--out <dir>] [--bundle] [--bench-receipt <path>] [--dry-run]");
     println!(
-        "  attest [--out <dir>] [--verify-only] [--sigstore] [--signing-key-hex-env <VAR> | --ephemeral-test-key] [--dry-run]"
+        "  attest [--out <dir>] [--verify-only] [--sigstore] [--pqc] [--signing-key-hex-env <VAR> --mldsa65-seed-env <VAR> | --ephemeral-test-key] [--pqc-replay-db <path>] [--dry-run]"
     );
     println!(
-        "  verify [--out <dir>] [--strict-all] [--require-attest] [--signers <path> --principal <id>]"
+        "  verify [--out <dir>] [--strict-all] [--require-attest] [--require-pqc] [--signers <path> --principal <id>]"
     );
     println!("  verify-repro --left <path> --right <path> [--json]");
     println!("  smoke --archive <path> [--desktop]");
@@ -3164,6 +3164,7 @@ fn cmd_verify(repo_root: &Path, args: &[String]) -> Result<(), String> {
     let mut out_dir = repo_root.join("dist").join(format!("v{version}"));
     let mut strict_all = false;
     let mut require_attest = false;
+    let mut require_pqc = false;
     let mut signers_path: Option<PathBuf> = None;
     let mut principal: Option<String> = None;
 
@@ -3176,6 +3177,7 @@ fn cmd_verify(repo_root: &Path, args: &[String]) -> Result<(), String> {
             }
             "--strict-all" => strict_all = true,
             "--require-attest" => require_attest = true,
+            "--require-pqc" => require_pqc = true,
             "--signers" => {
                 let raw = next_val(args, &mut i, "--signers")?;
                 signers_path = Some(package::resolve_abs_path(Path::new(raw))?);
@@ -3201,11 +3203,17 @@ fn cmd_verify(repo_root: &Path, args: &[String]) -> Result<(), String> {
     if require_attest || attest_bundle.is_file() {
         crate::attest::verify_release_attestation_in_dir(repo_root, &out_dir, &version)?;
     }
+    let pqc_manifest = out_dir.join(format!("sharbh-v{version}.pqc.manifest.json"));
+    let verified_pqc = require_pqc || pqc_manifest.is_file();
+    if verified_pqc {
+        crate::attest::verify_pqc_release_manifest_in_dir(repo_root, &out_dir, &version, None)?;
+    }
     println!(
-        "OK: verified {count} SHA256SUMS entries and archive headers in {}{}{}",
+        "OK: verified {count} SHA256SUMS entries and archive headers in {}{}{}{}",
         out_dir.display(),
         if strict_all { " (strict-all)" } else { "" },
-        if signers.is_some() { " (SSHSIG)" } else { "" }
+        if signers.is_some() { " (SSHSIG)" } else { "" },
+        if verified_pqc { " (PQC)" } else { "" }
     );
     Ok(())
 }

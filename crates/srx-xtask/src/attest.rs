@@ -390,9 +390,12 @@ pub fn run_attest(repo_root: &Path, args: &[String]) -> Result<(), String> {
     let mut out_dir = repo_root.join("dist").join(format!("v{version}"));
     let mut verify_only = false;
     let mut use_sigstore = false;
+    let mut use_pqc = false;
     let mut dry_run = false;
     let mut ephemeral_test_key = false;
     let mut signing_key_env: Option<String> = None;
+    let mut mldsa65_seed_env: Option<String> = None;
+    let mut pqc_replay_db: Option<PathBuf> = None;
 
     let mut i = 0usize;
     while i < args.len() {
@@ -406,6 +409,7 @@ pub fn run_attest(repo_root: &Path, args: &[String]) -> Result<(), String> {
             }
             "--verify-only" => verify_only = true,
             "--sigstore" => use_sigstore = true,
+            "--pqc" => use_pqc = true,
             "--dry-run" => dry_run = true,
             "--ephemeral-test-key" => ephemeral_test_key = true,
             "--signing-key-hex-env" => {
@@ -420,28 +424,97 @@ pub fn run_attest(repo_root: &Path, args: &[String]) -> Result<(), String> {
                 }
                 signing_key_env = Some(raw.clone());
             }
+            "--mldsa65-seed-env" => {
+                i += 1;
+                let raw = args
+                    .get(i)
+                    .ok_or_else(|| "Missing value for --mldsa65-seed-env.".to_owned())?;
+                if !is_valid_env_var_name(raw) {
+                    return Err(format!("Invalid --mldsa65-seed-env variable name '{raw}'."));
+                }
+                mldsa65_seed_env = Some(raw.clone());
+            }
+            "--pqc-replay-db" => {
+                i += 1;
+                let raw = args
+                    .get(i)
+                    .ok_or_else(|| "Missing value for --pqc-replay-db.".to_owned())?;
+                pqc_replay_db = Some(package::resolve_abs_path(Path::new(raw))?);
+            }
             other => return Err(format!("Unknown release attest argument '{other}'.")),
         }
         i += 1;
     }
 
+    if mldsa65_seed_env.is_some() && !use_pqc {
+        return Err("--mldsa65-seed-env requires --pqc.".to_owned());
+    }
+    if pqc_replay_db.is_some() && (!use_pqc || !verify_only) {
+        return Err("--pqc-replay-db requires --verify-only and --pqc.".to_owned());
+    }
+    if ephemeral_test_key && (signing_key_env.is_some() || mldsa65_seed_env.is_some()) {
+        return Err(
+            "Pass --ephemeral-test-key alone, or env-var signing flags without --ephemeral-test-key."
+                .to_owned(),
+        );
+    }
+    if use_pqc && signing_key_env.is_some() && mldsa65_seed_env.is_none() {
+        return Err(
+            "--pqc with --signing-key-hex-env also requires --mldsa65-seed-env.".to_owned(),
+        );
+    }
+    if !verify_only && !dry_run {
+        match (
+            signing_key_env.is_some(),
+            mldsa65_seed_env.is_some(),
+            ephemeral_test_key,
+            use_pqc,
+        ) {
+            (true, false, false, false) | (false, false, true, false) => {}
+            (true, true, false, true) | (false, false, true, true) => {}
+            _ => {
+                return Err(if use_pqc {
+                    "Pass both --signing-key-hex-env <VAR> and --mldsa65-seed-env <VAR>, or --ephemeral-test-key, to emit PQC release attestation."
+                } else {
+                    "Pass --signing-key-hex-env <VAR> or --ephemeral-test-key to emit DSSE attestation."
+                }
+                .to_owned());
+            }
+        }
+    }
+
     let accepted = audit_about_toml(repo_root)?;
     if dry_run {
         println!(
-            "DRY RUN: release attest v{version} (about.toml accepted={} out={}{})",
+            "DRY RUN: release attest v{version} (about.toml accepted={} out={}{}{})",
             accepted.len(),
             out_dir.display(),
-            if use_sigstore { " +sigstore" } else { "" }
+            if use_sigstore { " +sigstore" } else { "" },
+            if use_pqc { " +pqc" } else { "" }
         );
         return Ok(());
     }
 
     if verify_only {
         verify_release_attestation_in_dir(repo_root, &out_dir, &version)?;
-        println!(
-            "OK: verified CycloneDX 1.6 SBOM and DSSE attestation in {}",
-            out_dir.display()
-        );
+        let pqc_manifest = out_dir.join(format!("sharbh-v{version}.pqc.manifest.json"));
+        if use_pqc || pqc_manifest.is_file() {
+            verify_pqc_release_manifest_in_dir(
+                repo_root,
+                &out_dir,
+                &version,
+                pqc_replay_db.as_deref(),
+            )?;
+            println!(
+                "OK: verified CycloneDX 1.6 SBOM, DSSE attestation, and hybrid PQC manifest in {}",
+                out_dir.display()
+            );
+        } else {
+            println!(
+                "OK: verified CycloneDX 1.6 SBOM and DSSE attestation in {}",
+                out_dir.display()
+            );
+        }
         return Ok(());
     }
 
@@ -559,8 +632,8 @@ pub fn run_attest(repo_root: &Path, args: &[String]) -> Result<(), String> {
         .arg(&sums_path)
         .arg("--out")
         .arg(&bundle_path);
-    if let Some(var_name) = signing_key_env {
-        attest_cmd.args(["--signing-key-hex-env", &var_name]);
+    if let Some(ref var_name) = signing_key_env {
+        attest_cmd.args(["--signing-key-hex-env", var_name]);
     } else if ephemeral_test_key {
         attest_cmd.arg("--ephemeral-test-key");
     } else {
@@ -579,11 +652,149 @@ pub fn run_attest(repo_root: &Path, args: &[String]) -> Result<(), String> {
         return Err("srx-verify attest --emit-release failed.".to_owned());
     }
 
-    println!(
-        "OK: emitted SBOM {} and DSSE attestation {}",
-        sbom_path.display(),
-        bundle_path.display()
-    );
+    if use_pqc {
+        let pqc_manifest = emit_pqc_release_manifest_in_dir(
+            repo_root,
+            &out_dir,
+            &version,
+            signing_key_env.as_deref(),
+            mldsa65_seed_env.as_deref(),
+            ephemeral_test_key,
+        )?;
+        println!(
+            "OK: emitted SBOM {}, DSSE attestation {}, and hybrid PQC manifest {}",
+            sbom_path.display(),
+            bundle_path.display(),
+            pqc_manifest.display()
+        );
+    } else {
+        println!(
+            "OK: emitted SBOM {} and DSSE attestation {}",
+            sbom_path.display(),
+            bundle_path.display()
+        );
+    }
+    Ok(())
+}
+
+fn emit_pqc_release_manifest_in_dir(
+    repo_root: &Path,
+    out_dir: &Path,
+    version: &str,
+    ed25519_seed_env: Option<&str>,
+    mldsa65_seed_env: Option<&str>,
+    ephemeral_test_key: bool,
+) -> Result<PathBuf, String> {
+    let sums_path = out_dir.join("SHA256SUMS");
+    let manifest_path = out_dir.join(format!("sharbh-v{version}.pqc.manifest.json"));
+    let signer_path = out_dir.join(format!("sharbh-v{version}.pqc.signer-key.json"));
+    let trust_path = out_dir.join(format!("sharbh-v{version}.pqc.trust-root.json"));
+    let (lib_dir, _) = crate::pqc::ensure_non_lto_archive(repo_root)?;
+    let target_dir = repo_root.join("target/pqc-linked");
+
+    let mut cmd = Command::new("cargo");
+    cmd.current_dir(repo_root)
+        .env("SRX_PQC_SYS_LIB_DIR", &lib_dir)
+        .env("CARGO_PROFILE_DEV_DEBUG", "0")
+        .env("CARGO_INCREMENTAL", "0")
+        .arg("run")
+        .arg("--target-dir")
+        .arg(&target_dir)
+        .args([
+            "-p",
+            "srx-verify",
+            "--features",
+            "pqc-archive",
+            "--",
+            "pqc",
+            "--emit-manifest",
+            "--release-version",
+            version,
+            "--artifacts-dir",
+        ])
+        .arg(out_dir)
+        .arg("--sha256sums")
+        .arg(&sums_path)
+        .arg("--out-manifest")
+        .arg(&manifest_path)
+        .arg("--out-signer-key")
+        .arg(&signer_path)
+        .arg("--out-trust-root")
+        .arg(&trust_path);
+    match (ed25519_seed_env, mldsa65_seed_env, ephemeral_test_key) {
+        (Some(ed_var), Some(ml_var), false) => {
+            cmd.args(["--ed25519-seed-env", ed_var, "--mldsa65-seed-env", ml_var]);
+        }
+        (None, None, true) => {
+            cmd.arg("--ephemeral-test-key");
+        }
+        _ => {
+            return Err(
+                "Pass both --signing-key-hex-env and --mldsa65-seed-env, or --ephemeral-test-key."
+                    .to_owned(),
+            );
+        }
+    }
+    let status = cmd
+        .status()
+        .map_err(|e| format!("Failed to invoke srx-verify pqc --emit-manifest: {e}"))?;
+    if !status.success() {
+        return Err("srx-verify pqc --emit-manifest failed.".to_owned());
+    }
+    Ok(manifest_path)
+}
+
+/// Verifies `sharbh-v<version>.pqc.{manifest,signer-key,trust-root}.json` in `out_dir`.
+pub fn verify_pqc_release_manifest_in_dir(
+    repo_root: &Path,
+    out_dir: &Path,
+    version: &str,
+    replay_db: Option<&Path>,
+) -> Result<(), String> {
+    let manifest_path = out_dir.join(format!("sharbh-v{version}.pqc.manifest.json"));
+    let signer_path = out_dir.join(format!("sharbh-v{version}.pqc.signer-key.json"));
+    let trust_path = out_dir.join(format!("sharbh-v{version}.pqc.trust-root.json"));
+    ensure_regular_non_symlink(&manifest_path, "PQC release manifest")?;
+    ensure_regular_non_symlink(&signer_path, "PQC signer key")?;
+    ensure_regular_non_symlink(&trust_path, "PQC trust root")?;
+    let (lib_dir, _) = crate::pqc::ensure_non_lto_archive(repo_root)?;
+    let target_dir = repo_root.join("target/pqc-linked");
+
+    let mut cmd = Command::new("cargo");
+    cmd.current_dir(repo_root)
+        .env("SRX_PQC_SYS_LIB_DIR", &lib_dir)
+        .env("CARGO_PROFILE_DEV_DEBUG", "0")
+        .env("CARGO_INCREMENTAL", "0")
+        .arg("run")
+        .arg("--target-dir")
+        .arg(&target_dir)
+        .args([
+            "-p",
+            "srx-verify",
+            "--features",
+            "pqc-archive",
+            "--",
+            "pqc",
+            "--manifest-json",
+        ])
+        .arg(&manifest_path)
+        .arg("--signer-key-json")
+        .arg(&signer_path)
+        .arg("--trust-root-json")
+        .arg(&trust_path)
+        .args(["--release-version", version]);
+    if let Some(db_path) = replay_db {
+        cmd.arg("--replay-db").arg(db_path);
+    }
+    let status = cmd
+        .status()
+        .map_err(|e| format!("Failed to invoke srx-verify pqc --manifest-json: {e}"))?;
+    if !status.success() {
+        return Err(format!(
+            "Hybrid PQC release manifest verification failed in {}.",
+            out_dir.display()
+        ));
+    }
     Ok(())
 }
 
@@ -697,6 +908,133 @@ mod tests {
             let sym = audit_about_toml(&dir);
             assert!(sym.is_err(), "expected symlinked about.toml to be rejected");
         }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn verify_pqc_release_manifest_rejects_missing_and_symlink_files() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "srx-xtask-attest-pqc-sym-{}-{nanos}",
+            std::process::id()
+        ));
+        let _ = fs::create_dir_all(&dir);
+        let ver = "0.0.1";
+        assert!(verify_pqc_release_manifest_in_dir(&dir, &dir, ver, None).is_err());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let real = dir.join("real.json");
+            let _ = fs::write(&real, b"{}");
+            let _ = symlink(&real, dir.join(format!("sharbh-v{ver}.pqc.manifest.json")));
+            let _ = fs::write(
+                dir.join(format!("sharbh-v{ver}.pqc.signer-key.json")),
+                b"{}",
+            );
+            let _ = fs::write(
+                dir.join(format!("sharbh-v{ver}.pqc.trust-root.json")),
+                b"{}",
+            );
+            assert!(verify_pqc_release_manifest_in_dir(&dir, &dir, ver, None).is_err());
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn run_attest_pqc_flag_validation_guards() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "srx-xtask-attest-pqc-flags-{}-{nanos}",
+            std::process::id()
+        ));
+        let _ = fs::create_dir_all(&dir);
+        let _ = fs::write(dir.join("VERSION"), "0.0.1\n");
+        let _ = fs::write(
+            dir.join("about.toml"),
+            "accepted = [\"MIT\", \"Apache-2.0\"]\n",
+        );
+
+        assert!(run_attest(&dir, &["--dry-run".to_owned(), "--pqc".to_owned()]).is_ok());
+        assert!(
+            run_attest(
+                &dir,
+                &[
+                    "--dry-run".to_owned(),
+                    "--mldsa65-seed-env".to_owned(),
+                    "MLDSA_SEED".to_owned(),
+                ],
+            )
+            .is_err()
+        );
+        assert!(
+            run_attest(
+                &dir,
+                &[
+                    "--dry-run".to_owned(),
+                    "--pqc".to_owned(),
+                    "--pqc-replay-db".to_owned(),
+                    "replay.db".to_owned(),
+                ],
+            )
+            .is_err()
+        );
+        assert!(
+            run_attest(
+                &dir,
+                &[
+                    "--verify-only".to_owned(),
+                    "--pqc-replay-db".to_owned(),
+                    "replay.db".to_owned(),
+                ],
+            )
+            .is_err()
+        );
+        assert!(
+            run_attest(
+                &dir,
+                &[
+                    "--dry-run".to_owned(),
+                    "--pqc".to_owned(),
+                    "--signing-key-hex-env".to_owned(),
+                    "ED_SEED".to_owned(),
+                ],
+            )
+            .is_err()
+        );
+        assert!(
+            run_attest(
+                &dir,
+                &[
+                    "--dry-run".to_owned(),
+                    "--pqc".to_owned(),
+                    "--mldsa65-seed-env".to_owned(),
+                    "bad-name".to_owned(),
+                ],
+            )
+            .is_err()
+        );
+        assert!(
+            run_attest(
+                &dir,
+                &[
+                    "--dry-run".to_owned(),
+                    "--pqc".to_owned(),
+                    "--ephemeral-test-key".to_owned(),
+                    "--signing-key-hex-env".to_owned(),
+                    "ED_SEED".to_owned(),
+                ],
+            )
+            .is_err()
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

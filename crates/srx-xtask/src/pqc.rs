@@ -7,7 +7,7 @@ use crate::sha256::sha256_file;
 #[cfg(unix)]
 use crate::sha256::sha256_hex;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -650,7 +650,8 @@ fn verify_linked_e2e_output(
     Ok(())
 }
 
-fn run_linked_e2e(repo_root: &Path) -> Result<(), String> {
+/// Builds the excluded non-LTO `srx-pqc-sys` static archive and returns `(lib_dir, archive_path)`.
+pub(crate) fn ensure_non_lto_archive(repo_root: &Path) -> Result<(PathBuf, PathBuf), String> {
     run_cargo(
         repo_root,
         &["build", "--release", "--manifest-path", PQC_MANIFEST],
@@ -669,6 +670,11 @@ fn run_linked_e2e(repo_root: &Path) -> Result<(), String> {
             archive_path.display()
         ));
     }
+    Ok((lib_dir, archive_path))
+}
+
+fn run_linked_e2e(repo_root: &Path) -> Result<(), String> {
+    let (lib_dir, _archive_path) = ensure_non_lto_archive(repo_root)?;
     let target_dir = repo_root.join("target/pqc-linked");
 
     let (sandbox_out, sandbox_err) = run_linked_cargo_test(
@@ -776,25 +782,7 @@ fn run_linked_e2e(repo_root: &Path) -> Result<(), String> {
 }
 
 fn verify_archive(repo_root: &Path) -> Result<(), String> {
-    run_cargo(
-        repo_root,
-        &["build", "--release", "--manifest-path", PQC_MANIFEST],
-        Some("-C lto=no -C embed-bitcode=no"),
-    )?;
-    let archive_name = if cfg!(windows) {
-        "srx_pqc_sys.lib"
-    } else {
-        "libsrx_pqc_sys.a"
-    };
-    let archive_path = repo_root
-        .join("crates/srx-pqc-sys/target/release")
-        .join(archive_name);
-    if !archive_path.is_file() {
-        return Err(format!(
-            "Expected non-LTO static archive at '{}'.",
-            archive_path.display()
-        ));
-    }
+    let (_lib_dir, archive_path) = ensure_non_lto_archive(repo_root)?;
 
     let sym_output = dump_archive_symbols(&archive_path)?;
     verify_required_symbols(&sym_output)?;
