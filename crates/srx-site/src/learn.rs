@@ -533,14 +533,16 @@ pub fn render_learn_hub(
     html.push_str(&format!(
         "<section class=\"card\" aria-label=\"3D Containment Labs\">\n\
 <div class=\"eyebrow\">{} TIER-2 WEBGL2 PBR &middot; ROUTE-SCOPED CSP AIRLOCK</div>\n\
-<h2>3D Containment Labs (Runner &amp; Match-3)</h2>\n\
+<h2>3D Containment Labs (Runner, Match-3 &amp; Brick-Breaker)</h2>\n\
 <p class=\"muted\">Clean-room WebGL2 PBR originals built on <code>srx-flagship</code> with GPU-baked textures, PCF shadows, and SHA-256 SRI isolation.</p>\n\
-<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a></p>\n\
+<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Vault Breaker (Brick-Breaker) {}</a></p>\n\
 </section>\n",
         icon("zap"),
         href("/learn/play/metro/"),
         icon("arrow-right"),
         href("/learn/play/vault/"),
+        icon("arrow-right"),
+        href("/learn/play/breaker/"),
         icon("arrow-right"),
     ));
     html.push_str(&format!(
@@ -704,14 +706,16 @@ pub fn render_play_hub(
     let flagship_callout = format!(
         "<section class=\"card\" aria-label=\"3D Containment Labs\">\n\
 <div class=\"eyebrow\">{} TIER-2 WEBGL2 PBR &middot; ZERO ASSETS IN GIT</div>\n\
-<h2>3D Containment Labs (Runner &amp; Match-3)</h2>\n\
+<h2>3D Containment Labs (Runner, Match-3 &amp; Brick-Breaker)</h2>\n\
 <p class=\"muted\">Clean-room 60 FPS WebGL2 PBR games with GPU-baked textures, PCF shadows, RGBM fallback, and SHA-256 SRI isolation.</p>\n\
-<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a></p>\n\
+<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Vault Breaker (Brick-Breaker) {}</a></p>\n\
 </section>\n",
         icon("zap"),
         href("/learn/play/metro/"),
         icon("arrow-right"),
         href("/learn/play/vault/"),
+        icon("arrow-right"),
+        href("/learn/play/breaker/"),
         icon("arrow-right"),
     );
     format!(
@@ -721,10 +725,20 @@ pub fn render_play_hub(
 }
 
 pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: bool) -> String {
-    let (title, lead, genre_tag, start_lbl, controls_note, ma_l, mb_l, alt_slug, alt_lbl) = if slug
-        == "vault"
-    {
-        (
+    let (
+        title,
+        lead,
+        genre_tag,
+        start_lbl,
+        controls_note,
+        ma_l,
+        mb_l,
+        alt_a_slug,
+        alt_a_lbl,
+        alt_b_slug,
+        alt_b_lbl,
+    ) = match slug {
+        "vault" => (
             "Obsidian Vault",
             "Refractive crystal Match-3 with containment seals, taint blockers, and full special combo chains.",
             "Match-3 (8x8)",
@@ -733,10 +747,24 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
             "Moves",
             "Seals",
             "metro",
-            "Switch to Metro Rail",
-        )
-    } else {
-        (
+            "Metro Rail",
+            "breaker",
+            "Vault Breaker",
+        ),
+        "breaker" => (
+            "Vault Breaker",
+            "3D physics Brick-Breaker with sliding security gates, twin laser bolts, and refractive crystal bricks.",
+            "Brick-Breaker (3D)",
+            "Ignite Breaker",
+            "Arrows/A/D or move pointer to steer paddle. Space launches ball or fires lasers.",
+            "Lives",
+            "Bricks",
+            "metro",
+            "Metro Rail",
+            "vault",
+            "Obsidian Vault",
+        ),
+        _ => (
             "Metro Rail",
             "Rain-soaked 3-lane Endless Runner with 12-bone exo-courier rig, Verlet scarf, hoverboard, and magnet.",
             "Endless Runner",
@@ -745,8 +773,10 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
             "Dist",
             "Orbs",
             "vault",
-            "Switch to Obsidian Vault",
-        )
+            "Obsidian Vault",
+            "breaker",
+            "Vault Breaker",
+        ),
     };
     let pills = if enabled {
         "<span class=\"status-pill status-pill--accent\">WebGL2 PBR WASM</span> <span class=\"status-pill status-pill--info\">SHA-256 SRI</span>"
@@ -798,12 +828,14 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
 <p class=\"lead\">{lead}</p>\n\
 <div class=\"game-meta\">{pills}</div>\n\
 {body}\
-<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">All Drills</a> <a class=\"btn\" href=\"{}\">{alt_lbl} {}</a></p>\n",
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">All Drills</a> <a class=\"btn\" href=\"{}\">Switch to {alt_a_lbl} {}</a> <a class=\"btn\" href=\"{}\">Switch to {alt_b_lbl} {}</a></p>\n",
         href("/"),
         href("/learn/play/"),
         icon("zap"),
         href("/learn/play/"),
-        href(&format!("/learn/play/{alt_slug}/")),
+        href(&format!("/learn/play/{alt_a_slug}/")),
+        icon("arrow-right"),
+        href(&format!("/learn/play/{alt_b_slug}/")),
         icon("arrow-right"),
     )
 }

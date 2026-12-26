@@ -1,6 +1,6 @@
 //! Sharbh-specific `WorldPack` implementation (`metro` runner + `vault` Match-3).
 
-use crate::core::sim::{Match3Mutator, RunnerMutator, WorldPack};
+use crate::core::sim::{BreakerMutator, Match3Mutator, RunnerMutator, WorldPack};
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -15,12 +15,20 @@ impl WorldPack for SharbhWorld {
         "OBSIDIAN VAULT"
     }
 
+    fn breaker_title(self) -> &'static str {
+        "VAULT BREAKER"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
 
     fn match3_mutator(self) -> Match3Mutator {
         Match3Mutator::ContainmentTaint
+    }
+
+    fn breaker_mutator(self) -> BreakerMutator {
+        BreakerMutator::SecurityGates
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -100,6 +108,10 @@ impl WorldPack for SharbhWorld {
 
     fn match3_caption_start(self) -> &'static str {
         "Drag or tap two adjacent gems. Clear seals and reach the vault target."
+    }
+
+    fn breaker_caption_start(self) -> &'static str {
+        "Move mouse/touch or Arrows/AD. Space/click launches ball or fires lasers."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {

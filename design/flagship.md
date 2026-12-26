@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-25
 * **Version:** `0.0.1`
-* **Status:** Draft
+* **Status:** Implemented
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Arcade Design](./arcade.md) | [Web Platform Design](./portal.md) | [Master Architecture](./architecture.md) | [Brand System](./brand.md) | [Workspace Rules](../AGENTS.md)
 
@@ -11,13 +11,13 @@
 
 ## Overview
 
-The Tier-2 Flagship Arcade adds six clean-room 3D browser games beside the 18 live Stage-8 corridor games across the Sharbh Trinity. It introduces a pure-Rust, zero-external-dependency WebGL2 PBR engine inside excluded crates (`crates/{srx,sn,pn}-flagship` and `crates/{srx,sn,pn}-flagship-sys`). The Stage-8 `*-arcade` crates, zero-JS hub pages, and `0 B` JS / `0 B` WASM `gh-pages` targets remain unchanged.
+The Tier-2 Flagship Arcade adds nine clean-room 3D browser games beside the 18 live Stage-8 corridor games across the Sharbh Trinity. It introduces a pure-Rust, zero-external-dependency WebGL2 PBR engine inside excluded crates (`crates/{srx,sn,pn}-flagship` and `crates/{srx,sn,pn}-flagship-sys`). The Stage-8 `*-arcade` crates, zero-JS hub pages, and `0 B` JS / `0 B` WASM `gh-pages` targets remain unchanged.
 
-Each repository ships one 3-lane Endless Runner and one tactile glass-physics Match-3 board with a distinct mechanical rule:
+Each repository ships one 3-lane Endless Runner, one tactile glass-physics Match-3 board, and one 3D physics Brick-Breaker with distinct mechanical rules:
 
-* **`sharbh` (`sharbh.dev/learn/play/`):** `metro` (rain-soaked rail yard runner with switch-track junctions) and `vault` (obsidian-and-glass Match-3 with containment seals and taint blockers).
-* **Active Pointer — Shulni ([SharbhDev/shulni](https://github.com/SharbhDev/shulni), `shulni.dev/learn/`):** `forge` (molten-brass foundry runner with thermal updrafts and swinging crane ladles) and `crucible` (alloy-and-crystal Match-3 with conveyor rows and ingot drops).
-* **Active Pointer — Prangri ([SharbhDev/prangri](https://github.com/SharbhDev/prangri), `prangri.dev/play/`):** `skyrail` (elevated glass-and-concrete monorail runner with shattering deck panels) and `prism` (9×9 frosted-acrylic Match-3 with chromatic mirror beams).
+* **`sharbh` (`sharbh.dev/learn/play/`):** `metro` (rain-soaked rail yard runner with switch-track junctions), `vault` (obsidian-and-glass Match-3 with containment seals and taint blockers), and `breaker` (Vault Breaker with sliding security gates and twin laser bolts).
+* **Active Pointer — Shulni ([SharbhDev/shulni](https://github.com/SharbhDev/shulni), `shulni.dev/learn/`):** `forge` (molten-brass foundry runner with thermal updrafts and swinging crane ladles), `crucible` (alloy-and-crystal Match-3 with conveyor rows and ingot drops), and `anvil` (Forge Anvil Brick-Breaker with molten slag armored bricks).
+* **Active Pointer — Prangri ([SharbhDev/prangri](https://github.com/SharbhDev/prangri), `prangri.dev/play/`):** `skyrail` (elevated glass-and-concrete monorail runner with shattering deck panels), `prism` (9×9 frosted-acrylic Match-3 with chromatic mirror beams), and `shatter` (Prism Shatter Brick-Breaker with refractive crystal splits).
 
 The simulation core runs browser-first at 60 FPS on desktop and mid-tier mobile. A pure-Rust `sim` / `scene` / `webgl2` trait boundary lets future Prangri native hosts drive the same simulation core.
 
@@ -160,7 +160,7 @@ flowchart LR
 * **`crates/{srx,sn,pn}-flagship-sys` (`unsafe_code = "deny"`, `<= 200` SLOC):** Minimal C-ABI `cdylib` leaf crate exposing `flagship_init`, `flagship_resize`, `flagship_step`, `flagship_render`, `flagship_cmd_ptr`, and `flagship_cmd_len`. Registered inside `UNSAFE_DENY_ALLOWLIST` in `crates/srx-xtask/src/validate.rs`.
 * **Standalone Cross-Repo Sync:** Each repository compiles with zero `../../` Cargo path dependencies. A pure-Rust `cargo xtask flagship sync --check` subcommand computes SHA-256 digests across `src/core/` and fails CI on drift (mirroring `check_trinity_nx_parity` in `crates/srx-xtask/src/validate.rs`).
 
-### Six Clean-Room Titles and Mechanical Mutators
+### Nine Clean-Room Titles and Mechanical Mutators
 
 Each title implements a distinct rule hook inside `WorldPack` rather than a palette swap:
 
@@ -168,10 +168,13 @@ Each title implements a distinct rule hook inside `WorldPack` rather than a pale
 | :--- | :--- | :--- | :--- | :--- |
 | `sharbh` | `metro` | Endless Runner | Rain-soaked dark steel rail yard | Switch-track junctions + puddle specular streaks |
 | `sharbh` | `vault` | Match-3 (8×8) | Obsidian and beveled glass | Locked containment seals + spreading taint blockers |
+| `sharbh` | `breaker` | Brick-Breaker (3D) | Obsidian steel and laser rails | Sliding security gates + twin laser bolts |
 | `shulni` | `forge` | Endless Runner | Molten brass and slate foundry | Thermal updraft jump-chains + swinging crane ladles |
 | `shulni` | `crucible` | Match-3 (8×8) | Cut metal, sapphire, and amber | Shifting brass conveyor row + alloy ingot drops |
+| `shulni` | `anvil` | Brick-Breaker (3D) | Molten brass and slate anvil | Molten slag armored brick regeneration |
 | `prangri` | `skyrail` | Endless Runner | Sunlit/dusk glass and concrete | Shattering glass sky-panels + dual-deck skyway |
 | `prangri` | `prism` | Match-3 (9×9) | Frosted acrylic and optical glass | Chromatic mirror beam splitters across grid cells |
+| `prangri` | `shatter` | Brick-Breaker (3D) | Frosted acrylic and crystal | Refractive crystal ball split on impact |
 
 ### Mobile-Safe 4-Pass WebGL2 GPU Pipeline
 

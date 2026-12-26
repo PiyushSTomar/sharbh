@@ -298,4 +298,65 @@ mod tests {
         assert!(FS_GEM.contains("fres*0.52"));
         assert!(FS_PBR.contains("ibl*F*0.55"));
     }
+
+    #[test]
+    fn breaker_launch_collision_powerups_biome_split_and_render() {
+        use crate::core::breaker::{BreakerGame, BrickKind};
+        use crate::core::protocol::GAME_ID_BREAKER;
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_BREAKER, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("breaker init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok());
+        assert!(eng.last_draw_calls() <= 40);
+
+        let mut b = BreakerGame::new(SharbhWorld, 20_812, 0, 0);
+        let init_bricks = b.remaining_destructible();
+        assert!(init_bricks >= 40);
+        assert!(b.balls[0].stuck);
+        b.tick(
+            0.016,
+            InputState {
+                actions: IN_JUMP,
+                ..InputState::default()
+            },
+            &mut Vec::new(),
+        );
+        assert!(!b.balls[0].stuck);
+
+        // Place ball directly below a Crystal brick to verify SecurityGates capacitor split.
+        let crystal = b
+            .bricks
+            .iter()
+            .find(|br| br.kind == BrickKind::Crystal)
+            .copied()
+            .unwrap_or_else(|| panic!("expected crystal brick"));
+        b.balls[0].x = crystal.x;
+        b.balls[0].y = crystal.y - crystal.h * 0.5 - 0.1;
+        b.balls[0].vx = 0.0;
+        b.balls[0].vy = 10.0;
+        b.tick(0.032, InputState::default(), &mut Vec::new());
+        assert!(b.balls.len() >= 2, "crystal split should spawn extra ball");
+        assert!(b.score >= 250);
+
+        // Trigger laser bolt firing.
+        b.laser_t = 5.0;
+        b.laser_cd = 0.0;
+        b.tick(
+            0.016,
+            InputState {
+                actions: IN_JUMP,
+                ..InputState::default()
+            },
+            &mut Vec::new(),
+        );
+        assert_eq!(b.bolts.len(), 2);
+
+        let mut frame = SceneFrame::default();
+        b.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(!frame.refractive.is_empty());
+        assert!(emit_boot_js().contains("pointermove"));
+    }
 }

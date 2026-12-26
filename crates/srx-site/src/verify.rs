@@ -518,7 +518,8 @@ pub fn verify_site_all(
             )?;
         } else if allow_flagship
             && (rel_out == "learn/play/metro/index.html"
-                || rel_out == "learn/play/vault/index.html")
+                || rel_out == "learn/play/vault/index.html"
+                || rel_out == "learn/play/breaker/index.html")
         {
             if lower.contains("<noscript") {
                 return Err(SiteError::SecurityViolation(format!(
@@ -910,7 +911,11 @@ fn verify_website_headers_all(
         ));
     }
     if allow_flagship {
-        for pat in ["/learn/play/metro/*", "/learn/play/vault/*"] {
+        for pat in [
+            "/learn/play/metro/*",
+            "/learn/play/vault/*",
+            "/learn/play/breaker/*",
+        ] {
             let sec = sections.get(pat).ok_or_else(|| {
                 SiteError::SecurityViolation(format!("_headers missing '{pat}' section."))
             })?;
@@ -950,7 +955,11 @@ fn verify_website_headers_all(
             }
         }
     } else {
-        for pat in ["/learn/play/metro/*", "/learn/play/vault/*"] {
+        for pat in [
+            "/learn/play/metro/*",
+            "/learn/play/vault/*",
+            "/learn/play/breaker/*",
+        ] {
             if sections.contains_key(pat) {
                 return Err(SiteError::SecurityViolation(format!(
                     "_headers must not expose '{pat}' when flagship arcade is disabled."
@@ -1081,7 +1090,9 @@ fn verify_flagship_script_tag(
             )));
         }
     }
-    let want_gid = if rel_out.contains("/vault/") {
+    let want_gid = if rel_out.contains("/breaker/") {
+        "data-game-id=\"3\""
+    } else if rel_out.contains("/vault/") {
         "data-game-id=\"2\""
     } else {
         "data-game-id=\"1\""
@@ -2348,7 +2359,8 @@ mod tests {
         let base = "/*\n  script-src 'none'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'none'; font-src 'self'; media-src 'self'\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
         let csp = "  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
         let metro_only = format!("{base}\n/learn/play/metro/*\n{csp}");
-        let valid_flagship = format!("{metro_only}\n/learn/play/vault/*\n{csp}");
+        let valid_flagship =
+            format!("{metro_only}\n/learn/play/vault/*\n{csp}\n/learn/play/breaker/*\n{csp}");
 
         assert!(verify_website_headers_all(&valid_flagship, false, false, false, true).is_ok());
         assert!(verify_website_headers_all(&metro_only, false, false, false, true).is_err());
@@ -2363,7 +2375,9 @@ mod tests {
             "X-Content-Type-Options:",
             "Referrer-Policy:",
         ] {
-            let poisoned = format!("{metro_only}  {bad_tok} bad\n\n/learn/play/vault/*\n{csp}");
+            let poisoned = format!(
+                "{metro_only}  {bad_tok} bad\n\n/learn/play/vault/*\n{csp}\n/learn/play/breaker/*\n{csp}"
+            );
             assert!(
                 verify_website_headers_all(&poisoned, false, false, false, true).is_err(),
                 "expected headers verifier to reject '{bad_tok}'"
