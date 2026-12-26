@@ -1445,3 +1445,4 @@ pub trait ComputerControl: Send + Sync {
 | [`2612.37066v1`](https://arxiv.org/abs/2612.37066v1) | `validate` | [editor](../research/editor.md) | Practitioners favor real-time draft comment checks; bound inline `srx-editor` review context to reply threads. |
 | [`10.1145/3808101`](https://doi.org/10.1145/3808101) | `baseline` | [editor](../research/editor.md) | Cascaded large-sketch and small-apply tiers set an efficient edit baseline for `srx-editor`. |
 | [`10.14722/ndss.2024.24073`](https://doi.org/10.14722/ndss.2024.24073) | `threat` | [editor](../research/editor.md) | UntrustIDE finds 21 exploitable VS Code extensions across 6M installs; isolate extensions inside `srx-wasm`. |
+| [`10.1109/tse.2026.3679627`](https://doi.org/10.1109/tse.2026.3679627) | `counterpoint` | [editor](../research/editor.md) | AI assistants cut comprehension accuracy by 12.5%; pair patches with concise walkthroughs inside `srx-ui`. |
