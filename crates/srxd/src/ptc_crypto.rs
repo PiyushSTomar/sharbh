@@ -12,29 +12,6 @@ pub const PTC_SEAL_KEY_FILENAME: &str = "ptc-seal.key";
 const PTC_HKDF_SALT: &[u8] = b"srx:ptc:ckpt:v1";
 const PTC_AAD_DOMAIN: &[u8] = b"srx:ptc:ckpt:aad:v1";
 
-#[cfg(unix)]
-const UNIX_O_NOFOLLOW: i32 = {
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
-    {
-        0x0100
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "freebsd")))]
-    {
-        0x20000
-    }
-};
-#[cfg(unix)]
-const UNIX_O_NONBLOCK: i32 = {
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
-    {
-        0x0004
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "freebsd")))]
-    {
-        0x0800
-    }
-};
-
 /// Associated authenticated data fields bound to every encrypted PTC checkpoint.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckpointAadMeta<'a> {
@@ -237,15 +214,7 @@ fn load_existing_seal_key(key_path: &Path) -> Result<Zeroizing<[u8; 32]>, Daemon
             "ptc seal key path is not a regular non-symlink file".to_owned(),
         ));
     }
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
-    }
-    let file = opts
-        .open(key_path)
+    let file = srx_sys::open_regular_read_nofollow(key_path)
         .map_err(|e| DaemonError::Io(format!("open ptc seal key: {e}")))?;
     let post = file
         .metadata()
@@ -322,12 +291,7 @@ fn write_private_key_exclusive(path: &Path, seed: &[u8; 32]) -> Result<bool, Dae
             .parent()
             .ok_or_else(|| DaemonError::Io("ptc seal key missing parent".to_owned()))?;
         let tmp = parent.join(format!(".ptc-seal-{}.tmp", uuid::Uuid::now_v7()));
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-        let mut file = opts
-            .open(&tmp)
+        let mut file = srx_sys::open_new_private_file(&tmp, "ptc seal key tmp")
             .map_err(|e| DaemonError::Io(format!("create ptc seal key tmp: {e}")))?;
         file.write_all(seed)
             .and_then(|()| file.sync_all())
@@ -353,9 +317,7 @@ fn write_private_key_exclusive(path: &Path, seed: &[u8; 32]) -> Result<bool, Dae
     }
     #[cfg(not(unix))]
     {
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        match opts.open(path) {
+        match srx_sys::open_new_private_file(path, "ptc seal key") {
             Ok(mut file) => {
                 file.write_all(seed)
                     .and_then(|()| file.sync_all())
@@ -365,7 +327,11 @@ fn write_private_key_exclusive(path: &Path, seed: &[u8; 32]) -> Result<bool, Dae
                     })?;
                 Ok(true)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+            Err(e)
+                if e.to_string().contains("AlreadyExists") || e.to_string().contains("exists") =>
+            {
+                Ok(false)
+            }
             Err(e) => Err(DaemonError::Io(format!("create ptc seal key: {e}"))),
         }
     }
@@ -501,6 +467,81 @@ mod tests {
             assert_eq!(*k, first);
         }
         let _ = std::fs::remove_dir_all(&race_dir);
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_tampering_on_every_aad_field() -> Result<(), DaemonError> {
+        let master = [0x42u8; 32];
+        let meta = sample_meta();
+        let (nonce, ct) = seal_checkpoint_payload(&master, &meta, b"checkpoint-state")?;
+
+        let mut bad_ckpt = meta.clone();
+        bad_ckpt.checkpoint_id = &[0x99; 16];
+        assert!(unseal_checkpoint_payload(&master, &bad_ckpt, nonce, &ct).is_err());
+
+        let mut bad_sess = meta.clone();
+        bad_sess.session_id = &[0x88; 16];
+        assert!(unseal_checkpoint_payload(&master, &bad_sess, nonce, &ct).is_err());
+
+        let mut bad_exec = meta.clone();
+        bad_exec.exec_id = meta.exec_id + 1;
+        assert!(unseal_checkpoint_payload(&master, &bad_exec, nonce, &ct).is_err());
+
+        let mut bad_seq = meta.clone();
+        bad_seq.resume_seq = meta.resume_seq + 1;
+        assert!(unseal_checkpoint_payload(&master, &bad_seq, nonce, &ct).is_err());
+
+        let mut bad_nonce = meta.clone();
+        bad_nonce.approval_nonce = &[0x77; 32];
+        assert!(unseal_checkpoint_payload(&master, &bad_nonce, nonce, &ct).is_err());
+
+        let mut bad_head = meta.clone();
+        bad_head.head_oid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        assert!(unseal_checkpoint_payload(&master, &bad_head, nonce, &ct).is_err());
+
+        let mut bad_touched = meta.clone();
+        bad_touched.touched_digests_json = r#"{"src/lib.rs":"ff"}"#;
+        assert!(unseal_checkpoint_payload(&master, &bad_touched, nonce, &ct).is_err());
+
+        let mut bad_exp = meta;
+        bad_exp.expires_ns = 100_000;
+        assert!(unseal_checkpoint_payload(&master, &bad_exp, nonce, &ct).is_err());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_symlink_and_loose_mode_seal_keys() -> Result<(), DaemonError> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base = std::env::temp_dir().join(format!("srx-ptc-sec-{}", uuid::Uuid::now_v7()));
+        let sym_dir = base.join("sym");
+        let mode_dir = base.join("mode");
+        std::fs::create_dir_all(&sym_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+        std::fs::create_dir_all(&mode_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+
+        let real_key = base.join("real.key");
+        std::fs::write(&real_key, [0x55u8; 32]).map_err(|e| DaemonError::Io(e.to_string()))?;
+        std::os::unix::fs::symlink(&real_key, sym_dir.join(PTC_SEAL_KEY_FILENAME))
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        assert!(
+            FileSealKeyCustody::new(sym_dir)
+                .load_or_create_master_key()
+                .is_err()
+        );
+
+        let loose_key = mode_dir.join(PTC_SEAL_KEY_FILENAME);
+        std::fs::write(&loose_key, [0x66u8; 32]).map_err(|e| DaemonError::Io(e.to_string()))?;
+        std::fs::set_permissions(&loose_key, std::fs::Permissions::from_mode(0o644))
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        assert!(
+            FileSealKeyCustody::new(mode_dir)
+                .load_or_create_master_key()
+                .is_err()
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
         Ok(())
     }
 }

@@ -165,14 +165,85 @@ fn truncate_utf8(input: &str, max_bytes: usize) -> String {
     input[..end].to_owned()
 }
 
-/// Redacts secrets, strips control/bidi characters, and truncates to `max_bytes` UTF-8 boundary.
+fn strip_ansi_osc_sequences(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut iter = input.chars().peekable();
+    while let Some(ch) = iter.next() {
+        if ch == '\x1b' {
+            match iter.peek().copied() {
+                // CSI: ESC [ params intermediates final(0x40..=0x7E)
+                Some('[') => {
+                    let _ = iter.next();
+                    for c in iter.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                // OSC: ESC ] ... (BEL | ST)
+                Some(']') => {
+                    let _ = iter.next();
+                    while let Some(c) = iter.next() {
+                        if c == '\x07' || c == '\u{009C}' {
+                            break;
+                        }
+                        if c == '\x1b' && iter.peek() == Some(&'\\') {
+                            let _ = iter.next();
+                            break;
+                        }
+                    }
+                }
+                // DCS / SOS / PM / APC: ESC (P | X | ^ | _) ... ST
+                Some('P' | 'X' | '^' | '_') => {
+                    let _ = iter.next();
+                    while let Some(c) = iter.next() {
+                        if c == '\u{009C}' {
+                            break;
+                        }
+                        if c == '\x1b' && iter.peek() == Some(&'\\') {
+                            let _ = iter.next();
+                            break;
+                        }
+                    }
+                }
+                // 2-byte ESC sequence: ESC + 0x40..=0x7E
+                Some(next) if ('@'..='~').contains(&next) => {
+                    let _ = iter.next();
+                }
+                _ => {}
+            }
+            continue;
+        }
+        // 8-bit C1 CSI
+        if ch == '\u{009B}' {
+            for c in iter.by_ref() {
+                if ('@'..='~').contains(&c) {
+                    break;
+                }
+            }
+            continue;
+        }
+        // 8-bit C1 OSC
+        if ch == '\u{009D}' {
+            for c in iter.by_ref() {
+                if c == '\x07' || c == '\u{009C}' {
+                    break;
+                }
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Redacts secrets, strips ANSI/OSC/control/bidi characters, and truncates to `max_bytes` UTF-8 boundary.
 #[must_use]
 pub fn sanitize_ptc_display(input: &str, max_bytes: usize) -> (String, u32) {
-    let matcher = LinearSecretMatcher::default();
-    let (redacted, hits) = matcher.redact(input);
-    let mut cleaned = String::with_capacity(redacted.len().min(max_bytes));
+    let stripped = strip_ansi_osc_sequences(input);
+    let mut cleaned = String::with_capacity(stripped.len().min(max_bytes));
     let mut prev_space = false;
-    for ch in redacted.chars() {
+    for ch in stripped.chars() {
         if ch == '\0' || is_bidi_or_invisible(ch) {
             continue;
         }
@@ -189,8 +260,9 @@ pub fn sanitize_ptc_display(input: &str, max_bytes: usize) -> (String, u32) {
         prev_space = ch == ' ';
         cleaned.push(ch);
     }
-    let trimmed = cleaned.trim();
-    (truncate_utf8(trimmed, max_bytes), hits)
+    let matcher = LinearSecretMatcher::default();
+    let (redacted, hits) = matcher.redact(cleaned.trim());
+    (truncate_utf8(redacted.trim(), max_bytes), hits)
 }
 
 /// Returns a short display label for a [`TrustRank`] value.
@@ -806,5 +878,52 @@ mod tests {
         );
         assert!(crate::overlay::OverlayKind::ApprovalCard.ignores_escape());
         assert!(crate::overlay::OverlayKind::UndoToast.ignores_escape());
+    }
+
+    #[test]
+    fn sanitizes_ansi_csi_osc52_bidi_and_secrets_across_trace_fields() {
+        let mut trace = sample_trace(false);
+        trace.completed_calls[0].tool_name =
+            "read\x1b[31m\x1b]52;c;c2VjcmV0\x07\u{202E}_file".to_owned();
+        let completed = PtcRunRep {
+            outcome: PtcScriptOutcome::Completed {
+                output_json:
+                    "{\"msg\":\"\x1b]52;c;c2VjcmV0\x07\x1b[32msk-ant-secretvalue123456789012345\u{202E} ok\"}"
+                        .as_bytes()
+                        .to_vec(),
+            },
+            log_utf8: Vec::new(),
+            trace: trace.clone(),
+        };
+        let vm = PtcTraceViewModel::from_run_rep(&completed, SurfaceKind::Tui, false);
+        assert_eq!(vm.steps[0].tool_name, "read_file");
+        let out = vm.output_preview.as_deref().unwrap_or("");
+        assert!(!out.contains("52;c;c2VjcmV0"));
+        assert!(!out.contains("[32m"));
+        assert!(!out.contains("sk-ant-secretvalue"));
+        assert!(!out.contains('\u{202E}'));
+        assert!(out.contains("ok"));
+
+        let mut suspended = sample_suspended_rep();
+        if let PtcScriptOutcome::Suspended { reason, .. } = &mut suspended.outcome {
+            *reason =
+                "\x1b]52;c;c2VjcmV0\x07\x1b[31mghp_abcdefghijklmnopqrstuvwxyz1234567890\u{202E} wait"
+                    .to_owned();
+        }
+        let sus_vm = PtcTraceViewModel::from_run_rep(&suspended, SurfaceKind::DesktopGui, false);
+        let banner = match sus_vm.approval_banner.as_ref() {
+            Some(b) => b,
+            None => panic!("expected approval banner"),
+        };
+        assert!(!banner.reason.contains("52;c;c2VjcmV0"));
+        assert!(!banner.reason.contains("[31m"));
+        assert!(!banner.reason.contains("ghp_abcdefghijklmnopqrstuvwxyz"));
+        assert!(!banner.reason.contains('\u{202E}'));
+        assert!(banner.reason.contains("wait"));
+
+        let tv_vm = PtcTraceViewModel::from_run_rep(&suspended, SurfaceKind::TvKiosk, false);
+        assert!(tv_vm.is_tv_readonly());
+        assert!(tv_vm.steps.is_empty());
+        assert!(tv_vm.approval_banner.is_none());
     }
 }

@@ -20,12 +20,14 @@ struct CodemodeFixture {
     is_small_core: bool,
 }
 
-const FIXTURES: [&str; 5] = [
+const FIXTURES: [&str; 7] = [
     include_str!("fixtures/codemode/multi_read.json"),
     include_str!("fixtures/codemode/mcp60_filter.json"),
     include_str!("fixtures/codemode/log_agg.json"),
     include_str!("fixtures/codemode/dep_chain.json"),
     include_str!("fixtures/codemode/small_core.json"),
+    include_str!("fixtures/codemode/multi_edit_checkpoint.json"),
+    include_str!("fixtures/codemode/rollback_guard.json"),
 ];
 
 #[test]

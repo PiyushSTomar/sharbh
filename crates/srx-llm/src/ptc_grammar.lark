@@ -9,6 +9,7 @@ stmt: decl_stmt
     | for_of_stmt
     | for_idx_stmt
     | while_stmt
+    | try_stmt
     | return_stmt
     | break_stmt
     | continue_stmt
@@ -39,6 +40,8 @@ for_init: ("const" | "let") pat "=" expr | assign_target assign_op expr
 for_update: assign_target assign_op expr | expr
 
 while_stmt: "while" "(" expr ")" block
+
+try_stmt: "try" block "catch" ("(" IDENT ")")? block
 
 return_stmt: "return" expr? ";"
 break_stmt: "break" ";"

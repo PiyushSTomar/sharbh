@@ -853,7 +853,7 @@ pub fn cmd_mcp(action: McpAction) -> Result<ExitCode, String> {
             let ws = workspace.unwrap_or_else(|| PathBuf::from("."));
             validate_ptc_dir_path(&dir, "state_dir")?;
             validate_ptc_dir_path(&ws, "workspace")?;
-            let ptc_cfg = resolve_layered_ptc_config(&dir, &ws);
+            let ptc_cfg = resolve_layered_ptc_config(&dir, &ws, false);
             let session_id = srx_proto::SessionId(*uuid::Uuid::now_v7().as_bytes());
             let stdin = std::io::stdin();
             let stdout = std::io::stdout();
@@ -928,6 +928,67 @@ const MAX_PTC_CALLER_ID_BYTES: usize = 128;
 const MAX_PTC_CONFIG_TOML_BYTES: u64 = 64 * 1024;
 const JSONRPC_ERR_INBOUND_PTC_DISABLED: i32 = -32001;
 
+enum BoundedLine {
+    Ok(Vec<u8>),
+    Oversized,
+}
+
+fn read_bounded_line<R: BufRead>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> Result<Option<BoundedLine>, String> {
+    let cap = max_bytes.saturating_add(1);
+    let mut buf = Vec::new();
+    let mut oversized = false;
+    loop {
+        let avail = reader.fill_buf().map_err(|e| e.to_string())?;
+        if avail.is_empty() {
+            if buf.is_empty() && !oversized {
+                return Ok(None);
+            }
+            return Ok(Some(if oversized {
+                BoundedLine::Oversized
+            } else {
+                BoundedLine::Ok(buf)
+            }));
+        }
+        if let Some(pos) = avail.iter().position(|&b| b == b'\n') {
+            if !oversized {
+                let slice = &avail[..pos];
+                let remaining = cap.saturating_sub(buf.len());
+                if slice.len() > remaining {
+                    oversized = true;
+                } else {
+                    buf.extend_from_slice(slice);
+                }
+            }
+            reader.consume(pos + 1);
+            if !oversized && buf.len() > max_bytes {
+                oversized = true;
+            }
+            if !oversized && buf.last() == Some(&b'\r') {
+                buf.pop();
+            }
+            return Ok(Some(if oversized {
+                BoundedLine::Oversized
+            } else {
+                BoundedLine::Ok(buf)
+            }));
+        }
+        let len = avail.len();
+        if !oversized {
+            let remaining = cap.saturating_sub(buf.len());
+            if len > remaining {
+                oversized = true;
+                buf.clear();
+            } else {
+                buf.extend_from_slice(avail);
+            }
+        }
+        reader.consume(len);
+    }
+}
+
 fn is_valid_ptc_caller_id(id: &str) -> bool {
     !id.is_empty()
         && id == id.trim()
@@ -970,105 +1031,42 @@ fn read_ptc_config_toml_capped(path: &Path, max_bytes: u64) -> Option<String> {
             return None;
         }
     }
-    let meta = fs::symlink_metadata(path).ok()?;
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > max_bytes {
-        return None;
-    }
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(crate::audit::unix_o_nofollow() | crate::audit::unix_o_nonblock());
-    }
-    let file = opts.open(path).ok()?;
-    let fmeta = file.metadata().ok()?;
-    if !fmeta.file_type().is_file() || fmeta.len() > max_bytes {
-        return None;
-    }
-    let mut buf = Vec::new();
-    file.take(max_bytes + 1).read_to_end(&mut buf).ok()?;
-    if buf.len() as u64 > max_bytes {
-        return None;
-    }
-    String::from_utf8(buf).ok()
+    let bytes = srx_sys::read_regular_file_capped(path, max_bytes, "ptc config").ok()?;
+    String::from_utf8(bytes).ok()
 }
 
-fn resolve_layered_ptc_config(state_dir: &Path, workspace: &Path) -> srx_kernel::PtcConfig {
-    let user_cfg =
-        read_ptc_config_toml_capped(&state_dir.join("config.toml"), MAX_PTC_CONFIG_TOML_BYTES);
-    let repo_cfg = if validate_ptc_dir_path(workspace, "workspace").is_ok() {
-        read_ptc_config_toml_capped(
+fn extract_ptc_section_json(raw: Option<String>) -> Option<String> {
+    let txt = raw?;
+    let val: toml::Value = toml::from_str(&txt).ok()?;
+    let ptc = val.get("ptc")?;
+    serde_json::to_string(ptc).ok()
+}
+
+fn resolve_layered_ptc_config(
+    state_dir: &Path,
+    workspace: &Path,
+    repo_trusted: bool,
+) -> srx_kernel::PtcConfig {
+    let user_json = extract_ptc_section_json(read_ptc_config_toml_capped(
+        &state_dir.join("config.toml"),
+        MAX_PTC_CONFIG_TOML_BYTES,
+    ));
+    let repo_json = if repo_trusted && validate_ptc_dir_path(workspace, "workspace").is_ok() {
+        extract_ptc_section_json(read_ptc_config_toml_capped(
             &workspace.join(".srx").join("config.toml"),
             MAX_PTC_CONFIG_TOML_BYTES,
-        )
+        ))
     } else {
         None
     };
-    let extract_ptc_json = |raw: Option<String>| -> Option<String> {
-        let txt = raw?;
-        let val: toml::Value = toml::from_str(&txt).ok()?;
-        let ptc = val.get("ptc")?;
-        serde_json::to_string(ptc).ok()
-    };
-    let user_json = extract_ptc_json(user_cfg);
-    let repo_json = extract_ptc_json(repo_cfg);
     srx_kernel::DefaultConfigResolver::resolve_ptc_config(
         user_json.as_deref(),
         repo_json.as_deref(),
-        repo_json.is_some(),
+        repo_trusted,
         None,
         None,
     )
     .unwrap_or_default()
-}
-
-fn read_bounded_ndjson_line<R: BufRead>(
-    reader: &mut R,
-    max_bytes: usize,
-) -> Result<Option<Result<String, ()>>, String> {
-    let mut buf = Vec::new();
-    let mut oversized = false;
-    loop {
-        let avail = reader.fill_buf().map_err(|e| e.to_string())?;
-        if avail.is_empty() {
-            if buf.is_empty() && !oversized {
-                return Ok(None);
-            }
-            break;
-        }
-        if let Some(pos) = avail.iter().position(|&b| b == b'\n') {
-            if !oversized {
-                if buf.len().saturating_add(pos) > max_bytes {
-                    oversized = true;
-                    buf.clear();
-                } else {
-                    buf.extend_from_slice(&avail[..pos]);
-                }
-            }
-            reader.consume(pos + 1);
-            break;
-        }
-        let len = avail.len();
-        if !oversized {
-            if buf.len().saturating_add(len) > max_bytes {
-                oversized = true;
-                buf.clear();
-            } else {
-                buf.extend_from_slice(avail);
-            }
-        }
-        reader.consume(len);
-    }
-    if oversized {
-        return Ok(Some(Err(())));
-    }
-    if buf.last() == Some(&b'\r') {
-        buf.pop();
-    }
-    String::from_utf8(buf)
-        .map(|s| Some(Ok(s)))
-        .map_err(|e| e.to_string())
 }
 
 fn write_jsonrpc_line<W: Write>(
@@ -1105,15 +1103,22 @@ where
         return Err("invalid serve-ptc caller_id".to_owned());
     }
     let mut exec_counter = 1u64;
-    loop {
-        let line = match read_bounded_ndjson_line(&mut reader, srx_mcp::MAX_JSONRPC_FRAME_BYTES)? {
-            None => break,
-            Some(Err(())) => {
+    while let Some(frame) = read_bounded_line(&mut reader, srx_mcp::MAX_JSONRPC_FRAME_BYTES)? {
+        let raw = match frame {
+            BoundedLine::Oversized => {
                 let err = srx_mcp::JsonRpcResponse::err(0, -32600, "JSON-RPC frame exceeds cap");
                 write_jsonrpc_line(&mut writer, &err)?;
                 continue;
             }
-            Some(Ok(l)) => l,
+            BoundedLine::Ok(bytes) => bytes,
+        };
+        let line = match std::str::from_utf8(&raw) {
+            Ok(s) => s,
+            Err(_) => {
+                let err = srx_mcp::JsonRpcResponse::err(0, -32700, "invalid JSON-RPC payload");
+                write_jsonrpc_line(&mut writer, &err)?;
+                continue;
+            }
         };
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -1605,12 +1610,96 @@ mod serve_ptc_tests {
             let _ = fs::write(&target, "[ptc]\nenabled = false\nmax_workers = 1\n");
             let sym_cfg = srx_dir.join("config.toml");
             let _ = std::os::unix::fs::symlink(&target, &sym_cfg);
-            let resolved = resolve_layered_ptc_config(&tmp, &tmp);
+            let resolved = resolve_layered_ptc_config(&tmp, &tmp, true);
             assert!(
                 resolved.enabled,
                 "symlinked .srx/config.toml must be ignored"
             );
             let _ = fs::remove_dir_all(&tmp);
         }
+    }
+
+    #[test]
+    fn serve_ptc_streams_rejects_oversized_deep_malformed_and_non_v2_frames() {
+        let sid = srx_proto::SessionId([0x22; 16]);
+        let cfg = srx_kernel::PtcConfig::default();
+        let oversized = "x".repeat(srx_mcp::MAX_JSONRPC_FRAME_BYTES + 128);
+        let depth = srx_mcp::MAX_JSON_NESTING_DEPTH + 6;
+        let deep = format!(
+            "{{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\",\"params\":{}{}{}}}",
+            "[".repeat(depth),
+            "0",
+            "]".repeat(depth)
+        );
+        let input = format!(
+            "{oversized}\n{deep}\n{{not-json\n{{\"jsonrpc\":\"1.0\",\"id\":4,\"method\":\"ping\"}}\n{{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\"}}\n"
+        );
+        let mut out = Vec::new();
+        serve_ptc_streams(
+            Cursor::new(input.as_bytes()),
+            &mut out,
+            &cfg,
+            "cli-adv",
+            sid,
+            |_| Ok(serde_json::json!({})),
+            |_| Ok(serde_json::json!({})),
+        )
+        .unwrap_or_else(|e| panic!("adversarial stream failed: {e}"));
+        let lines: Vec<serde_json::Value> = String::from_utf8_lossy(&out)
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
+        assert_eq!(lines.len(), 5);
+        assert_eq!(lines[0]["error"]["code"], -32600);
+        assert_eq!(lines[1]["error"]["code"], -32600);
+        assert_eq!(lines[2]["error"]["code"], -32700);
+        assert_eq!(lines[3]["error"]["code"], -32600);
+        assert_eq!(lines[3]["id"], 4);
+        assert_eq!(lines[4]["id"], 5);
+        assert_eq!(lines[4]["result"], serde_json::json!({}));
+    }
+
+    #[test]
+    fn resolve_layered_ptc_config_ignores_untrusted_repo_and_tightens_trusted_repo() {
+        let base = std::env::temp_dir().join(format!("srx-ptc-cfg-{}", uuid::Uuid::now_v7()));
+        let state_dir = base.join("state");
+        let ws = base.join("ws");
+        let repo_srx = ws.join(".srx");
+        std::fs::create_dir_all(&state_dir).unwrap_or_else(|e| panic!("mkdir state: {e}"));
+        std::fs::create_dir_all(&repo_srx).unwrap_or_else(|e| panic!("mkdir .srx: {e}"));
+        std::fs::write(
+            repo_srx.join("config.toml"),
+            "[ptc]\ninbound_mcp_enabled = true\nallow_mutations = true\n",
+        )
+        .unwrap_or_else(|e| panic!("write repo cfg: {e}"));
+
+        // Untrusted repo config must be ignored completely.
+        let untrusted = resolve_layered_ptc_config(&state_dir, &ws, false);
+        assert!(!untrusted.inbound_mcp_enabled);
+        assert!(!untrusted.allow_mutations);
+
+        // Even trusted repo config is tighten-only and cannot widen boolean gates.
+        let trusted = resolve_layered_ptc_config(&state_dir, &ws, true);
+        assert!(!trusted.inbound_mcp_enabled);
+        assert!(!trusted.allow_mutations);
+
+        #[cfg(unix)]
+        {
+            let sym_state = base.join("sym-state");
+            std::fs::create_dir_all(&sym_state).unwrap_or_else(|e| panic!("mkdir sym: {e}"));
+            let outside = base.join("outside.toml");
+            std::fs::write(
+                &outside,
+                "[ptc]\ninbound_mcp_enabled = true\nallow_mutations = true\n",
+            )
+            .unwrap_or_else(|e| panic!("write outside: {e}"));
+            std::os::unix::fs::symlink(&outside, sym_state.join("config.toml"))
+                .unwrap_or_else(|e| panic!("symlink: {e}"));
+            let sym_cfg = resolve_layered_ptc_config(&sym_state, &ws, false);
+            assert!(!sym_cfg.inbound_mcp_enabled);
+            assert!(!sym_cfg.allow_mutations);
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

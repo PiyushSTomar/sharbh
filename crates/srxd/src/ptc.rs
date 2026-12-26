@@ -46,7 +46,6 @@ use srx_sys::workspace_ro::{
 use srx_sys::{ConfinedDir, NativeFs, OsClock, OsFs, SystemClock};
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -64,29 +63,6 @@ const MAX_PTC_SEALED_BLOB_BYTES: u64 =
 const MAX_GIT_REF_FILE_BYTES: u64 = 4_096;
 const MAX_GIT_PACKED_REFS_BYTES: u64 = 4 * 1024 * 1024;
 
-#[cfg(unix)]
-const UNIX_O_NOFOLLOW: i32 = {
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
-    {
-        0x0100
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "freebsd")))]
-    {
-        0x20000
-    }
-};
-#[cfg(unix)]
-const UNIX_O_NONBLOCK: i32 = {
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
-    {
-        0x0004
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "freebsd")))]
-    {
-        0x0800
-    }
-};
-
 fn reject_dir_symlink(dir: &Path) -> Result<(), DaemonError> {
     if let Ok(meta) = std::fs::symlink_metadata(dir)
         && meta.file_type().is_symlink()
@@ -103,54 +79,8 @@ fn read_regular_file_capped_nofollow(
     path: &Path,
     max_bytes: u64,
 ) -> Result<Vec<u8>, std::io::Error> {
-    let pre = std::fs::symlink_metadata(path)?;
-    if pre.file_type().is_symlink() || !pre.is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "path is not a regular non-symlink file",
-        ));
-    }
-    if pre.len() > max_bytes {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "file exceeds size cap",
-        ));
-    }
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
-    }
-    let file = opts.open(path)?;
-    let post = file.metadata()?;
-    if !post.is_file() || post.len() > max_bytes {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "file metadata invalid or exceeds size cap",
-        ));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if pre.dev() != post.dev() || pre.ino() != post.ino() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "file changed during open",
-            ));
-        }
-    }
-    let mut buf = Vec::new();
-    file.take(max_bytes.saturating_add(1))
-        .read_to_end(&mut buf)?;
-    if buf.len() as u64 > max_bytes {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "file grew past size cap during read",
-        ));
-    }
-    Ok(buf)
+    srx_sys::read_regular_file_capped(path, max_bytes, "ptc file")
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string()))
 }
 
 fn verify_confined_no_parent_symlink(root: &Path, rel_path: &str) -> Result<(), String> {
@@ -2356,28 +2286,11 @@ fn cas_ckpt_path(cas_dir: &Path, digest: &[u8; 32]) -> PathBuf {
 fn write_cas_ckpt_blob(cas_dir: &Path, digest: &[u8; 32], bytes: &[u8]) -> Result<(), DaemonError> {
     reject_dir_symlink(cas_dir)?;
     std::fs::create_dir_all(cas_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
-    let path = cas_ckpt_path(cas_dir, digest);
-    let tmp = cas_dir.join(format!(".ptc-ckpt-{}.tmp", uuid::Uuid::now_v7()));
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut file = opts
-        .open(&tmp)
-        .map_err(|e| DaemonError::Io(e.to_string()))?;
-    file.write_all(bytes)
-        .and_then(|()| file.sync_all())
-        .map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            DaemonError::Io(e.to_string())
-        })?;
-    std::fs::rename(&tmp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        DaemonError::Io(e.to_string())
-    })
+    let confined = ConfinedDir::open(cas_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+    let name = format!("ptc-ckpt-{}.blob", hex_lower(digest));
+    NativeFs
+        .write_atomic_under(&confined, &name, bytes)
+        .map_err(|e| DaemonError::Io(e.to_string()))
 }
 
 fn read_cas_ckpt_blob(cas_dir: &Path, digest: &[u8; 32]) -> Result<Vec<u8>, DaemonError> {
@@ -2784,29 +2697,14 @@ fn hex_lower(bytes: &[u8]) -> String {
 fn write_cas_blob(cas_dir: &Path, digest: &ContentDigest, bytes: &[u8]) -> Result<(), DaemonError> {
     reject_dir_symlink(cas_dir)?;
     std::fs::create_dir_all(cas_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
-    let path = cas_dir.join(format!("ptc-{}.blob", hex_lower(&digest.0)));
-    if path.exists() {
+    let name = format!("ptc-{}.blob", hex_lower(&digest.0));
+    if cas_dir.join(&name).exists() {
         return Ok(());
     }
-    let tmp = cas_dir.join(format!(".ptc-{}.tmp", uuid::Uuid::now_v7()));
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut file = opts
-        .open(&tmp)
-        .map_err(|e| DaemonError::Io(e.to_string()))?;
-    file.write_all(bytes)
-        .map_err(|e| DaemonError::Io(e.to_string()))?;
-    file.sync_all()
-        .map_err(|e| DaemonError::Io(e.to_string()))?;
-    std::fs::rename(&tmp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        DaemonError::Io(e.to_string())
-    })
+    let confined = ConfinedDir::open(cas_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+    NativeFs
+        .write_atomic_under(&confined, &name, bytes)
+        .map_err(|e| DaemonError::Io(e.to_string()))
 }
 
 fn record_ptc_audit(

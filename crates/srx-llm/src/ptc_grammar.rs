@@ -42,6 +42,7 @@ return { merged, list };"#,
     r#"const a = await tools.call("edit_file", { path: "existing.txt", target: "old", replacement: "new" });
 const b = await tools.call("write_file", { path: "created.txt", content: "ok" });
 return { a: a.ok, b: b.ok };"#,
+    r#"try { return 1; } catch (e) { return 2; }"#,
 ];
 
 /// Representative disallowed scripts rejected by both `ptc_grammar.lark` and `srx-ptc`.
@@ -55,6 +56,24 @@ return x;"#,
   return 1;
 }"#,
     r#"const r = await tools[name]({});
+return r;"#,
+    r#"const x = a as any;
+return x;"#,
+    r#"var x = 1;
+return x;"#,
+    r#"class Evil {}
+return 1;"#,
+    r#"function f() { return 1; }
+return f();"#,
+    r#"import fs from "fs";
+return 1;"#,
+    r#"try { return 1; } finally { return 2; }"#,
+    r#"throw "boom";"#,
+    r#"const d = new Date();
+return d;"#,
+    r#"const r = await tools["read_file"]({});
+return r;"#,
+    r#"const r = await tools?.call("read_file", {});
 return r;"#,
 ];
 

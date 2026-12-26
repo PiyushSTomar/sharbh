@@ -1,0 +1,13 @@
+{
+  "name": "rollback_guard",
+  "description": "3-file update with failed verification and automatic LIFO CAS rollback.",
+  "catalog_tool_count": 16,
+  "catalog_tokens_per_tool": 210,
+  "baseline_round_trips": 6,
+  "baseline_tool_result_bytes": [1600, 1600, 1600, 520, 520, 1200],
+  "codemode_round_trips": 2,
+  "codemode_discovery_tokens": 95,
+  "codemode_script": "const a = await tools.call(\"edit_file\", { path: \"src/a.rs\", target: \"v1\", replacement: \"v2\" }); const b = await tools.call(\"edit_file\", { path: \"src/b.rs\", target: \"v1\", replacement: \"v2\" }); const c = await tools.call(\"edit_file\", { path: \"src/c.rs\", target: \"v1\", replacement: \"v2\" }); return { a: a.ok, b: b.ok, c: c.ok };",
+  "codemode_summary_bytes": 180,
+  "is_small_core": false
+}

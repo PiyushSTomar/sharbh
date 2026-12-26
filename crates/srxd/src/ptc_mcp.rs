@@ -243,8 +243,8 @@ fn handle_search_tools(
         .take(MAX_INBOUND_SEARCH_RESULTS)
         .map(|(name, desc)| {
             serde_json::json!({
-                "name": scrub_mcp_text(name),
-                "description": scrub_mcp_text(desc),
+                "name": sanitize_inbound_mcp_text(name),
+                "description": sanitize_inbound_mcp_text(desc),
                 "trust_rank": "UntrustedExternal",
             })
         })
@@ -262,8 +262,8 @@ fn record_inbound_mcp_audit(
     };
     let payload_jcs = to_jcs(&serde_json::json!({
         "event": "ptc_inbound_mcp_call",
-        "caller_id": scrub_mcp_text(caller.caller_id.trim()),
-        "tool_name": scrub_mcp_text(tool_name),
+        "caller_id": sanitize_inbound_mcp_text(caller.caller_id.trim()),
+        "tool_name": sanitize_inbound_mcp_text(tool_name),
         "trust_rank": "UntrustedExternal",
         "allow_session_writes": caller.allow_session_writes,
     }))
@@ -277,6 +277,11 @@ fn record_inbound_mcp_audit(
         created_ns: SystemClock.now_ns(),
     };
     let _ = audit.append_event_with_ext(&entry, "{}");
+}
+
+fn sanitize_inbound_mcp_text(raw: &str) -> String {
+    let cleaned: String = raw.chars().filter(|&c| !is_control_or_bidi(c)).collect();
+    scrub_mcp_text(&cleaned).0
 }
 
 fn is_control_or_bidi(ch: char) -> bool {

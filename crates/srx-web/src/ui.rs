@@ -6460,6 +6460,116 @@ mod plugin_ui_tests {
     }
 
     #[test]
+    fn ptc_trace_escapes_xss_and_redacts_secrets_on_workspace_and_tv_pages() {
+        let rep = srx_proto::PtcRunRep {
+            outcome: srx_proto::PtcScriptOutcome::Suspended {
+                checkpoint_id: [0x11; 16],
+                approval_nonce: [0x22; 32],
+                tool_name: "<script>alert(1)</script>".to_owned(),
+                server_id: Some("\"><img src=x onerror=alert(1)>".to_owned()),
+                resource_path: "\"><img src=x onerror=alert(1)>".to_owned(),
+                action_risk: srx_proto::ActionRisk::ExternalMutation,
+                non_reversible: true,
+                reason: "leak sk-ant-secretvalue123456789012345 <script>alert(1)</script>"
+                    .to_owned(),
+                expires_ns: 9_000,
+            },
+            log_utf8: Vec::new(),
+            trace: srx_proto::PtcExecutionTrace {
+                exec_id: 9,
+                script_sha256: srx_proto::ContentDigest([0xAA; 32]),
+                vm_ops_used: 12,
+                host_calls_used: 1,
+                peak_heap_bytes: 512,
+                wall_ms: 4,
+                taint_rank_in: TrustRank::VerifiedArtifact,
+                taint_rank_out: TrustRank::UntrustedExternal,
+                rule_id: None,
+                redacted_hits: 0,
+                completed_calls: vec![srx_proto::PtcCallSummary {
+                    index: 0,
+                    tool_name: "\"><img src=x onerror=alert(1)>".to_owned(),
+                    ok: true,
+                    byte_len: 8,
+                    trust_rank: TrustRank::ToolOutput,
+                }],
+                rolled_back_paths: Vec::new(),
+                rollback_handle: None,
+            },
+        };
+        let trace =
+            srx_kit::PtcTraceViewModel::from_run_rep(&rep, srx_proto::SurfaceKind::Web, false);
+        let sess = WebSessionSummary {
+            session_token: "tok-1".to_owned(),
+            sas_code: "123456".to_owned(),
+            role: "Operator".to_owned(),
+            expires_ns: 9_999_999_999,
+            gpu_backend: "CPU".to_owned(),
+            theme_family: "sharbh".to_owned(),
+            theme_slug: "sharbh-dark".to_owned(),
+            cvd_safe: false,
+            ui_density: UiDensity::Normal,
+            morph_profile: "f2".to_owned(),
+        };
+        let board = WorkspacePlanBoard::default();
+        let probe = PolicyProbeInput::default();
+        let daemon = DaemonSnapshot {
+            connected: true,
+            ..DaemonSnapshot::default()
+        };
+        let ws_html = render_workspace_page_with_ptc_trace(
+            &WorkspaceView {
+                egress: EgressTier::AirgapLocal,
+                session: &sess,
+                active_sessions: 1,
+                workspace_label: "sharbh",
+                current_dir: "",
+                entries: &[],
+                open_file: None,
+                highlight_line: None,
+                diff_view: None,
+                search_query: "",
+                search_scope_dir: false,
+                search_hits: &[],
+                plan_board: &board,
+                daemon: &daemon,
+                active_session_output: None,
+                worktree_diff: None,
+                audit_events: &[],
+                probe_form: &probe,
+                decision: None,
+                minted_invite: None,
+                notice: None,
+                browser_snapshot: None,
+            },
+            Some(&trace),
+        );
+        assert!(!ws_html.contains("<script>alert(1)</script>"));
+        assert!(!ws_html.contains("<img src=x"));
+        assert!(!ws_html.contains("sk-ant-secretvalue"));
+
+        let tv_html = render_tv_wallboard_with_ptc_trace(
+            &TvWallboardView {
+                egress: EgressTier::AirgapLocal,
+                workspace_label: "sharbh",
+                active_sessions: 1,
+                plan_board: &board,
+                daemon: &daemon,
+                disconnected_secs: 0,
+                refresh_secs: Some(5),
+                focus_tile: 1,
+                oled_minute_tick: 0,
+            },
+            Some(&trace),
+        );
+        assert!(!tv_html.contains("<script>alert(1)</script>"));
+        assert!(!tv_html.contains("<img src=x"));
+        assert!(!tv_html.contains("sk-ant-secretvalue"));
+        assert!(!tv_html.contains("<button"));
+        assert!(!tv_html.contains("<form"));
+    }
+
+    #[test]
     fn renders_zero_js_ssr_plugin_controls_for_operator_only() {
         let mk = |id: &str, state: PluginLifecycleState| PluginSummaryDto {
             plugin_id: id.to_owned(),

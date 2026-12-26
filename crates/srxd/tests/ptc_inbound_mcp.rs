@@ -214,3 +214,92 @@ async fn inbound_mcp_stamps_untrusted_external_blocks_writes_and_audits()
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[tokio::test]
+async fn inbound_mcp_scrubs_search_tools_and_rejects_bad_caller_ids()
+-> Result<(), Box<dyn std::error::Error>> {
+    let base = std::env::temp_dir().join(format!("srxd-ptc-mcp-adv-{}", Uuid::now_v7()));
+    let ws = base.join("ws");
+    let state = base.join("state");
+    std::fs::create_dir_all(&ws)?;
+    std::fs::create_dir_all(&state)?;
+
+    let cfg = PtcConfig {
+        inbound_mcp_enabled: true,
+        ..PtcConfig::default()
+    };
+    let sup = PtcSupervisor::new(cfg);
+    let adapter = PtcInboundMcpAdapter::new(&sup);
+    let policy = RwLock::new(CedarPolicyEngine::new([0x55u8; 32])?);
+    let audit = Arc::new(Mutex::new(AuditStore::open_in_memory(
+        BreakerConfig::default(),
+    )?));
+
+    let make_ctx = || PtcRunCtx {
+        workspace_root: &ws,
+        state_dir: &state,
+        policy_engine: &policy,
+        axes: SecurityAxes::default(),
+        agent_mode: AgentMode::Build,
+        surface_kind: SurfaceKind::Cli,
+        mcp_scope: None,
+        kernel_db: None,
+        audit_db: &audit,
+        mcp_caller: no_mcp,
+    };
+
+    let good_caller = InboundMcpCaller {
+        caller_id: "ext-scrub-ok".to_owned(),
+        session_id: SessionId([0x66; 16]),
+        allow_session_writes: false,
+    };
+    let search_req = JsonRpcRequest::new(
+        1,
+        McpMethod::ToolsCall,
+        serde_json::json!({ "name": "search_tools", "arguments": { "query": "read" } }),
+    );
+    let tools = [(
+        "read\u{202E}_file\x1b",
+        "Reads file token sk-ant-api03-secret1234567890abcd and ghp_abcdefghijklmnopqrstuvwxyz1234567890 \u{202E}\x1b!",
+    )];
+    let search_rep = adapter
+        .handle_tools_call(&search_req, &good_caller, &tools, make_ctx())
+        .await;
+    let arr = search_rep
+        .result
+        .as_ref()
+        .and_then(|v| v.get("tools"))
+        .and_then(serde_json::Value::as_array)
+        .ok_or("expected tools array")?;
+    assert_eq!(arr.len(), 1);
+    let tool_name = arr[0]["name"].as_str().ok_or("name must be JSON string")?;
+    let tool_desc = arr[0]["description"]
+        .as_str()
+        .ok_or("description must be JSON string")?;
+    assert!(!tool_name.contains('\u{202E}'));
+    assert!(!tool_name.contains('\x1b'));
+    assert!(!tool_desc.contains("sk-ant-api03-secret1234567890abcd"));
+    assert!(!tool_desc.contains("ghp_abcdefghijklmnopqrstuvwxyz1234567890"));
+    assert!(!tool_desc.contains('\u{202E}'));
+    assert!(!tool_desc.contains('\x1b'));
+
+    let long_id = "c".repeat(129);
+    for bad_id in ["", long_id.as_str(), "bad\nid", "bad\u{202E}id"] {
+        let bad_caller = InboundMcpCaller {
+            caller_id: bad_id.to_owned(),
+            session_id: SessionId([0x77; 16]),
+            allow_session_writes: false,
+        };
+        let rep = adapter
+            .handle_tools_call(&search_req, &bad_caller, &tools, make_ctx())
+            .await;
+        assert_eq!(
+            rep.error.as_ref().map(|e| e.code),
+            Some(-32602),
+            "expected -32602 for bad caller_id {bad_id:?}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
