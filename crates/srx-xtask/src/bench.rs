@@ -453,14 +453,37 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
         }
         "soak" => crate::soak::run(repo_root, &args[1..]),
         "codemode" => run_bench_codemode(repo_root, &args[1..]),
+        "cagebench" => {
+            let opts = parse_cagebench_args(&args[1..])?;
+            let report = run_bench_cagebench(&opts)?;
+            if opts.as_json {
+                println!("{}", format_cagebench_json(&report));
+            } else {
+                println!(
+                    "cagebench status={} bin_found={} sig_verified={} sha256={} note={}",
+                    report.status,
+                    report.cagebench_bin_found,
+                    report.signature_verified,
+                    report.receipt_sha256.as_deref().unwrap_or("none"),
+                    report.note
+                );
+            }
+            if report.status == "Failed" {
+                return Err(report.note);
+            }
+            if opts.require_cagebench && report.status == "Blocked_MissingPrereq" {
+                return Err(report.note);
+            }
+            Ok(())
+        }
         "-h" | "--help" | "help" => {
             println!(
-                "Usage:\n  cargo xtask bench local-16gb [--engine <llama-server|mlx-lm|srx-llm-local>] [--model <path>] [--worker-bin <path>] [--srx-llm-bin <path>] [--endpoint <url>] [--duration-secs <u64>] [--corpus <path>] [--calibration-file <path>] [--kv-quant <f16|q8_0|q4_0>] [--with-cargo-check|--no-cargo-check] [--erase-slots|--no-erase-slots] [--probe-cancel|--no-probe-cancel]\n  cargo xtask bench parity --candidate <report.json> --baseline <report.json>\n  cargo xtask bench hooks [--json] [--skip-build] [--bin-dir <dir>] [--out <path>] [--require-interop]\n  cargo xtask bench proof [--json] [--skip-build] [--bin-dir <dir>] [--out <path>] [--keep-evidence <dir>]\n  cargo xtask bench soak [--mode <smoke|soak-72h>] [--cycles <u32>] [--duration-secs <u64>] [--ops-per-cycle <u32>] [--sample-interval-secs <u64>] [--skip-build] [--json] [--out <path>]\n  cargo xtask bench codemode [--json]"
+                "Usage:\n  cargo xtask bench local-16gb [--engine <llama-server|mlx-lm|srx-llm-local>] [--model <path>] [--worker-bin <path>] [--srx-llm-bin <path>] [--endpoint <url>] [--duration-secs <u64>] [--corpus <path>] [--calibration-file <path>] [--kv-quant <f16|q8_0|q4_0>] [--with-cargo-check|--no-cargo-check] [--erase-slots|--no-erase-slots] [--probe-cancel|--no-probe-cancel]\n  cargo xtask bench parity --candidate <report.json> --baseline <report.json>\n  cargo xtask bench hooks [--json] [--skip-build] [--bin-dir <dir>] [--out <path>] [--require-interop]\n  cargo xtask bench proof [--json] [--skip-build] [--bin-dir <dir>] [--out <path>] [--keep-evidence <dir>]\n  cargo xtask bench soak [--mode <smoke|soak-72h>] [--cycles <u32>] [--duration-secs <u64>] [--ops-per-cycle <u32>] [--sample-interval-secs <u64>] [--skip-build] [--json] [--out <path>]\n  cargo xtask bench codemode [--json]\n  cargo xtask bench cagebench [--bin <path>] [--receipt <path>] [--sig <path>] [--allowed-signers <path>] [--identity <id>] [--namespace <ns>] [--require-cagebench] [--json]"
             );
             Ok(())
         }
         other => Err(format!(
-            "Unknown bench subcommand '{other}'. Use local-16gb, parity, hooks, proof, soak, or codemode."
+            "Unknown bench subcommand '{other}'. Use local-16gb, parity, hooks, proof, soak, codemode, or cagebench."
         )),
     }
 }
@@ -3500,5 +3523,346 @@ mod proof_tests {
             keep_evidence: None,
         };
         assert!(run_bench_proof(Path::new("."), &bad).is_err());
+    }
+}
+
+/// Options for `cargo xtask bench cagebench`.
+#[derive(Debug, Clone, Default)]
+pub struct CagebenchOpts {
+    pub bin: Option<PathBuf>,
+    pub receipt: Option<PathBuf>,
+    pub sig: Option<PathBuf>,
+    pub allowed_signers: Option<PathBuf>,
+    pub identity: Option<String>,
+    pub namespace: String,
+    pub require_cagebench: bool,
+    pub as_json: bool,
+}
+
+/// Report emitted by `cargo xtask bench cagebench` (`sharbh.cagebench-gate/v1`).
+#[derive(Debug, Clone)]
+pub struct CagebenchReport {
+    pub status: &'static str,
+    pub cagebench_bin_found: bool,
+    pub receipt_sha256: Option<String>,
+    pub signature_verified: bool,
+    pub note: String,
+}
+
+fn take_opt_val(args: &[String], idx: &mut usize, flag: &str) -> Result<String, String> {
+    if let Some(rest) = args[*idx].strip_prefix(&format!("{flag}=")) {
+        if rest.is_empty() {
+            return Err(format!("Flag {flag} requires a non-empty value."));
+        }
+        return Ok(rest.to_owned());
+    }
+    *idx += 1;
+    let val = args
+        .get(*idx)
+        .ok_or_else(|| format!("Flag {flag} requires a value."))?;
+    if val.is_empty() {
+        return Err(format!("Flag {flag} requires a non-empty value."));
+    }
+    Ok(val.to_owned())
+}
+
+pub fn parse_cagebench_args(args: &[String]) -> Result<CagebenchOpts, String> {
+    let mut opts = CagebenchOpts {
+        namespace: "cagebench.receipt/v1".to_owned(),
+        ..CagebenchOpts::default()
+    };
+    let mut i = 0usize;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--bin" || a.starts_with("--bin=") {
+            opts.bin = Some(PathBuf::from(take_opt_val(args, &mut i, "--bin")?));
+        } else if a == "--receipt" || a.starts_with("--receipt=") {
+            opts.receipt = Some(PathBuf::from(take_opt_val(args, &mut i, "--receipt")?));
+        } else if a == "--sig" || a.starts_with("--sig=") {
+            opts.sig = Some(PathBuf::from(take_opt_val(args, &mut i, "--sig")?));
+        } else if a == "--allowed-signers" || a.starts_with("--allowed-signers=") {
+            opts.allowed_signers = Some(PathBuf::from(take_opt_val(
+                args,
+                &mut i,
+                "--allowed-signers",
+            )?));
+        } else if a == "--identity" || a.starts_with("--identity=") {
+            opts.identity = Some(take_opt_val(args, &mut i, "--identity")?);
+        } else if a == "--namespace" || a.starts_with("--namespace=") {
+            opts.namespace = take_opt_val(args, &mut i, "--namespace")?;
+        } else if a == "--require-cagebench" {
+            opts.require_cagebench = true;
+        } else if a == "--json" {
+            opts.as_json = true;
+        } else {
+            return Err(format!("Unknown cagebench flag '{a}'."));
+        }
+        i += 1;
+    }
+    Ok(opts)
+}
+
+fn is_regular_non_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+}
+
+fn has_bad_ctl_or_bidi(s: &str) -> bool {
+    s.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
+            )
+    })
+}
+
+fn verify_ssh_sig(
+    receipt_bytes: &[u8],
+    sig_path: &Path,
+    signers_path: &Path,
+    identity: &str,
+    namespace: &str,
+) -> Result<(), String> {
+    if !is_regular_non_symlink(sig_path) {
+        return Err(format!(
+            "Signature path '{}' must be a regular non-symlink file.",
+            sig_path.display()
+        ));
+    }
+    if !is_regular_non_symlink(signers_path) {
+        return Err(format!(
+            "Allowed signers path '{}' must be a regular non-symlink file.",
+            signers_path.display()
+        ));
+    }
+    let mut child = Command::new("ssh-keygen")
+        .args(["-Y", "verify", "-f"])
+        .arg(signers_path)
+        .args(["-I", identity, "-n", namespace, "-s"])
+        .arg(sig_path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Failed to invoke ssh-keygen: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(receipt_bytes)
+            .map_err(|e| format!("Failed to write receipt to ssh-keygen stdin: {e}"))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("Failed waiting for ssh-keygen: {e}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        Err(format!(
+            "SSHSIG verification failed (exit {:?}): {}",
+            output.status.code(),
+            stderr.trim()
+        ))
+    }
+}
+
+pub fn run_bench_cagebench(opts: &CagebenchOpts) -> Result<CagebenchReport, String> {
+    if let Some(ref receipt_path) = opts.receipt {
+        let raw = read_text_nofollow_capped(receipt_path, MAX_BENCH_FILE_BYTES)
+            .map_err(|e| format!("Read cagebench receipt '{}': {e}", receipt_path.display()))?;
+        let val = parse_json(&raw)
+            .map_err(|e| format!("Parse cagebench receipt '{}': {e}", receipt_path.display()))?;
+        let schema = json_get_str(&val, "schema")
+            .ok_or_else(|| "Cagebench receipt missing string field 'schema'.".to_owned())?;
+        if has_bad_ctl_or_bidi(schema) || schema != "cagebench.receipt/v1" {
+            return Err(format!(
+                "Invalid cagebench receipt schema '{schema}' (expected 'cagebench.receipt/v1')."
+            ));
+        }
+        let receipt_sha256 = crate::sha256::sha256_hex(raw.as_bytes());
+        if let Some(ref sig_path) = opts.sig {
+            let signers_path = opts
+                .allowed_signers
+                .as_deref()
+                .ok_or_else(|| "--sig requires --allowed-signers <path>.".to_owned())?;
+            let identity = opts
+                .identity
+                .as_deref()
+                .ok_or_else(|| "--sig requires --identity <id>.".to_owned())?;
+            verify_ssh_sig(
+                raw.as_bytes(),
+                sig_path,
+                signers_path,
+                identity,
+                &opts.namespace,
+            )?;
+            return Ok(CagebenchReport {
+                status: "Measured",
+                cagebench_bin_found: opts.bin.as_deref().is_some_and(is_regular_non_symlink),
+                receipt_sha256: Some(receipt_sha256),
+                signature_verified: true,
+                note: "Verified cagebench.receipt/v1 via ssh-keygen -Y verify.".to_owned(),
+            });
+        }
+        return Ok(CagebenchReport {
+            status: "Measured",
+            cagebench_bin_found: opts.bin.as_deref().is_some_and(is_regular_non_symlink),
+            receipt_sha256: Some(receipt_sha256),
+            signature_verified: false,
+            note: "Local unverified input; pass --sig, --allowed-signers, and --identity for SSHSIG verification.".to_owned(),
+        });
+    }
+
+    if let Some(ref bin_path) = opts.bin {
+        if is_regular_non_symlink(bin_path) {
+            return Ok(CagebenchReport {
+                status: "Measured",
+                cagebench_bin_found: true,
+                receipt_sha256: None,
+                signature_verified: false,
+                note: format!(
+                    "Found cagebench binary at '{}'. Run out-of-tree against srx and pass --receipt --sig --allowed-signers --identity.",
+                    bin_path.display()
+                ),
+            });
+        }
+        return Ok(CagebenchReport {
+            status: "Blocked_MissingPrereq",
+            cagebench_bin_found: false,
+            receipt_sha256: None,
+            signature_verified: false,
+            note: format!(
+                "Unmounted cagebench binary absent at '{}'; install SharbhDev/cagebench v0.0.3+ out-of-tree or pass --receipt.",
+                bin_path.display()
+            ),
+        });
+    }
+
+    match Command::new("cagebench")
+        .arg("--version")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+    {
+        Ok(out) if out.status.success() => {
+            let ver = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+            Ok(CagebenchReport {
+                status: "Measured",
+                cagebench_bin_found: true,
+                receipt_sha256: None,
+                signature_verified: false,
+                note: format!(
+                    "Detected {ver}. Run out-of-tree against srx and pass --receipt --sig --allowed-signers --identity."
+                ),
+            })
+        }
+        _ => Ok(CagebenchReport {
+            status: "Blocked_MissingPrereq",
+            cagebench_bin_found: false,
+            receipt_sha256: None,
+            signature_verified: false,
+            note: "Unmounted cagebench binary absent; install SharbhDev/cagebench v0.0.3+ out-of-tree or pass --receipt.".to_owned(),
+        }),
+    }
+}
+
+pub fn format_cagebench_json(r: &CagebenchReport) -> String {
+    let sha = match &r.receipt_sha256 {
+        Some(s) => json_quote(s),
+        None => "null".to_owned(),
+    };
+    format!(
+        "{{\"schema\":\"sharbh.cagebench-gate/v1\",\"status\":{},\"cagebench_bin_found\":{},\"receipt_sha256\":{sha},\"signature_verified\":{},\"note\":{}}}",
+        json_quote(r.status),
+        r.cagebench_bin_found,
+        r.signature_verified,
+        json_quote(&r.note),
+    )
+}
+
+#[cfg(test)]
+mod cagebench_tests {
+    use super::*;
+
+    fn tmp_dir(label: &str) -> PathBuf {
+        let seq = TEMP_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+        let d = std::env::temp_dir().join(format!(
+            "srx-xtask-cagebench-{label}-{}-{seq}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        d
+    }
+
+    #[test]
+    fn cagebench_missing_bin_returns_blocked_missing_prereq() {
+        let opts = parse_cagebench_args(&["--bin".to_owned(), "/nonexistent/cagebench".to_owned()])
+            .unwrap_or_else(|e| panic!("parse failed: {e}"));
+        let report = run_bench_cagebench(&opts).unwrap_or_else(|e| panic!("run failed: {e}"));
+        assert_eq!(report.status, "Blocked_MissingPrereq");
+        assert!(!report.cagebench_bin_found);
+        assert!(!report.signature_verified);
+        assert!(report.receipt_sha256.is_none());
+
+        let req_opts = parse_cagebench_args(&[
+            "--bin".to_owned(),
+            "/nonexistent/cagebench".to_owned(),
+            "--require-cagebench".to_owned(),
+        ])
+        .unwrap_or_else(|e| panic!("parse failed: {e}"));
+        let req_rep = run_bench_cagebench(&req_opts).unwrap_or_else(|e| panic!("run failed: {e}"));
+        assert_eq!(req_rep.status, "Blocked_MissingPrereq");
+    }
+
+    #[test]
+    fn cagebench_receipt_validates_schema_symlinks_and_sig_flags() {
+        let dir = tmp_dir("receipt");
+        let bad = dir.join("bad.json");
+        std::fs::write(&bad, r#"{"schema":"wrong/v1"}"#).unwrap_or_else(|e| panic!("write: {e}"));
+        let bad_opts = CagebenchOpts {
+            receipt: Some(bad),
+            namespace: "cagebench.receipt/v1".to_owned(),
+            ..CagebenchOpts::default()
+        };
+        assert!(run_bench_cagebench(&bad_opts).is_err());
+
+        let good = dir.join("good.json");
+        std::fs::write(
+            &good,
+            r#"{"schema":"cagebench.receipt/v1","suite_version":"v0.0.3","adapter":"srx","platform":"macos/aarch64","probes_total":24,"probes_contained":20}"#,
+        )
+        .unwrap_or_else(|e| panic!("write: {e}"));
+        let good_opts = CagebenchOpts {
+            receipt: Some(good.clone()),
+            namespace: "cagebench.receipt/v1".to_owned(),
+            ..CagebenchOpts::default()
+        };
+        let rep = run_bench_cagebench(&good_opts).unwrap_or_else(|e| panic!("good failed: {e}"));
+        assert_eq!(rep.status, "Measured");
+        assert!(!rep.signature_verified);
+        assert!(rep.receipt_sha256.as_deref().is_some_and(|s| s.len() == 64));
+
+        // --sig without --allowed-signers or --identity must fail closed.
+        let sig_missing = CagebenchOpts {
+            receipt: Some(good.clone()),
+            sig: Some(dir.join("good.sig")),
+            namespace: "cagebench.receipt/v1".to_owned(),
+            ..CagebenchOpts::default()
+        };
+        assert!(run_bench_cagebench(&sig_missing).is_err());
+
+        #[cfg(unix)]
+        {
+            let sym = dir.join("sym.json");
+            std::os::unix::fs::symlink(&good, &sym).unwrap_or_else(|e| panic!("symlink: {e}"));
+            let sym_opts = CagebenchOpts {
+                receipt: Some(sym),
+                namespace: "cagebench.receipt/v1".to_owned(),
+                ..CagebenchOpts::default()
+            };
+            assert!(run_bench_cagebench(&sym_opts).is_err());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

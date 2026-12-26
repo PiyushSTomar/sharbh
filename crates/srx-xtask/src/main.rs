@@ -81,6 +81,9 @@ fn print_usage() {
         "  bench codemode [--json]  Run offline pure-Rust srx-ptc token and round-trip benchmark gate"
     );
     println!(
+        "  bench cagebench [--bin <path>] [--receipt <path>] [--sig <path>] [--allowed-signers <path>] [--identity <id>] [--namespace <ns>] [--require-cagebench] [--json]  Verify unmounted cagebench v0.0.3+ binary or receipt"
+    );
+    println!(
         "  hook <name> [args...]  Run Git hook (pre-commit, commit-msg, pre-push, reference-transaction)"
     );
     println!("  validate [--k-inv-15|--all]  Check layout, TOML, WiX, SVGs, hooks, and walls");
