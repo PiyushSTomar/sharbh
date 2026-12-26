@@ -703,6 +703,24 @@ swept:
     admitted: 8
     rejected: 0
     notes: "Batch 32 targeted validation sweep admitting 8 recent (2025+) validate papers across decoding, editor, fuzzing, memory, security, transport, verification, and voice to raise strict floors to >=25 papers, >=12 recent, and >=5 validate per domain."
+  - from: 2025-01-01
+    to: 2026-12-26
+    run: 2026-12-26
+    battery: targeted
+    domains:
+      - crdt
+      - decoding
+      - editor
+      - fuzzing
+      - memory
+      - security
+      - transport
+      - verification
+      - voice
+    hits_evaluated: 152
+    admitted: 9
+    rejected: 0
+    notes: Batch 34 targeted 2025+ OpenAlex/CrossRef baseline benchmark sweep across 9 domains (d26/rec13/base5)
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -7650,7 +7668,7 @@ papers:
       - id: C2
         claim: A modular pipeline over a MITRE ATT&CK graph separates command semantics from fixed label sets.
         evidence: "ShellSleuth curates 64,132 labeled command blocks and a 200-command human benchmark, beating flat vector lookup."
-        sharbh_implication: "Store redacted command traces in `srx-pty` with updateable policy rules instead of fixed static labels."
+        sharbh_implication: Store redacted command traces in `srx-pty` with updateable policy rules instead of fixed static labels.
         target_artifact: specs/pty.md
     limitations: Focuses on Linux intrusion-detection corpora rather than cross-platform developer ADE workflows.
     cache_pdf_sha256: 4ad6708dbd69420ce5f76864dadbac1461537d82cb0e36fc90589d6dbb56910c
@@ -14516,7 +14534,7 @@ papers:
       - id: C2
         claim: A deterministic guard adds under 1.5 s per uncached package check with 78.5% precision and seven ECMA-434 assertions.
         evidence: "Across 252 guarded runs, median uncached check latency was 1.25 to 1.42 s with 14 false alarms."
-        sharbh_implication: "Cache offline advisory graphs in `srx-policy` and emit warn or block on unreadable install targets."
+        sharbh_implication: Cache offline advisory graphs in `srx-policy` and emit warn or block on unreadable install targets.
         target_artifact: specs/agent.md
     limitations: Command parser covers PyPI installs via pip and excludes evasion attempts outside the hook boundary.
     cache_pdf_sha256: 7ba4d5e974d843c077adb50398650d68f09a79f648acf9f9d47975a1a2910390
@@ -14558,9 +14576,9 @@ papers:
         sharbh_implication: Keep `CrdtStore` delta ingestion strictly schema-validated and deterministically reconstructed with layered auth in `srx-collab`.
         target_artifact: specs/collab.md
       - id: C2
-        claim: Optional authentication, authorization, and encryption layers refine the validity predicate without any effect on convergence.
+        claim: "Optional authentication, authorization, and encryption layers refine the validity predicate without any effect on convergence."
         evidence: All replicas with identical updates and trust configuration derive identical state via deterministic projection.
-        sharbh_implication: "Apply signature and confidentiality filters above `CrdtStore` merge logic with deterministic state projection."
+        sharbh_implication: Apply signature and confidentiality filters above `CrdtStore` merge logic with deterministic state projection.
         target_artifact: specs/collab.md
     limitations: Equivocation can still add extra update volume unless paired with identity or cost bounds.
     cache_pdf_sha256: 15d264f34efd9a5e395c863a8b11ea33c6e2aeb12c9d5858f73ccfbc189980df
@@ -14781,7 +14799,7 @@ papers:
       - id: C2
         claim: A global variable store with schema-enforced boundaries stops attacker text from entry into privileged agent context.
         evidence: "On Massette multi-agent tasks across four agent hops, per-tool argument rules reduced attack success to zero."
-        sharbh_implication: "Keep untrusted agent payloads in opaque `CAS` entries and pass typed schemas to privileged workers."
+        sharbh_implication: Keep untrusted agent payloads in opaque `CAS` entries and pass typed schemas to privileged workers.
         target_artifact: specs/kernel.md
     limitations: "Assumes trusted framework code, intact tool-wrapper labels, and excludes availability attacks."
     cache_pdf_sha256: 3ca3c3a964df292de9d7dce680ffe1d31365b9512a233b25e30b6dbe60872c94
@@ -15826,7 +15844,7 @@ papers:
       - id: C2
         claim: Group precision interactions flip marginal KV gains across equal-budget sparse MoE configurations.
         evidence: "On Qwen3-30B-A3B, two equal-budget Q8 backgrounds gave Spearman 0.321, and G11 changed sign."
-        sharbh_implication: "Test complete mixed-precision KV profiles in `srx-llm` instead of per-layer greedy error ranks."
+        sharbh_implication: Test complete mixed-precision KV profiles in `srx-llm` instead of per-layer greedy error ranks.
         target_artifact: adr/0006-transport.md
     limitations: Search targets sparse MoE models; dense local model gains require separate measurement.
     cache_pdf_sha256: 162a92e6bcca67d6e3a39ba2df3aaa27ddcc947c04f2f7cd84336ead3633269f
@@ -15872,8 +15890,8 @@ papers:
         target_artifact: specs/surfaces.md
       - id: C2
         claim: Neither manual nor BM25 exemplar selection nor project-doc RAG reliably beat zero-shot smell detection.
-        evidence: "Adding replies raised median macro-F1 for GPT-5-mini (0.4244 to 0.4521) and LLaMA-3.3 (0.3908 to 0.4221)."
-        sharbh_implication: "Omit heavy RAG lookups for inline draft review checks in `srx-editor`; prioritize Incorrect and Vague smells."
+        evidence: Adding replies raised median macro-F1 for GPT-5-mini (0.4244 to 0.4521) and LLaMA-3.3 (0.3908 to 0.4221).
+        sharbh_implication: Omit heavy RAG lookups for inline draft review checks in `srx-editor`; prioritize Incorrect and Vague smells.
         target_artifact: adr/0004-buffer.md
     limitations: Single OpenStack Nova corpus; macro-F1 remains below 0.50 on nuanced smell classes.
     cache_pdf_sha256: 008e6a7910aaa901cebeae307b840173603382a3f11eec38fcf422e674c69020
@@ -15921,7 +15939,7 @@ papers:
       - id: C2
         claim: Compiler-guided repair doubles compile counts while it introduces empty artifacts and local target stubs.
         evidence: "Repair raised compiled harnesses from 701 to 1,575 across Autoware, yet 654 artifacts were empty."
-        sharbh_implication: "Reject empty or stub-redefined harnesses in `srx-verify` before an automated fuzz repair loop reports success."
+        sharbh_implication: Reject empty or stub-redefined harnesses in `srx-verify` before an automated fuzz repair loop reports success.
         target_artifact: adr/0007-sandbox.md
     limitations: Case study covers Autoware C++ builds; Rust crate link behavior needs separate checks.
     cache_pdf_sha256: 3381707e8c6e16e6399f0585034fcaaa720128e847cd7639095536bda1639585
@@ -15968,7 +15986,7 @@ papers:
       - id: C2
         claim: Manual review confirms 93.1% of judged hidden positives across six code retrieval benchmarks.
         evidence: "Reviewers confirmed 1,437 of 1,543 label-0 pairs; MegaCode trained 0.5B to 7B models on 192.9M pairs."
-        sharbh_implication: "Curate semantically filtered positive pairs and hard negatives for local `srx-index` embedding evaluations."
+        sharbh_implication: Curate semantically filtered positive pairs and hard negatives for local `srx-index` embedding evaluations.
         target_artifact: adr/0003-search.md
     limitations: Unified LLM judge annotations can introduce shared model-preference bias across evaluated rankers.
     cache_pdf_sha256: d346c712d629b02829871610aca51e551d70058504bd908f4f9afe555ff5ac53
@@ -16016,7 +16034,7 @@ papers:
         sharbh_implication: Validate `srx-sandbox` private-vs-egress worker splits alongside `Cedar` `AgentPolicyGate` taint rules.
         target_artifact: specs/sandbox.md
       - id: C2
-        claim: Per-agent sandboxes alone fail via mediation, policy-inconsistency, and shared-kernel isolation leaks.
+        claim: "Per-agent sandboxes alone fail via mediation, policy-inconsistency, and shared-kernel isolation leaks."
         evidence: "Six scripted attacks leaked secrets under Landlock ABI 6 and Seatbelt; 3,516 tests passed under AgentBridge."
         sharbh_implication: "Require one broker in `srx-sandbox` to build both worker policies, apply namespaces, and encrypt paused private state."
         target_artifact: adr/0007-sandbox.md
@@ -16065,7 +16083,7 @@ papers:
       - id: C2
         claim: Warm-connection ODoQ stays within 1 ms of ODoH over HTTP/3 across every connection state.
         evidence: "Median resolution times matched across 144,000 queries; per-direction AES-GCM associated data prevents replay."
-        sharbh_implication: "Use direction-bound AEAD associated data and prefer QUIC or HTTP/3 transport inside `srx-relay`."
+        sharbh_implication: Use direction-bound AEAD associated data and prefer QUIC or HTTP/3 transport inside `srx-relay`.
         target_artifact: adr/0006-transport.md
     limitations: RSA-OAEP key transport doubles wire query size (406 versus 216 bytes) relative to ODoH.
     cache_pdf_sha256: d3bb4e189104263f0d90a6eb2ca5e102f0f10a52c2d499fb778bcc4c629f5021
@@ -16114,7 +16132,7 @@ papers:
       - id: C2
         claim: Speculative CoW execution lets a Lean-verified monitor roll back policy-violating multi-step shell side effects.
         evidence: "On MonitoringBenchHonest and LinuxArena, Tether achieved 100% in-scope recall with 2.3% to 5.0% false positives."
-        sharbh_implication: "Run multi-step shell commands inside ephemeral CoW layers in `srx-sandbox` and commit only approved effects."
+        sharbh_implication: Run multi-step shell commands inside ephemeral CoW layers in `srx-sandbox` and commit only approved effects.
         target_artifact: adr/0007-sandbox.md
     limitations: Ephemeral replay before commit adds sandbox latency for long multi-step shell actions.
     cache_pdf_sha256: 551f3bde19de6888c7ea877cd55bee0f2d54f51eaf0ae0b6622eba1e13d92e6a
@@ -16157,12 +16175,401 @@ papers:
         sharbh_implication: Score `srx-voice` latency by complete correct answer deadline rather than first-audio onset alone.
         target_artifact: specs/collab.md
       - id: C2
-        claim: One extra retrieval adds 36 percentage points when earlier results lack evidence, yet under 1 point otherwise.
+        claim: "One extra retrieval adds 36 percentage points when earlier results lack evidence, yet under 1 point otherwise."
         evidence: "Across 1,092 calls, 605 of 1,151 follow-up searches occurred while required evidence stayed absent."
-        sharbh_implication: "Track retrieved evidence coverage in `srx-voice` and trigger follow-up lookups only for absent required facts."
+        sharbh_implication: Track retrieved evidence coverage in `srx-voice` and trigger follow-up lookups only for absent required facts.
         target_artifact: adr/0006-transport.md
     limitations: Scripted English calls omit noisy hands-free environments and multi-speaker code-review sessions.
     cache_pdf_sha256: 408e2f8dd5ab0a21c74dd06c2163a1fec853683da44b0b785bfe1b2239450768
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3837062.3839548
+    pinned_id: 10.1145/3837062.3839548
+    channel: doi
+    title: Concurrent Editing for Multi-Model Environments
+    authors:
+      - Benedikt Jutz
+    published: 2026-10-04
+    venue: Proceedings of the ACM/IEEE 29th International Conference on Model Driven Engineering Languages and Systems
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3837062.3839548
+    pdf_url: null
+    doi: 10.1145/3837062.3839548
+    code_url: null
+    domain: crdt
+    subdomain: multi-model-consistency
+    sharbh_components:
+      - srx-collab
+      - srx-store
+    target_artifacts:
+      - specs/collab.md
+      - adr/0002-crdt.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - indirectness
+    summary: "This MODELS 2026 paper frames concurrent multi-model edit baselines through relaxed transaction locks, CRDTs, and explicit repair views."
+    claims:
+      - id: C1
+        claim: Strict consistency on every micro-edit slows concurrent editors compared with checkpoint-time consistency and CRDT repair views.
+        evidence: Models edit sequences as transactions with Two-Phase Locking variants and evaluates relaxed consistency against build-time checks.
+        sharbh_implication: Allow temporary divergence inside `srx-collab` local buffers and enforce cross-file invariants at commit checkpoints.
+        target_artifact: specs/collab.md
+    limitations: Focuses on cyber-physical model suites and presents a research agenda rather than large-scale latency benchmarks.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.18653/2026.findings-emnlp.306
+    pinned_id: 10.18653/2026.findings-emnlp.306
+    channel: doi
+    title: "Strong Drafts Need Compact Memories: Long-Context Speculative Decoding with Compressed KV Cache"
+    authors:
+      - Tong Yuan
+      - Chengxi Liao
+      - Zeyi Wen
+    published: 2026-01-01
+    venue: "Findings of the Association for Computational Linguistics: EMNLP 2026"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.findings-emnlp.306
+    pdf_url: null
+    doi: 10.18653/2026.findings-emnlp.306
+    code_url: null
+    domain: decoding
+    subdomain: speculative-kv-compression
+    sharbh_components:
+      - srx-llm
+    target_artifacts:
+      - specs/agent.md
+      - adr/0011-inference.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - imprecision
+    summary: This Findings of EMNLP 2026 study baselines long-context speculative decode with compressed draft-side KV memory and lossless target checks.
+    claims:
+      - id: C1
+        claim: Compressed draft KV memory cuts draft memory over 70% while target verification stays lossless up to 32K tokens.
+        evidence: Evaluated Llama-3.1-8B and 70B targets; speedups reached 2.08x on 8B and 3.33x on 70B over standard decode.
+        sharbh_implication: Compress draft-worker KV history in `srx-llm` while target verification keeps full context fidelity.
+        target_artifact: specs/agent.md
+    limitations: Benchmark results cover Llama-3.1 models up to 32K tokens and require validation on local hybrid architectures.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3808101
+    pinned_id: 10.1145/3808101
+    channel: doi
+    title: "Cascaded Code Editing: Large-Small Model Collaboration for Effective and Efficient Code Editing"
+    authors:
+      - Chaozheng Wang
+      - Zezhou Yang
+      - Shuzheng Gao
+      - Cuiyun Gao
+      - Zongjie Li
+      - Yichen Li
+      - Ting Peng
+      - Hailiang Huang
+      - Yuetang Deng
+      - Michael R. Lyu
+    published: 2026-06-30
+    venue: Proceedings of the ACM on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3808101
+    pdf_url: null
+    doi: 10.1145/3808101
+    code_url: null
+    domain: editor
+    subdomain: cascaded-code-editing
+    sharbh_components:
+      - srx-editor
+      - srx-agent
+    target_artifacts:
+      - specs/surfaces.md
+      - adr/0004-buffer.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - imprecision
+    summary: This PACMSE 2026 baseline splits code edits between large-model edit sketches and fine-tuned small-model multi-file apply steps.
+    claims:
+      - id: C1
+        claim: Large-model sketch generation paired with small-model apply steps cuts edit time and cost by 13% to 19%.
+        evidence: Trained on over 100K sketch instances (800M tokens) and evaluated on Aider benchmarks against single-model full rewrites.
+        sharbh_implication: Route diff sketch creation and fast local patch apply through separate `srx-editor` model tiers.
+        target_artifact: specs/surfaces.md
+    limitations: Requires a fine-tuned small apply model matched to the target repository language mix.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3797066
+    pinned_id: 10.1145/3797066
+    channel: doi
+    title: "SnakeCharmer: Automatic Fuzzing Harness Generation for Pure and Hybrid Python Libraries"
+    authors:
+      - Gabriel Sherman
+      - Stefan Nagy
+    published: 2026-06-30
+    venue: Proceedings of the ACM on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3797066
+    pdf_url: null
+    doi: 10.1145/3797066
+    code_url: null
+    domain: fuzzing
+    subdomain: automated-harness-baseline
+    sharbh_components:
+      - srx-verify
+      - cargo-fuzz
+    target_artifacts:
+      - specs/verify.md
+      - adr/0007-sandbox.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - indirectness
+    summary: This PACMSE 2026 study baselines automated fuzz harness generation across pure and hybrid C-extension Python libraries.
+    claims:
+      - id: C1
+        claim: "Type recovery and exception filters boost harness coverage 1.40x to 1.87x over PyRTFuzz, OSS-Fuzz, and OSS-Fuzz-Gen."
+        evidence: Reported 95% type-recovery precision and 97% exception-filter accuracy across evaluated pure and hybrid libraries.
+        sharbh_implication: Pair automated harness creation in `srx-verify` with strict type recovery and expected-error filters.
+        target_artifact: specs/verify.md
+    limitations: Targets Python and C-extension boundaries rather than native Rust unsafe or FFI crates.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.18653/2026.findings-emnlp.1289
+    pinned_id: 10.18653/2026.findings-emnlp.1289
+    channel: doi
+    title: "When Users Don’t Ask: Benchmarking Context-Driven Memory Retrieval in Conversational Agents"
+    authors:
+      - Wen Yu Chang
+      - Yun-Nung Chen
+    published: 2026-01-01
+    venue: "Findings of the Association for Computational Linguistics: EMNLP 2026"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.findings-emnlp.1289
+    pdf_url: null
+    doi: 10.18653/2026.findings-emnlp.1289
+    code_url: null
+    domain: memory
+    subdomain: implicit-memory-eval
+    sharbh_components:
+      - srx-index
+      - srx-agent
+    target_artifacts:
+      - specs/agent.md
+      - adr/0003-search.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - indirectness
+    summary: This Findings of EMNLP 2026 paper introduces LOCOMO-CONV to baseline context-driven memory lookup without explicit user questions.
+    claims:
+      - id: C1
+        claim: QA-style memory benchmarks conceal severe lookup gaps on implicit and composed multi-turn conversational prompts.
+        evidence: "Evaluated dialog, implicit, counterfactual, and composed query styles derived from LoCoMo conversations."
+        sharbh_implication: Test `srx-index` memory recall on implicit task prompts instead of direct factoid queries alone.
+        target_artifact: specs/agent.md
+    limitations: Derived from conversational dialogues rather than long-horizon software repository histories.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.18653/2026.findings-emnlp.1510
+    pinned_id: 10.18653/2026.findings-emnlp.1510
+    channel: doi
+    title: "LongPIBench: A Long-Context Benchmark for Prompt Injection"
+    authors:
+      - Yupei Liu
+      - Yuqi Jia
+      - Neil Zhenqiang Gong
+      - Jinyuan Jia
+    published: 2026-01-01
+    venue: "Findings of the Association for Computational Linguistics: EMNLP 2026"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.findings-emnlp.1510
+    pdf_url: null
+    doi: 10.18653/2026.findings-emnlp.1510
+    code_url: null
+    domain: security
+    subdomain: long-context-injection-eval
+    sharbh_components:
+      - srx-sandbox
+      - srx-policy
+    target_artifacts:
+      - specs/sandbox.md
+      - adr/0007-sandbox.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - imprecision
+    summary: "This Findings of EMNLP 2026 benchmark measures prompt injection resilience across long-context review, email, and resume workflows."
+    claims:
+      - id: C1
+        claim: Short-context prompt injection tests overestimate defense strength when attackers embed payloads inside long documents or diffs.
+        evidence: "Tested synthetic and real corpora across peer review, resume screening, code review, and email summaries."
+        sharbh_implication: Enforce deterministic `Cedar` and sandbox isolation in `srx-sandbox` regardless of prompt-context length.
+        target_artifact: specs/sandbox.md
+    limitations: Focuses on document and diff ingestion rather than interactive shell or multi-agent tool chains.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.14722/madweb.2026.23024
+    pinned_id: 10.14722/madweb.2026.23024
+    channel: doi
+    title: "A Closer Look at QUIC Traffic: Characterizing QUIC Usage and Privacy Issues in the Wild"
+    authors:
+      - Shaoqi Jiang
+      - Mohammad Mannan
+    published: 2026-01-01
+    venue: "Proceedings 2026 Workshop on Measurements, Attacks, and Defenses for the Web"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.14722/madweb.2026.23024
+    pdf_url: null
+    doi: 10.14722/madweb.2026.23024
+    code_url: null
+    domain: transport
+    subdomain: quic-wild-measurement
+    sharbh_components:
+      - srx-relay
+      - iroh
+    target_artifacts:
+      - specs/collab.md
+      - adr/0006-transport.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - indirectness
+    summary: "This MADWeb 2026 measurement baselines real-world QUIC and HTTP/3 adoption and privacy leakage across 3,452 mobile applications."
+    claims:
+      - id: C1
+        claim: "Legacy TCP TLS inspection tools miss HTTP/3 flows; QuicMitm reveals adoption and privacy leaks across 3,452 apps."
+        evidence: Measured Android HTTP/2 and HTTP/3 traffic side by side through an open QUIC proxy harness.
+        sharbh_implication: Audit `srx-relay` QUIC and HTTP/3 traffic directly for metadata leaks instead of TCP-only proxy captures.
+        target_artifact: specs/collab.md
+    limitations: Measurements cover Android mobile applications rather than desktop peer-to-peer NAT traversal.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.52202/087202-0087
+    pinned_id: 10.52202/087202-0087
+    channel: doi
+    title: "VeriSoftBench: Repository-Scale Formal Verification Benchmarks for Lean"
+    authors:
+      - Yutong Xin
+      - Jocelyn Qiaochu Chen
+      - Greg Durrett
+      - Isil Dillig
+    published: 2026-01-01
+    venue: Third Annual Conference on Language Modeling (COLM 2026)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.52202/087202-0087
+    pdf_url: null
+    doi: 10.52202/087202-0087
+    code_url: null
+    domain: verification
+    subdomain: repo-scale-lean-eval
+    sharbh_components:
+      - srx-verify
+      - srx-index
+    target_artifacts:
+      - specs/verify.md
+      - adr/0028-testing.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - imprecision
+    summary: This COLM 2026 benchmark evaluates repository-scale Lean 4 software verification across 500 proof goals from 23 open-source repositories.
+    claims:
+      - id: C1
+        claim: Mathlib-tuned provers drop sharply on multi-file software verification; curated dependency closures still cap top success near 35% to 41%.
+        evidence: 500 non-trivial Lean 4 proof goals across 23 repositories pinned to fixed Git commits.
+        sharbh_implication: Supply exact transitive dependency closures from `srx-index` for formal verification tasks in `srx-verify`.
+        target_artifact: specs/verify.md
+    limitations: "Covers Lean 4 repositories exclusively and excludes Verus, Kani, and SMT-only Rust proof targets."
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.52202/087202-0146
+    pinned_id: 10.52202/087202-0146
+    channel: doi
+    title: "Back to Basics: Revisiting ASR in the Age of Voice Agents"
+    authors:
+      - Geeyang Tay
+      - Wentao Ma
+      - Jaewon Lee
+      - Yuzhi Tang
+      - Daniel Lee
+      - Weisu Yin
+      - Dongming Shen
+      - Silin Meng
+      - Yi Zhu
+      - Mu Li
+      - Alex Smola
+    published: 2026-01-01
+    venue: Third Annual Conference on Language Modeling (COLM 2026)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.52202/087202-0146
+    pdf_url: null
+    doi: 10.52202/087202-0146
+    code_url: null
+    domain: voice
+    subdomain: wild-asr-robustness
+    sharbh_components:
+      - srx-voice
+      - srx-vad
+    target_artifacts:
+      - specs/collab.md
+      - adr/0006-transport.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - imprecision
+    summary: "This COLM 2026 benchmark introduces WildASR with real multilingual speech to test noise, accent, and linguistic robustness in voice agents."
+    claims:
+      - id: C1
+        claim: Clean-benchmark ASR systems drop sharply on noisy real speech and invent plausible unspoken text under degraded audio.
+        evidence: "Evaluated seven widely deployed ASR models on WildASR across four languages, noise shifts, and code-switches."
+        sharbh_implication: Gate destructive voice-triggered actions in `srx-voice` behind confidence checks and explicit user confirmation.
+        target_artifact: specs/collab.md
+    limitations: Covers four languages and omits specialized developer vocabulary or IDE symbol names.
+    cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-26
 rejected:

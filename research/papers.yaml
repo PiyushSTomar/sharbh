@@ -1923,6 +1923,29 @@
   relation: threat
   sharbh_components: "srx-sandbox, AgentPolicyGate"
   summary: Prompt Injection as Role Confusion shows LLMs infer text authority from phrasing instead of structured role tags.
+- id: 10.18653/2026.findings-emnlp.1510
+  canonical_id: doi:10.18653/2026.findings-emnlp.1510
+  channel: doi
+  title: "LongPIBench: A Long-Context Benchmark for Prompt Injection"
+  authors:
+    - Yupei Liu
+    - Yuqi Jia
+    - Neil Zhenqiang Gong
+    - Jinyuan Jia
+  published: 2026-01-01
+  venue: "Findings of the Association for Computational Linguistics: EMNLP 2026"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/2026.findings-emnlp.1510
+  pdf_url: null
+  doi: 10.18653/2026.findings-emnlp.1510
+  domain: security
+  subdomain: long-context-injection-eval
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-sandbox, srx-policy"
+  summary: "This Findings of EMNLP 2026 benchmark measures prompt injection resilience across long-context review, email, and resume workflows."
 - id: "2512.01295"
   canonical_id: arxiv:2512.01295
   channel: arxiv
@@ -2801,6 +2824,29 @@
   relation: counterpoint
   sharbh_components: srx-verify
   summary: This paper documents high false-positive rates in SAST tools that waste developer effort and erode trust. It notes graph-based triage models still miss interprocedural control-flow edges.
+- id: 10.52202/087202-0087
+  canonical_id: doi:10.52202/087202-0087
+  channel: doi
+  title: "VeriSoftBench: Repository-Scale Formal Verification Benchmarks for Lean"
+  authors:
+    - Yutong Xin
+    - Jocelyn Qiaochu Chen
+    - Greg Durrett
+    - Isil Dillig
+  published: 2026-01-01
+  venue: Third Annual Conference on Language Modeling (COLM 2026)
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.52202/087202-0087
+  pdf_url: null
+  doi: 10.52202/087202-0087
+  domain: verification
+  subdomain: repo-scale-lean-eval
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-verify, srx-index"
+  summary: This COLM 2026 benchmark evaluates repository-scale Lean 4 software verification across 500 proof goals from 23 open-source repositories.
 - id: 10.1145/3763174
   canonical_id: doi:10.1145/3763174
   channel: doi
@@ -3259,6 +3305,27 @@
   relation: counterpoint
   sharbh_components: "srx-index, srx-agent"
   summary: "Introduces Repo-Premium across Python, JS, TS, Go, Rust, and Java PRs (2022-2026) to test whether dense code embeddings truly beat tuned BM25 and `grep`."
+- id: 10.18653/2026.findings-emnlp.1289
+  canonical_id: doi:10.18653/2026.findings-emnlp.1289
+  channel: doi
+  title: "When Users Don’t Ask: Benchmarking Context-Driven Memory Retrieval in Conversational Agents"
+  authors:
+    - Wen Yu Chang
+    - Yun-Nung Chen
+  published: 2026-01-01
+  venue: "Findings of the Association for Computational Linguistics: EMNLP 2026"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/2026.findings-emnlp.1289
+  pdf_url: null
+  doi: 10.18653/2026.findings-emnlp.1289
+  domain: memory
+  subdomain: implicit-memory-eval
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: baseline
+  sharbh_components: "srx-index, srx-agent"
+  summary: This Findings of EMNLP 2026 paper introduces LOCOMO-CONV to baseline context-driven memory lookup without explicit user questions.
 - id: 2502.09977v2
   canonical_id: arxiv:2502.09977
   channel: arxiv
@@ -3859,6 +3926,28 @@
   relation: validate
   sharbh_components: "srx-llm, llguidance"
   summary: XGrammar-2 accelerates dynamic structured generation when tool schemas change across and within agent requests.
+- id: 10.18653/2026.findings-emnlp.306
+  canonical_id: doi:10.18653/2026.findings-emnlp.306
+  channel: doi
+  title: "Strong Drafts Need Compact Memories: Long-Context Speculative Decoding with Compressed KV Cache"
+  authors:
+    - Tong Yuan
+    - Chengxi Liao
+    - Zeyi Wen
+  published: 2026-01-01
+  venue: "Findings of the Association for Computational Linguistics: EMNLP 2026"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/2026.findings-emnlp.306
+  pdf_url: null
+  doi: 10.18653/2026.findings-emnlp.306
+  domain: decoding
+  subdomain: speculative-kv-compression
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: srx-llm
+  summary: This Findings of EMNLP 2026 study baselines long-context speculative decode with compressed draft-side KV memory and lossless target checks.
 - id: 2506.22776v1
   canonical_id: arxiv:2506.22776
   channel: arxiv
@@ -4376,6 +4465,26 @@
   relation: validate
   sharbh_components: "srx-collab, srx-editor"
   summary: This paper advocates stable character-ID APIs over volatile numeric array indices for collaborative text editors.
+- id: 10.1145/3837062.3839548
+  canonical_id: doi:10.1145/3837062.3839548
+  channel: doi
+  title: Concurrent Editing for Multi-Model Environments
+  authors:
+    - Benedikt Jutz
+  published: 2026-10-04
+  venue: Proceedings of the ACM/IEEE 29th International Conference on Model Driven Engineering Languages and Systems
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3837062.3839548
+  pdf_url: null
+  doi: 10.1145/3837062.3839548
+  domain: crdt
+  subdomain: multi-model-consistency
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: baseline
+  sharbh_components: "srx-collab, srx-store"
+  summary: "This MODELS 2026 paper frames concurrent multi-model edit baselines through relaxed transaction locks, CRDTs, and explicit repair views."
 - id: 10.1145/3839478
   canonical_id: doi:10.1145/3839478
   channel: doi
@@ -5276,6 +5385,27 @@
   relation: validate
   sharbh_components: srx-verify
   summary: Reports that roughly 20 percent of OSS-Fuzz projects stay stuck in build-failure states and proposes automated repair for continuous fuzzing breakages.
+- id: 10.1145/3797066
+  canonical_id: doi:10.1145/3797066
+  channel: doi
+  title: "SnakeCharmer: Automatic Fuzzing Harness Generation for Pure and Hybrid Python Libraries"
+  authors:
+    - Gabriel Sherman
+    - Stefan Nagy
+  published: 2026-06-30
+  venue: Proceedings of the ACM on Software Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3797066
+  pdf_url: null
+  doi: 10.1145/3797066
+  domain: fuzzing
+  subdomain: automated-harness-baseline
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-verify, cargo-fuzz"
+  summary: This PACMSE 2026 study baselines automated fuzz harness generation across pure and hybrid C-extension Python libraries.
 - id: 10.1109/sp63933.2026.00060
   canonical_id: doi:10.1109/sp63933.2026.00060
   channel: doi
@@ -5857,6 +5987,35 @@
   relation: validate
   sharbh_components: "srx-editor, srx-agent"
   summary: "This study introduces DECODE with 53.6K real IDE edits of AI-generated code from over 1,000 developers and tests edit inference."
+- id: 10.1145/3808101
+  canonical_id: doi:10.1145/3808101
+  channel: doi
+  title: "Cascaded Code Editing: Large-Small Model Collaboration for Effective and Efficient Code Editing"
+  authors:
+    - Chaozheng Wang
+    - Zezhou Yang
+    - Shuzheng Gao
+    - Cuiyun Gao
+    - Zongjie Li
+    - Yichen Li
+    - Ting Peng
+    - Hailiang Huang
+    - Yuetang Deng
+    - Michael R. Lyu
+  published: 2026-06-30
+  venue: Proceedings of the ACM on Software Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3808101
+  pdf_url: null
+  doi: 10.1145/3808101
+  domain: editor
+  subdomain: cascaded-code-editing
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-editor, srx-agent"
+  summary: This PACMSE 2026 baseline splits code edits between large-model edit sketches and fine-tuned small-model multi-file apply steps.
 - id: 2601.20223v1
   canonical_id: arxiv:2601.20223
   channel: arxiv
@@ -7221,6 +7380,27 @@
   relation: adopt
   sharbh_components: "srx-relay, iroh"
   summary: "CATS analyzes single-connection priority over TCP and identifies three barriers: shared sequence space, shared congestion window, and per-flow QoS. CATS-over-QUIC isolates critical traffic with independent streams and unreliable datagrams."
+- id: 10.14722/madweb.2026.23024
+  canonical_id: doi:10.14722/madweb.2026.23024
+  channel: doi
+  title: "A Closer Look at QUIC Traffic: Characterizing QUIC Usage and Privacy Issues in the Wild"
+  authors:
+    - Shaoqi Jiang
+    - Mohammad Mannan
+  published: 2026-01-01
+  venue: "Proceedings 2026 Workshop on Measurements, Attacks, and Defenses for the Web"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.14722/madweb.2026.23024
+  pdf_url: null
+  doi: 10.14722/madweb.2026.23024
+  domain: transport
+  subdomain: quic-wild-measurement
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: baseline
+  sharbh_components: "srx-relay, iroh"
+  summary: "This MADWeb 2026 measurement baselines real-world QUIC and HTTP/3 adoption and privacy leakage across 3,452 mobile applications."
 - id: 2410.06587v2
   canonical_id: arxiv:2410.06587
   channel: arxiv
@@ -7859,6 +8039,36 @@
   relation: validate
   sharbh_components: "srx-voice, srx-vad"
   summary: "VoiceBench evaluates LLM-based voice assistants on knowledge, instruction following, safety, and noisy acoustic inputs."
+- id: 10.52202/087202-0146
+  canonical_id: doi:10.52202/087202-0146
+  channel: doi
+  title: "Back to Basics: Revisiting ASR in the Age of Voice Agents"
+  authors:
+    - Geeyang Tay
+    - Wentao Ma
+    - Jaewon Lee
+    - Yuzhi Tang
+    - Daniel Lee
+    - Weisu Yin
+    - Dongming Shen
+    - Silin Meng
+    - Yi Zhu
+    - Mu Li
+    - Alex Smola
+  published: 2026-01-01
+  venue: Third Annual Conference on Language Modeling (COLM 2026)
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.52202/087202-0146
+  pdf_url: null
+  doi: 10.52202/087202-0146
+  domain: voice
+  subdomain: wild-asr-robustness
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-voice, srx-vad"
+  summary: "This COLM 2026 benchmark introduces WildASR with real multilingual speech to test noise, accent, and linguistic robustness in voice agents."
 - id: 10.1109/asru65441.2025.11433838
   canonical_id: doi:10.1109/asru65441.2025.11433838
   channel: doi

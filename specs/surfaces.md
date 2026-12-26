@@ -1428,3 +1428,4 @@ pub trait ComputerControl: Send + Sync {
 | [`2612.33110v1`](https://arxiv.org/abs/2612.33110v1) | `threat` | [editor](../research/editor.md) | Static scanners miss real MCP vulnerabilities; enforce runtime schema pinning and sandboxing for IDE `srx-mcp`. |
 | [`2611.40089v1`](https://arxiv.org/abs/2611.40089v1) | `counterpoint` | [editor](../research/editor.md) | Users miss opaque control boundaries; show permission scope, stop outcomes, and recovery state in `srx-editor`. |
 | [`2612.37066v1`](https://arxiv.org/abs/2612.37066v1) | `validate` | [editor](../research/editor.md) | Practitioners favor real-time draft comment checks; bound inline `srx-editor` review context to reply threads. |
+| [`10.1145/3808101`](https://doi.org/10.1145/3808101) | `baseline` | [editor](../research/editor.md) | Cascaded large-sketch and small-apply tiers set an efficient edit baseline for `srx-editor`. |
