@@ -36,13 +36,22 @@ fn temp_dir(tag: &str) -> PathBuf {
 }
 
 fn seed_valid_repo(root: &Path) {
-    for sub in ["scripts", "brand/assets", ".srx", ".githooks"] {
+    for sub in ["scripts", "brand/assets", ".srx/clippy-std", ".githooks"] {
         if let Err(e) = fs::create_dir_all(root.join(sub)) {
             panic!("mkdir {sub}: {e}");
         }
     }
     let _ = fs::write(root.join("VERSION"), "0.0.1\n");
     let _ = fs::write(root.join("deny.toml"), "[licenses]\nallow = [\"MIT\"]\n");
+    let _ = fs::write(root.join("clippy.toml"), "disallowed-methods = []\n");
+    let _ = fs::write(
+        root.join(".srx/clippy-std/clippy.toml"),
+        "disallowed-methods = [\n  { path = \"std::os::unix::fs::PermissionsExt::from_mode\" },\n  { path = \"std::os::unix::fs::symlink\" },\n]\n",
+    );
+    let _ = fs::write(
+        root.join(".srx/lint-baseline.yaml"),
+        "schema_version: 1\ncrates: {}\n",
+    );
     let _ = fs::write(
         root.join(".srx/ste-glossary.toml"),
         "technical_names = [\"ADE\"]\n",

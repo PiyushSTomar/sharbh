@@ -20,6 +20,8 @@ pub fn run(repo_root: &Path) -> Result<(), String> {
     check_trinity_nx_parity(repo_root, &mut errors);
     check_trinity_icon_ir_parity(repo_root, &mut errors);
     check_website_propagation_triggers(repo_root, &mut errors);
+    check_clippy_profiles(repo_root, &mut errors);
+    check_k_inv_15_source_walls(repo_root, &mut errors);
     match crate::release::check_version_consistency(repo_root) {
         Ok(ver_errors) => errors.extend(ver_errors),
         Err(e) => errors.push(e),
@@ -35,6 +37,657 @@ pub fn run(repo_root: &Path) -> Result<(), String> {
         "OK: pure-Rust layout, TOML configs, workspace hygiene, clean-room assets, WiX manifest, brand SVGs, shop catalog, hooks, and zero-entitlement boundary validated."
     );
     Ok(())
+}
+
+pub fn run_k_inv_15(repo_root: &Path) -> Result<(), String> {
+    let mut errors = Vec::new();
+    check_k_inv_15_workspace_walls(repo_root, &mut errors);
+    if !errors.is_empty() {
+        for err in &errors {
+            eprintln!("ERROR: {err}");
+        }
+        return Err(format!(
+            "K-INV-15 validation failed with {} error(s).",
+            errors.len()
+        ));
+    }
+    println!("OK: K-INV-15 44-crate dependency, feature, and environment walls passed.");
+    Ok(())
+}
+
+pub fn run_cli(repo_root: &Path, args: &[String]) -> Result<(), String> {
+    match args {
+        [] => run(repo_root),
+        [flag] if flag == "--k-inv-15" || flag == "k-inv-15" => run_k_inv_15(repo_root),
+        [flag] if flag == "--all" => {
+            run(repo_root)?;
+            run_k_inv_15(repo_root)
+        }
+        [flag] if flag == "-h" || flag == "--help" || flag == "help" => {
+            println!("Usage: cargo xtask validate [--k-inv-15|--all]");
+            Ok(())
+        }
+        [other, ..] => Err(format!(
+            "Unknown validate argument '{other}'. Use --k-inv-15 or --all."
+        )),
+    }
+}
+
+const MAX_SOURCE_SCAN_BYTES: u64 = 4 * 1024 * 1024;
+
+const K_INV_15_PACKAGES: &[&str] = &[
+    "srx-proto-sys",
+    "srx-proto",
+    "srx-policy",
+    "srx-sys",
+    "srx-kernel",
+    "srx-store",
+    "srx-sandbox-sys",
+    "srx-sandbox",
+    "srx-pty-sys",
+    "srx-pty",
+    "srxd",
+    "srx",
+    "srx-icons",
+    "srx-editor",
+    "srx-lint",
+    "srx-vcs",
+    "srx-mcp",
+    "srx-llm",
+    "srx-agent",
+    "srx-tui",
+    "srx-relay",
+    "srx-mobile",
+    "srx-kit",
+    "srx-ui",
+    "srx-drive",
+    "srx-web",
+    "srx-verify",
+    "srx-oracle",
+    "srx-dream",
+    "srx-voice",
+    "srx-computer",
+    "srx-bots",
+    "srx-webview",
+    "srx-collab",
+    "srx-design",
+    "srx-remote",
+    "srx-cluster",
+    "srx-telemetry",
+    "srx-wasm",
+    "srx-wit",
+    "srx-debug",
+    "srx-index-sys",
+    "srx-onnx",
+    "srx-index",
+];
+
+const K_INV_15_GLOBAL_BANNED: &[&str] = &[
+    "kube",
+    "k8s-openapi",
+    "async-nats",
+    "spiffe",
+    "tower-http",
+    "tonic",
+    "opencode-ai",
+    "mistral.rs",
+    "mistralrs",
+    "candle-core",
+    "ort",
+    "llguidance",
+    "reqwest",
+    "gpui",
+    "iced",
+    "floem",
+    "rune",
+    "accesskit",
+    "wgpu",
+    "openssl-sys",
+    "aws-lc-rs",
+    "librqbit",
+    "tantivy",
+    "duckdb",
+    "wasmtime",
+    "argon2",
+    "onig",
+    "onig_sys",
+    "srx-sn",
+    "sn-base",
+    "sn-sys",
+    "pn-sbc",
+    "srx-pqc-sys",
+];
+
+const K_INV_15_AMBIENT_KEYS: &[&str] = &[
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+    "OPENROUTER_API_KEY",
+];
+
+fn k_inv_15_package_banned(pkg: &str) -> &'static [&'static str] {
+    match pkg {
+        "srxd" | "srx-sandbox" | "srx-ui" => &[
+            "rustls",
+            "iroh",
+            "ring",
+            "webpki-roots",
+            "landlock",
+            "seccompiler",
+        ],
+        "srx-proto" | "srx-kernel" | "srx-icons" | "srx-editor" => &["rusqlite", "tokio"],
+        "srx-vcs" => &["curl", "rustls", "native-tls"],
+        "srx-llm" => &[
+            "native-tls",
+            "rustls",
+            "libduckdb-sys",
+            "srx-store",
+            "rusqlite",
+            "cedar-policy",
+        ],
+        "srx-mcp" => &["native-tls", "rustls", "libduckdb-sys"],
+        "srx-agent" => &["srx-onnx"],
+        "srx-tui" => &["srxd", "rusqlite", "rustls"],
+        "srx-relay" => &["native-tls", "uniffi", "cbindgen", "rusqlite"],
+        "srx-mobile" => &["native-tls", "uniffi", "cbindgen", "rusqlite", "srxd"],
+        "srx-verify" => &["tokio", "rustls", "srxd", "srx-oracle", "srx-dream"],
+        "srx-oracle" => &[
+            "tokio",
+            "rustls",
+            "srxd",
+            "srx-agent",
+            "srx-verify",
+            "srx-dream",
+        ],
+        "srx-dream" => &[
+            "tokio",
+            "rustls",
+            "native-tls",
+            "reqwest",
+            "hyper",
+            "iroh",
+            "openssl-sys",
+            "srxd",
+        ],
+        "srx-voice" => &[
+            "tokio",
+            "rustls",
+            "native-tls",
+            "reqwest",
+            "hyper",
+            "iroh",
+            "openssl-sys",
+            "srxd",
+            "espeak",
+            "hf-hub",
+            "mistralrs",
+        ],
+        "srx-computer" => &[
+            "tokio",
+            "rustls",
+            "native-tls",
+            "reqwest",
+            "hyper",
+            "iroh",
+            "openssl-sys",
+            "srxd",
+            "rusqlite",
+            "accesskit",
+            "gpui",
+            "wgpu",
+        ],
+        "srx-collab" => &[
+            "tokio",
+            "rustls",
+            "native-tls",
+            "reqwest",
+            "hyper",
+            "iroh",
+            "openssl-sys",
+            "srxd",
+        ],
+        "srx-remote" | "srx-cluster" | "srx-telemetry" | "srx-wasm" | "srx-wit" => &[
+            "tokio",
+            "rustls",
+            "native-tls",
+            "reqwest",
+            "hyper",
+            "iroh",
+            "openssl-sys",
+            "srxd",
+            "kube",
+            "k8s-openapi",
+            "async-nats",
+            "spiffe",
+        ],
+        "srx-proto-sys" | "srx-policy" | "srx-sys" | "srx-sandbox-sys" | "srx-pty-sys"
+        | "srx-lint" => &["rusqlite", "tokio", "rustls", "native-tls"],
+        "srx-pty" => &["rusqlite", "tokio", "rustls", "native-tls", "srxd"],
+        "srx" => &["rustls", "native-tls", "iroh", "ring", "srxd"],
+        "srx-kit" | "srx-drive" | "srx-web" => &[
+            "rusqlite",
+            "tokio",
+            "rustls",
+            "native-tls",
+            "uniffi",
+            "cbindgen",
+            "libduckdb-sys",
+            "gtk4-sys",
+            "webkit2gtk-sys",
+            "fltk-sys",
+            "mupdf",
+            "wry",
+            "tao",
+            "srxd",
+        ],
+        "srx-index-sys" => &[
+            "rusqlite",
+            "tokio",
+            "rustls",
+            "native-tls",
+            "srxd",
+            "srx-agent",
+            "srx-oracle",
+        ],
+        "srx-onnx" => &[
+            "rusqlite",
+            "tokio",
+            "rustls",
+            "native-tls",
+            "srxd",
+            "srx-agent",
+            "srx-oracle",
+            "fastembed",
+            "parakeet",
+        ],
+        "srx-index" => &[
+            "srxd",
+            "srx-agent",
+            "srx-oracle",
+            "rustls",
+            "native-tls",
+            "fastembed",
+            "parakeet",
+        ],
+        _ => &[],
+    }
+}
+
+fn check_k_inv_15_tree_bans(pkg: &str, mode: &str, tree: &str, errors: &mut Vec<String>) {
+    for banned in K_INV_15_GLOBAL_BANNED {
+        if crate::tree_contains_crate(tree, banned) {
+            errors.push(format!(
+                "K-INV-15: forbidden crate '{banned}' detected in {pkg} ({mode})."
+            ));
+        }
+    }
+    if pkg != "srx-llm" && pkg != "srx-agent" && crate::tree_contains_crate(tree, "hyper") {
+        errors.push(format!(
+            "K-INV-15: forbidden crate 'hyper' detected in {pkg} ({mode})."
+        ));
+    }
+    if pkg != "srx" && pkg != "srx-tui" && crate::tree_contains_crate(tree, "ratatui") {
+        errors.push(format!(
+            "K-INV-15: forbidden crate 'ratatui' detected in {pkg} ({mode})."
+        ));
+    }
+    if pkg == "srx-ui" {
+        for banned in [
+            "rusqlite",
+            "tokio",
+            "rustls",
+            "native-tls",
+            "uniffi",
+            "cbindgen",
+            "libduckdb-sys",
+            "gtk4-sys",
+            "webkit2gtk-sys",
+            "fltk-sys",
+            "mupdf",
+            "wry",
+            "tao",
+            "srxd",
+        ] {
+            if crate::tree_contains_crate(tree, banned) {
+                errors.push(format!(
+                    "K-INV-15: forbidden surface/UI crate '{banned}' detected in {pkg} ({mode})."
+                ));
+            }
+        }
+    }
+    for banned in k_inv_15_package_banned(pkg) {
+        if crate::tree_contains_crate(tree, banned) {
+            errors.push(format!(
+                "K-INV-15: forbidden crate '{banned}' detected in {pkg} ({mode})."
+            ));
+        }
+    }
+}
+
+fn check_k_inv_15_workspace_walls(repo_root: &Path, errors: &mut Vec<String>) {
+    check_k_inv_15_source_walls(repo_root, errors);
+    if !repo_root.join("Cargo.toml").is_file() || !repo_root.join("crates").is_dir() {
+        return;
+    }
+
+    for &pkg in K_INV_15_PACKAGES {
+        let modes: &[&str] = match pkg {
+            "srxd" | "srx-sandbox" | "srx-ui" | "srx-llm" | "srx-collab" => {
+                &["--no-default-features"]
+            }
+            _ => &["--no-default-features", "--all-features"],
+        };
+        for &mode in modes {
+            match crate::capture_cargo_stdout(repo_root, &["tree", mode, "-p", pkg]) {
+                Ok(tree) => check_k_inv_15_tree_bans(pkg, mode, &tree, errors),
+                Err(e) => errors.push(format!(
+                    "K-INV-15: cargo tree failed for {pkg} ({mode}): {e}"
+                )),
+            }
+        }
+    }
+
+    let feature_walls: &[(&[&str], &str, &[&str])] = &[
+        (
+            &[
+                "tree",
+                "--edges",
+                "normal",
+                "--features",
+                "compute-mesh",
+                "-p",
+                "srx-collab",
+            ],
+            "srx-collab (--features compute-mesh)",
+            &[
+                "srxd",
+                "candle-core",
+                "ort",
+                "llguidance",
+                "openssl-sys",
+                "aws-lc-rs",
+                "srx-sn",
+                "pn-sbc",
+            ],
+        ),
+        (
+            &[
+                "tree",
+                "-p",
+                "srx-collab",
+                "--features",
+                "blob-iroh,blob-bt",
+            ],
+            "srx-collab (--features blob-iroh,blob-bt)",
+            &[
+                "librqbit",
+                "aws-lc-rs",
+                "aws-lc-sys",
+                "openssl-sys",
+                "native-tls",
+                "axum",
+                "option-ext",
+            ],
+        ),
+        (
+            &["tree", "-p", "srx-ui", "--features", "gpui-native"],
+            "srx-ui (--features gpui-native)",
+            &[
+                "cbindgen",
+                "option-ext",
+                "uniffi",
+                "openssl-sys",
+                "native-tls",
+                "aws-lc-rs",
+                "onig",
+                "onig_sys",
+                "gtk4-sys",
+                "webkit2gtk-sys",
+                "fltk-sys",
+                "mupdf",
+                "wry",
+                "tao",
+                "rusqlite",
+                "srxd",
+                "tokio",
+                "reqwest",
+                "hyper",
+                "iced",
+                "floem",
+                "rune",
+                "libduckdb-sys",
+                "wasmtime",
+            ],
+        ),
+        (
+            &["tree", "-p", "srx-llm", "--features", "local-infer"],
+            "srx-llm (--features local-infer)",
+            &[
+                "iroh",
+                "kube",
+                "k8s-openapi",
+                "async-nats",
+                "spiffe",
+                "tower-http",
+                "tonic",
+                "opencode-ai",
+                "ort",
+                "reqwest",
+                "hf-hub",
+                "mistral.rs",
+                "mistralrs",
+                "mistralrs-core",
+                "gpui",
+                "iced",
+                "floem",
+                "rune",
+                "accesskit",
+                "wgpu",
+                "openssl-sys",
+                "native-tls",
+                "rustls",
+                "aws-lc-rs",
+                "tantivy",
+                "duckdb",
+                "libduckdb-sys",
+                "wasmtime",
+                "argon2",
+                "onig",
+                "onig_sys",
+                "srx-store",
+                "rusqlite",
+                "srxd",
+            ],
+        ),
+    ];
+    for (args, label, banned_list) in feature_walls {
+        match crate::capture_cargo_stdout(repo_root, args) {
+            Ok(tree) => {
+                for banned in *banned_list {
+                    if crate::tree_contains_crate(&tree, banned) {
+                        errors.push(format!(
+                            "K-INV-15: forbidden crate '{banned}' detected in {label}."
+                        ));
+                    }
+                }
+            }
+            Err(e) => errors.push(format!("K-INV-15: cargo tree failed for {label}: {e}")),
+        }
+    }
+}
+
+fn check_k_inv_15_source_walls(repo_root: &Path, errors: &mut Vec<String>) {
+    let llm_src = repo_root.join("crates/srx-llm/src");
+    if llm_src.is_dir() {
+        walk_k_inv_15_sources(repo_root, &llm_src, 0, true, errors);
+    }
+    for rel_dir in [
+        "crates/srx-llm/src",
+        "crates/srx-agent/src",
+        "crates/srx-mcp/src",
+        "crates/srxd/src",
+        "crates/srx-sandbox/src",
+    ] {
+        let dir = repo_root.join(rel_dir);
+        if dir.is_dir() {
+            walk_k_inv_15_sources(repo_root, &dir, 0, false, errors);
+        }
+    }
+}
+
+fn walk_k_inv_15_sources(
+    repo_root: &Path,
+    dir: &Path,
+    depth: usize,
+    check_from_env: bool,
+    errors: &mut Vec<String>,
+) {
+    if depth > MAX_WALK_DEPTH {
+        errors.push(format!(
+            "K-INV-15: directory nesting exceeded {MAX_WALK_DEPTH} under {}.",
+            dir.display()
+        ));
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        errors.push(format!("K-INV-15: cannot read {}.", dir.display()));
+        return;
+    };
+    let mut paths = Vec::new();
+    for entry in entries.flatten() {
+        paths.push(entry.path());
+    }
+    paths.sort();
+    for path in paths {
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            let rel = path
+                .strip_prefix(repo_root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            errors.push(format!(
+                "K-INV-15: symlinked source path '{rel}' is forbidden."
+            ));
+            continue;
+        }
+        if meta.is_dir() {
+            walk_k_inv_15_sources(repo_root, &path, depth + 1, check_from_env, errors);
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        let rel = path
+            .strip_prefix(repo_root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let text = match crate::dispatch::read_regular_utf8_capped(&path, MAX_SOURCE_SCAN_BYTES) {
+            Ok(t) => t,
+            Err(e) => {
+                errors.push(format!("K-INV-15: cannot read '{rel}': {e}"));
+                continue;
+            }
+        };
+        if check_from_env {
+            let stripped = strip_rust_comments_and_strings(&text);
+            for (idx, line) in stripped.lines().enumerate() {
+                if line.contains(".from_env(") {
+                    errors.push(format!(
+                        "K-INV-15: forbidden `.from_env(` call detected in '{rel}:{}'",
+                        idx + 1
+                    ));
+                }
+            }
+        } else {
+            for (idx, line) in text.lines().enumerate() {
+                for key in K_INV_15_AMBIENT_KEYS {
+                    if line.contains(key) {
+                        errors.push(format!(
+                            "K-INV-15: forbidden ambient LLM API key '{key}' detected in '{rel}:{}'",
+                            idx + 1
+                        ));
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn check_clippy_profiles(repo_root: &Path, errors: &mut Vec<String>) {
+    let root_clippy = repo_root.join("clippy.toml");
+    match fs::symlink_metadata(&root_clippy) {
+        Ok(m) if m.file_type().is_symlink() || !m.is_file() => {
+            errors.push("clippy.toml must be a regular non-symlink file.".to_owned());
+        }
+        Ok(_) => {
+            match crate::dispatch::read_regular_utf8_capped(&root_clippy, MAX_MANIFEST_BYTES) {
+                Ok(text) => {
+                    if !text.contains("disallowed-methods") {
+                        errors.push("clippy.toml must declare `disallowed-methods`.".to_owned());
+                    }
+                }
+                Err(e) => errors.push(format!("Cannot read clippy.toml: {e}")),
+            }
+        }
+        Err(_) => errors.push("Missing required root clippy.toml (ADR-0028).".to_owned()),
+    }
+
+    let std_clippy = repo_root.join(".srx/clippy-std/clippy.toml");
+    match fs::symlink_metadata(&std_clippy) {
+        Ok(m) if m.file_type().is_symlink() || !m.is_file() => {
+            errors
+                .push(".srx/clippy-std/clippy.toml must be a regular non-symlink file.".to_owned());
+        }
+        Ok(_) => match crate::dispatch::read_regular_utf8_capped(&std_clippy, MAX_MANIFEST_BYTES) {
+            Ok(text) => {
+                for required in [
+                    "std::os::unix::fs::PermissionsExt::from_mode",
+                    "std::os::unix::fs::symlink",
+                ] {
+                    if !text.contains(required) {
+                        errors.push(format!(
+                            ".srx/clippy-std/clippy.toml must ban `{required}` (ADR-0028)."
+                        ));
+                    }
+                }
+            }
+            Err(e) => errors.push(format!("Cannot read .srx/clippy-std/clippy.toml: {e}")),
+        },
+        Err(_) => {
+            errors.push("Missing required .srx/clippy-std/clippy.toml (ADR-0028).".to_owned())
+        }
+    }
+
+    let baseline = repo_root.join(".srx/lint-baseline.yaml");
+    match fs::symlink_metadata(&baseline) {
+        Ok(m) if m.file_type().is_symlink() || !m.is_file() => {
+            errors.push(".srx/lint-baseline.yaml must be a regular non-symlink file.".to_owned());
+        }
+        Ok(_) => match crate::dispatch::read_regular_utf8_capped(&baseline, MAX_MANIFEST_BYTES) {
+            Ok(text) => {
+                if !text.contains("schema_version: 1") {
+                    errors.push(
+                        ".srx/lint-baseline.yaml must declare `schema_version: 1`.".to_owned(),
+                    );
+                }
+            }
+            Err(e) => errors.push(format!("Cannot read .srx/lint-baseline.yaml: {e}")),
+        },
+        Err(_) => errors.push("Missing required .srx/lint-baseline.yaml (ADR-0028).".to_owned()),
+    }
+
+    for sub in ["prangri", "shulni"] {
+        let manifest = repo_root.join(sub).join("Cargo.toml");
+        if !manifest.is_file() {
+            println!(
+                "NOTE: AvailabilityHold: submodule '{sub}' is not checked out; skipping banned-API profile check."
+            );
+        }
+    }
 }
 
 fn check_website_propagation_triggers(repo_root: &Path, errors: &mut Vec<String>) {
@@ -3132,8 +3785,9 @@ pub fn bad() { unsafe { let _ = 1; } }\n",
 #[cfg(test)]
 mod validate_hardening_tests {
     use super::{
-        MAX_SVG_FILE_BYTES, check_allowed_signers, check_codeowners, check_fuzz_manifest_license,
-        check_github_script_policy, check_gitmodules_allowlist, check_journey_svgs, check_svg_dir,
+        MAX_SVG_FILE_BYTES, check_allowed_signers, check_clippy_profiles, check_codeowners,
+        check_fuzz_manifest_license, check_github_script_policy, check_gitmodules_allowlist,
+        check_journey_svgs, check_k_inv_15_source_walls, check_k_inv_15_tree_bans, check_svg_dir,
         check_workspace_hygiene, find_forbidden_interp, is_bidi_control,
     };
     use std::fs;
@@ -3430,6 +4084,92 @@ mod validate_hardening_tests {
         let mut e = Vec::new();
         check_codeowners(&dir, &mut e);
         assert!(e.is_empty(), "expected clean CODEOWNERS, got {e:?}");
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn k_inv_15_tree_bans_match_exact_crate_names() {
+        let mut errs = Vec::new();
+        check_k_inv_15_tree_bans(
+            "srx-proto",
+            "--no-default-features",
+            "srx-proto v0.0.1\n├── tokio-util v0.7.0\n└── my-hyper v0.1.0\n",
+            &mut errs,
+        );
+        assert!(
+            errs.is_empty(),
+            "substring crate names must not trip K-INV-15: {errs:?}"
+        );
+
+        check_k_inv_15_tree_bans(
+            "srx-proto",
+            "--no-default-features",
+            "srx-proto v0.0.1\n├── tokio v1.40.0\n└── hyper v1.5.0\n",
+            &mut errs,
+        );
+        assert!(errs.iter().any(|m| m.contains("'tokio'")));
+        assert!(errs.iter().any(|m| m.contains("'hyper'")));
+    }
+
+    #[test]
+    fn k_inv_15_source_walls_reject_from_env_and_ambient_api_keys()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = make_temp("srx-val-kinv15")?;
+        let llm_src = dir.join("crates/srx-llm/src");
+        let agent_src = dir.join("crates/srx-agent/src");
+        fs::create_dir_all(&llm_src)?;
+        fs::create_dir_all(&agent_src)?;
+
+        fs::write(
+            llm_src.join("ok.rs"),
+            "// cfg.from_env()\npub fn s() -> &'static str { \"x.from_env()\" }\n",
+        )?;
+        let mut errs = Vec::new();
+        check_k_inv_15_source_walls(&dir, &mut errs);
+        assert!(errs.is_empty(), "comment/string must not trip: {errs:?}");
+
+        fs::write(llm_src.join("bad.rs"), "pub fn f() { cfg.from_env(); }\n")?;
+        fs::write(
+            agent_src.join("bad.rs"),
+            "pub const K: &str = \"OPENAI_API_KEY\";\n",
+        )?;
+        let mut errs = Vec::new();
+        check_k_inv_15_source_walls(&dir, &mut errs);
+        assert!(errs.iter().any(|m| m.contains(".from_env(")));
+        assert!(errs.iter().any(|m| m.contains("OPENAI_API_KEY")));
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn clippy_profiles_check_requires_root_std_and_baseline()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = make_temp("srx-val-clippy")?;
+        let mut errs = Vec::new();
+        check_clippy_profiles(&dir, &mut errs);
+        assert!(errs.iter().any(|m| m.contains("clippy.toml")));
+        assert!(
+            errs.iter()
+                .any(|m| m.contains(".srx/clippy-std/clippy.toml"))
+        );
+        assert!(errs.iter().any(|m| m.contains(".srx/lint-baseline.yaml")));
+
+        fs::create_dir_all(dir.join(".srx/clippy-std"))?;
+        fs::write(dir.join("clippy.toml"), "disallowed-methods = []\n")?;
+        fs::write(
+            dir.join(".srx/clippy-std/clippy.toml"),
+            "disallowed-methods = [\n  { path = \"std::os::unix::fs::PermissionsExt::from_mode\" },\n  { path = \"std::os::unix::fs::symlink\" },\n]\n",
+        )?;
+        fs::write(
+            dir.join(".srx/lint-baseline.yaml"),
+            "schema_version: 1\ncrates: {}\n",
+        )?;
+        let mut errs = Vec::new();
+        check_clippy_profiles(&dir, &mut errs);
+        assert!(errs.is_empty(), "expected clean clippy profiles: {errs:?}");
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
