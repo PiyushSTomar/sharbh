@@ -83,7 +83,12 @@ pub use i18n::{
     I18nCatalog, LocaleTag, MAX_FORMATTED_I18N_BYTES, MAX_LOCALE_PACKS, MAX_LOCALE_TAG_BYTES,
     MAX_PACK_BYTES, MAX_PACK_ENTRIES, TranslationPack,
 };
-pub use identity::{IdentityFederationItemView, IdentityProfileItemView, IdentityStatusView};
+pub use identity::{
+    IdentityDetailView, IdentityDeviceItemView, IdentityFederationItemView,
+    IdentityProfileItemView, IdentityStatusView, IdentityVaultEpochView,
+    MAX_IDENTITY_DETAIL_DEVICES, MAX_IDENTITY_DETAIL_FEDERATION, MAX_IDENTITY_DETAIL_PROFILES,
+    MAX_IDENTITY_DETAIL_VAULTS,
+};
 #[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
 pub use logseq::{
     LogseqImportError, LogseqImportOutcome, MAX_LOGSEQ_EDN_DEPTH, MAX_LOGSEQ_ENTRIES,

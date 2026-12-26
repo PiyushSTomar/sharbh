@@ -8,7 +8,8 @@ use crate::secret_compat::{LinearSecretMatcher, SecretMatcher, strip_unsafe_befo
 use serde::{Deserialize, Serialize};
 use srx_proto::{
     EgressTier, FederatedAttestationRecord, FederationKind, IDENTITY_ENVELOPE_VER_V2_XWING,
-    IdFederationListResp, IdProfileListResp, IdStatusResp, IdentityProfileSummary,
+    IdDeviceListResp, IdDeviceRecord, IdFederationListResp, IdProfileListResp, IdStatusResp,
+    IdentityProfileSummary, SignerRole, SurfaceKind, VaultEpochSummary, VaultId,
 };
 
 const RECOVERY_KIT_MARKER: &str = "SRX-RK1-";
@@ -16,6 +17,16 @@ const MAX_SRX_ID_SHORT_CHARS: usize = 15;
 const MAX_PROFILE_SLUG_CHARS: usize = 32;
 const MAX_ATTESTATION_ID_SHORT_CHARS: usize = 12;
 const MAX_FED_FIELD_CHARS: usize = 96;
+const MAX_DEVICE_LABEL_CHARS: usize = 64;
+const MAX_NODE_ID_SHORT_CHARS: usize = 12;
+/// Maximum device rows retained inside [`IdentityDetailView`].
+pub const MAX_IDENTITY_DETAIL_DEVICES: usize = 32;
+/// Maximum federation rows retained inside [`IdentityDetailView`].
+pub const MAX_IDENTITY_DETAIL_FEDERATION: usize = 32;
+/// Maximum profile rows retained inside [`IdentityDetailView`].
+pub const MAX_IDENTITY_DETAIL_PROFILES: usize = 32;
+/// Maximum vault epoch rows retained inside [`IdentityDetailView`].
+pub const MAX_IDENTITY_DETAIL_VAULTS: usize = 8;
 
 fn sanitize_short_srx_id(raw: &str) -> Option<String> {
     let cleaned = strip_unsafe_before_redact(raw);
@@ -79,6 +90,86 @@ fn federation_kind_label(kind: FederationKind) -> &'static str {
         FederationKind::OidcJwks => "OIDC/JWKS",
         FederationKind::DidWeb => "did:web",
         FederationKind::SigstoreFulcio => "Sigstore",
+    }
+}
+
+fn surface_kind_label(kind: SurfaceKind) -> &'static str {
+    match kind {
+        SurfaceKind::Cli => "CLI",
+        SurfaceKind::Tui => "TUI",
+        SurfaceKind::DesktopGui => "Desktop",
+        SurfaceKind::Web => "Web",
+        SurfaceKind::Mobile => "Mobile",
+        SurfaceKind::Tablet => "Tablet",
+        SurfaceKind::TvKiosk => "TV Kiosk",
+    }
+}
+
+fn signer_role_label(role: SignerRole) -> &'static str {
+    match role {
+        SignerRole::OfflineRoot => "Root",
+        SignerRole::DeviceAdmin => "Admin",
+        SignerRole::Operational => "Operational",
+    }
+}
+
+fn vault_id_label(id: VaultId) -> &'static str {
+    match id {
+        VaultId::AppearanceWallboard => "Appearance & Wallboard",
+        VaultId::Workspace => "Workspace",
+        VaultId::SecurityPolicy => "Security Policy",
+        VaultId::Secrets => "Secrets",
+        VaultId::HistoryMemory => "History & Memory",
+    }
+}
+
+/// Sanitized headless row view for one paired or revoked `SrxId` device.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdentityDeviceItemView {
+    pub node_id_short: String,
+    pub device_label: String,
+    pub surface_label: String,
+    pub role_label: String,
+    pub vault_mask: u8,
+    pub revoked: bool,
+}
+
+impl IdentityDeviceItemView {
+    /// Converts an [`IdDeviceRecord`] into a secret-scrubbed UI item view.
+    pub fn from_record(record: &IdDeviceRecord) -> Self {
+        Self {
+            node_id_short: sanitize_fed_text(&record.node_id_hex, MAX_NODE_ID_SHORT_CHARS),
+            device_label: sanitize_fed_text(&record.device_label, MAX_DEVICE_LABEL_CHARS),
+            surface_label: surface_kind_label(record.surface_kind).to_owned(),
+            role_label: signer_role_label(record.role).to_owned(),
+            vault_mask: record.vault_mask,
+            revoked: record.revoked,
+        }
+    }
+}
+
+/// Sanitized headless row view for one encrypted identity vault epoch.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdentityVaultEpochView {
+    pub vault_id: u8,
+    pub vault_label: String,
+    pub current_epoch: u64,
+    pub envelope_ver: u16,
+    pub pqc_xwing: bool,
+}
+
+impl IdentityVaultEpochView {
+    /// Converts a [`VaultEpochSummary`] into a read-only vault epoch view.
+    pub fn from_summary(summary: &VaultEpochSummary) -> Self {
+        Self {
+            vault_id: summary.vault_id as u8,
+            vault_label: vault_id_label(summary.vault_id).to_owned(),
+            current_epoch: summary.current_epoch,
+            envelope_ver: summary.envelope_ver,
+            pqc_xwing: summary.envelope_ver >= IDENTITY_ENVELOPE_VER_V2_XWING,
+        }
     }
 }
 
@@ -262,10 +353,204 @@ impl IdentityStatusView {
     }
 }
 
+/// Read-only aggregate Sharbh Identity detail model shared across Desktop, TUI, and Web.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdentityDetailView {
+    pub status: IdentityStatusView,
+    pub vault_epochs: Vec<IdentityVaultEpochView>,
+    pub devices: Vec<IdentityDeviceItemView>,
+    pub federation: Vec<IdentityFederationItemView>,
+    pub profiles: Vec<IdentityProfileItemView>,
+    pub kiosk_filtered: bool,
+}
+
+impl IdentityDetailView {
+    /// Returns the default inactive detail view.
+    pub fn inactive() -> Self {
+        Self::default()
+    }
+
+    /// Builds a sanitized detail view from `srxd` identity status and optional list responses.
+    pub fn from_responses(
+        status_resp: &IdStatusResp,
+        egress_tier: Option<EgressTier>,
+        devices_resp: Option<&IdDeviceListResp>,
+        federation_resp: Option<&IdFederationListResp>,
+        profiles_resp: Option<&IdProfileListResp>,
+    ) -> Self {
+        let status = IdentityStatusView::from_status_resp(status_resp, egress_tier)
+            .with_v040_details(federation_resp, profiles_resp);
+        if !status_resp.active {
+            return Self {
+                status,
+                ..Self::default()
+            };
+        }
+        let vault_epochs = status_resp
+            .vault_epochs
+            .iter()
+            .take(MAX_IDENTITY_DETAIL_VAULTS)
+            .map(IdentityVaultEpochView::from_summary)
+            .collect();
+        let devices = devices_resp.map_or_else(Vec::new, |list| {
+            list.devices
+                .iter()
+                .take(MAX_IDENTITY_DETAIL_DEVICES)
+                .map(IdentityDeviceItemView::from_record)
+                .collect()
+        });
+        let federation = federation_resp.map_or_else(Vec::new, |list| {
+            list.bindings
+                .iter()
+                .take(MAX_IDENTITY_DETAIL_FEDERATION)
+                .map(IdentityFederationItemView::from_record)
+                .collect()
+        });
+        let profiles = profiles_resp.map_or_else(Vec::new, |list| {
+            list.profiles
+                .iter()
+                .filter_map(IdentityProfileItemView::from_summary)
+                .take(MAX_IDENTITY_DETAIL_PROFILES)
+                .collect()
+        });
+        Self {
+            status,
+            vault_epochs,
+            devices,
+            federation,
+            profiles,
+            kiosk_filtered: false,
+        }
+    }
+
+    /// Applies `AirgapLocal` override while keeping local `SrxId` active.
+    pub fn with_airgap_override(&self) -> Self {
+        Self {
+            status: self.status.with_airgap_override(),
+            ..self.clone()
+        }
+    }
+
+    /// Filters sensitive identity details for read-only `TV/Kiosk` surfaces (Vault `0` only).
+    pub fn for_kiosk(&self) -> Self {
+        let mut status = self.status.clone();
+        status.federation_count = 0;
+        status.profile_count = 0;
+        status.active_profile = None;
+        let vault_epochs = self
+            .vault_epochs
+            .iter()
+            .filter(|v| v.vault_id == 0)
+            .cloned()
+            .collect();
+        Self {
+            status,
+            vault_epochs,
+            devices: Vec::new(),
+            federation: Vec::new(),
+            profiles: Vec::new(),
+            kiosk_filtered: true,
+        }
+    }
+
+    /// Returns bounded, read-only ASD-STE100 plain text lines for TUI and Desktop panels.
+    pub fn plain_lines(&self) -> Vec<String> {
+        if !self.status.active {
+            return vec![
+                "Sharbh Identity inactive. Run srx id init to create a local SrxId.".to_owned(),
+            ];
+        }
+        let badge = self.status.badge_label().unwrap_or_else(|| "ID".to_owned());
+        let srx_id = self.status.srx_id_short.as_deref().unwrap_or("[REDACTED]");
+        let pqc_state = if self.status.pqc_xwing_active {
+            "Active (v2)"
+        } else {
+            "Classical (v1)"
+        };
+        let sync_state = if self.status.is_airgap_paused() {
+            "Airgap Local-Only"
+        } else {
+            "Active"
+        };
+        let mut lines = vec![
+            format!("Status: {badge}"),
+            format!("SrxId: {srx_id}"),
+            format!("PQC X-Wing: {pqc_state}"),
+            format!("Sync Posture: {sync_state}"),
+        ];
+        if self.vault_epochs.is_empty() {
+            lines.push("Vaults: none".to_owned());
+        } else {
+            lines.push("Vaults:".to_owned());
+            for v in &self.vault_epochs {
+                let pq = if v.pqc_xwing { "v2 X-Wing" } else { "v1" };
+                lines.push(format!(
+                    "  V{} {}: epoch {} ({pq})",
+                    v.vault_id, v.vault_label, v.current_epoch
+                ));
+            }
+        }
+        if self.kiosk_filtered {
+            lines.push("Kiosk mode: device, federation, and profile lists hidden.".to_owned());
+            return lines;
+        }
+        if self.devices.is_empty() {
+            lines.push(format!(
+                "Devices ({} active, {} revoked): list unavailable",
+                self.status.device_count, self.status.revoked_count
+            ));
+        } else {
+            lines.push(format!(
+                "Devices ({} active, {} revoked):",
+                self.status.device_count, self.status.revoked_count
+            ));
+            for d in &self.devices {
+                let state = if d.revoked { "revoked" } else { "active" };
+                lines.push(format!(
+                    "  {} [{} / {}] {} ({state})",
+                    d.device_label, d.surface_label, d.role_label, d.node_id_short
+                ));
+            }
+        }
+        if self.federation.is_empty() {
+            lines.push("Federation: none".to_owned());
+        } else {
+            lines.push(format!("Federation ({}):", self.federation.len()));
+            for f in &self.federation {
+                let state = if f.revoked { "revoked" } else { "active" };
+                lines.push(format!(
+                    "  {} {} -> {} ({state})",
+                    f.kind_label, f.issuer, f.subject
+                ));
+            }
+        }
+        if self.profiles.is_empty() {
+            lines.push("Profiles: none".to_owned());
+        } else {
+            lines.push(format!("Profiles ({}):", self.profiles.len()));
+            for p in &self.profiles {
+                let mut tags = Vec::new();
+                if p.active {
+                    tags.push("active");
+                }
+                if p.is_default {
+                    tags.push("default");
+                }
+                if tags.is_empty() {
+                    lines.push(format!("  {}", p.slug));
+                } else {
+                    lines.push(format!("  {} ({})", p.slug, tags.join(", ")));
+                }
+            }
+        }
+        lines
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use srx_proto::{VaultEpochSummary, VaultId};
 
     #[test]
     fn identity_status_view_badges_scrubbing_and_airgap_override() {
@@ -415,5 +700,131 @@ mod tests {
                 is_default: false,
             })
         );
+    }
+
+    #[test]
+    fn identity_detail_view_scrubbing_airgap_and_kiosk_filtering() {
+        let inactive = IdentityDetailView::inactive();
+        assert_eq!(
+            inactive.plain_lines(),
+            vec!["Sharbh Identity inactive. Run srx id init to create a local SrxId."]
+        );
+
+        let status = IdStatusResp {
+            active: true,
+            srx_id: Some("srx:id:1122334455667788".to_owned()),
+            egress_tier: EgressTier::LanVpnMesh,
+            device_count: 2,
+            revoked_count: 1,
+            vault_epochs: vec![
+                VaultEpochSummary {
+                    vault_id: VaultId::AppearanceWallboard,
+                    current_epoch: 1,
+                    envelope_ver: 1,
+                },
+                VaultEpochSummary {
+                    vault_id: VaultId::Secrets,
+                    current_epoch: 4,
+                    envelope_ver: 2,
+                },
+            ],
+        };
+        let devices = IdDeviceListResp {
+            srx_id: Some("srx:id:1122334455667788".to_owned()),
+            devices: vec![
+                IdDeviceRecord {
+                    node_id_hex: "aabbccddeeff0011".to_owned(),
+                    device_label: "workstation-mac".to_owned(),
+                    surface_kind: SurfaceKind::DesktopGui,
+                    vault_mask: 0b1_1111,
+                    role: SignerRole::DeviceAdmin,
+                    revoked: false,
+                },
+                IdDeviceRecord {
+                    node_id_hex: "9988776655443322".to_owned(),
+                    device_label: "SRX-RK1-LEAKED-LABEL".to_owned(),
+                    surface_kind: SurfaceKind::Mobile,
+                    vault_mask: 0b0_0011,
+                    role: SignerRole::Operational,
+                    revoked: true,
+                },
+            ],
+        };
+        let fed = IdFederationListResp {
+            bindings: vec![FederatedAttestationRecord {
+                attestation_id_hex: "fed1234567890000".to_owned(),
+                kind: FederationKind::OidcJwks,
+                issuer: "https://idp.example.com".to_owned(),
+                subject: "alice@example.com".to_owned(),
+                audience: "sharbh".to_owned(),
+                jwks_kid: "kid-9".to_owned(),
+                did_web: None,
+                issued_ns: 1,
+                expires_ns: 2,
+                revoked: false,
+            }],
+        };
+        let profiles = IdProfileListResp {
+            profiles: vec![
+                IdentityProfileSummary {
+                    slug: "default".to_owned(),
+                    active: true,
+                    is_default: true,
+                },
+                IdentityProfileSummary {
+                    slug: "client-eu".to_owned(),
+                    active: false,
+                    is_default: false,
+                },
+            ],
+        };
+
+        let detail = IdentityDetailView::from_responses(
+            &status,
+            Some(EgressTier::LanVpnMesh),
+            Some(&devices),
+            Some(&fed),
+            Some(&profiles),
+        );
+        assert!(detail.status.pqc_xwing_active);
+        assert_eq!(detail.vault_epochs.len(), 2);
+        assert_eq!(detail.devices.len(), 2);
+        assert_eq!(detail.devices[1].device_label, "[REDACTED]");
+        assert!(!detail.kiosk_filtered);
+
+        let lines = detail.plain_lines().join("\n");
+        assert!(lines.contains("Status: ID:2D+PQ"));
+        assert!(lines.contains("PQC X-Wing: Active (v2)"));
+        assert!(lines.contains("Sync Posture: Active"));
+        assert!(lines.contains("workstation-mac"));
+        assert!(lines.contains("https://idp.example.com"));
+        assert!(lines.contains("alice@example.com"));
+        assert!(lines.contains("client-eu"));
+        assert!(lines.contains("[REDACTED]"));
+        assert!(!lines.contains("SRX-RK1-"));
+
+        let airgap = detail.with_airgap_override();
+        let airgap_lines = airgap.plain_lines().join("\n");
+        assert!(airgap_lines.contains("Status: ID:LOCAL-ONLY"));
+        assert!(airgap_lines.contains("Sync Posture: Airgap Local-Only"));
+
+        let kiosk = detail.for_kiosk();
+        assert!(kiosk.kiosk_filtered);
+        assert!(kiosk.devices.is_empty());
+        assert!(kiosk.federation.is_empty());
+        assert!(kiosk.profiles.is_empty());
+        assert_eq!(kiosk.vault_epochs.len(), 1);
+        assert_eq!(kiosk.vault_epochs[0].vault_id, 0);
+        assert_eq!(kiosk.status.federation_count, 0);
+        assert_eq!(kiosk.status.profile_count, 0);
+        assert_eq!(kiosk.status.active_profile, None);
+
+        let kiosk_lines = kiosk.plain_lines().join("\n");
+        assert!(kiosk_lines.contains("V0 Appearance & Wallboard"));
+        assert!(kiosk_lines.contains("Kiosk mode: device, federation, and profile lists hidden."));
+        assert!(!kiosk_lines.contains("workstation-mac"));
+        assert!(!kiosk_lines.contains("Secrets"));
+        assert!(!kiosk_lines.contains("idp.example.com"));
+        assert!(!kiosk_lines.contains("client-eu"));
     }
 }
