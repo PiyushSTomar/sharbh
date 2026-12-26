@@ -7,9 +7,10 @@ use core::hint::black_box;
 use std::time::Instant;
 
 use srx_pqc_sys::{
-    HOST_SLAB_SLOT_BYTES, HostOsSlab, MLKEM768_ENCAP_SEED_BYTES, MLKEM768_KEYGEN_SEED_BYTES,
-    McuArch, McuStaticVault, XWING_COMPONENT_BYTES, ct_eq_slices, mlkem768_decapsulate,
-    mlkem768_encapsulate, mlkem768_keypair, xwing_combine,
+    COMPSIG_KEYGEN_SEED_BYTES, COMPSIG_RAND_BYTES, COMPSIG_SIGN_RAND_BYTES, HOST_SLAB_SLOT_BYTES,
+    HostOsSlab, MLDSA65_SIG_BYTES, MLKEM768_ENCAP_SEED_BYTES, MLKEM768_KEYGEN_SEED_BYTES, McuArch,
+    McuStaticVault, XWING_COMPONENT_BYTES, compsig_keypair, compsig_sign, compsig_verify,
+    ct_eq_slices, mlkem768_decapsulate, mlkem768_encapsulate, mlkem768_keypair, xwing_combine,
 };
 
 const DEFAULT_SAMPLES_PER_CLASS: usize = 4_000;
@@ -419,5 +420,61 @@ fn g17_2_xwing_combine_constant_time() {
     assert!(
         med < T_THRESHOLD,
         "G17.2 xwing_combine exceeded constant-time threshold |t| < {T_THRESHOLD} (median |t|={med:.3})"
+    );
+}
+
+#[test]
+#[ignore = "G17.2 release constant-time Welch t-test; run via cargo xtask pqc ct"]
+fn g17_2_compsig_verify_non_short_circuit_constant_time() {
+    const C_TILDE_OFFSET: usize = COMPSIG_RAND_BYTES;
+    const ED_S_OFFSET: usize = COMPSIG_RAND_BYTES + MLDSA65_SIG_BYTES + 32;
+
+    let samples = samples_per_class();
+    let seed64 = [0x51u8; COMPSIG_KEYGEN_SEED_BYTES];
+    let rand64 = [0x62u8; COMPSIG_SIGN_RAND_BYTES];
+    let ctx = b"sharbh.g17.2.ct";
+    let msg = [0x55u8; 64];
+
+    let Some((vk, sk)) = compsig_keypair(seed64) else {
+        panic!("compsig_keypair failed");
+    };
+    let Some(sig) = compsig_sign(&sk, &msg, ctx, rand64) else {
+        panic!("compsig_sign failed");
+    };
+    assert!(compsig_verify(&vk, &msg, ctx, &sig));
+
+    let mut sig_bad_mldsa = sig;
+    sig_bad_mldsa[C_TILDE_OFFSET] ^= 0x01;
+    assert!(!compsig_verify(&vk, &msg, ctx, &sig_bad_mldsa));
+
+    let mut sig_bad_ed = sig;
+    sig_bad_ed[ED_S_OFFSET] ^= 0x01;
+    assert!(!compsig_verify(&vk, &msg, ctx, &sig_bad_ed));
+
+    let orig_c0 = sig[C_TILDE_OFFSET];
+    let orig_ed_s0 = sig[ED_S_OFFSET];
+    let mut state = (vk, msg, ctx, sig, orig_c0, orig_ed_s0);
+
+    let med = median_abs_t(
+        "compsig_verify_non_short_circuit",
+        samples,
+        1,
+        &mut state,
+        |(_, _, _, sig_buf, c0, ed_s0), is_a| {
+            sig_buf[C_TILDE_OFFSET] = if is_a { *c0 ^ 0x01 } else { *c0 };
+            sig_buf[ED_S_OFFSET] = if is_a { *ed_s0 } else { *ed_s0 ^ 0x01 };
+        },
+        |(vk_buf, msg_buf, ctx_buf, sig_buf, _, _)| {
+            let _ = black_box(compsig_verify(
+                black_box(vk_buf),
+                black_box(msg_buf),
+                black_box(*ctx_buf),
+                black_box(sig_buf),
+            ));
+        },
+    );
+    assert!(
+        med < T_THRESHOLD,
+        "G17.2 compsig_verify non-short-circuit check exceeded constant-time threshold |t| < {T_THRESHOLD} (median |t|={med:.3})"
     );
 }
