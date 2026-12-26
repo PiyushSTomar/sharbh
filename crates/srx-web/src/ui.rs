@@ -2972,6 +2972,14 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
     if approval_rows.is_empty() {
         approval_rows.push_str("<p class=\"badge\">No approvals queued.</p>");
     }
+    let orca_runs_count = view.daemon.runs.len();
+    let orca_wt_count = view.daemon.worktrees.len();
+    let orca_open_gates_count = view
+        .daemon
+        .gates
+        .iter()
+        .filter(|g| g.status == GateStatus::Open)
+        .count();
     let mut run_rows = String::new();
     for run in &view.daemon.runs {
         let controls = if is_operator && run.status == "active" {
@@ -3890,6 +3898,14 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <div class=\"card card-spacer\">\
 <h2>{ic_worktree}Worktrees, Runs &amp; Swarm {daemon_badge}</h2>\
 <p>{daemon_status_esc}</p>\
+<div class=\"card-meta\">\
+<span class=\"badge\">Orca Parity</span> \
+<span class=\"badge\">Runs: {orca_runs_count}</span> \
+<span class=\"badge\">Worktrees: {orca_wt_count}</span> \
+<span class=\"badge\">Open Gates: {orca_open_gates_count}</span> \
+<span class=\"badge\">0 B JS · No Storage</span>\
+</div>\
+<p class=\"muted\">CLI: <code>srx worktree create &lt;slug&gt; --cow</code> · <code>srx worker start --on &lt;server&gt; --inject &quot;&lt;prompt&gt;&quot;</code> · Selectors: <code>@all</code>, <code>@idle</code>, <code>@worktree:&lt;id&gt;</code> · Passive import: <code>srx import orca</code></p>\
 <div class=\"grid grid-2\">\
 <div><h3>{ic_play}Runs</h3>{create_run_form}<div class=\"audit-list\">{run_rows}</div></div>\
 <div><h3>{ic_worktree}Worktrees</h3>{create_wt_form}<div class=\"audit-list\">{wt_rows}</div></div>\

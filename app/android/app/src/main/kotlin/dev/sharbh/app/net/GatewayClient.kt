@@ -300,17 +300,23 @@ class GatewayClient(
         return TaskRecord.fromJson(JSONObject(postRaw("/api/v1/tasks/update", payload)))
     }
 
-    fun startWorker(runId: String, taskId: String, agent: String): JSONObject = JSONObject(
-        postRaw(
-            "/api/v1/workers/start",
-            JSONObject()
-                .put("run_id", runId)
-                .put("task_id", taskId)
-                .put("agent", agent)
-                .put("command", JSONArray())
-                .put("parent_depth", 0),
-        ),
-    )
+    fun startWorker(
+        runId: String,
+        taskId: String,
+        agent: String,
+        targetServer: String? = null,
+        injectPrompt: String? = null,
+    ): JSONObject {
+        val payload = JSONObject()
+            .put("run_id", runId)
+            .put("task_id", taskId)
+            .put("agent", agent)
+            .put("command", JSONArray())
+            .put("parent_depth", 0)
+        if (targetServer != null) payload.put("target_server", targetServer)
+        if (injectPrompt != null) payload.put("inject_prompt", injectPrompt)
+        return JSONObject(postRaw("/api/v1/workers/start", payload))
+    }
 
     fun finishWorker(taskId: String, dispatchId: String, outcome: String, summary: String): JSONObject = JSONObject(
         postRaw(

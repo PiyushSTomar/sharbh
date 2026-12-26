@@ -354,14 +354,23 @@ public final class GatewayClient: @unchecked Sendable {
         return try decoder.decode(TaskRecord.self, from: await postData("/api/v1/tasks/update", body: body))
     }
 
-    public func startWorker(runId: String, taskId: String, agent: String) async throws -> [String: Any] {
-        try decodeJsonObject(await postData("/api/v1/workers/start", body: [
+    public func startWorker(
+        runId: String,
+        taskId: String,
+        agent: String,
+        targetServer: String? = nil,
+        injectPrompt: String? = nil
+    ) async throws -> [String: Any] {
+        var body: [String: Any] = [
             "run_id": runId,
             "task_id": taskId,
             "agent": agent,
             "command": [String](),
             "parent_depth": 0,
-        ]))
+        ]
+        if let targetServer { body["target_server"] = targetServer }
+        if let injectPrompt { body["inject_prompt"] = injectPrompt }
+        return try decodeJsonObject(await postData("/api/v1/workers/start", body: body))
     }
 
     public func finishWorker(taskId: String, dispatchId: String, outcome: String, summary: String) async throws -> [String: Any] {

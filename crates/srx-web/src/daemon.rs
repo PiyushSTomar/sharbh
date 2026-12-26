@@ -18,11 +18,12 @@ use srx_proto::{
     ChatRevertResp, ChatSessionCreateReq, ChatSessionDetailResp, ChatSessionExportResp,
     ChatSessionIdReq, ChatSessionMoveReq, ChatSessionRecord, ChatSessionUpdateReq,
     CustomizationEntryDto, CustomizationListResp, DiffCommentAddReq, DiffCommentListReq,
-    DiffCommentRecord, DiffCommentResolveReq, DiffCommentResolveResp, EgressTier, GateRecord,
-    GateResolveReq, GateResolveResp, HoldReason, IdDeviceListResp, IdFederationListResp,
-    IdProfileListResp, IdStatusResp, IndexStatusResp, LearnApplyReq, LearnApplyResp, LearnDraftReq,
-    LearnDraftResp, LiveSessionInfo, LoopStartRequest, LoopStartResponse, MachineManageReq,
-    MachineRecord, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq,
+    DiffCommentRecord, DiffCommentResolveReq, DiffCommentResolveResp, DispatchRecord, EgressTier,
+    GateCreateReq, GateRecord, GateResolveReq, GateResolveResp, HoldReason, IdDeviceListResp,
+    IdFederationListResp, IdProfileListResp, IdStatusResp, IndexStatusResp, LearnApplyReq,
+    LearnApplyResp, LearnDraftReq, LearnDraftResp, LiveSessionInfo, LoopStartRequest,
+    LoopStartResponse, MachineManageReq, MachineRecord, MailboxCheckReq, MailboxMessage,
+    MailboxSendReq, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq,
     McpGrantsListResp, McpProbeReq, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
     MediaStatRangeReq, MediaStatRangeResp, MeshTrustTier, PairApproveReq, PairCreateReq,
     PairRevokeReq, PairedDeviceRecord, PendingApprovalRecord, PinSyncReq, PinSyncResp,
@@ -32,14 +33,16 @@ use srx_proto::{
     SessionForkResp, SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq,
     SessionWriteReq, SubagentDto, SubagentKillReq, SubagentKillResp, SubagentMessageReq,
     SubagentMessageResp, SubagentSpawnReq, SwarmEventSubscribeRequest, SwarmPushEvent,
-    ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq, ThreadCheckpointRecord,
+    TaskCreateReq, TaskRecord, TaskUpdateReq, ThreadArchiveReq,
+    ThreadCheckpointCreateReq, ThreadCheckpointListReq, ThreadCheckpointRecord,
     ThreadCheckpointRevertReq, ThreadCheckpointRevertResp, ThreadCreateReq, ThreadHandoffReq,
     ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq, ThreadQueuePushReq, ThreadRecord,
     ThreadSwitchModelReq, UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp, VoiceSessionReq,
     VoiceSessionResp, WebviewHealthResp, WebviewRestartReq, WebviewRestartResp,
-    WorkDispatchRequest, WorkDispatchResponse, WorktreeCardUpdateReq, WorktreeCommitReq,
-    WorktreeCommitResp, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq,
-    WorktreePrDraftResp, WorktreePushReq, WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
+    WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerStartReq,
+    WorktreeCardUpdateReq, WorktreeCommitReq, WorktreeCommitResp, WorktreeCreateReq,
+    WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq, WorktreePrDraftResp, WorktreePushReq,
+    WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
 };
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -238,6 +241,54 @@ fn sanitize_gate_record(gate: &mut GateRecord) {
         .note
         .take()
         .map(|n| sanitize_inline_label(&n, MAX_NOTE_BYTES));
+}
+
+#[cfg(unix)]
+fn sanitize_task_record(task: &mut TaskRecord) {
+    task.id = sanitize_inline_label(&task.id, MAX_ID_BYTES);
+    task.run_id = sanitize_inline_label(&task.run_id, MAX_ID_BYTES);
+    task.title = sanitize_inline_label(&task.title, MAX_ID_BYTES);
+    task.spec = sanitize_inline_label(&task.spec, MAX_WORKER_SUMMARY_BYTES);
+    task.depends_on.truncate(MAX_DAEMON_ITEMS);
+    task.depends_on = task
+        .depends_on
+        .iter()
+        .map(|d| sanitize_inline_label(d, MAX_ID_BYTES))
+        .collect();
+    task.note = task
+        .note
+        .take()
+        .map(|n| sanitize_inline_label(&n, MAX_NOTE_BYTES));
+}
+
+#[cfg(unix)]
+fn sanitize_dispatch_record(disp: &mut DispatchRecord) {
+    disp.dispatch_id = sanitize_inline_label(&disp.dispatch_id, MAX_ID_BYTES);
+    disp.run_id = sanitize_inline_label(&disp.run_id, MAX_ID_BYTES);
+    disp.task_id = sanitize_inline_label(&disp.task_id, MAX_ID_BYTES);
+    disp.worktree_id = disp
+        .worktree_id
+        .take()
+        .map(|w| sanitize_inline_label(&w, MAX_ID_BYTES));
+    disp.session_id = disp
+        .session_id
+        .take()
+        .map(|s| sanitize_inline_label(&s, MAX_ID_BYTES));
+    disp.agent = sanitize_inline_label(&disp.agent, MAX_ID_BYTES);
+    disp.status = sanitize_inline_label(&disp.status, 32);
+    disp.summary = disp
+        .summary
+        .take()
+        .map(|s| sanitize_inline_label(&s, MAX_WORKER_SUMMARY_BYTES));
+}
+
+#[cfg(unix)]
+fn sanitize_mailbox_message(msg: &mut MailboxMessage) {
+    msg.id = sanitize_inline_label(&msg.id, MAX_ID_BYTES);
+    msg.run_id = sanitize_inline_label(&msg.run_id, MAX_ID_BYTES);
+    msg.sender = sanitize_inline_label(&msg.sender, MAX_ID_BYTES);
+    msg.recipient = sanitize_inline_label(&msg.recipient, MAX_ID_BYTES);
+    msg.body = sanitize_inline_label(&msg.body, MAX_WORKER_SUMMARY_BYTES);
 }
 
 #[cfg(unix)]
@@ -1030,11 +1081,13 @@ mod unix {
         MAX_PLAN_LIST_ITEMS, MAX_PTY_READ_BYTES, MAX_PTY_WRITE_BYTES, MAX_WORKER_SUMMARY_BYTES,
         MAX_WORKTREE_DIFF_BYTES, sanitize_antigravity_settings, sanitize_browser_logs,
         sanitize_browser_selection, sanitize_browser_snapshot, sanitize_customization_list,
-        sanitize_gate_record, sanitize_inline_label, sanitize_learn_apply, sanitize_learn_draft,
-        sanitize_mcp_call, sanitize_mcp_grant, sanitize_mcp_grants_list, sanitize_mcp_probe,
-        sanitize_mcp_status, sanitize_pair_record, sanitize_pool_status, sanitize_quota_summary,
+        sanitize_dispatch_record, sanitize_gate_record, sanitize_inline_label,
+        sanitize_learn_apply, sanitize_learn_draft, sanitize_mailbox_message, sanitize_mcp_call,
+        sanitize_mcp_grant, sanitize_mcp_grants_list, sanitize_mcp_probe, sanitize_mcp_status,
+        sanitize_pair_record, sanitize_pool_status, sanitize_quota_summary,
         sanitize_schedule_record, sanitize_session_fork, sanitize_subagent_dto,
-        sanitize_terminal_output, sanitize_usage_summary, truncate_utf8_bytes, validate_identifier,
+        sanitize_task_record, sanitize_terminal_output, sanitize_usage_summary,
+        truncate_utf8_bytes, validate_identifier,
     };
     use crate::error::WebError;
     use serde::de::DeserializeOwned;
@@ -1046,30 +1099,32 @@ mod unix {
         BrowserOpenReq, BrowserSelectionPayload, BrowserSnapshotPayload, BrowserSnapshotReq,
         CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_BG_TASKS_SUMMARY, CMD_BROWSER_ACT,
         CMD_BROWSER_ADD_TO_CHAT, CMD_BROWSER_LOGS, CMD_BROWSER_NAVIGATE, CMD_BROWSER_OPEN,
-        CMD_BROWSER_SNAPSHOT, CMD_CUSTOMIZATION_LIST, CMD_GATE_LIST, CMD_GATE_RESOLVE,
-        CMD_ID_DEVICE_LIST, CMD_ID_FEDERATION_LIST, CMD_ID_PROFILE_LIST, CMD_ID_STATUS,
-        CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MCP_CALL, CMD_MCP_GRANT,
-        CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE,
-        CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PING,
-        CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
-        CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
-        CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST,
-        CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
-        CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
-        CMD_SUBAGENT_SPAWN, CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE,
-        CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE,
-        CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH,
-        CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS,
-        CMD_WEBVIEW_HEALTH, CMD_WEBVIEW_RESTART, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE,
+        CMD_BROWSER_SNAPSHOT, CMD_CUSTOMIZATION_LIST, CMD_GATE_CREATE, CMD_GATE_LIST,
+        CMD_GATE_RESOLVE, CMD_ID_DEVICE_LIST, CMD_ID_FEDERATION_LIST, CMD_ID_PROFILE_LIST,
+        CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MAILBOX_CHECK,
+        CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE,
+        CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE,
+        CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PING, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
+        CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE,
+        CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK,
+        CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
+        CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
+        CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE,
+        CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
+        CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
+        CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
+        CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_WEBVIEW_HEALTH, CMD_WEBVIEW_RESTART,
+        CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE,
         CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH,
         CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD, ChatCompactReq, ChatCompactResp,
         ChatInboxCancelReq, ChatPromptReq, ChatPromptResp, ChatRevertReq, ChatRevertResp,
         ChatSessionCreateReq, ChatSessionDetailResp, ChatSessionExportResp, ChatSessionIdReq,
         ChatSessionListReq, ChatSessionMoveReq, ChatSessionRecord, ChatSessionUpdateReq,
         CustomizationListResp, DiffCommentAddReq, DiffCommentListReq, DiffCommentRecord,
-        DiffCommentResolveReq, DiffCommentResolveResp, GateListReq, GateRecord, GateResolveReq,
-        GateResolveResp, IndexStatusResp, LearnApplyReq, LearnApplyResp, LearnDraftReq,
-        LearnDraftResp, LiveSessionInfo, LocalRpcClient, MachineManageReq, MachineRecord,
+        DiffCommentResolveReq, DiffCommentResolveResp, DispatchRecord, GateCreateReq, GateListReq,
+        GateRecord, GateResolveReq, GateResolveResp, IndexStatusResp, LearnApplyReq,
+        LearnApplyResp, LearnDraftReq, LearnDraftResp, LiveSessionInfo, LocalRpcClient,
+        MachineManageReq, MachineRecord, MailboxCheckReq, MailboxMessage, MailboxSendReq,
         McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp,
         McpProbeReq, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp, MediaStatRangeReq,
         MediaStatRangeResp, PairApproveReq, PairCreateReq, PairRevokeReq, PairedDeviceRecord,
@@ -1079,16 +1134,17 @@ mod unix {
         RunUpdateReq, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord, ScheduleToggleReq,
         SessionForkReq, SessionForkResp, SessionKillReq, SessionReadReq, SessionReadResp,
         SessionSpawnReq, SessionWriteReq, SocketPlane, SubagentDto, SubagentKillReq,
-        SubagentKillResp, SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq,
-        ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq,
-        ThreadCheckpointRecord, ThreadCheckpointRevertReq, ThreadCheckpointRevertResp,
-        ThreadCreateReq, ThreadHandoffReq, ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq,
-        ThreadQueuePushReq, ThreadRecord, ThreadSwitchModelReq, UsageSummaryResp,
-        VerifySelfTestResp, VerifyStatusResp, VoiceSessionReq, VoiceSessionResp, WebviewHealthResp,
-        WebviewRestartReq, WebviewRestartResp, WorktreeCardUpdateReq, WorktreeCommitReq,
-        WorktreeCommitResp, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp,
-        WorktreePrDraftReq, WorktreePrDraftResp, WorktreePushReq, WorktreePushResp, WorktreeRecord,
-        WorktreeRemoveReq, rpc_kind,
+        SubagentKillResp, SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq, TaskCreateReq,
+        TaskListReq, TaskRecord, TaskUpdateReq, ThreadArchiveReq, ThreadCheckpointCreateReq,
+        ThreadCheckpointListReq, ThreadCheckpointRecord, ThreadCheckpointRevertReq,
+        ThreadCheckpointRevertResp, ThreadCreateReq, ThreadHandoffReq, ThreadHandoffResp,
+        ThreadQueueItem, ThreadQueueListReq, ThreadQueuePushReq, ThreadRecord,
+        ThreadSwitchModelReq, UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp,
+        VoiceSessionReq, VoiceSessionResp, WebviewHealthResp, WebviewRestartReq,
+        WebviewRestartResp, WorkerDoneReq, WorkerStartReq, WorktreeCardUpdateReq,
+        WorktreeCommitReq, WorktreeCommitResp, WorktreeCreateReq, WorktreeDiffReq,
+        WorktreeDiffResp, WorktreePrDraftReq, WorktreePrDraftResp, WorktreePushReq,
+        WorktreePushResp, WorktreeRecord, WorktreeRemoveReq, rpc_kind,
     };
     use std::os::unix::fs::FileTypeExt;
     use std::path::{Component, Path};
@@ -2129,6 +2185,98 @@ mod unix {
         let mut resp: GateResolveResp = call_json(&mut client, CMD_GATE_RESOLVE, &body)?;
         sanitize_gate_record(&mut resp.gate);
         Ok(resp)
+    }
+
+    pub fn create_gate(state_dir: &Path, req: &GateCreateReq) -> Result<GateRecord, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid gate create payload: {e}")))?;
+        let mut gate: GateRecord = call_json(&mut client, CMD_GATE_CREATE, &body)?;
+        sanitize_gate_record(&mut gate);
+        Ok(gate)
+    }
+
+    pub fn list_tasks(state_dir: &Path, run_id: &str) -> Result<Vec<TaskRecord>, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(&TaskListReq {
+            run_id: run_id.to_owned(),
+        })
+        .map_err(|e| WebError::BadRequest(format!("Invalid task list payload: {e}")))?;
+        let mut tasks: Vec<TaskRecord> = call_json(&mut client, CMD_TASK_LIST, &body)?;
+        tasks.truncate(MAX_DAEMON_ITEMS);
+        for task in &mut tasks {
+            sanitize_task_record(task);
+        }
+        Ok(tasks)
+    }
+
+    pub fn create_task(state_dir: &Path, req: &TaskCreateReq) -> Result<TaskRecord, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid task create payload: {e}")))?;
+        let mut task: TaskRecord = call_json(&mut client, CMD_TASK_CREATE, &body)?;
+        sanitize_task_record(&mut task);
+        Ok(task)
+    }
+
+    pub fn update_task(state_dir: &Path, req: &TaskUpdateReq) -> Result<TaskRecord, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid task update payload: {e}")))?;
+        let mut task: TaskRecord = call_json(&mut client, CMD_TASK_UPDATE, &body)?;
+        sanitize_task_record(&mut task);
+        Ok(task)
+    }
+
+    pub fn start_worker(
+        state_dir: &Path,
+        req: &WorkerStartReq,
+    ) -> Result<DispatchRecord, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid worker start payload: {e}")))?;
+        let mut disp: DispatchRecord = call_json(&mut client, CMD_WORKER_START, &body)?;
+        sanitize_dispatch_record(&mut disp);
+        Ok(disp)
+    }
+
+    pub fn finish_worker(
+        state_dir: &Path,
+        req: &WorkerDoneReq,
+    ) -> Result<DispatchRecord, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid worker done payload: {e}")))?;
+        let mut disp: DispatchRecord = call_json(&mut client, CMD_WORKER_DONE, &body)?;
+        sanitize_dispatch_record(&mut disp);
+        Ok(disp)
+    }
+
+    pub fn send_mailbox(
+        state_dir: &Path,
+        req: &MailboxSendReq,
+    ) -> Result<MailboxMessage, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid mailbox send payload: {e}")))?;
+        let mut msg: MailboxMessage = call_json(&mut client, CMD_MAILBOX_SEND, &body)?;
+        sanitize_mailbox_message(&mut msg);
+        Ok(msg)
+    }
+
+    pub fn check_mailbox(
+        state_dir: &Path,
+        req: &MailboxCheckReq,
+    ) -> Result<Vec<MailboxMessage>, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("Invalid mailbox check payload: {e}")))?;
+        let mut msgs: Vec<MailboxMessage> = call_json(&mut client, CMD_MAILBOX_CHECK, &body)?;
+        msgs.truncate(MAX_DAEMON_ITEMS);
+        for msg in &mut msgs {
+            sanitize_mailbox_message(msg);
+        }
+        Ok(msgs)
     }
 
     pub fn list_pairs(state_dir: &Path) -> Result<Vec<PairedDeviceRecord>, WebError> {
@@ -4627,6 +4775,177 @@ pub fn resolve_daemon_gate(
     #[cfg(unix)]
     {
         unix::resolve_gate(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Creates a new decision gate (`CMD_GATE_CREATE`) on `srxd`.
+pub fn create_daemon_gate(state_dir: &Path, req: &GateCreateReq) -> Result<GateRecord, WebError> {
+    validate_identifier(&req.run_id, "run_id")?;
+    if let Some(task_id) = req.task_id.as_deref() {
+        validate_identifier(task_id, "task_id")?;
+    }
+    if req.question.trim().is_empty()
+        || req.question.len() > MAX_NOTE_BYTES
+        || req.question.chars().any(char::is_control)
+    {
+        return Err(WebError::BadRequest(format!(
+            "Invalid question: must be 1..={MAX_NOTE_BYTES} bytes with no control characters."
+        )));
+    }
+    #[cfg(unix)]
+    {
+        unix::create_gate(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Lists orchestration tasks for one run (`CMD_TASK_LIST`) from `srxd`.
+pub fn list_daemon_tasks(state_dir: &Path, run_id: &str) -> Result<Vec<TaskRecord>, WebError> {
+    validate_identifier(run_id, "run_id")?;
+    #[cfg(unix)]
+    {
+        unix::list_tasks(state_dir, run_id)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, run_id);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Creates a new orchestration task (`CMD_TASK_CREATE`) on `srxd`.
+pub fn create_daemon_task(state_dir: &Path, req: &TaskCreateReq) -> Result<TaskRecord, WebError> {
+    validate_identifier(&req.run_id, "run_id")?;
+    validate_identifier(&req.title, "title")?;
+    #[cfg(unix)]
+    {
+        unix::create_task(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Updates an orchestration task status (`CMD_TASK_UPDATE`) on `srxd`.
+pub fn update_daemon_task(state_dir: &Path, req: &TaskUpdateReq) -> Result<TaskRecord, WebError> {
+    validate_identifier(&req.task_id, "task_id")?;
+    if let Some(note) = req.note.as_deref()
+        && (note.len() > MAX_NOTE_BYTES || note.chars().any(char::is_control))
+    {
+        return Err(WebError::BadRequest(format!(
+            "Invalid note: must be <= {MAX_NOTE_BYTES} bytes with no control characters."
+        )));
+    }
+    #[cfg(unix)]
+    {
+        unix::update_task(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Starts a worker dispatch (`CMD_WORKER_START`) on `srxd`.
+pub fn start_daemon_worker(
+    state_dir: &Path,
+    req: &WorkerStartReq,
+) -> Result<DispatchRecord, WebError> {
+    validate_identifier(&req.run_id, "run_id")?;
+    validate_identifier(&req.task_id, "task_id")?;
+    validate_identifier(&req.agent, "agent")?;
+    if let Some(wt) = req.worktree_id.as_deref() {
+        validate_identifier(wt, "worktree_id")?;
+    }
+    if let Some(srv) = req.target_server.as_deref() {
+        validate_identifier(srv, "target_server")?;
+    }
+    #[cfg(unix)]
+    {
+        unix::start_worker(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Completes a worker dispatch (`CMD_WORKER_DONE`) on `srxd`.
+pub fn finish_daemon_worker(
+    state_dir: &Path,
+    req: &WorkerDoneReq,
+) -> Result<DispatchRecord, WebError> {
+    validate_identifier(&req.task_id, "task_id")?;
+    validate_identifier(&req.dispatch_id, "dispatch_id")?;
+    #[cfg(unix)]
+    {
+        unix::finish_worker(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Sends an orchestration mailbox message (`CMD_MAILBOX_SEND`) on `srxd`.
+pub fn send_daemon_mailbox(
+    state_dir: &Path,
+    req: &MailboxSendReq,
+) -> Result<MailboxMessage, WebError> {
+    validate_identifier(&req.run_id, "run_id")?;
+    validate_identifier(&req.sender, "sender")?;
+    validate_identifier(&req.recipient, "recipient")?;
+    #[cfg(unix)]
+    {
+        unix::send_mailbox(state_dir, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Checks mailbox messages (`CMD_MAILBOX_CHECK`) on `srxd`.
+pub fn check_daemon_mailbox(
+    state_dir: &Path,
+    req: &MailboxCheckReq,
+) -> Result<Vec<MailboxMessage>, WebError> {
+    validate_identifier(&req.run_id, "run_id")?;
+    validate_identifier(&req.recipient, "recipient")?;
+    #[cfg(unix)]
+    {
+        unix::check_mailbox(state_dir, req)
     }
     #[cfg(not(unix))]
     {

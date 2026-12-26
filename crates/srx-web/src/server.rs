@@ -5,41 +5,43 @@ use crate::daemon::{
     apply_daemon_learn, approve_daemon_pair, approve_daemon_plugin, archive_daemon_thread,
     auth_daemon_provider, blame_daemon_delta, browser_daemon_act, browser_daemon_add_to_chat,
     browser_daemon_logs, browser_daemon_navigate, browser_daemon_open, browser_daemon_snapshot,
-    call_daemon_mcp_tool, cancel_daemon_chat_inbox, comment_daemon_delta, commit_daemon_worktree,
-    compact_daemon_chat, create_daemon_chat_session, create_daemon_pair, create_daemon_run,
-    create_daemon_schedule, create_daemon_thread, create_daemon_thread_checkpoint,
-    create_daemon_worktree, decide_daemon_approval, delete_daemon_chat, delete_daemon_schedule,
-    disable_daemon_plugin, disable_daemon_proximity, dispatch_daemon_mesh_intent,
-    dispatch_daemon_work, draft_daemon_learn, draft_daemon_worktree_pr, enable_daemon_plugin,
-    enable_daemon_proximity, explain_daemon_blob_target, explain_daemon_plugin, export_daemon_chat,
+    call_daemon_mcp_tool, cancel_daemon_chat_inbox, check_daemon_mailbox, comment_daemon_delta,
+    commit_daemon_worktree, compact_daemon_chat, create_daemon_chat_session, create_daemon_gate,
+    create_daemon_pair, create_daemon_run, create_daemon_schedule, create_daemon_task,
+    create_daemon_thread, create_daemon_thread_checkpoint, create_daemon_worktree,
+    decide_daemon_approval, delete_daemon_chat, delete_daemon_schedule, disable_daemon_plugin,
+    disable_daemon_proximity, dispatch_daemon_mesh_intent, dispatch_daemon_work,
+    draft_daemon_learn, draft_daemon_worktree_pr, enable_daemon_plugin, enable_daemon_proximity,
+    explain_daemon_blob_target, explain_daemon_plugin, export_daemon_chat,
     fetch_daemon_collab_cursors, fetch_daemon_delta_snapshot, fetch_daemon_pool_status,
-    fetch_daemon_quota_summary,
-    fetch_daemon_usage, fetch_daemon_worktree_diff, fork_daemon_delta_worktree,
-    fork_daemon_session, get_daemon_chat_session, get_daemon_plan_item, get_daemon_settings,
-    get_daemon_tasks_summary, get_daemon_webview_health, grant_daemon_mcp_tool,
-    handoff_daemon_thread, import_daemon_chat, interrupt_daemon_chat,
+    fetch_daemon_quota_summary, fetch_daemon_usage, fetch_daemon_worktree_diff,
+    finish_daemon_worker, fork_daemon_delta_worktree, fork_daemon_session, get_daemon_chat_session,
+    get_daemon_plan_item, get_daemon_settings, get_daemon_tasks_summary, get_daemon_webview_health,
+    grant_daemon_mcp_tool, handoff_daemon_thread, import_daemon_chat, interrupt_daemon_chat,
     invoke_daemon_plugin_slot_action, kill_daemon_session, kill_daemon_subagent,
     list_daemon_chat_sessions_with_archived, list_daemon_customizations, list_daemon_diff_comments,
     list_daemon_gates, list_daemon_identity_devices, list_daemon_identity_federation,
     list_daemon_identity_profiles, list_daemon_machines, list_daemon_marketplace_shards,
     list_daemon_pairs, list_daemon_plan_items, list_daemon_plugin_slots, list_daemon_plugins,
-    list_daemon_schedules, list_daemon_subagents, list_daemon_thread_checkpoints,
-    list_daemon_thread_queue, list_daemon_threads, manage_daemon_machine, message_daemon_subagent,
-    move_daemon_chat, mutate_daemon_plan, push_daemon_thread_queue, push_daemon_worktree,
-    query_daemon_blob_surface, query_daemon_identity_status, query_daemon_mcp_grants,
-    query_daemon_mcp_status, query_daemon_mesh_banner, query_daemon_proximity_view,
-    query_daemon_snapshot, query_daemon_swarm_events, read_daemon_session, record_daemon_delta_op,
-    remove_daemon_plugin, remove_daemon_worktree, resolve_daemon_diff_comment, resolve_daemon_gate,
+    list_daemon_schedules, list_daemon_subagents, list_daemon_tasks,
+    list_daemon_thread_checkpoints, list_daemon_thread_queue, list_daemon_threads,
+    manage_daemon_machine, message_daemon_subagent, move_daemon_chat, mutate_daemon_plan,
+    push_daemon_thread_queue, push_daemon_worktree, query_daemon_blob_surface,
+    query_daemon_identity_status, query_daemon_mcp_grants, query_daemon_mcp_status,
+    query_daemon_mesh_banner, query_daemon_proximity_view, query_daemon_snapshot,
+    query_daemon_swarm_events, read_daemon_session, record_daemon_delta_op, remove_daemon_plugin,
+    remove_daemon_worktree, resolve_daemon_diff_comment, resolve_daemon_gate,
     restart_daemon_webview, revert_daemon_chat, revert_daemon_thread_checkpoint,
     revoke_daemon_mcp_tool, revoke_daemon_pair, revoke_daemon_plugin, rewind_daemon_delta,
     run_daemon_mcp_probe, run_daemon_pool_action, run_daemon_relay_probe, run_daemon_schedule_now,
     run_daemon_verify_self_test, sanitize_terminal_output, search_daemon_marketplace,
-    send_daemon_chat_prompt, share_daemon_delta, spawn_daemon_session, spawn_daemon_subagent,
-    start_daemon_loop, stat_daemon_media_range, stop_daemon_blob_transfer,
-    stream_daemon_swarm_events, switch_daemon_delta_worktree, switch_daemon_thread_model,
-    sync_daemon_pins, toggle_daemon_schedule, update_daemon_chat_session, update_daemon_run,
-    update_daemon_settings, update_daemon_worktree_card, validate_blob_filter_name,
-    validate_mesh_intent, voice_daemon_session, write_daemon_session,
+    send_daemon_chat_prompt, send_daemon_mailbox, share_daemon_delta, spawn_daemon_session,
+    spawn_daemon_subagent, start_daemon_loop, start_daemon_worker, stat_daemon_media_range,
+    stop_daemon_blob_transfer, stream_daemon_swarm_events, switch_daemon_delta_worktree,
+    switch_daemon_thread_model, sync_daemon_pins, toggle_daemon_schedule,
+    update_daemon_chat_session, update_daemon_run, update_daemon_settings, update_daemon_task,
+    update_daemon_worktree_card, validate_blob_filter_name, validate_mesh_intent,
+    voice_daemon_session, write_daemon_session,
 };
 use crate::error::WebError;
 use crate::market::{
@@ -77,19 +79,19 @@ use srx_proto::{
     BrowserSnapshotReq, ChatCompactReq, ChatInboxCancelReq, ChatPromptReq, ChatRevertReq,
     ChatSessionCreateReq, ChatSessionExportResp, ChatSessionIdReq, ChatSessionMoveReq,
     ChatSessionUpdateReq, DiffCommentAddReq, DiffCommentListReq, DiffCommentResolveReq, EgressTier,
-    GateResolveReq, InboxDeliveryMode, LearnApplyReq, LearnDraftReq, LoopConfigDto,
-    LoopStartRequest, MachineManageReq, McpCallReq, McpGrantReq, McpGrantsListReq, McpProbeReq,
-    McpRevokeReq, PairApproveReq, PairCreateReq, PairRevokeReq, PairingTicket, PeerRole,
-    PinSyncAction, PinSyncReq, PlanMutationOp, RevertPhaseDto, RunCreateReq, RunUpdateReq,
-    SandboxTier, ScheduleCreateReq, ScheduleIdReq, ScheduleToggleReq, SessionForkReq, SessionId,
-    SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq,
-    SubagentKillReq, SubagentMessageReq, SubagentSpawnReq, SurfaceKind, SwarmEventSubscribeRequest,
-    ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq,
-    ThreadCheckpointRevertReq, ThreadCreateReq, ThreadEnvMode, ThreadHandoffReq,
-    ThreadQueueListReq, ThreadQueuePushReq, ThreadSwitchModelReq, TrustRank, WorkDispatchManifest,
-    WorkDispatchRequest, WorkTaskSpec, WorktreeCardState, WorktreeCardUpdateReq, WorktreeCommitReq,
-    WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq, WorktreePushReq,
-    WorktreeRemoveReq,
+    GateCreateReq, GateResolveReq, InboxDeliveryMode, LearnApplyReq, LearnDraftReq, LoopConfigDto,
+    LoopStartRequest, MachineManageReq, MailboxCheckReq, MailboxSendReq, McpCallReq, McpGrantReq,
+    McpGrantsListReq, McpProbeReq, McpRevokeReq, PairApproveReq, PairCreateReq, PairRevokeReq,
+    PairingTicket, PeerRole, PinSyncAction, PinSyncReq, PlanMutationOp, RevertPhaseDto,
+    RunCreateReq, RunUpdateReq, SandboxTier, ScheduleCreateReq, ScheduleIdReq, ScheduleToggleReq,
+    SessionForkReq, SessionId, SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq,
+    SessionWriteReq, SubagentKillReq, SubagentMessageReq, SubagentSpawnReq, SurfaceKind,
+    SwarmEventSubscribeRequest, TaskCreateReq, TaskUpdateReq, ThreadArchiveReq,
+    ThreadCheckpointCreateReq, ThreadCheckpointListReq, ThreadCheckpointRevertReq, ThreadCreateReq,
+    ThreadEnvMode, ThreadHandoffReq, ThreadQueueListReq, ThreadQueuePushReq, ThreadSwitchModelReq,
+    TrustRank, WorkDispatchManifest, WorkDispatchRequest, WorkTaskSpec, WorkerDoneReq,
+    WorkerStartReq, WorktreeCardState, WorktreeCardUpdateReq, WorktreeCommitReq, WorktreeCreateReq,
+    WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq, WorktreePushReq, WorktreeRemoveReq,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -7088,6 +7090,459 @@ fn dispatch(
                     );
                     HttpResponse::err_json(&err)
                 }
+            }
+        }
+        ("POST", "/api/v1/daemon/gates") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_gate_create",
+                    &session.role,
+                    "api",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can create gates.".to_owned(),
+                ));
+            }
+            let parsed: Result<GateCreateReq, WebError> = serde_json::from_slice(&req.body)
+                .map_err(|e| WebError::BadRequest(format!("Invalid gate create JSON: {e}")));
+            match parsed.and_then(|req_body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                create_daemon_gate(sd, &req_body)
+            }) {
+                Ok(gate) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_gate_create",
+                        &session.role,
+                        &gate.id,
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(gate))
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_gate_create",
+                        &session.role,
+                        "api",
+                        "DENY",
+                    );
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
+        ("GET", "/api/v1/daemon/tasks") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            if auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+                .is_none()
+            {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            }
+            let Some(run_id) = req.query.get("run_id").map(String::as_str) else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "Missing required query parameter 'run_id'.".to_owned(),
+                ));
+            };
+            match &cfg.state_dir {
+                Some(sd) => match list_daemon_tasks(sd, run_id) {
+                    Ok(tasks) => HttpResponse::json(200, json!(tasks)),
+                    Err(err) => HttpResponse::err_json(&err),
+                },
+                None => HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                )),
+            }
+        }
+        ("POST", "/api/v1/daemon/tasks") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_task_create",
+                    &session.role,
+                    "api",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can create tasks.".to_owned(),
+                ));
+            }
+            let parsed: Result<TaskCreateReq, WebError> = serde_json::from_slice(&req.body)
+                .map_err(|e| WebError::BadRequest(format!("Invalid task create JSON: {e}")));
+            match parsed.and_then(|req_body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                create_daemon_task(sd, &req_body)
+            }) {
+                Ok(task) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_task_create",
+                        &session.role,
+                        &task.id,
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(task))
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_task_create",
+                        &session.role,
+                        "api",
+                        "DENY",
+                    );
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
+        ("POST", "/api/v1/daemon/tasks/update") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_task_update",
+                    &session.role,
+                    "api",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can update tasks.".to_owned(),
+                ));
+            }
+            let parsed: Result<TaskUpdateReq, WebError> = serde_json::from_slice(&req.body)
+                .map_err(|e| WebError::BadRequest(format!("Invalid task update JSON: {e}")));
+            match parsed.and_then(|req_body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                update_daemon_task(sd, &req_body)
+            }) {
+                Ok(task) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_task_update",
+                        &session.role,
+                        &task.id,
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(task))
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_task_update",
+                        &session.role,
+                        "api",
+                        "DENY",
+                    );
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
+        ("POST", "/api/v1/daemon/workers/start") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_worker_start",
+                    &session.role,
+                    "api",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can start workers.".to_owned(),
+                ));
+            }
+            let parsed: Result<WorkerStartReq, WebError> = serde_json::from_slice(&req.body)
+                .map_err(|e| WebError::BadRequest(format!("Invalid worker start JSON: {e}")));
+            match parsed.and_then(|req_body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                start_daemon_worker(sd, &req_body)
+            }) {
+                Ok(disp) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_worker_start",
+                        &session.role,
+                        &disp.dispatch_id,
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(disp))
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_worker_start",
+                        &session.role,
+                        "api",
+                        "DENY",
+                    );
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
+        ("POST", "/api/v1/daemon/workers/done") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_worker_done",
+                    &session.role,
+                    "api",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can finish workers.".to_owned(),
+                ));
+            }
+            let parsed: Result<WorkerDoneReq, WebError> = serde_json::from_slice(&req.body)
+                .map_err(|e| WebError::BadRequest(format!("Invalid worker done JSON: {e}")));
+            match parsed.and_then(|req_body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                finish_daemon_worker(sd, &req_body)
+            }) {
+                Ok(disp) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_worker_done",
+                        &session.role,
+                        &disp.dispatch_id,
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(disp))
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_worker_done",
+                        &session.role,
+                        "api",
+                        "DENY",
+                    );
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
+        ("POST", "/api/v1/daemon/inbox/send") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_inbox_send",
+                    &session.role,
+                    "api",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can send inbox messages.".to_owned(),
+                ));
+            }
+            let parsed: Result<MailboxSendReq, WebError> = serde_json::from_slice(&req.body)
+                .map_err(|e| WebError::BadRequest(format!("Invalid inbox send JSON: {e}")));
+            match parsed.and_then(|req_body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                send_daemon_mailbox(sd, &req_body)
+            }) {
+                Ok(msg) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_inbox_send",
+                        &session.role,
+                        &msg.id,
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(msg))
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_inbox_send",
+                        &session.role,
+                        "api",
+                        "DENY",
+                    );
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
+        ("POST", "/api/v1/daemon/inbox/check") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            let parsed: Result<MailboxCheckReq, WebError> = serde_json::from_slice(&req.body)
+                .map_err(|e| WebError::BadRequest(format!("Invalid inbox check JSON: {e}")));
+            let req_body = match parsed {
+                Ok(body) => body,
+                Err(err) => return HttpResponse::err_json(&err),
+            };
+            if req_body.mark_read && session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_inbox_check",
+                    &session.role,
+                    "api",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Only Operator sessions can mark inbox messages as read.".to_owned(),
+                ));
+            }
+            match cfg.state_dir.as_deref() {
+                Some(sd) => match check_daemon_mailbox(sd, &req_body) {
+                    Ok(msgs) => {
+                        if req_body.mark_read {
+                            record_audit(
+                                auth,
+                                now_ns,
+                                "daemon_inbox_check",
+                                &session.role,
+                                &req_body.recipient,
+                                "OK",
+                            );
+                        }
+                        HttpResponse::json(200, json!(msgs))
+                    }
+                    Err(err) => HttpResponse::err_json(&err),
+                },
+                None => HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                )),
             }
         }
         ("GET", "/api/v1/daemon/pairs") => {
