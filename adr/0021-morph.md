@@ -27,7 +27,7 @@ At the same time, visual effects must never lower security contrast, starve acti
    * **Live `srxd` web parity:** `srx-web` renders a zero-JS CSS active tier readout, tier captions, dashed `F0` wireframe, and specular `F4` glass across cards and the 7-tool CSS drawer (`.ws-kbd-pop`). Zone-0 badges stay solid and unblurred.
    * **Android Compose parity:** `app/android` defines `SrxMorphPolicy` in `Morph.kt`, reads refresh rate, battery saver, thermal status, and reduce-motion in `MainActivity.kt`, adds a Settings slider, and locks TV wallboards read-only.
 6. **Phase-B foundations (`0x032B`):** `srx-proto` defines `CMD_UI_EFFECTS_YIELD` (`0x032B`), `UiEffectsYieldRequest`, and `UiEffectsYieldAck`. `srxd` validates `Client` or `Admin` planes and records monotonic `seq` acknowledgements. `srx-ui` wires `report_ui_effects_yield`, non-blocking GPUI critical pressure reclaim, and `MorphPopover` Phase-B diagnostics. `srx doctor --json` emits all seven `ProbeHealthMap` signals without GPU initialization.
-7. **Stage-2 `Prangri` boundary:** Keep zero Cargo dependency on `./prangri/` per [ADR-0009](./0009-shulini.md). `SharbhDev/prangri` `ADR-0009` (`fe7f419`) ports `pn-core::morph` with 18-vector parity, `InteractiveNative` pacing, and `pn-ffi` pods. `SharbhDev/prangri` `ADR-0011` (`c0d0b465`) unifies allocation-free `TumblingHistogram`, `SealedSafety`, `FidelityControlWidget`, `G17`/`G18`, and Wave 3 `.sn` parity.
+7. **Stage-2 `Prangri` boundary:** Keep zero Cargo dependency on `./prangri/` per [ADR-0009](./0009-shulini.md). `Prangri` `ADR-0009` (`fe7f419`) ported `18`-vector parity, `PacingMode::InteractiveNative`, `UiIntent::SetMorphLevel`, and `#[repr(C)]` pods. `SharbhDev/prangri` [`ADR-0011`](https://github.com/SharbhDev/prangri/blob/main/adr/0011-adaptive-fidelity-unification.md) (`PN-F-037`, `c0d0b465`) owns allocation-free `TumblingHistogram`, `28` vectors, `SealedSafety`, and the `22`-theme APCA scrim LUT. It also owns `FidelityControlWidget`, `G17`/`G18`, Wave 3 `.sn` parity, and `pn-site` proofs. `srx-kit::morph` aligns with zero-`VecDeque` `TumblingHistogram` and the `28`-vector fixture.
 
 ## Consequences
 
@@ -70,6 +70,8 @@ Promote this record from `Proposed` to `Accepted` and update `P-07`, `P-12`, `P-
 * [ADR-0009: Two-Track Architecture](./0009-shulini.md)
 * [ADR-0013: Procedural 3D Developer Arcade](./0013-arcade.md)
 * [Adaptive Fidelity Design](../design/morph.md)
+* [Prangri ADR-0011: Adaptive Fidelity Unification](https://github.com/SharbhDev/prangri/blob/main/adr/0011-adaptive-fidelity-unification.md)
+* [Prangri Morph Specification](https://github.com/SharbhDev/prangri/blob/main/specs/morph.md)
 * [Surfaces Specification](../specs/surfaces.md)
 * [Kernel Specification](../specs/kernel.md)
 * [Feature Freeze Ledger](../features/freeze.md)
