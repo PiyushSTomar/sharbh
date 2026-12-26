@@ -2486,6 +2486,137 @@ pub fn render_morph_popover(
         )
 }
 
+/// Formats a positive nanosecond delta into a compact human-readable ETA.
+pub(crate) fn format_duration_remaining(target_ns: i64, now_ns: i64) -> Option<String> {
+    let delta_ns = target_ns.checked_sub(now_ns)?;
+    if delta_ns <= 0 {
+        return None;
+    }
+    let total_secs = (delta_ns / 1_000_000_000).max(1);
+    let days = total_secs / 86_400;
+    let hours = (total_secs % 86_400) / 3_600;
+    let mins = (total_secs % 3_600) / 60;
+    let secs = total_secs % 60;
+    if days > 0 {
+        Some(format!("{days}d {hours}h"))
+    } else if hours > 0 {
+        Some(format!("{hours}h {mins}m"))
+    } else if mins > 0 {
+        Some(format!("{mins}m {secs}s"))
+    } else {
+        Some(format!("{secs}s"))
+    }
+}
+
+/// Builds a structured exhaustion summary when no credential pool account is currently available.
+pub(crate) fn pool_exhaustion_summary(
+    pool: &srx_proto::PoolStatusResp,
+    summary: Option<&srx_proto::QuotaSummaryResp>,
+    now_ns: i64,
+) -> Option<String> {
+    if pool.accounts.is_empty() {
+        return None;
+    }
+    let mut quarantined = 0usize;
+    let mut cooldown = 0usize;
+    let mut reauth = 0usize;
+    let mut draining = 0usize;
+    let mut exhausted = 0usize;
+    let mut earliest_ns: Option<i64> = None;
+
+    for acct in &pool.accounts {
+        let acct_windows: Vec<_> = summary
+            .map(|s| {
+                s.windows
+                    .iter()
+                    .filter(|w| w.account_fp == acct.account_fp)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let all_windows_empty = !acct_windows.is_empty()
+            && acct_windows.iter().all(|w| {
+                let req_empty = matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0);
+                let tok_empty = matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0);
+                req_empty || tok_empty
+            });
+
+        if acct.status == "active" && !acct.draining && !all_windows_empty {
+            return None;
+        }
+        match acct.status.as_str() {
+            "quarantined" => quarantined += 1,
+            "cooldown" => cooldown += 1,
+            "reauth_required" => reauth += 1,
+            _ if acct.draining => draining += 1,
+            _ => exhausted += 1,
+        }
+        if let Some(cd) = acct.cooldown_until_ns
+            && cd > now_ns
+        {
+            earliest_ns = Some(earliest_ns.map_or(cd, |cur| cur.min(cd)));
+        }
+        for w in acct_windows {
+            if let Some(reset) = w.reset_at_ns
+                && reset > now_ns
+            {
+                earliest_ns = Some(earliest_ns.map_or(reset, |cur| cur.min(reset)));
+            }
+        }
+    }
+
+    let mut parts = Vec::new();
+    if cooldown > 0 {
+        parts.push(format!("{cooldown} cooldown"));
+    }
+    if quarantined > 0 {
+        parts.push(format!("{quarantined} quarantined"));
+    }
+    if reauth > 0 {
+        parts.push(format!("{reauth} re-auth"));
+    }
+    if draining > 0 {
+        parts.push(format!("{draining} draining"));
+    }
+    if exhausted > 0 {
+        parts.push(format!("{exhausted} exhausted"));
+    }
+    let breakdown = if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", parts.join(", "))
+    };
+    let eta_suffix = earliest_ns
+        .and_then(|t| format_duration_remaining(t, now_ns))
+        .map(|eta| format!(" · earliest reset in {eta}"))
+        .unwrap_or_default();
+    Some(format!(
+        "All {} accounts unavailable{breakdown}{eta_suffix}",
+        pool.accounts.len()
+    ))
+}
+
+/// Formats trust ring, fault count, reason code, draining flag, and cooldown ETA for one account row.
+pub(crate) fn account_fault_summary(acct: &srx_proto::PoolAccountStatusDto, now_ns: i64) -> String {
+    let mut parts = vec![
+        format!("ring {}", acct.trust_ring),
+        format!("faults {}/3", acct.consecutive_faults),
+    ];
+    if let Some(reason) = acct.reason_code.as_deref()
+        && !reason.is_empty()
+    {
+        parts.push(reason.to_owned());
+    }
+    if acct.draining {
+        parts.push("draining".to_owned());
+    }
+    if let Some(cd) = acct.cooldown_until_ns
+        && let Some(eta) = format_duration_remaining(cd, now_ns)
+    {
+        parts.push(format!("cooldown {eta}"));
+    }
+    parts.join(" · ")
+}
+
 /// Renders the anchored bottom-right Subscription Quota and Account Pool popover.
 pub fn render_quota_popover(
     view: &SharbhDesktopView,
@@ -2506,6 +2637,25 @@ pub fn render_quota_popover(
         .map(|q| q.quota_revision)
         .or_else(|| live.pool_status.as_ref().map(|p| p.quota_revision))
         .unwrap_or(0);
+    let sys_now_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_nanos()).ok())
+        .unwrap_or(0);
+    let latest_updated_ns = live
+        .quota_summary
+        .as_ref()
+        .into_iter()
+        .flat_map(|q| q.windows.iter().map(|w| w.updated_ns))
+        .chain(
+            live.pool_status
+                .as_ref()
+                .into_iter()
+                .flat_map(|p| p.accounts.iter().map(|a| a.updated_ns)),
+        )
+        .max()
+        .unwrap_or(0);
+    let now_ns = sys_now_ns.max(latest_updated_ns);
 
     let mut win_row = div().flex().flex_row().gap_1();
     for (id, label, key) in [
@@ -2584,6 +2734,11 @@ pub fn render_quota_popover(
             } else {
                 String::new()
             };
+            let reset_suffix = w
+                .reset_at_ns
+                .and_then(|t| format_duration_remaining(t, now_ns))
+                .map(|eta| format!(" · resets in {eta}"))
+                .unwrap_or_default();
             let fg = if w.draining {
                 chrome.status_warn
             } else {
@@ -2620,7 +2775,10 @@ pub fn render_quota_popover(
                         div()
                             .text_xs()
                             .text_color(rgba8(chrome.fg_muted))
-                            .child(format!("{} · {src}{age_suffix}", w.window_kind)),
+                            .child(format!(
+                                "{} · {src}{age_suffix}{reset_suffix}",
+                                w.window_kind
+                            )),
                     ),
             );
         }
@@ -2632,6 +2790,62 @@ pub fn render_quota_popover(
                 .child("No rolling quota windows reported yet."),
         );
     }
+
+    let exhausted_banner = live
+        .pool_status
+        .as_ref()
+        .and_then(|pool| pool_exhaustion_summary(pool, live.quota_summary.as_ref(), now_ns));
+
+    let scope_row = if view.shell.is_kiosk_tv() {
+        None
+    } else {
+        let mut row = div().flex().flex_row().gap_1();
+        for (id, scope) in [
+            (
+                "quota-scope-pin-thread",
+                crate::gpui_app::QuotaOverrideScope::PinThread,
+            ),
+            (
+                "quota-scope-next-turn",
+                crate::gpui_app::QuotaOverrideScope::NextTurn,
+            ),
+            (
+                "quota-scope-default",
+                crate::gpui_app::QuotaOverrideScope::SetDefault,
+            ),
+        ] {
+            let active = view.quota_override_scope == scope;
+            row = row.child(
+                div()
+                    .id(id)
+                    .flex_1()
+                    .py_1()
+                    .px_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(if active {
+                        chrome.accent_primary
+                    } else {
+                        chrome.bg_elevated
+                    }))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .text_xs()
+                    .text_color(rgba8(if active {
+                        chrome.accent_on_primary
+                    } else {
+                        chrome.fg_secondary
+                    }))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_quota_override_scope(scope);
+                        cx.notify();
+                    }))
+                    .child(scope.label()),
+            );
+        }
+        Some(row)
+    };
 
     let mut accounts_col = div().flex().flex_col().gap_1();
     if let Some(pool) = live.pool_status.as_ref()
@@ -2675,10 +2889,7 @@ pub fn render_quota_popover(
                     div()
                         .text_xs()
                         .text_color(rgba8(chrome.fg_muted))
-                        .child(format!(
-                            "ring {} · faults {}/3",
-                            acct.trust_ring, acct.consecutive_faults
-                        )),
+                        .child(account_fault_summary(acct, now_ns)),
                 );
             if view.shell.is_kiosk_tv() {
                 row = row.child(
@@ -2688,36 +2899,37 @@ pub fn render_quota_popover(
                         .child("Read-only TV kiosk — pool actions disabled."),
                 );
             } else {
+                let (drain_id, drain_label, drain_action) = if acct.draining {
+                    ("undrain", "Undrain", "undrain")
+                } else {
+                    ("drain", "Drain", "drain")
+                };
+                let reset_label = if acct.status != "active" || acct.consecutive_faults > 0 {
+                    "Test & Restore"
+                } else {
+                    "Reset"
+                };
+                let switch_label = view.quota_override_scope.short_label();
                 let mut btns = div().flex().flex_row().gap_1();
                 for (act_id, label, action) in [
-                    ("drain", "Drain", "drain"),
-                    ("reset", "Reset", "reset"),
-                    ("switch", "Switch", "switch"),
+                    (drain_id, drain_label, drain_action),
+                    ("reset", reset_label, "reset"),
                 ] {
                     let prov = acct.provider.clone();
                     let fp = acct.account_fp.clone();
                     let act = action.to_owned();
-                    let active_btn = action == "switch";
                     btns = btns.child(
                         div()
                             .id(SharedString::from(format!("btn-pool-{act_id}-{idx}")))
                             .px_2()
                             .py_1()
                             .rounded(px(chip_r))
-                            .bg(rgba8(if active_btn {
-                                chrome.accent_primary
-                            } else {
-                                chrome.bg_canvas
-                            }))
+                            .bg(rgba8(chrome.bg_canvas))
                             .border_1()
                             .border_color(rgba8(border))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_xs()
-                            .text_color(rgba8(if active_btn {
-                                chrome.accent_on_primary
-                            } else {
-                                chrome.fg_primary
-                            }))
+                            .text_color(rgba8(chrome.fg_primary))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.run_quota_pool_action(&act, &prov, &fp);
@@ -2726,6 +2938,27 @@ pub fn render_quota_popover(
                             .child(label),
                     );
                 }
+                let prov = acct.provider.clone();
+                let fp = acct.account_fp.clone();
+                btns = btns.child(
+                    div()
+                        .id(SharedString::from(format!("btn-pool-switch-{idx}")))
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.accent_primary))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_on_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.run_scoped_quota_switch(&prov, &fp);
+                            cx.notify();
+                        }))
+                        .child(switch_label),
+                );
                 row = row.child(btns);
             }
             accounts_col = accounts_col.child(row);
@@ -2798,6 +3031,21 @@ pub fn render_quota_popover(
         )
         .child(win_row)
         .child(windows_col)
+        .when_some(exhausted_banner, |el, msg| {
+            el.child(
+                div()
+                    .id("quota-exhausted-banner")
+                    .p_2()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8(chrome.status_fail))
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgba8(chrome.status_warn))
+                    .child(msg),
+            )
+        })
         .child(
             div()
                 .text_xs()
@@ -2805,5 +3053,6 @@ pub fn render_quota_popover(
                 .text_color(rgba8(chrome.fg_secondary))
                 .child("Account Pool"),
         )
+        .when_some(scope_row, |el, row| el.child(row))
         .child(accounts_col)
 }

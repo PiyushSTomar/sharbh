@@ -3831,3 +3831,153 @@ fn open_tool_records_drawer_open_switch_and_pss_telemetry() {
             .any(|l| l.starts_with("[shell_perf] memory.pss_kib="))
     );
 }
+
+#[test]
+fn quota_rotation_divider_exhaustion_summary_and_override_scope() {
+    use crate::gpui::palette::{
+        account_fault_summary, format_duration_remaining, pool_exhaustion_summary,
+    };
+
+    assert_eq!(format_duration_remaining(100, 100), None);
+    assert_eq!(format_duration_remaining(50, 100), None);
+    assert_eq!(
+        format_duration_remaining(46_000_000_000, 1_000_000_000).as_deref(),
+        Some("45s")
+    );
+    assert_eq!(
+        format_duration_remaining(253_000_000_000, 1_000_000_000).as_deref(),
+        Some("4m 12s")
+    );
+    assert_eq!(
+        format_duration_remaining(8_101_000_000_000, 1_000_000_000).as_deref(),
+        Some("2h 15m")
+    );
+    assert_eq!(
+        format_duration_remaining(273_601_000_000_000, 1_000_000_000).as_deref(),
+        Some("3d 4h")
+    );
+
+    let now_ns = 1_000_000_000i64;
+    let healthy_pool = srx_proto::PoolStatusResp {
+        quota_revision: 1,
+        accounts: vec![srx_proto::PoolAccountStatusDto {
+            account_fp: "fp1111111111".to_owned(),
+            provider: "openai".to_owned(),
+            handle_label: "work".to_owned(),
+            auth_kind: "oauth".to_owned(),
+            trust_ring: "org_zdr".to_owned(),
+            status: "active".to_owned(),
+            draining: false,
+            reason_code: None,
+            consecutive_faults: 0,
+            weight: 100,
+            token_epoch: 1,
+            cooldown_until_ns: None,
+            updated_ns: now_ns,
+        }],
+    };
+    assert_eq!(pool_exhaustion_summary(&healthy_pool, None, now_ns), None);
+
+    let exhausted_pool = srx_proto::PoolStatusResp {
+        quota_revision: 2,
+        accounts: vec![
+            srx_proto::PoolAccountStatusDto {
+                account_fp: "fp1111111111".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "work".to_owned(),
+                auth_kind: "oauth".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                status: "cooldown".to_owned(),
+                draining: false,
+                reason_code: Some("429_rate_limit".to_owned()),
+                consecutive_faults: 2,
+                weight: 100,
+                token_epoch: 1,
+                cooldown_until_ns: Some(now_ns + 840_000_000_000),
+                updated_ns: now_ns,
+            },
+            srx_proto::PoolAccountStatusDto {
+                account_fp: "fp2222222222".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "team".to_owned(),
+                auth_kind: "oauth".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                status: "reauth_required".to_owned(),
+                draining: false,
+                reason_code: Some("401_expired".to_owned()),
+                consecutive_faults: 3,
+                weight: 100,
+                token_epoch: 1,
+                cooldown_until_ns: None,
+                updated_ns: now_ns,
+            },
+        ],
+    };
+    let summary_text = pool_exhaustion_summary(&exhausted_pool, None, now_ns)
+        .unwrap_or_else(|| panic!("expected exhaustion summary"));
+    assert!(summary_text.contains("All 2 accounts unavailable"));
+    assert!(summary_text.contains("1 cooldown"));
+    assert!(summary_text.contains("1 re-auth"));
+    assert!(summary_text.contains("14m 0s"));
+
+    let fault_line = account_fault_summary(&exhausted_pool.accounts[0], now_ns);
+    assert!(fault_line.contains("faults 2/3"));
+    assert!(fault_line.contains("429_rate_limit"));
+    assert!(fault_line.contains("cooldown 14m 0s"));
+
+    // Rotation detection on active account change.
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let mut live1 = view.shell.live_state().clone();
+    live1.quota_summary = Some(srx_proto::QuotaSummaryResp {
+        quota_revision: 1,
+        active_provider: Some("openai".to_owned()),
+        active_account_fp: Some("fp1111111111".to_owned()),
+        quarantined_accounts: 0,
+        draining_accounts: 0,
+        windows: Vec::new(),
+    });
+    live1.pool_status = Some(healthy_pool);
+    view.shell.set_live_state_for_test(live1);
+    view.observe_quota_rotation();
+    assert!(view.rotation_notice.is_none());
+
+    let mut live2 = view.shell.live_state().clone();
+    live2.quota_summary = Some(srx_proto::QuotaSummaryResp {
+        quota_revision: 2,
+        active_provider: Some("openai".to_owned()),
+        active_account_fp: Some("fp2222222222".to_owned()),
+        quarantined_accounts: 0,
+        draining_accounts: 0,
+        windows: Vec::new(),
+    });
+    live2.pool_status = Some(exhausted_pool);
+    view.shell.set_live_state_for_test(live2);
+    view.observe_quota_rotation();
+    let notice = view
+        .rotation_notice
+        .clone()
+        .unwrap_or_else(|| panic!("expected rotation notice"));
+    assert_eq!(notice.from_account_fp, "fp1111111111");
+    assert_eq!(notice.to_account_fp, "fp2222222222");
+    assert_eq!(notice.trigger, "429_rate_limit");
+    assert!(!notice.dismissed);
+
+    // Override scopes cycle cleanly.
+    view.set_quota_override_scope(QuotaOverrideScope::NextTurn);
+    assert_eq!(view.quota_override_scope, QuotaOverrideScope::NextTurn);
+    assert_eq!(view.quota_override_scope.label(), "Next turn only");
+    view.set_quota_override_scope(QuotaOverrideScope::SetDefault);
+    assert_eq!(view.quota_override_scope.label(), "Set default");
+    view.set_quota_override_scope(QuotaOverrideScope::PinThread);
+    assert_eq!(view.quota_override_scope.label(), "Pin for this thread");
+
+    // Read-only TV kiosk blocks pin-back and pause mutations.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    kiosk.rotation_notice = Some(notice);
+    kiosk.pin_back_rotated_account();
+    assert!(kiosk.status_message.contains("Read-only TV kiosk"));
+    assert!(kiosk.rotation_notice.as_ref().is_some_and(|n| !n.dismissed));
+    kiosk.pause_rotated_account();
+    assert!(kiosk.status_message.contains("Read-only TV kiosk"));
+    assert!(kiosk.rotation_notice.as_ref().is_some_and(|n| !n.dismissed));
+}

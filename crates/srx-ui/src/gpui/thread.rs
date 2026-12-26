@@ -101,6 +101,42 @@ pub fn render_thread_stage(
                         .child(icon("git-branch", 12.0, chrome.fg_muted))
                         .child(branch.to_owned()),
                 )
+                .when_some(
+                    live.quota_summary
+                        .as_ref()
+                        .and_then(|q| {
+                            q.active_account_fp.as_deref().map(|fp| {
+                                let prov = q.active_provider.as_deref().unwrap_or("llm");
+                                format!("{prov} · {fp}")
+                            })
+                        }),
+                    |el, anchor_label| {
+                        el.child(
+                            div()
+                                .id("thread-active-account-chip")
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_quota_popover();
+                                    cx.notify();
+                                }))
+                                .child(anchor_label),
+                        )
+                    },
+                )
                 .child(
                     div()
                         .text_xs()
@@ -566,6 +602,110 @@ pub fn render_thread_stage(
         .child(delta_bar)
         .when(!open_comments.is_empty(), |el| el.child(delta_comments_box))
         .child(artifacts_strip)
+        .when_some(
+            view.rotation_notice.as_ref().filter(|n| !n.dismissed),
+            |el, notice| {
+                let msg = format!(
+                    "Rotated {} ({}) -> {} ({}) · {}",
+                    notice.from_label,
+                    notice.from_account_fp,
+                    notice.to_label,
+                    notice.to_account_fp,
+                    notice.trigger
+                );
+                el.child(
+                    div()
+                        .id("thread-rotation-divider")
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .p_2()
+                        .rounded(px(card_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(chrome.status_warn))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgba8(chrome.status_warn))
+                                        .child(msg),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.fg_muted))
+                                        .child("KV prompt cache rebuilds on next turn"),
+                                ),
+                        )
+                        .when(!kiosk, |el| {
+                            el.child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .id("btn-rotation-pin-back")
+                                            .px_2()
+                                            .py_1()
+                                            .rounded(px(chip_r))
+                                            .bg(rgba8(chrome.accent_primary))
+                                            .text_xs()
+                                            .text_color(rgba8(chrome.accent_on_primary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.pin_back_rotated_account();
+                                                cx.notify();
+                                            }))
+                                            .child("Pin Back"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("btn-rotation-pause")
+                                            .px_2()
+                                            .py_1()
+                                            .rounded(px(chip_r))
+                                            .bg(rgba8(chrome.bg_recessed))
+                                            .border_1()
+                                            .border_color(rgba8(border))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_xs()
+                                            .text_color(rgba8(chrome.fg_primary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.pause_rotated_account();
+                                                cx.notify();
+                                            }))
+                                            .child("Pause"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("btn-rotation-dismiss")
+                                            .px_1()
+                                            .py_1()
+                                            .rounded(px(chip_r))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.dismiss_rotation_notice();
+                                                cx.notify();
+                                            }))
+                                            .child(icon("x", 12.0, chrome.fg_muted)),
+                                    ),
+                            )
+                        }),
+                )
+            },
+        )
         .child(
             div()
                 .id("thread-feed-scroll")

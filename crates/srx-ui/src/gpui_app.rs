@@ -456,6 +456,45 @@ pub struct PendingThreadJoin {
     pub relay_url: String,
 }
 
+/// Explicit scope applied when manually switching active provider accounts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QuotaOverrideScope {
+    #[default]
+    PinThread,
+    NextTurn,
+    SetDefault,
+}
+
+impl QuotaOverrideScope {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::PinThread => "Pin for this thread",
+            Self::NextTurn => "Next turn only",
+            Self::SetDefault => "Set default",
+        }
+    }
+
+    pub const fn short_label(self) -> &'static str {
+        match self {
+            Self::PinThread => "This thread",
+            Self::NextTurn => "Next turn",
+            Self::SetDefault => "Default",
+        }
+    }
+}
+
+/// Non-blocking notice emitted in the thread stage when the active account rotates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RotationNotice {
+    pub provider: String,
+    pub from_account_fp: String,
+    pub from_label: String,
+    pub to_account_fp: String,
+    pub to_label: String,
+    pub trigger: String,
+    pub dismissed: bool,
+}
+
 pub struct SharbhDesktopView {
     pub shell: DesktopShell,
     pub active_tab: DesktopTab,
@@ -480,6 +519,9 @@ pub struct SharbhDesktopView {
     pub inspector_tab: InspectorTab,
     pub bottom_drawer_tab: BottomDrawerTab,
     pub quota_panel: QuotaPanelStateV1,
+    pub quota_override_scope: QuotaOverrideScope,
+    pub rotation_notice: Option<RotationNotice>,
+    last_active_account: Option<(String, String, String)>,
     pub minimap_visible: bool,
     pub breadcrumbs_visible: bool,
     pub sticky_scroll_visible: bool,
@@ -864,6 +906,9 @@ impl SharbhDesktopView {
             inspector_open: layout_v2.drawer_open,
             inspector_tab,
             quota_panel,
+            quota_override_scope: QuotaOverrideScope::default(),
+            rotation_notice: None,
+            last_active_account: None,
             bottom_drawer_tab,
             minimap_visible: true,
             breadcrumbs_visible: true,
@@ -1096,6 +1141,7 @@ impl SharbhDesktopView {
                 ),
             };
         }
+        view.observe_quota_rotation();
         view
     }
 
@@ -1116,6 +1162,7 @@ impl SharbhDesktopView {
                         state.worktrees.len(),
                         state.sessions.len()
                     );
+                    self.observe_quota_rotation();
                 }
                 Err(_) => {
                     self.status_message = "Daemon offline. Click Refresh to retry.".to_owned();
@@ -1741,6 +1788,7 @@ impl SharbhDesktopView {
                     state.pending_approval_count,
                     state.open_gate_count
                 );
+                self.observe_quota_rotation();
                 #[cfg(unix)]
                 if let Some(sd) = self.shell.daemon_state_dir() {
                     let client = DesktopDaemonClient::new(sd);
@@ -3049,6 +3097,7 @@ impl SharbhDesktopView {
         }
 
         let _ = self.shell.apply_live_state_snapshot(state);
+        self.observe_quota_rotation();
         if is_kiosk {
             self.tv_disconnected_secs = 0;
         }
@@ -3902,6 +3951,115 @@ impl SharbhDesktopView {
         next.selected_window = window.to_owned();
         self.quota_panel = next.sanitized();
         self.persist_quota_panel();
+    }
+
+    /// Selects the explicit scope applied by manual account switches.
+    pub fn set_quota_override_scope(&mut self, scope: QuotaOverrideScope) {
+        self.quota_override_scope = scope;
+    }
+
+    /// Switches the active account using the currently selected [`QuotaOverrideScope`].
+    pub fn run_scoped_quota_switch(&mut self, provider: &str, account_fp: &str) {
+        self.run_quota_pool_action("switch", provider, account_fp);
+        if self.shell.is_kiosk_tv() || self.status_message.starts_with("Pool action failed") {
+            return;
+        }
+        self.status_message = match self.quota_override_scope {
+            QuotaOverrideScope::PinThread => format!("Pinned {account_fp} for this thread."),
+            QuotaOverrideScope::NextTurn => format!("Queued {account_fp} for next turn."),
+            QuotaOverrideScope::SetDefault => format!("Set {account_fp} as default."),
+        };
+    }
+
+    /// Compares the latest active account against the prior snapshot and records a rotation notice.
+    pub fn observe_quota_rotation(&mut self) {
+        let live = self.shell.live_state();
+        let Some(summary) = live.quota_summary.as_ref() else {
+            return;
+        };
+        let Some(fp) = summary.active_account_fp.as_deref() else {
+            return;
+        };
+        let provider = summary
+            .active_provider
+            .as_deref()
+            .unwrap_or("provider")
+            .to_owned();
+        let label = live
+            .pool_status
+            .as_ref()
+            .and_then(|pool| {
+                pool.accounts
+                    .iter()
+                    .find(|a| a.account_fp == fp)
+                    .map(|a| a.handle_label.clone())
+            })
+            .unwrap_or_else(|| fp.to_owned());
+
+        if let Some((prev_prov, prev_fp, prev_label)) = self.last_active_account.as_ref()
+            && prev_fp != fp
+        {
+            let prev_acct = live
+                .pool_status
+                .as_ref()
+                .and_then(|pool| pool.accounts.iter().find(|a| a.account_fp == *prev_fp));
+            let trigger = if let Some(acct) = prev_acct {
+                if let Some(reason) = acct.reason_code.as_deref() {
+                    reason.to_owned()
+                } else if acct.status == "quarantined" {
+                    "403 permanent quarantine".to_owned()
+                } else if acct.status == "reauth_required" {
+                    "401 re-auth required".to_owned()
+                } else if acct.status == "cooldown" {
+                    "rate-limit cooldown".to_owned()
+                } else if acct.draining {
+                    "soft-cap draining".to_owned()
+                } else {
+                    "pool rotation".to_owned()
+                }
+            } else {
+                "pool rotation".to_owned()
+            };
+            self.rotation_notice = Some(RotationNotice {
+                provider: prev_prov.clone(),
+                from_account_fp: prev_fp.clone(),
+                from_label: prev_label.clone(),
+                to_account_fp: fp.to_owned(),
+                to_label: label.clone(),
+                trigger,
+                dismissed: false,
+            });
+        }
+        self.last_active_account = Some((provider, fp.to_owned(), label));
+    }
+
+    /// Dismisses the active inline rotation notice in the thread stage.
+    pub fn dismiss_rotation_notice(&mut self) {
+        if let Some(notice) = self.rotation_notice.as_mut() {
+            notice.dismissed = true;
+        }
+    }
+
+    /// Requests switching back to the prior account recorded in the active rotation notice.
+    pub fn pin_back_rotated_account(&mut self) {
+        let Some(notice) = self.rotation_notice.clone() else {
+            return;
+        };
+        self.run_quota_pool_action("switch", &notice.provider, &notice.from_account_fp);
+        if !self.shell.is_kiosk_tv() {
+            self.dismiss_rotation_notice();
+        }
+    }
+
+    /// Marks the rotated successor account as draining so warm threads stay paused on it.
+    pub fn pause_rotated_account(&mut self) {
+        let Some(notice) = self.rotation_notice.clone() else {
+            return;
+        };
+        self.run_quota_pool_action("drain", &notice.provider, &notice.to_account_fp);
+        if !self.shell.is_kiosk_tv() {
+            self.dismiss_rotation_notice();
+        }
     }
 
     /// Dispatches a credential pool action via `srxd` (`CMD_POOL_ACTION`, blocked in TV kiosk).

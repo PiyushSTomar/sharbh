@@ -687,3 +687,125 @@ fn quota_popover_renders_switches_window_persists_sidecar_and_closes_on_escape()
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn quota_rotation_divider_and_exhausted_popover_render_in_headless_gpui() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let now_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_nanos()).ok())
+        .unwrap_or(1_000_000_000);
+
+    view.update(vcx, |v, cx| {
+        v.set_workspace_mode(WorkspaceMode::ThreadFirst);
+        let mut live1 = v.shell.live_state().clone();
+        live1.quota_summary = Some(srx_proto::QuotaSummaryResp {
+            quota_revision: 1,
+            active_provider: Some("openai".to_owned()),
+            active_account_fp: Some("fp1111111111".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: Vec::new(),
+        });
+        let _ = v.shell.apply_live_state_snapshot(live1);
+        v.observe_quota_rotation();
+
+        let mut live2 = v.shell.live_state().clone();
+        live2.quota_summary = Some(srx_proto::QuotaSummaryResp {
+            quota_revision: 2,
+            active_provider: Some("openai".to_owned()),
+            active_account_fp: Some("fp2222222222".to_owned()),
+            quarantined_accounts: 1,
+            draining_accounts: 0,
+            windows: Vec::new(),
+        });
+        live2.pool_status = Some(srx_proto::PoolStatusResp {
+            quota_revision: 2,
+            accounts: vec![srx_proto::PoolAccountStatusDto {
+                account_fp: "fp1111111111".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "work".to_owned(),
+                auth_kind: "oauth".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                status: "quarantined".to_owned(),
+                draining: false,
+                reason_code: Some("429_rate_limit".to_owned()),
+                consecutive_faults: 3,
+                weight: 100,
+                token_epoch: 1,
+                cooldown_until_ns: Some(now_ns + 600_000_000_000),
+                updated_ns: now_ns,
+            }],
+        });
+        let _ = v.shell.apply_live_state_snapshot(live2);
+        v.observe_quota_rotation();
+        assert!(v.rotation_notice.is_some(), "expected rotation notice");
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.refresh().is_ok(),
+        "thread stage rotation divider render must succeed"
+    );
+
+    view.update(vcx, |v, cx| {
+        let mut live3 = v.shell.live_state().clone();
+        live3.pool_status = Some(srx_proto::PoolStatusResp {
+            quota_revision: 3,
+            accounts: vec![
+                srx_proto::PoolAccountStatusDto {
+                    account_fp: "fp1111111111".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "work".to_owned(),
+                    auth_kind: "oauth".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    status: "cooldown".to_owned(),
+                    draining: false,
+                    reason_code: Some("429_rate_limit".to_owned()),
+                    consecutive_faults: 2,
+                    weight: 100,
+                    token_epoch: 1,
+                    cooldown_until_ns: Some(now_ns + 900_000_000_000),
+                    updated_ns: now_ns,
+                },
+                srx_proto::PoolAccountStatusDto {
+                    account_fp: "fp2222222222".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "team".to_owned(),
+                    auth_kind: "oauth".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    status: "reauth_required".to_owned(),
+                    draining: false,
+                    reason_code: Some("401_expired".to_owned()),
+                    consecutive_faults: 3,
+                    weight: 100,
+                    token_epoch: 1,
+                    cooldown_until_ns: None,
+                    updated_ns: now_ns,
+                },
+            ],
+        });
+        let _ = v.shell.apply_live_state_snapshot(live3);
+        v.open_quota_popover();
+        v.set_quota_override_scope(srx_ui::gpui_app::QuotaOverrideScope::NextTurn);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.refresh().is_ok(),
+        "exhausted quota popover render must succeed"
+    );
+
+    view.update(vcx, |v, cx| {
+        v.pin_back_rotated_account();
+        assert!(
+            v.rotation_notice.as_ref().is_some_and(|n| n.dismissed),
+            "pin back must dismiss rotation notice"
+        );
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok(), "post-pin-back render must succeed");
+}
