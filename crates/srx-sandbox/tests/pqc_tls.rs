@@ -168,6 +168,11 @@ fn live_archive_x25519mlkem768_tls13_handshake_and_downgrade_rejection() -> Resu
     assert_eq!(client_ss.secret_bytes().len(), 64);
     assert_eq!(client_ss.secret_bytes(), server_kx.secret.secret_bytes());
     assert!(X25519MLKEM768.start_and_complete(&[0u8; 16]).is_err());
+    assert!(X25519MLKEM768.start_and_complete(&[0u8; 1216]).is_err());
+    let zero_kx = X25519MLKEM768
+        .start()
+        .map_err(|e| format!("zero kx start: {e}"))?;
+    assert!(zero_kx.complete(&[0u8; 1120]).is_err());
 
     // Ensure proxy_server helper delegates cleanly when live-linked.
     let _strict_cfg: ClientConfig =

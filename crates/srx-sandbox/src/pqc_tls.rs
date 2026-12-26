@@ -10,9 +10,9 @@ use rustls::crypto::{
 use rustls::ffdhe_groups::FfdheGroup;
 use rustls::{ClientConfig, Error, NamedGroup, PeerMisbehaved, ProtocolVersion, RootCertStore};
 use srx_sandbox_sys::pqc::{
-    PQC_MLKEM768_CT_BYTES, PQC_MLKEM768_EK_BYTES, PQC_MLKEM768_ENCAP_SEED_BYTES,
-    PQC_MLKEM768_KEYGEN_SEED_BYTES, PQC_MLKEM768_SS_BYTES, is_pqc_archive_linked,
-    mlkem768_decapsulate, mlkem768_encapsulate, mlkem768_keypair,
+    PQC_MLKEM768_CT_BYTES, PQC_MLKEM768_DK_BYTES, PQC_MLKEM768_EK_BYTES,
+    PQC_MLKEM768_ENCAP_SEED_BYTES, PQC_MLKEM768_KEYGEN_SEED_BYTES, PQC_MLKEM768_SS_BYTES,
+    is_pqc_archive_linked, mlkem768_decapsulate, mlkem768_encapsulate, mlkem768_keypair,
 };
 use std::sync::Arc;
 use zeroize::Zeroizing;
@@ -59,7 +59,12 @@ impl SupportedKxGroup for X25519MlKem768Group {
         let (ek, dk) = mlkem768_keypair(&seed64)
             .map_err(|e| Error::General(format!("mlkem768_keypair failed: {e}")))?;
         let mlkem_dk = Zeroizing::new(dk);
-        if ek.len() != PQC_MLKEM768_EK_BYTES || is_all_zero(&ek) {
+        if ek.len() != PQC_MLKEM768_EK_BYTES
+            || is_all_zero(&ek)
+            || mlkem_dk.len() != PQC_MLKEM768_DK_BYTES
+            || classical.pub_key().len() != X25519_PUB_LEN
+            || is_all_zero(classical.pub_key())
+        {
             return Err(INVALID_KEY_SHARE);
         }
 
@@ -82,13 +87,20 @@ impl SupportedKxGroup for X25519MlKem768Group {
             return Err(INVALID_KEY_SHARE);
         }
         let (pq_ek_bytes, classical_pk) = client_share.split_at(PQC_MLKEM768_EK_BYTES);
+        if is_all_zero(pq_ek_bytes) || is_all_zero(classical_pk) {
+            return Err(INVALID_KEY_SHARE);
+        }
         let cl = rustls::crypto::ring::kx_group::X25519.start_and_complete(classical_pk)?;
         let mut seed32 = Zeroizing::new([0u8; PQC_MLKEM768_ENCAP_SEED_BYTES]);
         fill_random(&mut *seed32)?;
         let (ct, pq_ss) =
             mlkem768_encapsulate(pq_ek_bytes, &seed32).map_err(|_| INVALID_KEY_SHARE)?;
         let pq_ss = Zeroizing::new(pq_ss);
-        if ct.len() != PQC_MLKEM768_CT_BYTES {
+        if ct.len() != PQC_MLKEM768_CT_BYTES
+            || is_all_zero(&ct)
+            || cl.pub_key.len() != X25519_PUB_LEN
+            || is_all_zero(&cl.pub_key)
+        {
             return Err(INVALID_KEY_SHARE);
         }
 
@@ -97,7 +109,11 @@ impl SupportedKxGroup for X25519MlKem768Group {
         pub_key.extend_from_slice(&cl.pub_key);
 
         let cl_bytes = cl.secret.secret_bytes();
-        if is_all_zero(&*pq_ss) || is_all_zero(cl_bytes) {
+        if pq_ss.len() != PQC_MLKEM768_SS_BYTES
+            || cl_bytes.len() != X25519_PUB_LEN
+            || is_all_zero(&*pq_ss)
+            || is_all_zero(cl_bytes)
+        {
             return Err(INVALID_KEY_SHARE);
         }
         let mut secret_bytes =
@@ -140,6 +156,9 @@ impl ActiveKeyExchange for ActiveX25519MlKem768 {
             return Err(INVALID_KEY_SHARE);
         }
         let (pq_ct_bytes, classical_pk) = peer_pub_key.split_at(PQC_MLKEM768_CT_BYTES);
+        if is_all_zero(pq_ct_bytes) || is_all_zero(classical_pk) {
+            return Err(INVALID_KEY_SHARE);
+        }
         let ActiveX25519MlKem768 {
             classical,
             mlkem_dk,
@@ -152,7 +171,11 @@ impl ActiveKeyExchange for ActiveX25519MlKem768 {
         );
 
         let cl_bytes = cl_ss.secret_bytes();
-        if is_all_zero(&*pq_ss) || is_all_zero(cl_bytes) {
+        if pq_ss.len() != PQC_MLKEM768_SS_BYTES
+            || cl_bytes.len() != X25519_PUB_LEN
+            || is_all_zero(&*pq_ss)
+            || is_all_zero(cl_bytes)
+        {
             return Err(INVALID_KEY_SHARE);
         }
         let mut secret_bytes =
@@ -218,4 +241,22 @@ pub fn build_pqc_strict_webpki_client_config() -> Result<ClientConfig, SandboxEr
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     build_pqc_tls13_client_config(roots)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pqc_tls_share_sizes_and_zero_checks() {
+        assert_eq!(CLIENT_SHARE_LEN, 1216);
+        assert_eq!(SERVER_SHARE_LEN, 1120);
+        assert!(is_all_zero(&[0u8; 32]));
+        assert!(!is_all_zero(&[0u8, 0, 1, 0]));
+        assert!(
+            X25519MLKEM768
+                .start_and_complete(&[0u8; CLIENT_SHARE_LEN])
+                .is_err()
+        );
+    }
 }
