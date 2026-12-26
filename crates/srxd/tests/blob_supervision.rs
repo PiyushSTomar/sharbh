@@ -3349,3 +3349,193 @@ fn live_srxd_fetch_seed_after_promotes_and_respawns_readonly_seeder_for_third_pe
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn verify_staged_to_model_stages_multifile_safetensors_bundle_with_bep52_checks() {
+    use sha2::{Digest, Sha256};
+    use srx_collab::bencode::Bep52FileEntry;
+
+    let dir = unique_temp_dir("st-bundle");
+    let cfg = BlobConfig {
+        enabled: true,
+        ..BlobConfig::default()
+    };
+    let rt = BlobRuntime::open(dir.clone(), cfg).unwrap_or_else(|e| panic!("open rt: {e}"));
+    let audit = AuditStore::open(&dir.join("srx-audit.db"), BreakerConfig::default())
+        .unwrap_or_else(|e| panic!("open audit: {e}"));
+    let now_ns = 1_735_000_000_000_000_000i64;
+    let piece_len = MIN_BLOB_PIECE_LENGTH as usize;
+
+    let make_report = |files_spec: &[(&str, Vec<u8>)]| {
+        let job_dir = rt.staging_root().join(format!(
+            "job-st-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        assert!(fs::create_dir_all(&job_dir).is_ok());
+        let mut whole_b3 = blake3::Hasher::new();
+        let mut whole_sha = Sha256::new();
+        let mut total_bytes = 0u64;
+        let mut staged_files = Vec::new();
+        let mut bep52_files = Vec::new();
+        for (idx, (rel, bytes)) in files_spec.iter().enumerate() {
+            let slot = job_dir.join(format!("{idx}.part"));
+            assert!(fs::write(&slot, bytes).is_ok());
+            whole_b3.update(bytes);
+            whole_sha.update(bytes);
+            total_bytes += bytes.len() as u64;
+            let root = compute_bep52_merkle_root(bytes, piece_len);
+            bep52_files.push(Bep52FileEntry {
+                rel_path: (*rel).to_owned(),
+                byte_len: bytes.len() as u64,
+                pieces_root: if bytes.is_empty() { None } else { Some(root) },
+            });
+            staged_files.push(StagedBlobFile {
+                file_idx: idx as u32,
+                rel_path: (*rel).to_owned(),
+                staging_slot: slot.to_string_lossy().into_owned(),
+                byte_len: bytes.len() as u64,
+            });
+        }
+        let btmh_hex = files_spec
+            .first()
+            .map(|(_, b)| {
+                compute_bep52_merkle_root(b, piece_len)
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
+        let sha_hex: String = whole_sha
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let manifest = BlobPointerManifest {
+            schema_version: BLOB_POINTER_SCHEMA_VERSION,
+            name: "qwen-safetensors".to_owned(),
+            private: true,
+            total_bytes,
+            piece_length: MIN_BLOB_PIECE_LENGTH,
+            file_count: files_spec.len() as u32,
+            artifact_kind: BlobArtifactKind::ModelGguf,
+            digests: BlobDigestSet {
+                btmh_sha256: btmh_hex,
+                iroh_blake3: whole_b3.finalize().to_hex().to_string(),
+                btih_sha1: None,
+                file_sha256: Some(sha_hex),
+            },
+            torrent_meta_blake3: None,
+            hints: BlobHints::default(),
+            sshsig: None,
+        };
+        let report = StagedBlobReport {
+            transfer_id: [1u8; 16],
+            manifest,
+            staging_dir: job_dir.to_string_lossy().into_owned(),
+            files: staged_files,
+            audit: BlobAuditCounters {
+                dht_packets_sent: 0,
+                pex_peers_exchanged: 0,
+                lsd_packets_sent: 0,
+                ssrf_tracker_blocks: 0,
+                byzantine_pieces_dropped: 0,
+                egress_enforcement: "strict_test".to_owned(),
+                tracker_hosts_sanitized: Vec::new(),
+            },
+        };
+        (report, bep52_files)
+    };
+
+    let valid_specs: Vec<(&str, Vec<u8>)> = vec![
+        ("qwen/model-00001-of-00002.safetensors", vec![0x11u8; 2048]),
+        ("qwen/model-00002-of-00002.safetensors", vec![0x22u8; 1024]),
+        (
+            "qwen/model.safetensors.index.json",
+            br#"{"weight_map":{"a":"model-00001-of-00002.safetensors","b":"model-00002-of-00002.safetensors"}}"#.to_vec(),
+        ),
+        ("qwen/config.json", br#"{"model_type":"qwen2"}"#.to_vec()),
+    ];
+    let (valid_report, valid_bep52) = make_report(&valid_specs);
+    let (staged_dir, checkout_files) = rt
+        .verify_staged_to_model_path(&valid_report, Some(&valid_bep52), true, &audit, now_ns)
+        .unwrap_or_else(|e| panic!("verify_staged_to_model_path: {e:?}"));
+    assert!(staged_dir.starts_with(rt.staging_root()));
+    assert!(staged_dir.is_dir());
+    assert_eq!(checkout_files.len(), 4);
+    for ((rel, bytes), cf) in valid_specs.iter().zip(checkout_files.iter()) {
+        assert_eq!(cf.rel_path, *rel);
+        assert_eq!(cf.byte_len, bytes.len() as u64);
+        assert_eq!(cf.cas_digest, blake3::hash(bytes).to_hex().to_string());
+        let leaf = Path::new(rel)
+            .file_name()
+            .unwrap_or_else(|| panic!("leaf missing"));
+        let dest = staged_dir.join(leaf);
+        assert!(dest.is_file());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&dest)
+                .map(|m| m.permissions().mode() & 0o777)
+                .unwrap_or(0);
+            assert_eq!(mode, 0o400);
+        }
+    }
+
+    // Corrupted shard byte fails closed with PointerEquivocation.
+    let (corrupt_report, corrupt_bep52) = make_report(&valid_specs);
+    let corrupt_slot = PathBuf::from(&corrupt_report.files[0].staging_slot);
+    let mut bad_bytes = valid_specs[0].1.clone();
+    bad_bytes[0] ^= 0xFF;
+    assert!(fs::write(&corrupt_slot, &bad_bytes).is_ok());
+    assert!(matches!(
+        rt.verify_staged_to_model_path(
+            &corrupt_report,
+            Some(&corrupt_bep52),
+            true,
+            &audit,
+            now_ns + 1
+        ),
+        Err(BlobError::PointerEquivocation)
+    ));
+
+    // Multi-shard bundle missing model.safetensors.index.json rejected.
+    let no_index = vec![
+        ("qwen/model-00001-of-00002.safetensors", vec![0x11u8; 512]),
+        ("qwen/model-00002-of-00002.safetensors", vec![0x22u8; 512]),
+    ];
+    let (no_idx_report, no_idx_bep52) = make_report(&no_index);
+    assert!(matches!(
+        rt.verify_staged_to_model_path(
+            &no_idx_report,
+            Some(&no_idx_bep52),
+            true,
+            &audit,
+            now_ns + 2
+        ),
+        Err(BlobError::InvalidPath(_))
+    ));
+
+    // Unsupported file, depth-3 nesting, and mixed top-level prefixes rejected.
+    for bad_specs in [
+        vec![
+            ("qwen/model.safetensors", vec![0x11u8; 128]),
+            ("qwen/evil.sh", b"echo hi".to_vec()),
+        ],
+        vec![("a/b/model.safetensors", vec![0x11u8; 128])],
+        vec![
+            ("a/model.safetensors", vec![0x11u8; 128]),
+            ("b/config.json", b"{}".to_vec()),
+        ],
+    ] {
+        let (bad_report, bad_bep52) = make_report(&bad_specs);
+        assert!(matches!(
+            rt.verify_staged_to_model_path(&bad_report, Some(&bad_bep52), true, &audit, now_ns + 3),
+            Err(BlobError::InvalidPath(_))
+        ));
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}

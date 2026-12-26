@@ -2273,7 +2273,7 @@ pub fn cmd_blob(cmd: BlobCommand) -> ExitCode {
                     rpc_kind::CMD_LLM_MODEL_IMPORT,
                     &model_req,
                 ) {
-                    eprintln!("error: failed to promote staged GGUF into WeightCasStore: {e}");
+                    eprintln!("error: failed to promote staged model into WeightCasStore: {e}");
                     return ExitCode::FAILURE;
                 }
             }

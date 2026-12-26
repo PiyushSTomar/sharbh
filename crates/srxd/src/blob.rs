@@ -61,6 +61,8 @@ const MAX_ACTIVE_SEEDERS: usize = 64;
 const MAX_TRACKED_WORKERS: usize = 64;
 const MAX_AUDIT_TRACKER_HOSTS: usize = 32;
 const MAX_SINGLE_FILE_MERKLE_MEM_BYTES: usize = 64 * 1024 * 1024;
+const MAX_SAFETENSORS_STAGED_FILES: usize = 517;
+const MAX_SAFETENSORS_STAGED_FILENAME_BYTES: usize = 128;
 const MAX_TORRENT_META_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_WEBSEED_PIECE_LENGTH: u32 = 4 * 1024 * 1024;
 const MAX_PROXY_IO_BYTES: u64 = 64 * 1024;
@@ -3383,7 +3385,7 @@ impl BlobRuntime {
                 manifest: manifest.clone(),
                 peer_addr_json,
                 staging_dir: staging_dir.to_string_lossy().into_owned(),
-                rel_path: clean_rel.clone(),
+                rel_path: clean_rel,
                 fetch_metadata_via_ut_metadata: magnet_ut_metadata_mode,
                 max_fetch_bytes: Some(self.config.max_fetch_bytes.min(self.config.cas_quota_bytes)),
             };
@@ -3573,16 +3575,17 @@ impl BlobRuntime {
                 .map_err(|_| BlobError::Io("audit_db poisoned".to_owned()))?;
 
             if req.to_model {
-                let staged_model =
-                    self.verify_staged_to_model_path(&report, &audit_guard, now_ns)?;
+                let (staged_model, checkout_files) = self.verify_staged_to_model_path(
+                    &report,
+                    expected_bep52_files.as_deref(),
+                    verify_aggregate_blake3,
+                    &audit_guard,
+                    now_ns,
+                )?;
                 return Ok(BlobFetchResponse {
                     manifest: report.manifest,
                     cas_dir: cas_root.to_string_lossy().into_owned(),
-                    files: vec![BlobCheckoutFile {
-                        rel_path: clean_rel,
-                        cas_digest: manifest.digests.iroh_blake3,
-                        byte_len: manifest.total_bytes,
-                    }],
+                    files: checkout_files,
                     staged_model_path: Some(staged_model.to_string_lossy().into_owned()),
                     trace_ctx_hex: echoed_trace,
                     seed_session: None,
@@ -3637,15 +3640,20 @@ impl BlobRuntime {
         Ok(fetch_resp)
     }
 
-    fn verify_staged_to_model_path(
+    /// Verifies staged `to_model` artifacts (single-file GGUF or single/multi-file safetensors
+    /// bundle) after worker exit and atomically stages them under `staging_root()` for
+    /// `WeightCasStore` promotion (`CMD_LLM_MODEL_IMPORT`).
+    pub fn verify_staged_to_model_path(
         &self,
         report: &StagedBlobReport,
+        expected_bep52_files: Option<&[Bep52FileEntry]>,
+        verify_aggregate_blake3: bool,
         audit: &AuditStore,
         now_ns: i64,
-    ) -> Result<PathBuf, BlobError> {
-        if report.files.len() != 1 || report.manifest.file_count != 1 {
+    ) -> Result<(PathBuf, Vec<BlobCheckoutFile>), BlobError> {
+        if report.files.is_empty() || report.manifest.file_count as usize != report.files.len() {
             return Err(BlobError::InvalidPath(
-                "to_model fetch requires exactly one GGUF file".to_owned(),
+                "to_model fetch file count does not match manifest".to_owned(),
             ));
         }
         if !is_valid_piece_length(report.manifest.piece_length) {
@@ -3666,87 +3674,391 @@ impl BlobRuntime {
         if let Some(ref s) = report.manifest.digests.file_sha256 {
             let _ = validate_hex_field(s, "file_sha256")?;
         }
-        let sf = &report.files[0];
-        let slot_path = self.verify_confined_staging_slot(Path::new(&sf.staging_slot))?;
-        let (mut f, fmeta) = open_read_nofollow_nonblock(&slot_path, "staging slot")?;
-        if !has_single_hardlink(&fmeta) {
-            return Err(BlobError::InvalidPath(
-                "staging slot must not be hard-linked".to_owned(),
-            ));
-        }
-        let _ = apply_nocache_hint(&f);
-        let mut b3 = blake3::Hasher::new();
-        let mut sha = Sha256::new();
-        let mut raw = Vec::new();
-        let mut buf = [0u8; VERIFY_BUF_BYTES];
-        let mut total = 0u64;
-        let read_res = (|| -> Result<(), BlobError> {
-            loop {
-                let n = f
-                    .read(&mut buf)
-                    .map_err(|e| BlobError::Io(format!("read staging slot: {e}")))?;
-                if n == 0 {
-                    break;
-                }
-                total = total
-                    .checked_add(n as u64)
-                    .ok_or(BlobError::PointerEquivocation)?;
-                if total > max_bytes {
-                    return Err(BlobError::QuotaExceeded {
-                        requested_bytes: total,
-                        cap_bytes: max_bytes,
-                    });
-                }
-                if total > sf.byte_len || total > report.manifest.total_bytes {
-                    return Err(BlobError::PointerEquivocation);
-                }
-                b3.update(&buf[..n]);
-                sha.update(&buf[..n]);
-                if raw.len() + n <= MAX_SINGLE_FILE_MERKLE_MEM_BYTES {
-                    raw.extend_from_slice(&buf[..n]);
-                }
-            }
-            Ok(())
-        })();
-        let _ = flush_and_drop_page_cache(&f, 0, total);
-        drop(f);
-        if let Err(e) = read_res {
-            let _ = fs::remove_file(&slot_path);
-            return Err(e);
-        }
 
-        let b3_hex = hex_lower(b3.finalize().as_bytes());
-        let sha_hex = hex_lower(&sha.finalize());
-        if total != sf.byte_len
-            || total != report.manifest.total_bytes
-            || b3_hex != report.manifest.digests.iroh_blake3
-        {
-            let _ = fs::remove_file(&slot_path);
-            return Err(BlobError::PointerEquivocation);
-        }
-        if (raw.len() as u64 == total) || total == 0 {
-            let merkle = compute_bep52_merkle_root(&raw, report.manifest.piece_length as usize);
-            if merkle != manifest_root_bytes {
+        let is_safetensors_bundle =
+            report.files.len() > 1 || report.files[0].rel_path.ends_with(".safetensors");
+        if !is_safetensors_bundle {
+            let sf = &report.files[0];
+            let clean_rel = validate_torrent_rel_path(&sf.rel_path)
+                .map_err(|e| BlobError::InvalidPath(e.to_string()))?;
+            let slot_path = self.verify_confined_staging_slot(Path::new(&sf.staging_slot))?;
+            let (mut f, fmeta) = open_read_nofollow_nonblock(&slot_path, "staging slot")?;
+            if !has_single_hardlink(&fmeta) {
+                return Err(BlobError::InvalidPath(
+                    "staging slot must not be hard-linked".to_owned(),
+                ));
+            }
+            let _ = apply_nocache_hint(&f);
+            let mut b3 = blake3::Hasher::new();
+            let mut sha = Sha256::new();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; VERIFY_BUF_BYTES];
+            let mut total = 0u64;
+            let read_res = (|| -> Result<(), BlobError> {
+                loop {
+                    let n = f
+                        .read(&mut buf)
+                        .map_err(|e| BlobError::Io(format!("read staging slot: {e}")))?;
+                    if n == 0 {
+                        break;
+                    }
+                    total = total
+                        .checked_add(n as u64)
+                        .ok_or(BlobError::PointerEquivocation)?;
+                    if total > max_bytes {
+                        return Err(BlobError::QuotaExceeded {
+                            requested_bytes: total,
+                            cap_bytes: max_bytes,
+                        });
+                    }
+                    if total > sf.byte_len || total > report.manifest.total_bytes {
+                        return Err(BlobError::PointerEquivocation);
+                    }
+                    b3.update(&buf[..n]);
+                    sha.update(&buf[..n]);
+                    if raw.len() + n <= MAX_SINGLE_FILE_MERKLE_MEM_BYTES {
+                        raw.extend_from_slice(&buf[..n]);
+                    }
+                }
+                Ok(())
+            })();
+            let _ = flush_and_drop_page_cache(&f, 0, total);
+            drop(f);
+            if let Err(e) = read_res {
+                let _ = fs::remove_file(&slot_path);
+                return Err(e);
+            }
+
+            let b3_hex = hex_lower(b3.finalize().as_bytes());
+            let sha_hex = hex_lower(&sha.finalize());
+            if total != sf.byte_len
+                || total != report.manifest.total_bytes
+                || b3_hex != report.manifest.digests.iroh_blake3
+            {
                 let _ = fs::remove_file(&slot_path);
                 return Err(BlobError::PointerEquivocation);
             }
+            if (raw.len() as u64 == total) || total == 0 {
+                let merkle = compute_bep52_merkle_root(&raw, report.manifest.piece_length as usize);
+                if merkle != manifest_root_bytes {
+                    let _ = fs::remove_file(&slot_path);
+                    return Err(BlobError::PointerEquivocation);
+                }
+            }
+            if let Some(expected_sha) = &report.manifest.digests.file_sha256
+                && &sha_hex != expected_sha
+            {
+                let _ = fs::remove_file(&slot_path);
+                return Err(BlobError::PointerEquivocation);
+            }
+
+            let staging_root = self.staging_root();
+            ensure_non_symlink_dir(&staging_root, "staging root")?;
+            let dest = staging_root.join(format!("verified-{b3_hex}.gguf"));
+            move_verified_slot_to_dest(&slot_path, &dest, "staged model")?;
+
+            let ext_val = serde_json::json!({
+                "manifest_name": report.manifest.name,
+                "iroh_blake3": b3_hex,
+                "to_model": true,
+                "egress_enforcement": report.audit.egress_enforcement,
+            });
+            let ext_jcs = to_jcs(&ext_val).map_err(|e| BlobError::Io(format!("ext_jcs: {e}")))?;
+            let entry = AuditOutboxEntry {
+                outbox_seq: OutboxSeq(1),
+                event_id: Uuid::now_v7(),
+                category: AuditCategory::BlobTransfer,
+                actor: "srxd".to_owned(),
+                payload_jcs: ext_jcs,
+                created_ns: now_ns,
+            };
+            audit
+                .append_idempotent(&entry)
+                .map_err(|e| BlobError::Io(format!("append blob audit: {e}")))?;
+            return Ok((
+                dest,
+                vec![BlobCheckoutFile {
+                    rel_path: clean_rel,
+                    cas_digest: b3_hex,
+                    byte_len: total,
+                }],
+            ));
         }
-        if let Some(expected_sha) = &report.manifest.digests.file_sha256
-            && &sha_hex != expected_sha
+
+        if report.files.len() > MAX_SAFETENSORS_STAGED_FILES {
+            return Err(BlobError::InvalidPath(format!(
+                "safetensors bundle file count {} exceeds {MAX_SAFETENSORS_STAGED_FILES}",
+                report.files.len()
+            )));
+        }
+        if let Some(exp) = expected_bep52_files
+            && exp.len() != report.files.len()
         {
-            let _ = fs::remove_file(&slot_path);
             return Err(BlobError::PointerEquivocation);
+        }
+
+        struct VerifiedModelFile {
+            slot_path: PathBuf,
+            leaf_name: String,
+            clean_rel: String,
+            file_bytes: u64,
+            file_b3_hex: String,
+        }
+
+        let mut verified: Vec<VerifiedModelFile> = Vec::with_capacity(report.files.len());
+        let mut seen_idxs = BTreeSet::new();
+        let mut seen_leaf_lower = BTreeSet::new();
+        let mut shared_prefix: Option<Option<String>> = None;
+        let mut shard_count = 0usize;
+        let mut has_index = false;
+        let mut whole_b3 = blake3::Hasher::new();
+        let mut whole_sha = Sha256::new();
+        let mut total_bytes = 0u64;
+        let single_file = report.files.len() == 1;
+        let piece_len = report.manifest.piece_length as usize;
+
+        let cleanup_verified = |items: &[VerifiedModelFile]| {
+            for v in items {
+                let _ = fs::remove_file(&v.slot_path);
+            }
+        };
+
+        for (pos, sf) in report.files.iter().enumerate() {
+            if !seen_idxs.insert(sf.file_idx) {
+                cleanup_verified(&verified);
+                return Err(BlobError::InvalidPath(
+                    "duplicate staged file_idx".to_owned(),
+                ));
+            }
+            let (clean_rel, leaf_name) =
+                match extract_safetensors_bundle_leaf(&sf.rel_path, &mut shared_prefix) {
+                    Ok(pair) => pair,
+                    Err(e) => {
+                        cleanup_verified(&verified);
+                        return Err(e);
+                    }
+                };
+            if !seen_leaf_lower.insert(leaf_name.to_ascii_lowercase()) {
+                cleanup_verified(&verified);
+                return Err(BlobError::InvalidPath(format!(
+                    "duplicate safetensors bundle filename: {leaf_name}"
+                )));
+            }
+            if leaf_name.ends_with(".safetensors") {
+                shard_count += 1;
+            }
+            if leaf_name == "model.safetensors.index.json" {
+                has_index = true;
+            }
+            let expected_entry = match expected_bep52_files {
+                Some(exp_list) => {
+                    let exp = &exp_list[pos];
+                    if exp.rel_path != clean_rel || exp.byte_len != sf.byte_len {
+                        cleanup_verified(&verified);
+                        return Err(BlobError::PointerEquivocation);
+                    }
+                    Some(exp)
+                }
+                None => None,
+            };
+
+            let slot_path = match self.verify_confined_staging_slot(Path::new(&sf.staging_slot)) {
+                Ok(p) => p,
+                Err(e) => {
+                    cleanup_verified(&verified);
+                    return Err(e);
+                }
+            };
+            let (mut f, fmeta) = match open_read_nofollow_nonblock(&slot_path, "staging slot") {
+                Ok(pair) => pair,
+                Err(e) => {
+                    cleanup_verified(&verified);
+                    return Err(e);
+                }
+            };
+            if !has_single_hardlink(&fmeta) {
+                cleanup_verified(&verified);
+                return Err(BlobError::InvalidPath(
+                    "staging slot must not be hard-linked".to_owned(),
+                ));
+            }
+            let _ = apply_nocache_hint(&f);
+
+            let hash_pieces = expected_entry.is_some() || single_file;
+            let mut file_b3 = blake3::Hasher::new();
+            let mut buf = [0u8; VERIFY_BUF_BYTES];
+            let mut file_bytes = 0u64;
+            let mut piece_acc: Vec<u8> = if hash_pieces {
+                Vec::with_capacity(piece_len.min(1024 * 1024))
+            } else {
+                Vec::new()
+            };
+            let mut file_piece_hashes: Vec<[u8; 32]> = Vec::new();
+            let read_res = (|| -> Result<(), BlobError> {
+                loop {
+                    let n = f
+                        .read(&mut buf)
+                        .map_err(|e| BlobError::Io(format!("read staging slot: {e}")))?;
+                    if n == 0 {
+                        break;
+                    }
+                    file_bytes = file_bytes
+                        .checked_add(n as u64)
+                        .ok_or(BlobError::PointerEquivocation)?;
+                    let next_total = total_bytes
+                        .checked_add(file_bytes)
+                        .ok_or(BlobError::PointerEquivocation)?;
+                    if file_bytes > max_bytes || next_total > max_bytes {
+                        return Err(BlobError::QuotaExceeded {
+                            requested_bytes: file_bytes.max(next_total),
+                            cap_bytes: max_bytes,
+                        });
+                    }
+                    if file_bytes > sf.byte_len {
+                        return Err(BlobError::PointerEquivocation);
+                    }
+                    file_b3.update(&buf[..n]);
+                    whole_b3.update(&buf[..n]);
+                    whole_sha.update(&buf[..n]);
+                    if hash_pieces {
+                        let mut cursor = &buf[..n];
+                        while !cursor.is_empty() {
+                            let need = piece_len - piece_acc.len();
+                            let take = need.min(cursor.len());
+                            piece_acc.extend_from_slice(&cursor[..take]);
+                            cursor = &cursor[take..];
+                            if piece_acc.len() == piece_len {
+                                file_piece_hashes.push(compute_bep52_piece_hash(&piece_acc));
+                                piece_acc.clear();
+                            }
+                        }
+                    }
+                }
+                if hash_pieces && !piece_acc.is_empty() {
+                    file_piece_hashes.push(compute_bep52_piece_hash(&piece_acc));
+                    piece_acc.clear();
+                }
+                Ok(())
+            })();
+            let _ = flush_and_drop_page_cache(&f, 0, file_bytes);
+            drop(f);
+            if let Err(e) = read_res {
+                let _ = fs::remove_file(&slot_path);
+                cleanup_verified(&verified);
+                return Err(e);
+            }
+            if file_bytes != sf.byte_len {
+                let _ = fs::remove_file(&slot_path);
+                cleanup_verified(&verified);
+                return Err(BlobError::PointerEquivocation);
+            }
+            if let Some(exp) = expected_entry {
+                let root_ok = if file_bytes == 0 {
+                    exp.pieces_root.is_none() && file_piece_hashes.is_empty()
+                } else if let Some(exp_root) = exp.pieces_root {
+                    let actual_root = compute_bep52_merkle_root_from_pieces(&file_piece_hashes);
+                    ct_eq_32(&actual_root, &exp_root)
+                } else {
+                    false
+                };
+                if !root_ok {
+                    let _ = fs::remove_file(&slot_path);
+                    cleanup_verified(&verified);
+                    return Err(BlobError::PointerEquivocation);
+                }
+            } else if single_file {
+                let actual_root = compute_bep52_merkle_root_from_pieces(&file_piece_hashes);
+                if !ct_eq_32(&actual_root, &manifest_root_bytes) {
+                    let _ = fs::remove_file(&slot_path);
+                    cleanup_verified(&verified);
+                    return Err(BlobError::PointerEquivocation);
+                }
+            }
+
+            total_bytes = total_bytes.saturating_add(file_bytes);
+            verified.push(VerifiedModelFile {
+                slot_path,
+                leaf_name,
+                clean_rel,
+                file_bytes,
+                file_b3_hex: hex_lower(file_b3.finalize().as_bytes()),
+            });
+        }
+
+        if shard_count == 0 {
+            cleanup_verified(&verified);
+            return Err(BlobError::InvalidPath(
+                "safetensors bundle must include at least one .safetensors shard".to_owned(),
+            ));
+        }
+        if shard_count > 1 && !has_index {
+            cleanup_verified(&verified);
+            return Err(BlobError::InvalidPath(
+                "multi-shard safetensors bundle requires model.safetensors.index.json".to_owned(),
+            ));
+        }
+        if total_bytes != report.manifest.total_bytes {
+            cleanup_verified(&verified);
+            return Err(BlobError::PointerEquivocation);
+        }
+        if verify_aggregate_blake3 {
+            let agg_b3 = hex_lower(whole_b3.finalize().as_bytes());
+            if agg_b3 != report.manifest.digests.iroh_blake3 {
+                cleanup_verified(&verified);
+                return Err(BlobError::PointerEquivocation);
+            }
+        }
+        if let Some(expected_sha) = &report.manifest.digests.file_sha256 {
+            let agg_sha = hex_lower(&whole_sha.finalize());
+            if &agg_sha != expected_sha {
+                cleanup_verified(&verified);
+                return Err(BlobError::PointerEquivocation);
+            }
         }
 
         let staging_root = self.staging_root();
         ensure_non_symlink_dir(&staging_root, "staging root")?;
-        let dest = staging_root.join(format!("verified-{b3_hex}.gguf"));
-        move_verified_slot_to_dest(&slot_path, &dest, "staged model")?;
+        let bundle_dir = staging_root.join(format!(
+            "verified-bundle-{}",
+            report.manifest.digests.iroh_blake3
+        ));
+        if let Ok(meta) = fs::symlink_metadata(&bundle_dir) {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                cleanup_verified(&verified);
+                return Err(BlobError::InvalidPath(
+                    "verified bundle dir must be a regular non-symlink directory".to_owned(),
+                ));
+            }
+            fs::remove_dir_all(&bundle_dir)
+                .map_err(|e| BlobError::Io(format!("clear stale verified bundle dir: {e}")))?;
+        }
+        ensure_non_symlink_dir(&bundle_dir, "verified bundle dir")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&bundle_dir, fs::Permissions::from_mode(0o700))
+                .map_err(|e| BlobError::Io(format!("chmod verified bundle dir: {e}")))?;
+        }
+
+        let mut checkout_files = Vec::with_capacity(verified.len());
+        for v in &verified {
+            move_verified_slot_to_dest(
+                &v.slot_path,
+                &bundle_dir.join(&v.leaf_name),
+                "staged model bundle file",
+            )?;
+            checkout_files.push(BlobCheckoutFile {
+                rel_path: v.clean_rel.clone(),
+                cas_digest: v.file_b3_hex.clone(),
+                byte_len: v.file_bytes,
+            });
+        }
 
         let ext_val = serde_json::json!({
             "manifest_name": report.manifest.name,
-            "iroh_blake3": b3_hex,
+            "iroh_blake3": report.manifest.digests.iroh_blake3,
             "to_model": true,
+            "bundle_files": verified.len(),
             "egress_enforcement": report.audit.egress_enforcement,
         });
         let ext_jcs = to_jcs(&ext_val).map_err(|e| BlobError::Io(format!("ext_jcs: {e}")))?;
@@ -3761,7 +4073,7 @@ impl BlobRuntime {
         audit
             .append_idempotent(&entry)
             .map_err(|e| BlobError::Io(format!("append blob audit: {e}")))?;
-        Ok(dest)
+        Ok((bundle_dir, checkout_files))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3971,17 +4283,17 @@ impl BlobRuntime {
             .lock()
             .map_err(|_| BlobError::Io("audit_db poisoned".to_owned()))?;
         if to_model {
-            let clean_rel = validate_torrent_rel_path(&manifest.name)
-                .map_err(|e| BlobError::InvalidPath(e.to_string()))?;
-            let staged_model = self.verify_staged_to_model_path(&report, &audit_guard, now_ns)?;
+            let (staged_model, checkout_files) = self.verify_staged_to_model_path(
+                &report,
+                expected_bep52_files,
+                verify_aggregate_blake3,
+                &audit_guard,
+                now_ns,
+            )?;
             return Ok(BlobFetchResponse {
                 manifest: report.manifest,
                 cas_dir: cas_root.to_string_lossy().into_owned(),
-                files: vec![BlobCheckoutFile {
-                    rel_path: clean_rel,
-                    cas_digest: manifest.digests.iroh_blake3.clone(),
-                    byte_len: manifest.total_bytes,
-                }],
+                files: checkout_files,
                 staged_model_path: Some(staged_model.to_string_lossy().into_owned()),
                 trace_ctx_hex: echoed_trace,
                 seed_session: None,
@@ -4017,6 +4329,61 @@ impl BlobRuntime {
             seed_session: None,
         })
     }
+}
+
+fn extract_safetensors_bundle_leaf(
+    rel_path: &str,
+    shared_prefix: &mut Option<Option<String>>,
+) -> Result<(String, String), BlobError> {
+    let clean_rel =
+        validate_torrent_rel_path(rel_path).map_err(|e| BlobError::InvalidPath(e.to_string()))?;
+    let parts: Vec<&str> = clean_rel.split('/').collect();
+    let (prefix, leaf) = match parts.as_slice() {
+        [leaf] => (None, *leaf),
+        [dir, leaf] => (Some((*dir).to_owned()), *leaf),
+        _ => {
+            return Err(BlobError::InvalidPath(
+                "safetensors bundle path depth must be 1 or 2".to_owned(),
+            ));
+        }
+    };
+    if let Some(prev) = shared_prefix.as_ref() {
+        if prev != &prefix {
+            return Err(BlobError::InvalidPath(
+                "mixed top-level directories in safetensors bundle".to_owned(),
+            ));
+        }
+    } else {
+        *shared_prefix = Some(prefix);
+    }
+    if leaf.is_empty()
+        || leaf.len() > MAX_SAFETENSORS_STAGED_FILENAME_BYTES
+        || leaf.starts_with('.')
+        || leaf.contains("..")
+        || !leaf
+            .bytes()
+            .all(|b| matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
+    {
+        return Err(BlobError::InvalidPath(format!(
+            "invalid safetensors bundle filename: {leaf}"
+        )));
+    }
+    let is_shard = leaf.ends_with(".safetensors") && leaf.len() > ".safetensors".len();
+    let is_allowed_json = matches!(
+        leaf,
+        "model.safetensors.index.json"
+            | "config.json"
+            | "tokenizer.json"
+            | "tokenizer_config.json"
+            | "generation_config.json"
+    );
+    if !is_shard && !is_allowed_json {
+        return Err(BlobError::InvalidPath(format!(
+            "unsupported file in to_model safetensors bundle: {leaf}"
+        )));
+    }
+    let leaf_owned = leaf.to_owned();
+    Ok((clean_rel, leaf_owned))
 }
 
 fn decode_hex_32(s: &str) -> Result<[u8; 32], BlobError> {
