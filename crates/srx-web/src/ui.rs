@@ -3804,10 +3804,12 @@ pub fn render_tv_wallboard(view: &TvWallboardView<'_>) -> String {
             html_escape(&san.status_badge),
         ));
     }
+    let bg_tasks_kpi = active_runs.saturating_add(live_ptys);
     let status_rows = format!(
         "<div class=\"tv-card-row\"><span>Daemon</span><span class=\"badge badge-info\">{daemon_status_text}</span></div>\
 <div class=\"tv-card-row\"><span>Thread Hub</span><span class=\"tv-key\">{thread_count}</span></div>\
 {thread_rows}\
+<div class=\"tv-card-row\"><span>Background Tasks</span><span class=\"tv-key\">{bg_tasks_kpi}</span></div>\
 <div class=\"tv-card-row\"><span>Safe Area (5%)</span><span class=\"tv-key\">{}x{}</span></div>\
 <div class=\"tv-card-row\"><span>OLED Shift</span><span class=\"tv-key\">{oled_dx},{oled_dy} px</span></div>\
 <div class=\"tv-card-row\"><span>Active Tile</span><span class=\"tv-key\">Tile {active_tile}</span></div>",
@@ -6653,6 +6655,7 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
             oled_minute_tick: 0,
         });
         assert!(html.contains("Thread Hub"));
+        assert!(html.contains("Background Tasks"));
         assert!(html.contains("Auth migration"));
         assert!(html.contains("claude/default"));
         assert!(html.contains("Threads"));

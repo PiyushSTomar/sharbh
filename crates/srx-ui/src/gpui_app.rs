@@ -3566,6 +3566,9 @@ impl SharbhDesktopView {
                 return Err(SurfaceError::TvKioskReadOnly);
             }
         }
+        let t0 = std::time::Instant::now();
+        let was_inspector_open = self.inspector_open;
+        let prev_drawer_tool = self.active_drawer_tool;
         match tool {
             srx_kit::ToolId::OpenFile => {
                 self.active_tab = DesktopTab::Editor;
@@ -3644,6 +3647,39 @@ impl SharbhDesktopView {
                 }
                 self.mark_region_dirty(PartRegion::DiffDrawer);
                 self.persist_workbench_layout();
+            }
+        }
+        if matches!(
+            tool,
+            srx_kit::ToolId::Review
+                | srx_kit::ToolId::Plugins
+                | srx_kit::ToolId::BackgroundTasks
+                | srx_kit::ToolId::BlockStack
+        ) {
+            let elapsed_us = u64::try_from(t0.elapsed().as_micros()).unwrap_or(u64::MAX);
+            let ts_ms =
+                u64::try_from(self.morph_clock_start.elapsed().as_millis()).unwrap_or(u64::MAX);
+            if !was_inspector_open && self.inspector_open {
+                self.shell.record_shell_perf(
+                    srx_kit::ShellPerfMetric::DrawerOpenUs,
+                    elapsed_us,
+                    ts_ms,
+                );
+            } else if was_inspector_open
+                && self.inspector_open
+                && prev_drawer_tool != self.active_drawer_tool
+            {
+                self.shell.record_shell_perf(
+                    srx_kit::ShellPerfMetric::DrawerSwitchUs,
+                    elapsed_us,
+                    ts_ms,
+                );
+            }
+            if !self.inspector_open || prev_drawer_tool != self.active_drawer_tool {
+                let _ = self.shell.sample_and_enforce_pss_budget(
+                    self.inspector_open || self.terminal_drawer_open,
+                    ts_ms,
+                );
             }
         }
         Ok(())

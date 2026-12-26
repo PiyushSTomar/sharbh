@@ -3801,3 +3801,33 @@ fn thread_deep_link_enforces_airgap_kiosk_and_500ms_dwell_and_deafen_implies_mut
         );
     }
 }
+
+#[test]
+fn open_tool_records_drawer_open_switch_and_pss_telemetry() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    view.open_tool(srx_kit::ToolId::Review)
+        .unwrap_or_else(|e| panic!("open Review failed: {e}"));
+    view.open_tool(srx_kit::ToolId::Plugins)
+        .unwrap_or_else(|e| panic!("open Plugins failed: {e}"));
+
+    let lines = view
+        .shell
+        .telemetry
+        .export_lines()
+        .unwrap_or_else(|e| panic!("export: {e}"));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("[shell_perf] drawer.open_us="))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("[shell_perf] drawer.switch_us="))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("[shell_perf] memory.pss_kib="))
+    );
+}
