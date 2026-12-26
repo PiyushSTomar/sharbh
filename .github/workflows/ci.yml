@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, refinery/verified]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -13,8 +13,8 @@ on:
         default: true
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.ref == 'refs/heads/refinery/verified' && format('{0}-{1}-{2}', github.workflow, github.ref, github.sha) || format('{0}-{1}', github.workflow, github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/refinery/verified' }}
 
 permissions:
   contents: read
@@ -30,6 +30,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -170,201 +172,7 @@ jobs:
         run: cargo xtask bench proof --skip-build --bin-dir target/debug --json
 
       - name: Check K-INV-15 dependency wall
-        shell: bash
-        run: |
-          set -euo pipefail
-          for pkg in srx-proto-sys srx-proto srx-policy srx-sys srx-kernel srx-store srx-sandbox-sys srx-sandbox srx-pty-sys srx-pty srxd srx srx-icons srx-editor srx-lint srx-vcs srx-mcp srx-llm srx-agent srx-tui srx-relay srx-mobile srx-kit srx-ui srx-drive srx-web srx-verify srx-oracle srx-dream srx-voice srx-computer srx-bots srx-webview srx-collab srx-design srx-remote srx-cluster srx-telemetry srx-wasm srx-wit srx-debug srx-index-sys srx-onnx srx-index; do
-            if [ "$pkg" = "srxd" ] || [ "$pkg" = "srx-sandbox" ] || [ "$pkg" = "srx-ui" ] || [ "$pkg" = "srx-llm" ] || [ "$pkg" = "srx-collab" ]; then
-              MODES="--no-default-features"
-            else
-              MODES="--no-default-features --all-features"
-            fi
-            for mode in $MODES; do
-              TREE="$(cargo tree $mode -p "$pkg")"
-              if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(kube|k8s-openapi|async-nats|spiffe|tower-http|tonic|opencode-ai|mistral\.rs|mistralrs|candle-core|ort|llguidance|reqwest|gpui|iced|floem|rune|accesskit|wgpu|openssl-sys|aws-lc-rs|librqbit|tantivy|duckdb|wasmtime|argon2|onig|onig_sys|srx-sn|sn-base|sn-sys|pn-sbc|srx-pqc-sys)([^[:alnum:]_-]|$)'; then
-                echo "Forbidden crate detected in $pkg ($mode)"
-                exit 1
-              fi
-              if [ "$pkg" != "srx-llm" ] && [ "$pkg" != "srx-agent" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(hyper)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden crate hyper detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" != "srx" ] && [ "$pkg" != "srx-tui" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(ratatui)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden crate ratatui detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srxd" ] || [ "$pkg" = "srx-sandbox" ] || [ "$pkg" = "srx-ui" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(rustls|iroh|ring|webpki-roots|landlock|seccompiler)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden sandbox/proxy/relay crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-proto" ] || [ "$pkg" = "srx-kernel" ] || [ "$pkg" = "srx-icons" ] || [ "$pkg" = "srx-editor" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(rusqlite|tokio)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden crate rusqlite/tokio detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-vcs" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(curl|rustls|native-tls)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden VCS network/TLS crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-llm" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(native-tls|rustls|libduckdb-sys|srx-store|rusqlite|cedar-policy)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden LLM crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-mcp" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(native-tls|rustls|libduckdb-sys)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden MCP crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-agent" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(srx-onnx)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden srx-onnx edge detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-tui" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(srxd|rusqlite|rustls)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden TUI crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-relay" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(native-tls|uniffi|cbindgen|rusqlite)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden relay crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-mobile" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(native-tls|uniffi|cbindgen|rusqlite|srxd)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden mobile crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-verify" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(tokio|rustls|srxd|srx-oracle|srx-dream)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden srx-verify crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-oracle" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(tokio|rustls|srxd|srx-agent|srx-verify|srx-dream)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden srx-oracle crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-dream" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(tokio|rustls|native-tls|reqwest|hyper|iroh|openssl-sys|srxd)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden srx-dream crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-voice" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(tokio|rustls|native-tls|reqwest|hyper|iroh|openssl-sys|srxd|espeak|hf-hub|mistralrs)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden srx-voice crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-computer" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(tokio|rustls|native-tls|reqwest|hyper|iroh|openssl-sys|srxd|rusqlite|accesskit|gpui|wgpu)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden srx-computer crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-collab" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(tokio|rustls|native-tls|reqwest|hyper|iroh|openssl-sys|srxd)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden srx-collab crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-remote" ] || [ "$pkg" = "srx-cluster" ] || [ "$pkg" = "srx-telemetry" ] || [ "$pkg" = "srx-wasm" ] || [ "$pkg" = "srx-wit" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(tokio|rustls|native-tls|reqwest|hyper|iroh|openssl-sys|srxd|kube|k8s-openapi|async-nats|spiffe)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden $pkg isolation crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-proto-sys" ] || [ "$pkg" = "srx-policy" ] || [ "$pkg" = "srx-sys" ] || [ "$pkg" = "srx-sandbox-sys" ] || [ "$pkg" = "srx-pty-sys" ] || [ "$pkg" = "srx-lint" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(rusqlite|tokio|rustls|native-tls)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden crate rusqlite/tokio/rustls/native-tls detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-pty" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(rusqlite|tokio|rustls|native-tls|srxd)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden PTY crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(rustls|native-tls|iroh|ring|srxd)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden CLI crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-kit" ] || [ "$pkg" = "srx-ui" ] || [ "$pkg" = "srx-drive" ] || [ "$pkg" = "srx-web" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(rusqlite|tokio|rustls|native-tls|uniffi|cbindgen|libduckdb-sys|gtk4-sys|webkit2gtk-sys|fltk-sys|mupdf|wry|tao|srxd)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden surface/UI crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-index-sys" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(rusqlite|tokio|rustls|native-tls|srxd|srx-agent|srx-oracle)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden srx-index-sys crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-onnx" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(rusqlite|tokio|rustls|native-tls|srxd|srx-agent|srx-oracle|fastembed|parakeet)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden srx-onnx crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-              if [ "$pkg" = "srx-index" ]; then
-                if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(srxd|srx-agent|srx-oracle|rustls|native-tls|fastembed|parakeet)([^[:alnum:]_-]|$)'; then
-                  echo "Forbidden srx-index crate detected in $pkg ($mode)"
-                  exit 1
-                fi
-              fi
-            done
-          done
-          TREE_MESH="$(cargo tree --edges normal --features compute-mesh -p srx-collab)"
-          if echo "$TREE_MESH" | grep -Eq '(^|[^[:alnum:]_-])(srxd|candle-core|ort|llguidance|openssl-sys|aws-lc-rs|srx-sn|pn-sbc)([^[:alnum:]_-]|$)'; then
-            echo "Forbidden crate detected in srx-collab (--features compute-mesh)"
-            exit 1
-          fi
-          BLOB_TREE="$(cargo tree -p srx-collab --features blob-iroh,blob-bt)"
-          if echo "$BLOB_TREE" | grep -Eq '(^|[^[:alnum:]_-])(librqbit|aws-lc-rs|aws-lc-sys|openssl-sys|native-tls|axum|option-ext)([^[:alnum:]_-]|$)'; then
-            echo "Forbidden ADR-0016 crate detected in srx-collab (--features blob-iroh,blob-bt)"
-            exit 1
-          fi
-          TREE_GPUI="$(cargo tree -p srx-ui --features gpui-native)"
-          if echo "$TREE_GPUI" | grep -Eq '(^|[^[:alnum:]_-])(cbindgen|option-ext|uniffi|openssl-sys|native-tls|aws-lc-rs|onig|onig_sys|gtk4-sys|webkit2gtk-sys|fltk-sys|mupdf|wry|tao|rusqlite|srxd|tokio|reqwest|hyper|iced|floem|rune|libduckdb-sys|wasmtime)([^[:alnum:]_-]|$)'; then
-            echo "Forbidden crate detected in srx-ui (--features gpui-native)"
-            exit 1
-          fi
-          TREE_LOCAL_INFER="$(cargo tree -p srx-llm --features local-infer)"
-          if echo "$TREE_LOCAL_INFER" | grep -Eq '(^|[^[:alnum:]_-])(iroh|kube|k8s-openapi|async-nats|spiffe|tower-http|tonic|opencode-ai|ort|reqwest|hf-hub|mistral\.rs|mistralrs|mistralrs-core|gpui|iced|floem|rune|accesskit|wgpu|openssl-sys|native-tls|rustls|aws-lc-rs|tantivy|duckdb|libduckdb-sys|wasmtime|argon2|onig|onig_sys|srx-store|rusqlite|srxd)([^[:alnum:]_-]|$)'; then
-            echo "Forbidden crate detected in srx-llm (--features local-infer)"
-            exit 1
-          fi
-          if grep -rn '\.from_env(' crates/srx-llm/src/; then
-            echo "Forbidden .from_env() call detected in crates/srx-llm/src/"
-            exit 1
-          fi
-          if grep -rnE 'OPENAI_API_KEY|ANTHROPIC_API_KEY|GEMINI_API_KEY|OPENROUTER_API_KEY' crates/srx-llm/src/ crates/srx-agent/src/ crates/srx-mcp/src/ crates/srxd/src/ crates/srx-sandbox/src/; then
-            echo "Forbidden ambient LLM API key env read detected"
-            exit 1
-          fi
+        run: cargo xtask validate --k-inv-15
 
       - name: Verify vendored gpui_platform_apple ABI and srx-ui gpui-native on macOS
         if: matrix.os == 'macos-latest'
@@ -375,6 +183,14 @@ jobs:
           cargo test -p srx-ui --features gpui-native
           cargo build -p srx-ui --features gpui-native
           cargo xtask gui linked-libs target/debug/srx-ui
+          cargo clippy -p srx-ui --features gpui-headless --all-targets -- -D warnings
+          cargo test -p srx-ui --features gpui-headless --test gpui_headless_e2e
+          cargo test -p srx-ui --features gpui-headless --test journeys_desktop
+          cargo xtask journeys verify --surface desktop --surface tv
+
+      - name: Verify srx-ui gpui-headless and desktop journeys on Linux
+        if: matrix.os == 'ubuntu-latest'
+        run: |
           cargo clippy -p srx-ui --features gpui-headless --all-targets -- -D warnings
           cargo test -p srx-ui --features gpui-headless --test gpui_headless_e2e
           cargo test -p srx-ui --features gpui-headless --test journeys_desktop
@@ -427,6 +243,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Check workspace against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -460,6 +278,115 @@ jobs:
           command-arguments: ""
           manifest-path: crates/srx-ui/Cargo.toml
 
+      - name: Check srx-arcade against root deny.toml
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          command: check
+          arguments: --config deny.toml
+          command-arguments: ""
+          manifest-path: crates/srx-arcade/Cargo.toml
+
+      - name: Check srx-arcade-sys against root deny.toml
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          command: check
+          arguments: --config deny.toml
+          command-arguments: ""
+          manifest-path: crates/srx-arcade-sys/Cargo.toml
+
+      - name: Check srx-island against root deny.toml
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          command: check
+          arguments: --config deny.toml
+          command-arguments: ""
+          manifest-path: crates/srx-island/Cargo.toml
+
+      - name: Check srx-island-sys against root deny.toml
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          command: check
+          arguments: --config deny.toml
+          command-arguments: ""
+          manifest-path: crates/srx-island-sys/Cargo.toml
+
+  tdd-replay:
+    name: tdd-replay
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache trusted gate binaries
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: srx-tdd-gate
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          cache-on-failure: false
+          key: ${{ hashFiles('Cargo.lock', 'crates/srx-verify/**', 'crates/srx-proto/**', 'crates/srx-proto-sys/**', 'crates/srx-policy/**', 'crates/srx-sys/**', 'crates/srx-lint/**', 'crates/srx-xtask/**') }}
+
+      - name: Build trusted merge_base judge binaries
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            MERGE_BASE="$(git merge-base "$BASE_SHA" HEAD)"
+          elif [ "${{ github.ref }}" = "refs/heads/refinery/verified" ]; then
+            if git rev-parse --verify origin/main >/dev/null 2>&1; then
+              BASE_SHA="$(git rev-parse origin/main)"
+            else
+              BASE_SHA="${{ github.event.before }}"
+            fi
+            MERGE_BASE="$(git merge-base "$BASE_SHA" HEAD)"
+          else
+            BASE_SHA="$(git rev-parse HEAD)"
+            MERGE_BASE="$BASE_SHA"
+          fi
+          printf 'BASE_SHA=%s\nMERGE_BASE=%s\n' "$BASE_SHA" "$MERGE_BASE" >> "$GITHUB_ENV"
+          GATE_SRC="$RUNNER_TEMP/srx-gate-src"
+          GATE_TARGET="$RUNNER_TEMP/srx-gate-target"
+          GATE_BIN="$RUNNER_TEMP/srx-gate"
+          rm -rf "$GATE_SRC" "$GATE_BIN"
+          mkdir -p "$GATE_SRC" "$GATE_BIN"
+          git --git-dir="$(git rev-parse --git-dir)" --work-tree="$GATE_SRC" checkout "$MERGE_BASE" -- .
+          cargo build --manifest-path "$GATE_SRC/crates/srx-xtask/Cargo.toml" --target-dir "$GATE_TARGET"
+          cargo build --manifest-path "$GATE_SRC/Cargo.toml" -p srx-verify --bin srx-verify --target-dir "$GATE_TARGET"
+          cp "$GATE_TARGET/debug/srx-xtask" "$GATE_BIN/srx-xtask"
+          cp "$GATE_TARGET/debug/srx-verify" "$GATE_BIN/srx-verify"
+
+      - name: Run trusted Red-First replay judge
+        if: github.ref != 'refs/heads/main'
+        timeout-minutes: 5
+        shell: bash
+        env:
+          TDD_GATE_MODE: ${{ vars.TDD_GATE_MODE || 'warn' }}
+          SRX_GATE_VERIFY_BIN: ${{ runner.temp }}/srx-gate/srx-verify
+          SRX_REFACTOR_ONLY: ${{ contains(github.event.pull_request.labels.*.name, 'Refactor-Only') && '1' || '0' }}
+        run: |
+          set +e
+          "$RUNNER_TEMP/srx-gate/srx-xtask" tdd verify-range --base "$BASE_SHA"
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            if [ "$TDD_GATE_MODE" = "enforce" ]; then
+              exit "$rc"
+            fi
+            echo "::warning::tdd-replay exited with code $rc in warn mode (TDD_GATE_MODE=$TDD_GATE_MODE)"
+          fi
+
   pqc-archive:
     name: pqc-archive (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -470,6 +397,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -608,6 +537,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -638,6 +569,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -772,6 +705,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -811,6 +746,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install stable Rust toolchain with iOS targets
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -955,6 +892,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable

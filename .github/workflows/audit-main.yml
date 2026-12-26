@@ -1,0 +1,77 @@
+name: audit-main
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  audit-main-landing:
+    name: audit-main-landing
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      checks: read
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify (tree_oid, base_oid) passed staging or PR checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          HEAD_SHA="$(git rev-parse HEAD)"
+          if ! git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+            echo "Root commit detected; skipping audit."
+            exit 0
+          fi
+          TREE_OID="$(git rev-parse HEAD^{tree})"
+          BASE_OID="$(git rev-parse HEAD^)"
+          VERIFIED=0
+
+          STAGING_TIP="$(git ls-remote origin refs/heads/refinery/verified | awk '{print $1}' || true)"
+          if [ -n "$STAGING_TIP" ] && git cat-file -e "${STAGING_TIP}^{commit}" 2>/dev/null; then
+            STAGING_TREE="$(git rev-parse "${STAGING_TIP}^{tree}")"
+            if [ "$STAGING_TREE" = "$TREE_OID" ] && git merge-base --is-ancestor "$BASE_OID" "$STAGING_TIP"; then
+              OK_COUNT="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${STAGING_TIP}/check-runs" \
+                | jq -s '[.[].check_runs[]? | select((.name == "ubuntu-latest" or .name == "supply-chain") and .status == "completed" and .conclusion == "success")] | map(.name) | unique | length')"
+              if [ "$OK_COUNT" -ge 2 ]; then
+                VERIFIED=1
+                echo "Verified via staging tip $STAGING_TIP ($TREE_OID, $BASE_OID)."
+              fi
+            fi
+          fi
+
+          if [ "$VERIFIED" -eq 0 ]; then
+            PR_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/pulls" \
+              | jq -r '[.[] | select(.merged_at != null)][0].head.sha // empty')"
+            if [ -n "$PR_SHA" ]; then
+              OK_COUNT="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${PR_SHA}/check-runs" \
+                | jq -s '[.[].check_runs[]? | select((.name == "ubuntu-latest" or .name == "supply-chain") and .status == "completed" and .conclusion == "success")] | map(.name) | unique | length')"
+              if [ "$OK_COUNT" -ge 2 ]; then
+                VERIFIED=1
+                echo "Verified via merged PR head $PR_SHA."
+              fi
+            fi
+          fi
+
+          if [ "$VERIFIED" -eq 0 ]; then
+            SHORT_SHA="$(printf '%s' "$HEAD_SHA" | cut -c1-12)"
+            TITLE="audit: unverified main landing ${SHORT_SHA}"
+            EXISTING="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number --jq 'length' || echo 0)"
+            if [ "$EXISTING" -eq 0 ]; then
+              BODY="$(printf 'Commit `%s` landed on `main` without matching passing `refs/heads/refinery/verified` or merged-PR `CiTier 1` check runs.\n\n- commit: `%s`\n- tree_oid: `%s`\n- base_oid: `%s`\n- actor: `%s`\n' "$HEAD_SHA" "$HEAD_SHA" "$TREE_OID" "$BASE_OID" "$GITHUB_ACTOR")"
+              gh issue create --title "$TITLE" --body "$BODY"
+            else
+              echo "Tracking issue already open for ${TITLE}."
+            fi
+          fi
