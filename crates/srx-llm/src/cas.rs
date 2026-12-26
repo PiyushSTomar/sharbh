@@ -688,6 +688,20 @@ pub fn import_model_move_from_staging(
     }
 
     let mut reader = open_regular_nofollow(staged)?;
+    let pre_meta = reader.metadata().map_err(|e| LlmError::TransportFailed {
+        detail: format!("fstat staged model: {e}"),
+    })?;
+    let (pre_dev, pre_ino, _) = extract_stat_tuple(&pre_meta);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if pre_meta.nlink() != 1 {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: "single-link staged regular file".to_owned(),
+                actual: format!("nlink={}", pre_meta.nlink()),
+            });
+        }
+    }
     let mut hasher = Sha256::new();
     let mut buf = [0u8; HASH_BUF_BYTES];
     let mut total_bytes = 0u64;
@@ -713,9 +727,9 @@ pub fn import_model_move_from_staging(
     reader.sync_all().map_err(|e| LlmError::TransportFailed {
         detail: format!("fsync staged model: {e}"),
     })?;
-    drop(reader);
 
     if total_bytes == 0 || magic_filled < 4 || &magic != GGUF_MAGIC {
+        drop(reader);
         return Err(LlmError::TransportFailed {
             detail: "staged file is empty or missing 4-byte GGUF magic".to_owned(),
         });
@@ -730,6 +744,7 @@ pub fn import_model_move_from_staging(
         && sc.sha256 == sha256_hex
         && sc.byte_size == total_bytes
     {
+        drop(reader);
         let _ = std::fs::remove_file(staged);
         let estimated_mib = calibrated_estimated_mib(&model_dest, total_bytes, DEFAULT_CTX_TOKENS);
         return Ok(ModelImportResponse {
@@ -742,6 +757,7 @@ pub fn import_model_move_from_staging(
     let quota_bytes = u64::from(quota_gib).saturating_mul(1_073_741_824);
     let current_bytes = sum_cas_model_bytes(weights_dir);
     if current_bytes.saturating_add(total_bytes) > quota_bytes {
+        drop(reader);
         let req_mb = u32::try_from(
             current_bytes
                 .saturating_add(total_bytes)
@@ -761,11 +777,21 @@ pub fn import_model_move_from_staging(
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(staged, std::fs::Permissions::from_mode(0o400)).map_err(|e| {
-            LlmError::TransportFailed {
+        reader
+            .set_permissions(std::fs::Permissions::from_mode(0o400))
+            .map_err(|e| LlmError::TransportFailed {
                 detail: format!("chmod staged model: {e}"),
-            }
-        })?;
+            })?;
+    }
+    drop(reader);
+
+    if let Ok(dest_meta) = std::fs::symlink_metadata(&model_dest)
+        && (dest_meta.file_type().is_symlink() || !dest_meta.file_type().is_file())
+    {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "regular or absent model.gguf destination".to_owned(),
+            actual: "symlink or non-regular".to_owned(),
+        });
     }
 
     if let Err(rename_err) = std::fs::rename(staged, &model_dest) {
@@ -786,7 +812,24 @@ pub fn import_model_move_from_staging(
     let meta = std::fs::symlink_metadata(&model_dest).map_err(|e| LlmError::TransportFailed {
         detail: format!("stat moved model: {e}"),
     })?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() != total_bytes {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: format!("regular moved model ({total_bytes} bytes)"),
+            actual: format!("len={}", meta.len()),
+        });
+    }
     let (dev, ino, mtime_ns) = extract_stat_tuple(&meta);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() != 1 || (dev, ino) != (pre_dev, pre_ino) {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: format!("dev={pre_dev} ino={pre_ino} nlink=1"),
+                actual: format!("dev={dev} ino={ino} nlink={}", meta.nlink()),
+            });
+        }
+    }
+    let _ = (pre_dev, pre_ino);
     let sidecar = WeightSidecar {
         sha256: sha256_hex.clone(),
         dev,
@@ -1316,7 +1359,9 @@ fn compute_safetensors_bundle_sha256(entries: &[(String, String, u64)]) -> Strin
         .collect()
 }
 
-fn validate_and_hash_safetensors_shard(path: &Path) -> Result<(String, u64), LlmError> {
+type StatTuple = (u64, u64, i64);
+
+fn validate_and_hash_safetensors_shard(path: &Path) -> Result<(String, u64, StatTuple), LlmError> {
     let mut reader = open_regular_nofollow(path)?;
     let fmeta = reader.metadata().map_err(|e| LlmError::TransportFailed {
         detail: format!("stat shard {}: {e}", path.display()),
@@ -1461,23 +1506,25 @@ fn validate_and_hash_safetensors_shard(path: &Path) -> Result<(String, u64), Llm
             actual: total_read.to_string(),
         });
     }
+    let (dev, ino, mtime_ns) = extract_stat_tuple(&fmeta);
     let sha256_hex: String = hasher
         .finalize()
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    Ok((sha256_hex, file_len))
+    Ok((sha256_hex, file_len, (dev, ino, mtime_ns)))
 }
 
 fn validate_and_hash_json_file(
     path: &Path,
     max_bytes: u64,
     label: &str,
-) -> Result<(String, u64, serde_json::Value), LlmError> {
+) -> Result<(String, u64, StatTuple, serde_json::Value), LlmError> {
     let reader = open_regular_nofollow(path)?;
     let meta = reader.metadata().map_err(|e| LlmError::TransportFailed {
         detail: format!("stat {label}: {e}"),
     })?;
+    let stat_tuple = extract_stat_tuple(&meta);
     if meta.len() > max_bytes {
         return Err(LlmError::WeightDigestMismatch {
             expected: format!("{label} <= {max_bytes} bytes"),
@@ -1509,11 +1556,20 @@ fn validate_and_hash_json_file(
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    Ok((sha256_hex, bytes.len() as u64, value))
+    Ok((sha256_hex, bytes.len() as u64, stat_tuple, value))
+}
+
+struct PlannedBundleFile {
+    name: String,
+    sha256: String,
+    byte_size: u64,
+    dev: u64,
+    ino: u64,
+    mtime_ns: i64,
 }
 
 struct PlannedSafetensorsBundle {
-    files: Vec<(String, String, u64)>,
+    files: Vec<PlannedBundleFile>,
     index_file: Option<String>,
     shard_count: u32,
     total_bytes: u64,
@@ -1531,7 +1587,7 @@ fn plan_safetensors_bundle(src_dir: &Path) -> Result<PlannedSafetensorsBundle, L
         });
     }
 
-    let mut planned: Vec<(String, String, u64)> = Vec::new();
+    let mut planned: Vec<PlannedBundleFile> = Vec::new();
     let mut shard_names: BTreeSet<String> = BTreeSet::new();
     let index_name = "model.safetensors.index.json";
     let index_path = src_dir.join(index_name);
@@ -1543,7 +1599,7 @@ fn plan_safetensors_bundle(src_dir: &Path) -> Result<PlannedSafetensorsBundle, L
                     actual: "symlink or non-regular".to_owned(),
                 });
             }
-            let (idx_sha, idx_bytes, idx_val) =
+            let (idx_sha, idx_bytes, (dev, ino, mtime_ns), idx_val) =
                 validate_and_hash_json_file(&index_path, MAX_SAFETENSORS_INDEX_BYTES, index_name)?;
             let weight_map = idx_val
                 .get("weight_map")
@@ -1576,7 +1632,14 @@ fn plan_safetensors_bundle(src_dir: &Path) -> Result<PlannedSafetensorsBundle, L
                     actual: shard_names.len().to_string(),
                 });
             }
-            planned.push((index_name.to_owned(), idx_sha, idx_bytes));
+            planned.push(PlannedBundleFile {
+                name: index_name.to_owned(),
+                sha256: idx_sha,
+                byte_size: idx_bytes,
+                dev,
+                ino,
+                mtime_ns,
+            });
             Some(index_name.to_owned())
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -1604,8 +1667,16 @@ fn plan_safetensors_bundle(src_dir: &Path) -> Result<PlannedSafetensorsBundle, L
     };
 
     for shard in &shard_names {
-        let (sha, byte_len) = validate_and_hash_safetensors_shard(&src_dir.join(shard))?;
-        planned.push((shard.clone(), sha, byte_len));
+        let (sha, byte_len, (dev, ino, mtime_ns)) =
+            validate_and_hash_safetensors_shard(&src_dir.join(shard))?;
+        planned.push(PlannedBundleFile {
+            name: shard.clone(),
+            sha256: sha,
+            byte_size: byte_len,
+            dev,
+            ino,
+            mtime_ns,
+        });
     }
 
     for &(companion_name, max_bytes) in SAFETENSORS_COMPANION_FILES {
@@ -1618,9 +1689,16 @@ fn plan_safetensors_bundle(src_dir: &Path) -> Result<PlannedSafetensorsBundle, L
                         actual: "symlink or non-regular".to_owned(),
                     });
                 }
-                let (sha, byte_len, _) =
+                let (sha, byte_len, (dev, ino, mtime_ns), _) =
                     validate_and_hash_json_file(&companion_path, max_bytes, companion_name)?;
-                planned.push((companion_name.to_owned(), sha, byte_len));
+                planned.push(PlannedBundleFile {
+                    name: companion_name.to_owned(),
+                    sha256: sha,
+                    byte_size: byte_len,
+                    dev,
+                    ino,
+                    mtime_ns,
+                });
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
@@ -1631,23 +1709,26 @@ fn plan_safetensors_bundle(src_dir: &Path) -> Result<PlannedSafetensorsBundle, L
         }
     }
 
-    planned.sort_by(|a, b| a.0.cmp(&b.0));
+    planned.sort_by(|a, b| a.name.cmp(&b.name));
     let mut total_bytes = 0u64;
-    for (_, _, len) in &planned {
-        total_bytes =
-            total_bytes
-                .checked_add(*len)
-                .ok_or_else(|| LlmError::WeightDigestMismatch {
-                    expected: "bundle total_bytes fits in u64".to_owned(),
-                    actual: "overflow".to_owned(),
-                })?;
+    for pf in &planned {
+        total_bytes = total_bytes.checked_add(pf.byte_size).ok_or_else(|| {
+            LlmError::WeightDigestMismatch {
+                expected: "bundle total_bytes fits in u64".to_owned(),
+                actual: "overflow".to_owned(),
+            }
+        })?;
     }
     let shard_count =
         u32::try_from(shard_names.len()).map_err(|_| LlmError::WeightDigestMismatch {
             expected: "shard_count fits in u32".to_owned(),
             actual: shard_names.len().to_string(),
         })?;
-    let bundle_sha256 = compute_safetensors_bundle_sha256(&planned);
+    let digest_inputs: Vec<(String, String, u64)> = planned
+        .iter()
+        .map(|pf| (pf.name.clone(), pf.sha256.clone(), pf.byte_size))
+        .collect();
+    let bundle_sha256 = compute_safetensors_bundle_sha256(&digest_inputs);
 
     Ok(PlannedSafetensorsBundle {
         files: planned,
@@ -1735,8 +1816,8 @@ pub fn import_safetensors_bundle_move_from_staging(
         && sc.bundle_sha256 == plan.bundle_sha256
         && sc.total_bytes == plan.total_bytes
     {
-        for (name, _, _) in &plan.files {
-            let _ = std::fs::remove_file(staged_dir.join(name));
+        for pf in &plan.files {
+            let _ = std::fs::remove_file(staged_dir.join(&pf.name));
         }
         let _ = std::fs::remove_dir(staged_dir);
         return Ok(ModelImportResponse {
@@ -1766,22 +1847,63 @@ pub fn import_safetensors_bundle_move_from_staging(
     ensure_private_dir(&entry_dir)?;
 
     let mut files = Vec::with_capacity(plan.files.len());
-    for (idx, (name, expected_sha, expected_bytes)) in plan.files.iter().enumerate() {
+    for (idx, pf) in plan.files.iter().enumerate() {
+        let name = &pf.name;
+        let expected_sha = &pf.sha256;
+        let expected_bytes = pf.byte_size;
         let staged_file = staged_dir.join(name);
         let dest = entry_dir.join(name);
         let f = open_regular_nofollow(&staged_file)?;
+        let fmeta = f.metadata().map_err(|e| LlmError::TransportFailed {
+            detail: format!("fstat staged {name}: {e}"),
+        })?;
+        let (fdev, fino, fmtime_ns) = extract_stat_tuple(&fmeta);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if fmeta.nlink() != 1 {
+                return Err(LlmError::WeightDigestMismatch {
+                    expected: format!("{name}: nlink=1"),
+                    actual: format!("{name}: nlink={}", fmeta.nlink()),
+                });
+            }
+            if fdev != pf.dev
+                || fino != pf.ino
+                || fmeta.len() != expected_bytes
+                || fmtime_ns != pf.mtime_ns
+            {
+                return Err(LlmError::WeightDigestMismatch {
+                    expected: format!(
+                        "{name}: dev={} ino={} size={expected_bytes} mtime_ns={}",
+                        pf.dev, pf.ino, pf.mtime_ns
+                    ),
+                    actual: format!(
+                        "{name}: dev={fdev} ino={fino} size={} mtime_ns={fmtime_ns}",
+                        fmeta.len()
+                    ),
+                });
+            }
+        }
+        #[cfg(not(unix))]
+        if fmeta.len() != expected_bytes || fmtime_ns != pf.mtime_ns {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: format!("{name}: size={expected_bytes} mtime_ns={}", pf.mtime_ns),
+                actual: format!("{name}: size={} mtime_ns={fmtime_ns}", fmeta.len()),
+            });
+        }
+        let _ = (fdev, fino);
         f.sync_all().map_err(|e| LlmError::TransportFailed {
             detail: format!("fsync staged {name}: {e}"),
         })?;
-        drop(f);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&staged_file, std::fs::Permissions::from_mode(0o400))
+            f.set_permissions(std::fs::Permissions::from_mode(0o400))
                 .map_err(|e| LlmError::TransportFailed {
                     detail: format!("chmod staged {name}: {e}"),
                 })?;
         }
+        drop(f);
         if let Ok(meta) = std::fs::symlink_metadata(&dest)
             && (meta.file_type().is_symlink() || !meta.file_type().is_file())
         {
@@ -1797,17 +1919,9 @@ pub fn import_safetensors_bundle_move_from_staging(
             #[cfg(not(unix))]
             let is_exdev = false;
             if idx == 0 && is_exdev {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = std::fs::set_permissions(
-                        &staged_file,
-                        std::fs::Permissions::from_mode(0o600),
-                    );
-                }
                 let resp = import_safetensors_bundle(staged_dir, weights_dir, quota_gib)?;
-                for (clean_name, _, _) in &plan.files {
-                    let _ = std::fs::remove_file(staged_dir.join(clean_name));
+                for clean in &plan.files {
+                    let _ = std::fs::remove_file(staged_dir.join(&clean.name));
                 }
                 let _ = std::fs::remove_dir(staged_dir);
                 return Ok(resp);
@@ -1819,13 +1933,26 @@ pub fn import_safetensors_bundle_move_from_staging(
         let meta = std::fs::symlink_metadata(&dest).map_err(|e| LlmError::TransportFailed {
             detail: format!("stat moved {name}: {e}"),
         })?;
-        if meta.len() != *expected_bytes {
+        if meta.file_type().is_symlink()
+            || !meta.file_type().is_file()
+            || meta.len() != expected_bytes
+        {
             return Err(LlmError::WeightDigestMismatch {
-                expected: format!("{name}: {expected_bytes} bytes"),
+                expected: format!("{name}: regular {expected_bytes} bytes"),
                 actual: format!("{name}: {} bytes", meta.len()),
             });
         }
         let (dev, ino, mtime_ns) = extract_stat_tuple(&meta);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if meta.nlink() != 1 || (dev, ino) != (pf.dev, pf.ino) {
+                return Err(LlmError::WeightDigestMismatch {
+                    expected: format!("{name}: dev={} ino={} nlink=1", pf.dev, pf.ino),
+                    actual: format!("{name}: dev={dev} ino={ino} nlink={}", meta.nlink()),
+                });
+            }
+        }
         files.push(BundleFileEntry {
             name: name.clone(),
             sha256: expected_sha.clone(),
@@ -1911,7 +2038,10 @@ pub fn import_safetensors_bundle(
     let mut files = Vec::with_capacity(plan.files.len());
     let mut buf = [0u8; HASH_BUF_BYTES];
 
-    for (name, expected_sha, expected_bytes) in &plan.files {
+    for pf in &plan.files {
+        let name = &pf.name;
+        let expected_sha = &pf.sha256;
+        let expected_bytes = &pf.byte_size;
         let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let dest = entry_dir.join(name);
         let tmp = entry_dir.join(format!(".{name}.tmp.{pid}.{seq}"));

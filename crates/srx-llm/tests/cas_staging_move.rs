@@ -410,6 +410,26 @@ fn safetensors_move_from_staging_preserves_inodes_sets_0400_and_auto_dispatches(
             cas.import_path(&sym_dir, true),
             Err(srx_llm::LlmError::WeightDigestMismatch { .. })
         ));
+
+        // Hardlinked staged GGUF file (nlink == 2) rejected.
+        let hard_gguf = root.join("hard-staged.gguf");
+        std::fs::hard_link(&gguf_file, &hard_gguf).unwrap_or_else(|e| panic!("hardlink gguf: {e}"));
+        assert!(matches!(
+            cas.import_from_staging(&hard_gguf),
+            Err(srx_llm::LlmError::WeightDigestMismatch { .. })
+        ));
+
+        // Hardlinked staged safetensors shard (nlink == 2) rejected.
+        let hard_st_dir = root.join("hard-st");
+        fs::create_dir_all(&hard_st_dir).unwrap_or_else(|e| panic!("mkdir hard-st: {e}"));
+        let orig_shard = hard_st_dir.join("orig.bin");
+        fs::write(&orig_shard, &shard1).unwrap_or_else(|e| panic!("write orig shard: {e}"));
+        std::fs::hard_link(&orig_shard, hard_st_dir.join("model.safetensors"))
+            .unwrap_or_else(|e| panic!("hardlink shard: {e}"));
+        assert!(matches!(
+            cas.import_safetensors_bundle_from_staging(&hard_st_dir),
+            Err(srx_llm::LlmError::WeightDigestMismatch { .. })
+        ));
     }
 
     let _ = fs::remove_dir_all(&root);
