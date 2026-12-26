@@ -23,9 +23,10 @@ use srx_proto::{
 use srx_proto::{
     CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_GRAPH_BACKLINKS,
     CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH,
-    CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS, CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_MCP_CALL,
-    CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS,
-    CMD_OUTLINER_PATCH_FILE, CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
+    CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS, CMD_ID_DEVICE_LIST, CMD_ID_FEDERATION_LIST,
+    CMD_ID_PROFILE_LIST, CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_MCP_CALL, CMD_MCP_GRANT,
+    CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_OUTLINER_PATCH_FILE,
+    CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
     CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SESSION_KILL, CMD_SESSION_LIST,
     CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_VERIFY_SELF_TEST,
     CMD_VERIFY_STATUS, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
@@ -1178,10 +1179,23 @@ impl DaemonBridge {
         if let Ok(bytes) = client.call_raw(CMD_ID_STATUS, Vec::new())
             && let Ok(status) = serde_json::from_slice::<srx_proto::IdStatusResp>(&bytes)
         {
-            app.set_identity_view(srx_kit::IdentityStatusView::from_status_resp(
-                &status,
-                polled_egress,
-            ));
+            let base = srx_kit::IdentityStatusView::from_status_resp(&status, polled_egress);
+            let enriched = if status.active {
+                let fed = client
+                    .call_raw(CMD_ID_FEDERATION_LIST, Vec::new())
+                    .ok()
+                    .and_then(|b| {
+                        serde_json::from_slice::<srx_proto::IdFederationListResp>(&b).ok()
+                    });
+                let prof = client
+                    .call_raw(CMD_ID_PROFILE_LIST, Vec::new())
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<srx_proto::IdProfileListResp>(&b).ok());
+                base.with_v040_details(fed.as_ref(), prof.as_ref())
+            } else {
+                base
+            };
+            app.set_identity_view(enriched);
         }
         if let Ok(bytes) = client.call_raw(CMD_MCP_STATUS, Vec::new())
             && let Ok(mut mcp) = serde_json::from_slice::<McpStatusResp>(&bytes)
@@ -2347,18 +2361,56 @@ impl DaemonBridge {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
-    /// Queries `CMD_ID_STATUS` (`0x0D71`) from `srxd`'s `client.sock`.
+    /// Queries `CMD_ID_STATUS` (`0x0D71`) plus optional `v0.4.0` federation and profile summaries.
     #[cfg(unix)]
     pub fn query_identity_status(&self) -> Result<srx_kit::IdentityStatusView, String> {
         let status: srx_proto::IdStatusResp = self.call_empty_json(CMD_ID_STATUS)?;
-        Ok(srx_kit::IdentityStatusView::from_status_resp(
-            &status,
-            Some(status.egress_tier),
-        ))
+        let base = srx_kit::IdentityStatusView::from_status_resp(&status, Some(status.egress_tier));
+        if !status.active {
+            return Ok(base);
+        }
+        let fed: Option<srx_proto::IdFederationListResp> =
+            self.call_empty_json(CMD_ID_FEDERATION_LIST).ok();
+        let prof: Option<srx_proto::IdProfileListResp> =
+            self.call_empty_json(CMD_ID_PROFILE_LIST).ok();
+        Ok(base.with_v040_details(fed.as_ref(), prof.as_ref()))
     }
 
     #[cfg(not(unix))]
     pub fn query_identity_status(&self) -> Result<srx_kit::IdentityStatusView, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_ID_DEVICE_LIST` (`0x0D73`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn list_identity_devices(&self) -> Result<srx_proto::IdDeviceListResp, String> {
+        self.call_empty_json(CMD_ID_DEVICE_LIST)
+    }
+
+    #[cfg(not(unix))]
+    pub fn list_identity_devices(&self) -> Result<srx_proto::IdDeviceListResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_ID_FEDERATION_LIST` (`0x0D7D`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn list_identity_federation(&self) -> Result<srx_proto::IdFederationListResp, String> {
+        self.call_empty_json(CMD_ID_FEDERATION_LIST)
+    }
+
+    #[cfg(not(unix))]
+    pub fn list_identity_federation(&self) -> Result<srx_proto::IdFederationListResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_ID_PROFILE_LIST` (`0x0D7F`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn list_identity_profiles(&self) -> Result<srx_proto::IdProfileListResp, String> {
+        self.call_empty_json(CMD_ID_PROFILE_LIST)
+    }
+
+    #[cfg(not(unix))]
+    pub fn list_identity_profiles(&self) -> Result<srx_proto::IdProfileListResp, String> {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 

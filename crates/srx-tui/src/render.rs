@@ -1883,6 +1883,28 @@ mod plugin_render_tests {
         let airgap_text = render_text(&app);
         assert!(airgap_text.contains("[AIRGAP:LOCAL]"));
         assert!(airgap_text.contains("[ID:LOCAL-ONLY]"));
+
+        app.set_airgap_posture(
+            srx_proto::EgressTier::LanVpnMesh,
+            srx_proto::HostRadioAdvisory::Partial,
+        );
+        let pq_status = srx_proto::IdStatusResp {
+            active: true,
+            srx_id: Some("srx:id:1234567890abcdef".to_owned()),
+            egress_tier: srx_proto::EgressTier::LanVpnMesh,
+            device_count: 2,
+            revoked_count: 0,
+            vault_epochs: vec![srx_proto::VaultEpochSummary {
+                vault_id: srx_proto::VaultId::Secrets,
+                current_epoch: 1,
+                envelope_ver: 2,
+            }],
+        };
+        app.set_identity_view(srx_kit::IdentityStatusView::from_status_resp(
+            &pq_status,
+            Some(srx_proto::EgressTier::LanVpnMesh),
+        ));
+        assert!(render_text(&app).contains("[ID:2D+PQ]"));
     }
 
     #[test]

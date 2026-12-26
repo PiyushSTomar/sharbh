@@ -28,16 +28,16 @@ use srx_proto::{
     CMD_CUSTOMIZATION_LIST, CMD_EDITOR_AUDIT_SAVE, CMD_EDITOR_OPEN, CMD_EDITOR_WAIT_EVENT,
     CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_GRAPH_BACKLINKS, CMD_GRAPH_NEIGHBORS,
     CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF,
-    CMD_GRAPH_STATUS, CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_INLINE_EDIT_CANCEL,
-    CMD_INLINE_EDIT_START, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MCP_CALL, CMD_MCP_GRANT,
-    CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_OUTLINER_PATCH_FILE,
-    CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PING, CMD_PLAN_GRAPH,
-    CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
-    CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
-    CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ,
-    CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
-    CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
-    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_THREAD_ARCHIVE,
+    CMD_GRAPH_STATUS, CMD_ID_DEVICE_LIST, CMD_ID_FEDERATION_LIST, CMD_ID_PROFILE_LIST,
+    CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_INLINE_EDIT_CANCEL, CMD_INLINE_EDIT_START, CMD_LEARN_APPLY,
+    CMD_LEARN_DRAFT, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE,
+    CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_OUTLINER_PATCH_FILE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE,
+    CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
+    CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE,
+    CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK,
+    CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN,
+    CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
+    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_THREAD_ARCHIVE,
     CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
     CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
     CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
@@ -190,7 +190,19 @@ fn fetch_identity_status(
     let Ok(status) = serde_json::from_slice::<srx_proto::IdStatusResp>(&bytes) else {
         return srx_kit::IdentityStatusView::inactive();
     };
-    srx_kit::IdentityStatusView::from_status_resp(&status, egress_tier)
+    let base = srx_kit::IdentityStatusView::from_status_resp(&status, egress_tier);
+    if !status.active {
+        return base;
+    }
+    let fed = client
+        .call_raw(CMD_ID_FEDERATION_LIST, Vec::new())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<srx_proto::IdFederationListResp>(&b).ok());
+    let prof = client
+        .call_raw(CMD_ID_PROFILE_LIST, Vec::new())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<srx_proto::IdProfileListResp>(&b).ok());
+    base.with_v040_details(fed.as_ref(), prof.as_ref())
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -3309,19 +3321,70 @@ impl DesktopDaemonClient {
         ))
     }
 
-    /// Queries `CMD_ID_STATUS` (`0x0D71`) from `srxd`'s `client.sock`.
+    /// Queries `CMD_ID_STATUS` (`0x0D71`) plus optional `v0.4.0` federation and profile summaries.
     #[cfg(unix)]
     pub fn query_identity_status(&self) -> Result<srx_kit::IdentityStatusView, SurfaceError> {
         let mut client = self.connect()?;
         let status: srx_proto::IdStatusResp = call_empty(&mut client, CMD_ID_STATUS)?;
-        Ok(srx_kit::IdentityStatusView::from_status_resp(
-            &status,
-            Some(status.egress_tier),
-        ))
+        let base = srx_kit::IdentityStatusView::from_status_resp(&status, Some(status.egress_tier));
+        if !status.active {
+            return Ok(base);
+        }
+        let fed: Option<srx_proto::IdFederationListResp> =
+            call_empty(&mut client, CMD_ID_FEDERATION_LIST).ok();
+        let prof: Option<srx_proto::IdProfileListResp> =
+            call_empty(&mut client, CMD_ID_PROFILE_LIST).ok();
+        Ok(base.with_v040_details(fed.as_ref(), prof.as_ref()))
     }
 
     #[cfg(not(unix))]
     pub fn query_identity_status(&self) -> Result<srx_kit::IdentityStatusView, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries `CMD_ID_DEVICE_LIST` (`0x0D73`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn list_identity_devices(&self) -> Result<srx_proto::IdDeviceListResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_empty(&mut client, CMD_ID_DEVICE_LIST)
+    }
+
+    #[cfg(not(unix))]
+    pub fn list_identity_devices(&self) -> Result<srx_proto::IdDeviceListResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries `CMD_ID_FEDERATION_LIST` (`0x0D7D`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn list_identity_federation(
+        &self,
+    ) -> Result<srx_proto::IdFederationListResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_empty(&mut client, CMD_ID_FEDERATION_LIST)
+    }
+
+    #[cfg(not(unix))]
+    pub fn list_identity_federation(
+        &self,
+    ) -> Result<srx_proto::IdFederationListResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries `CMD_ID_PROFILE_LIST` (`0x0D7F`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn list_identity_profiles(&self) -> Result<srx_proto::IdProfileListResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_empty(&mut client, CMD_ID_PROFILE_LIST)
+    }
+
+    #[cfg(not(unix))]
+    pub fn list_identity_profiles(&self) -> Result<srx_proto::IdProfileListResp, SurfaceError> {
         Err(SurfaceError::Platform(
             "live UDS desktop client requires Unix".to_owned(),
         ))

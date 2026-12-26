@@ -1359,7 +1359,7 @@ pub fn render_mesh_status_badge_html(egress: EgressTier, banner: &MeshBannerStat
     format!("<span class=\"badge {cls}\">{}</span>", html_escape(&label))
 }
 
-/// Renders a read-only Sharbh Identity badge (`ID:<N>D` or `ID:LOCAL-ONLY`, zero `<script>`/`style=`).
+/// Renders a read-only Sharbh Identity badge (`ID:<N>D`, `ID:<N>D+PQ`, or `ID:LOCAL-ONLY`, zero `<script>`/`style=`).
 pub fn render_identity_status_badge_html(egress: EgressTier, view: &IdentityStatusView) -> String {
     if !view.active {
         return String::new();
@@ -1377,7 +1377,15 @@ pub fn render_identity_status_badge_html(egress: EgressTier, view: &IdentityStat
     } else {
         "badge-info"
     };
-    format!("<span class=\"badge {cls}\">{}</span>", html_escape(&label))
+    if let Some(title) = effective.detail_summary() {
+        format!(
+            "<span class=\"badge {cls}\" title=\"{}\">{}</span>",
+            html_escape(&title),
+            html_escape(&label)
+        )
+    } else {
+        format!("<span class=\"badge {cls}\">{}</span>", html_escape(&label))
+    }
 }
 
 /// Renders a read-only compute-mesh disclosure card (zero `<form>`, zero `<script>`).
@@ -6764,6 +6772,51 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
             oled_minute_tick: 0,
         });
         assert!(tv_html.contains("ID:3D"));
+
+        let pq_status = srx_proto::IdStatusResp {
+            active: true,
+            srx_id: Some("srx:id:abcdef0123456789".to_owned()),
+            egress_tier: EgressTier::LanVpnMesh,
+            device_count: 2,
+            revoked_count: 0,
+            vault_epochs: vec![srx_proto::VaultEpochSummary {
+                vault_id: srx_proto::VaultId::Secrets,
+                current_epoch: 3,
+                envelope_ver: 2,
+            }],
+        };
+        let pq_view = IdentityStatusView::from_status_resp(&pq_status, Some(EgressTier::LanVpnMesh))
+            .with_v040_details(
+                Some(&srx_proto::IdFederationListResp {
+                    bindings: vec![srx_proto::FederatedAttestationRecord {
+                        attestation_id_hex: "0123456789abcdef".to_owned(),
+                        kind: srx_proto::FederationKind::OidcJwks,
+                        issuer: "https://idp.example.com".to_owned(),
+                        subject: "alice@example.com".to_owned(),
+                        audience: "sharbh".to_owned(),
+                        jwks_kid: "kid-1".to_owned(),
+                        did_web: None,
+                        issued_ns: 1,
+                        expires_ns: 2,
+                        revoked: false,
+                    }],
+                }),
+                Some(&srx_proto::IdProfileListResp {
+                    profiles: vec![srx_proto::IdentityProfileSummary {
+                        slug: "work".to_owned(),
+                        active: true,
+                        is_default: false,
+                    }],
+                }),
+            );
+        let pq_badge = render_identity_status_badge_html(EgressTier::LanVpnMesh, &pq_view);
+        assert!(pq_badge.contains("ID:2D+PQ"));
+        assert!(pq_badge.contains("title=\"ID:2D+PQ | 1 fed | 1 prof (work)\""));
+        assert!(!pq_badge.contains("<script"));
+        assert!(!pq_badge.contains("style=\""));
+        let pq_airgap = render_identity_status_badge_html(EgressTier::AirgapLocal, &pq_view);
+        assert!(pq_airgap.contains("ID:LOCAL-ONLY"));
+        assert!(pq_airgap.contains("badge-warn"));
         assert!(!tv_html.contains("<form"));
         assert!(!tv_html.contains("<script"));
         assert!(!tv_html.contains("style=\""));

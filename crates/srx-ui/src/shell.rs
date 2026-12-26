@@ -1725,6 +1725,38 @@ mod mesh_tests {
         shell.set_identity_view(id_view);
         assert!(shell.identity_view.is_airgap_paused());
 
+        let pq_status = srx_proto::IdStatusResp {
+            active: true,
+            srx_id: Some("srx:id:1234567890abcdef".to_owned()),
+            egress_tier: EgressTier::LanVpnMesh,
+            device_count: 2,
+            revoked_count: 0,
+            vault_epochs: vec![srx_proto::VaultEpochSummary {
+                vault_id: srx_proto::VaultId::Secrets,
+                current_epoch: 1,
+                envelope_ver: 2,
+            }],
+        };
+        let pq_view =
+            srx_kit::IdentityStatusView::from_status_resp(&pq_status, Some(EgressTier::LanVpnMesh))
+                .with_v040_details(
+                    Some(&srx_proto::IdFederationListResp {
+                        bindings: Vec::new(),
+                    }),
+                    Some(&srx_proto::IdProfileListResp {
+                        profiles: vec![srx_proto::IdentityProfileSummary {
+                            slug: "work".to_owned(),
+                            active: true,
+                            is_default: false,
+                        }],
+                    }),
+                );
+        shell.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Partial);
+        shell.set_identity_view(pq_view);
+        assert!(shell.posture_badges().iter().any(|b| b == "ID:2D+PQ"));
+        shell.set_airgap_posture(EgressTier::AirgapLocal, HostRadioAdvisory::Partial);
+        assert!(shell.posture_badges().iter().any(|b| b == "ID:LOCAL-ONLY"));
+
         let enrollment =
             srx_kit::TvEnrollmentView::new("ABCD-1234", "srx:id:1234567890abcdef", 120);
         assert!(enrollment.is_ok());

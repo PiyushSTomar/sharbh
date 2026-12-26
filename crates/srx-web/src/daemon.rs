@@ -19,7 +19,8 @@ use srx_proto::{
     ChatSessionIdReq, ChatSessionMoveReq, ChatSessionRecord, ChatSessionUpdateReq,
     CustomizationEntryDto, CustomizationListResp, DiffCommentAddReq, DiffCommentListReq,
     DiffCommentRecord, DiffCommentResolveReq, DiffCommentResolveResp, EgressTier, GateRecord,
-    GateResolveReq, GateResolveResp, HoldReason, IdDeviceListResp, IdStatusResp, IndexStatusResp,
+    GateResolveReq, GateResolveResp, HoldReason, IdDeviceListResp, IdFederationListResp,
+    IdProfileListResp, IdStatusResp, IndexStatusResp,
     LearnApplyReq, LearnApplyResp, LearnDraftReq, LearnDraftResp, LiveSessionInfo,
     LoopStartRequest, LoopStartResponse, MachineManageReq, MachineRecord, McpCallReq, McpCallResp,
     McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeReq, McpProbeResp,
@@ -1046,15 +1047,16 @@ mod unix {
         CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_BG_TASKS_SUMMARY, CMD_BROWSER_ACT,
         CMD_BROWSER_ADD_TO_CHAT, CMD_BROWSER_LOGS, CMD_BROWSER_NAVIGATE, CMD_BROWSER_OPEN,
         CMD_BROWSER_SNAPSHOT, CMD_CUSTOMIZATION_LIST, CMD_GATE_LIST, CMD_GATE_RESOLVE,
-        CMD_ID_DEVICE_LIST, CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MCP_CALL,
-        CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS,
-        CMD_MEDIA_STAT_RANGE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE,
-        CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PING, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
-        CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE,
-        CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK,
-        CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
-        CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
-        CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE,
+        CMD_ID_DEVICE_LIST, CMD_ID_FEDERATION_LIST, CMD_ID_PROFILE_LIST, CMD_ID_STATUS,
+        CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MCP_CALL, CMD_MCP_GRANT,
+        CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_STAT_RANGE,
+        CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PING,
+        CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
+        CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
+        CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST,
+        CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
+        CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
+        CMD_SUBAGENT_SPAWN, CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE,
         CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE,
         CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH,
         CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS,
@@ -1476,7 +1478,18 @@ mod unix {
         };
         let identity_view = call_json::<super::IdStatusResp>(&mut client, CMD_ID_STATUS, &[])
             .map(|status| {
-                super::IdentityStatusView::from_status_resp(&status, Some(effective_egress))
+                let base =
+                    super::IdentityStatusView::from_status_resp(&status, Some(effective_egress));
+                if !status.active {
+                    return base;
+                }
+                let fed =
+                    call_json::<super::IdFederationListResp>(&mut client, CMD_ID_FEDERATION_LIST, &[])
+                        .ok();
+                let prof =
+                    call_json::<super::IdProfileListResp>(&mut client, CMD_ID_PROFILE_LIST, &[])
+                        .ok();
+                base.with_v040_details(fed.as_ref(), prof.as_ref())
             })
             .unwrap_or_else(|_| super::IdentityStatusView::inactive());
         DaemonSnapshot {
@@ -1907,10 +1920,14 @@ mod unix {
     ) -> Result<super::IdentityStatusView, WebError> {
         let mut client = connect(state_dir)?;
         let status: super::IdStatusResp = call_json(&mut client, CMD_ID_STATUS, &[])?;
-        Ok(super::IdentityStatusView::from_status_resp(
-            &status,
-            Some(egress),
-        ))
+        let base = super::IdentityStatusView::from_status_resp(&status, Some(egress));
+        if !status.active {
+            return Ok(base);
+        }
+        let fed = call_json::<super::IdFederationListResp>(&mut client, CMD_ID_FEDERATION_LIST, &[])
+            .ok();
+        let prof = call_json::<super::IdProfileListResp>(&mut client, CMD_ID_PROFILE_LIST, &[]).ok();
+        Ok(base.with_v040_details(fed.as_ref(), prof.as_ref()))
     }
 
     pub fn list_identity_devices(state_dir: &Path) -> Result<super::IdDeviceListResp, WebError> {
@@ -1921,6 +1938,36 @@ mod unix {
         for dev in &mut resp.devices {
             let (scrubbed, _) = matcher.redact(&dev.device_label);
             dev.device_label = sanitize_inline_label(&scrubbed, MAX_ID_BYTES);
+        }
+        Ok(resp)
+    }
+
+    pub fn list_identity_federation(
+        state_dir: &Path,
+    ) -> Result<super::IdFederationListResp, WebError> {
+        let mut client = connect(state_dir)?;
+        let mut resp: super::IdFederationListResp =
+            call_json(&mut client, CMD_ID_FEDERATION_LIST, &[])?;
+        let matcher = LinearSecretMatcher::new();
+        resp.bindings.truncate(MAX_DAEMON_ITEMS);
+        for binding in &mut resp.bindings {
+            let (iss, _) = matcher.redact(&binding.issuer);
+            binding.issuer = sanitize_inline_label(&iss, MAX_ID_BYTES);
+            let (sub, _) = matcher.redact(&binding.subject);
+            binding.subject = sanitize_inline_label(&sub, MAX_ID_BYTES);
+            let (aud, _) = matcher.redact(&binding.audience);
+            binding.audience = sanitize_inline_label(&aud, MAX_ID_BYTES);
+        }
+        Ok(resp)
+    }
+
+    pub fn list_identity_profiles(state_dir: &Path) -> Result<super::IdProfileListResp, WebError> {
+        let mut client = connect(state_dir)?;
+        let mut resp: super::IdProfileListResp =
+            call_json(&mut client, CMD_ID_PROFILE_LIST, &[])?;
+        resp.profiles.truncate(MAX_DAEMON_ITEMS);
+        for profile in &mut resp.profiles {
+            profile.slug = sanitize_inline_label(&profile.slug, MAX_ID_BYTES);
         }
         Ok(resp)
     }
@@ -3750,6 +3797,38 @@ pub fn list_daemon_identity_devices(state_dir: &Path) -> Result<IdDeviceListResp
         Ok(IdDeviceListResp {
             srx_id: None,
             devices: Vec::new(),
+        })
+    }
+}
+
+/// Lists sanitized `v0.4.0` federated attestation bindings for an Operator or Observer session.
+pub fn list_daemon_identity_federation(
+    state_dir: &Path,
+) -> Result<IdFederationListResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::list_identity_federation(state_dir)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = state_dir;
+        Ok(IdFederationListResp {
+            bindings: Vec::new(),
+        })
+    }
+}
+
+/// Lists sanitized isolated `v0.4.0` local `SrxId` profiles for an Operator or Observer session.
+pub fn list_daemon_identity_profiles(state_dir: &Path) -> Result<IdProfileListResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::list_identity_profiles(state_dir)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = state_dir;
+        Ok(IdProfileListResp {
+            profiles: Vec::new(),
         })
     }
 }

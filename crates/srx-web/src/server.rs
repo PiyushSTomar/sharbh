@@ -19,7 +19,8 @@ use crate::daemon::{
     handoff_daemon_thread, import_daemon_chat, interrupt_daemon_chat,
     invoke_daemon_plugin_slot_action, kill_daemon_session, kill_daemon_subagent,
     list_daemon_chat_sessions_with_archived, list_daemon_customizations, list_daemon_diff_comments,
-    list_daemon_gates, list_daemon_identity_devices, list_daemon_machines,
+    list_daemon_gates, list_daemon_identity_devices, list_daemon_identity_federation,
+    list_daemon_identity_profiles, list_daemon_machines,
     list_daemon_marketplace_shards, list_daemon_pairs, list_daemon_plan_items,
     list_daemon_plugin_slots, list_daemon_plugins, list_daemon_schedules, list_daemon_subagents,
     list_daemon_thread_checkpoints, list_daemon_thread_queue, list_daemon_threads,
@@ -6082,6 +6083,88 @@ fn dispatch(
                 );
             };
             match list_daemon_identity_devices(sd) {
+                Ok(list) => HttpResponse::json(200, json!(list)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("GET", "/api/v1/daemon/identity/federation") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role == "KioskViewer" || session.role == "Kiosk" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_identity_federation",
+                    &session.role,
+                    "kiosk",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "TV kiosk sessions cannot list identity federation bindings.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::json(
+                    200,
+                    json!(srx_proto::IdFederationListResp {
+                        bindings: Vec::new(),
+                    }),
+                );
+            };
+            match list_daemon_identity_federation(sd) {
+                Ok(list) => HttpResponse::json(200, json!(list)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("GET", "/api/v1/daemon/identity/profiles") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role == "KioskViewer" || session.role == "Kiosk" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_identity_profiles",
+                    &session.role,
+                    "kiosk",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "TV kiosk sessions cannot list identity profiles.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::json(
+                    200,
+                    json!(srx_proto::IdProfileListResp {
+                        profiles: Vec::new(),
+                    }),
+                );
+            };
+            match list_daemon_identity_profiles(sd) {
                 Ok(list) => HttpResponse::json(200, json!(list)),
                 Err(err) => HttpResponse::err_json(&err),
             }

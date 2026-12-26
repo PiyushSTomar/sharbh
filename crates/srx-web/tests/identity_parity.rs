@@ -144,7 +144,7 @@ fn identity_endpoints_enforce_auth_defaults_and_kiosk_denial()
     )?;
     assert_eq!(s, 200);
 
-    // KioskViewer can read Vault-0 identity status badge, but cannot list devices (403).
+    // KioskViewer can read Vault-0 identity status badge, but cannot list devices/federation/profiles (403).
     let kiosk_tok = mint_role_token(&srv, &op_tok, "KioskViewer")?;
     let (s, _) = call_once(&srv, "GET", "/api/v1/daemon/identity", "", Some(&kiosk_tok))?;
     assert_eq!(s, 200);
@@ -156,5 +156,18 @@ fn identity_endpoints_enforce_auth_defaults_and_kiosk_denial()
         Some(&kiosk_tok),
     )?;
     assert_eq!(s, 403);
+    for route in [
+        "/api/v1/daemon/identity/federation",
+        "/api/v1/daemon/identity/profiles",
+    ] {
+        let (s, _) = call_once(&srv, "GET", route, "", None)?;
+        assert_eq!(s, 401, "missing bearer must return 401 for {route}");
+        let (s, body) = call_once(&srv, "GET", route, "", Some(&op_tok))?;
+        assert_eq!(s, 200, "operator 200 for {route}: {body}");
+        let (s, _) = call_once(&srv, "GET", route, "", Some(&obs_tok))?;
+        assert_eq!(s, 200, "observer 200 for {route}");
+        let (s, _) = call_once(&srv, "GET", route, "", Some(&kiosk_tok))?;
+        assert_eq!(s, 403, "kiosk 403 for {route}");
+    }
     Ok(())
 }
