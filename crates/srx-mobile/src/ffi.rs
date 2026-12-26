@@ -91,7 +91,9 @@ fn is_control_event(ev: &MobileEvent) -> bool {
     match ev {
         MobileEvent::EditorViewportUpdated { .. }
         | MobileEvent::SessionDeltaBatch { .. }
-        | MobileEvent::TerminalGridPatch { .. } => false,
+        | MobileEvent::TerminalGridPatch { .. }
+        | MobileEvent::BgTasksUpdated { .. }
+        | MobileEvent::WorkerHealthChanged { .. } => false,
         MobileEvent::QuotaRevisionChanged { alert_active, .. } => *alert_active,
         _ => true,
     }
@@ -198,6 +200,9 @@ struct MobileSession {
     surface: crate::SurfaceKind,
     appearance: crate::MobileAppearanceState,
     quota_pool: crate::MobileQuotaPoolSnapshot,
+    bg_tasks: crate::MobileBgTasksSummary,
+    media_meta: Option<crate::MobileMediaMeta>,
+    worker_health: crate::MobileWorkerHealth,
     sync_log: VecDeque<crate::MobileSyncBatchItem>,
     next_sync_cursor: u64,
     sse_parser: crate::SseV2ChunkParser,
@@ -229,6 +234,15 @@ impl MobileSession {
             surface: crate::SurfaceKind::Mobile,
             appearance: crate::MobileAppearanceState::default(),
             quota_pool: crate::MobileQuotaPoolSnapshot::default(),
+            bg_tasks: crate::MobileBgTasksSummary::default(),
+            media_meta: None,
+            worker_health: crate::MobileWorkerHealth {
+                state: "Dormant".to_owned(),
+                pid: None,
+                crash_trips: 0,
+                pss_kib: 0,
+                available_in_build: false,
+            },
             sync_log: VecDeque::new(),
             next_sync_cursor: 1,
             sse_parser: crate::SseV2ChunkParser::default(),
@@ -283,6 +297,34 @@ impl MobileSession {
                     return;
                 }
                 self.trim_coalesced_deltas();
+                self.delta_events.push_back(ev);
+            }
+            MobileEvent::BgTasksUpdated { .. } => {
+                if let Some(slot) = self
+                    .delta_events
+                    .iter_mut()
+                    .find(|existing| matches!(existing, MobileEvent::BgTasksUpdated { .. }))
+                {
+                    *slot = ev;
+                    return;
+                }
+                if self.delta_events.len() >= MAX_PENDING_EVENTS {
+                    let _ = self.delta_events.pop_front();
+                }
+                self.delta_events.push_back(ev);
+            }
+            MobileEvent::WorkerHealthChanged { .. } => {
+                if let Some(slot) = self
+                    .delta_events
+                    .iter_mut()
+                    .find(|existing| matches!(existing, MobileEvent::WorkerHealthChanged { .. }))
+                {
+                    *slot = ev;
+                    return;
+                }
+                if self.delta_events.len() >= MAX_PENDING_EVENTS {
+                    let _ = self.delta_events.pop_front();
+                }
                 self.delta_events.push_back(ev);
             }
             other => {
@@ -999,6 +1041,51 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                         .map(|count| MobileResponse::DraftQueued { count })
                 }
             }
+            MobileRequest::SyncBgTasksSummary { mut summary } => {
+                if summary.entries.len() > 64 {
+                    summary.entries.truncate(64);
+                    summary.truncated = true;
+                }
+                for entry in &mut summary.entries {
+                    entry.id = sanitize_mobile_label(&session.secrets, &entry.id, 128);
+                    entry.kind = sanitize_mobile_label(&session.secrets, &entry.kind, 32);
+                    entry.label = sanitize_mobile_label(&session.secrets, &entry.label, 256);
+                    entry.state = sanitize_mobile_label(&session.secrets, &entry.state, 64);
+                }
+                session.push_event(MobileEvent::BgTasksUpdated {
+                    active_count: summary.active_count,
+                    failed_count: summary.failed_count,
+                });
+                session.bg_tasks = summary.clone();
+                Ok(MobileResponse::BgTasksSummaryState { summary })
+            }
+            MobileRequest::GetBgTasksSummary => Ok(MobileResponse::BgTasksSummaryState {
+                summary: session.bg_tasks.clone(),
+            }),
+            MobileRequest::SyncMediaMeta { mut meta } => {
+                meta.rel_path = sanitize_mobile_label(&session.secrets, &meta.rel_path, 512);
+                meta.mime_type = sanitize_mobile_label(&session.secrets, &meta.mime_type, 128);
+                session.media_meta = Some(meta.clone());
+                Ok(MobileResponse::MediaMetaState { meta: Some(meta) })
+            }
+            MobileRequest::GetMediaMeta => Ok(MobileResponse::MediaMetaState {
+                meta: session.media_meta.clone(),
+            }),
+            MobileRequest::SyncWorkerHealth { mut health } => {
+                health.state = sanitize_mobile_label(&session.secrets, &health.state, 64);
+                if health.state.is_empty() {
+                    health.state = "Dormant".to_owned();
+                }
+                session.push_event(MobileEvent::WorkerHealthChanged {
+                    state: health.state.clone(),
+                    crash_trips: health.crash_trips,
+                });
+                session.worker_health = health.clone();
+                Ok(MobileResponse::WorkerHealthState { health })
+            }
+            MobileRequest::GetWorkerHealth => Ok(MobileResponse::WorkerHealthState {
+                health: session.worker_health.clone(),
+            }),
         };
 
         match resp_res {
@@ -2643,6 +2730,128 @@ mod tests {
                 other => return Err(MobileError::Codec(format!("unexpected event: {other:?}"))),
             }
         }
+
+        assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
+        Ok(())
+    }
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn stage4_shell_telemetry_roundtrip_and_tv_kiosk_reads() -> Result<(), String> {
+        let poll_ev = |handle: u64| -> Result<Option<MobileEvent>, String> {
+            let mut out_ptr: *mut u8 = ptr::null_mut();
+            let mut out_len: usize = 0;
+            // SAFETY: Valid stack output pointers passed to srx_mobile_poll_event.
+            let rc = unsafe { srx_mobile_poll_event(handle, &mut out_ptr, &mut out_len) };
+            if rc != SRX_MOBILE_OK {
+                return Err(format!("srx_mobile_poll_event rc={rc}"));
+            }
+            if out_ptr.is_null() || out_len == 0 {
+                return Ok(None);
+            }
+            // SAFETY: Non-null buffer returned by srx_mobile_poll_event with length out_len.
+            let slice = unsafe { std::slice::from_raw_parts(out_ptr, out_len) };
+            let ev: MobileEvent = postcard::from_bytes(slice).map_err(|e| e.to_string())?;
+            // SAFETY: Free buffer allocated by srx_mobile_poll_event exactly once.
+            unsafe { srx_mobile_free_buf(out_ptr, out_len) };
+            Ok(Some(ev))
+        };
+
+        let handle = srx_mobile_create();
+        send_roundtrip(
+            handle,
+            &MobileRequest::SurfaceInfo {
+                surface: crate::SurfaceKind::TvKiosk,
+            },
+        )?;
+
+        let MobileResponse::WorkerHealthState { health: initial } =
+            send_roundtrip(handle, &MobileRequest::GetWorkerHealth)?
+        else {
+            return Err("expected WorkerHealthState".to_owned());
+        };
+        assert_eq!(initial.state, "Dormant");
+
+        let summary = crate::MobileBgTasksSummary {
+            active_count: 3,
+            failed_count: 1,
+            entries: vec![crate::MobileBgTaskEntry {
+                id: "bg-1\nctrl".to_owned(),
+                kind: "Task".to_owned(),
+                label: "build".to_owned(),
+                state: "Running".to_owned(),
+                failed: false,
+            }],
+            truncated: false,
+        };
+        let MobileResponse::BgTasksSummaryState { summary: stored } =
+            send_roundtrip(handle, &MobileRequest::SyncBgTasksSummary { summary })?
+        else {
+            return Err("expected BgTasksSummaryState".to_owned());
+        };
+        assert_eq!(stored.active_count, 3);
+        assert_eq!(stored.entries[0].id, "bg-1ctrl");
+
+        let MobileResponse::MediaMetaState { meta: Some(media) } = send_roundtrip(
+            handle,
+            &MobileRequest::SyncMediaMeta {
+                meta: crate::MobileMediaMeta {
+                    rel_path: "img/demo.png".to_owned(),
+                    mime_type: "image/png".to_owned(),
+                    size_bytes: 2048,
+                    inline_preview_allowed: true,
+                    os_handoff_required: false,
+                },
+            },
+        )?
+        else {
+            return Err("expected MediaMetaState".to_owned());
+        };
+        assert_eq!(media.rel_path, "img/demo.png");
+
+        let MobileResponse::WorkerHealthState { health: updated } = send_roundtrip(
+            handle,
+            &MobileRequest::SyncWorkerHealth {
+                health: crate::MobileWorkerHealth {
+                    state: "Ready".to_owned(),
+                    pid: Some(42),
+                    crash_trips: 0,
+                    pss_kib: 1024,
+                    available_in_build: true,
+                },
+            },
+        )?
+        else {
+            return Err("expected WorkerHealthState".to_owned());
+        };
+        assert_eq!(updated.state, "Ready");
+        assert!(matches!(
+            poll_ev(handle)?,
+            Some(MobileEvent::BgTasksUpdated {
+                active_count: 3,
+                failed_count: 1
+            })
+        ));
+        assert!(matches!(
+            poll_ev(handle)?,
+            Some(MobileEvent::WorkerHealthChanged {
+                ref state,
+                crash_trips: 0
+            }) if state == "Ready"
+        ));
+
+        let MobileResponse::BgTasksSummaryState { summary: read_bg } =
+            send_roundtrip(handle, &MobileRequest::GetBgTasksSummary)?
+        else {
+            return Err("expected BgTasksSummaryState".to_owned());
+        };
+        assert_eq!(read_bg.active_count, 3);
+        let MobileResponse::MediaMetaState { meta: Some(read_m) } =
+            send_roundtrip(handle, &MobileRequest::GetMediaMeta)?
+        else {
+            return Err("expected MediaMetaState".to_owned());
+        };
+        assert_eq!(read_m.mime_type, "image/png");
 
         assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
         Ok(())

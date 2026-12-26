@@ -139,6 +139,12 @@ fn native_gateway_routes_match_srx_relay_verbatim() {
             "/api/v1/quota/summary",
             "/api/v1/auth/pool",
             "/api/v1/auth/pool/action",
+            "/api/v1/tasks/summary",
+            "/api/v1/workers/health",
+            "/api/v1/workers/restart",
+            "/api/v1/media/open",
+            "/api/v1/files/read",
+            "/api/v1/plugins/slot-action",
         ] {
             assert!(
                 routes.contains(required_plugin_route),
@@ -1329,4 +1335,60 @@ fn native_shells_surface_approval_thread_digest_and_risk_binding() {
         tests_kt.contains("fun pendingApprovalRecordBindingDecodeAndNonReversibleSummary()"),
         "GatewayAndThemeTest.kt missing approval binding test"
     );
+}
+
+#[test]
+fn native_ui_wires_shell_tools_sheet_and_2x2_tv_wallboard() {
+    let root = repo_root();
+    let root_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileUI/SharbhRootView.swift"))
+            .unwrap_or_else(|e| panic!("read SharbhRootView.swift: {e}"));
+    let screens_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileUI/Screens.swift"))
+            .unwrap_or_else(|e| panic!("read Screens.swift: {e}"));
+    let store_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Store.swift"))
+            .unwrap_or_else(|e| panic!("read Store.swift: {e}"));
+    let kt_gw = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/net/GatewayClient.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read GatewayClient.kt: {e}"));
+    let kt_ui = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read SharbhApp.kt: {e}"));
+
+    assert!(root_swift.contains("ShellToolsSheetView"));
+    assert!(root_swift.contains("NormalizedTileGrid"));
+    assert!(screens_swift.contains("struct ShellToolsSheetView"));
+    assert!(screens_swift.contains("!store.client.tvKiosk"));
+    assert!(screens_swift.contains("Restart Worker"));
+    for token in [
+        "refreshShellTools",
+        "restartWorker",
+        "openWorkspaceMedia",
+        "invokePluginSlotAction",
+        "!client.tvKiosk",
+    ] {
+        assert!(store_swift.contains(token), "Store.swift missing {token}");
+    }
+
+    for token in [
+        "fetchBgTasksSummary",
+        "fetchWorkerHealth",
+        "restartWorker",
+        "openWorkspaceMedia",
+        "readWorkspaceFile",
+        "invokePluginSlotAction",
+    ] {
+        assert!(kt_gw.contains(token), "GatewayClient.kt missing {token}");
+    }
+    for token in [
+        "ShellToolsSheetScreen",
+        "NormalizedTileGrid",
+        "!client.tvKiosk",
+        "Restart Worker",
+    ] {
+        assert!(kt_ui.contains(token), "SharbhApp.kt missing {token}");
+    }
 }

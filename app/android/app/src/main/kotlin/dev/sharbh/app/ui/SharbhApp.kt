@@ -426,6 +426,9 @@ fun SharbhApp(
                     }
                     val sheetMod = Modifier.fillMaxWidth().weight(1f, fill = false)
                     when (activeRoute) {
+                        "Tools" -> ShellToolsSheetScreen(sheetMod, client) { next ->
+                            workspaceSheetRoute = next
+                        }
                         "Board" -> BoardScreen(sheetMod, client, worktrees, runs, onRefresh)
                         "Diff", "Review" -> DiffScreen(sheetMod, client, worktrees, morphIntent)
                         "Terminal" -> TerminalScreen(sheetMod, client, sessions, morphIntent, onRefresh, lifecyclePhase)
@@ -487,6 +490,7 @@ private fun WorkspaceScreen(
     onOpen: (String) -> Unit,
 ) {
     val items = listOf(
+        "Tools" to "Open File, Review, Terminal, Browser, Media, Plugins, Tasks",
         "Board" to "Worktrees, runs, and MCP diagnostics",
         "Diff" to "Unified diffs and inline review",
         "Browser" to "Sandboxed @eN preview browser",
@@ -525,6 +529,8 @@ private fun TvWallboardScreen(
     connected: Boolean,
     appearance: MobileAppearanceDto? = null,
     morphIntent: SrxMorphEffectIntent,
+    bgTasksSummary: dev.sharbh.app.net.BgTasksSummaryDto? = null,
+    workerHealth: dev.sharbh.app.net.WorkerHealthDto? = null,
 ) {
     // Enforce >= 5% overscan safe area margin for 10-foot Android TV displays.
     val minTarget = (appearance?.tvTouchTargetPt ?: 64).coerceAtLeast(64).dp
@@ -566,10 +572,104 @@ private fun TvWallboardScreen(
             "Read-only kiosk. Protected approvals require companion biometric confirmation.",
             fontSize = 24.sp,
         )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            WallboardCard(Modifier.weight(1f), "Worktrees (${worktrees.size})", worktrees.map { "${it.slug} [${it.cardState}]" }, morphIntent)
-            WallboardCard(Modifier.weight(1f), "Runs (${runs.size})", runs.map { "${it.name} (${it.status})" }, morphIntent)
-            WallboardCard(Modifier.weight(1f), "Approvals (${approvals.size})", approvals.map { "${it.title} [${it.status}]" }, morphIntent)
+        // Unified read-only 2x2 NormalizedTileGrid (`INV-SURF-10, 11`).
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                WallboardCard(Modifier.weight(1f), "Worktrees (${worktrees.size})", worktrees.map { "${it.slug} [${it.cardState}]" }, morphIntent)
+                WallboardCard(Modifier.weight(1f), "Runs (${runs.size})", runs.map { "${it.name} (${it.status})" }, morphIntent)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                WallboardCard(Modifier.weight(1f), "Approvals (${approvals.size})", approvals.map { "${it.title} [${it.status}]" }, morphIntent)
+                val taskLines = listOf(
+                    "Worker: ${workerHealth?.state ?: "Dormant"}",
+                    "Failed: ${bgTasksSummary?.failedCount ?: 0}",
+                ) + (bgTasksSummary?.entries?.take(4)?.map { "${it.label} [${it.state}]" } ?: emptyList())
+                WallboardCard(Modifier.weight(1f), "Tasks & Health (${bgTasksSummary?.activeCount ?: 0})", taskLines, morphIntent)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShellToolsSheetScreen(
+    modifier: Modifier,
+    client: GatewayClient,
+    onNavigate: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var tasksSummary by remember { mutableStateOf<dev.sharbh.app.net.BgTasksSummaryDto?>(null) }
+    var workerHealth by remember { mutableStateOf<dev.sharbh.app.net.WorkerHealthDto?>(null) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(client.baseUrl, client.token) {
+        tasksSummary = runCatching { withContext(Dispatchers.IO) { client.fetchBgTasksSummary() } }.getOrNull()
+        workerHealth = runCatching { withContext(Dispatchers.IO) { client.fetchWorkerHealth() } }.getOrNull()
+    }
+
+    val tools = listOf(
+        Triple("Open File", "Read confined worktree files", "Files"),
+        Triple("Review", "Unified diffs and inline comments", "Diff"),
+        Triple("Terminal", "Predictive echo PTY sessions", "Terminal"),
+        Triple("Browser", "Worktree preview snapshots", "Board"),
+        Triple("Media", "Image and PDF metadata preview", "Files"),
+        Triple("Plugins", "Slots, policy, and lifecycle", "ADE"),
+    )
+    LazyColumn(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Text("Internal Tools (7)", style = MaterialTheme.typography.titleMedium) }
+        items(tools) { (title, subtitle, target) ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clickable { onNavigate(target) },
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        item {
+            Text(
+                "Background Tasks (${tasksSummary?.activeCount ?: 0})",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        val entries = tasksSummary?.entries ?: emptyList()
+        if (entries.isEmpty()) {
+            item { Text("No active background tasks.", style = MaterialTheme.typography.bodySmall) }
+        } else {
+            items(entries) { entry ->
+                Text("${entry.label} · ${entry.kind} [${entry.state}]", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        item {
+            Text(
+                "Webview Worker: ${workerHealth?.state ?: "Dormant"} · trips ${workerHealth?.crashTrips ?: 0}",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (!client.tvKiosk) {
+            item {
+                Button(
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                    onClick = {
+                        scope.launch {
+                            val res = runCatching { withContext(Dispatchers.IO) { client.restartWorker() } }
+                            statusMessage = res.fold(
+                                onSuccess = { "Restart: ${it.state}" },
+                                onFailure = { "Error: ${it.message}" },
+                            )
+                            workerHealth = runCatching { withContext(Dispatchers.IO) { client.fetchWorkerHealth() } }.getOrNull()
+                        }
+                    },
+                ) { Text("Restart Worker") }
+            }
+        } else {
+            item { Text("TV kiosk mode is read-only", style = MaterialTheme.typography.bodySmall) }
+        }
+        statusMessage?.let { msg ->
+            item { Text(msg, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }

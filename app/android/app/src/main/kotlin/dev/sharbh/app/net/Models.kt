@@ -2458,3 +2458,110 @@ class SseV2Block(
     val eventName: String?,
     val snapshot: GatewaySnapshot?,
 )
+
+data class BgTaskRollupEntryDto(
+    val id: String,
+    val kind: String,
+    val label: String,
+    val state: String,
+    val failed: Boolean,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = BgTaskRollupEntryDto(
+            id = json.optString("id"),
+            kind = json.optString("kind"),
+            label = json.optString("label"),
+            state = json.optString("state"),
+            failed = json.optBoolean("failed", false),
+        )
+    }
+}
+
+data class BgTasksSummaryDto(
+    val activeCount: Int,
+    val failedCount: Int,
+    val entries: List<BgTaskRollupEntryDto>,
+    val truncated: Boolean,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): BgTasksSummaryDto {
+            val arr = json.optJSONArray("entries") ?: org.json.JSONArray()
+            return BgTasksSummaryDto(
+                activeCount = json.optInt("active_count", 0),
+                failedCount = json.optInt("failed_count", 0),
+                entries = (0 until arr.length()).map { BgTaskRollupEntryDto.fromJson(arr.getJSONObject(it)) },
+                truncated = json.optBoolean("truncated", false),
+            )
+        }
+    }
+}
+
+data class WorkerHealthDto(
+    val state: String,
+    val pid: Long?,
+    val lastHeartbeatMs: Long,
+    val crashTrips: Int,
+    val pssKib: Long,
+    val availableInBuild: Boolean,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = WorkerHealthDto(
+            state = json.optString("state", "Dormant"),
+            pid = if (json.isNull("pid")) null else json.optLong("pid"),
+            lastHeartbeatMs = json.optLong("last_heartbeat_ms", 0L),
+            crashTrips = json.optInt("crash_trips", 0),
+            pssKib = json.optLong("pss_kib", 0L),
+            availableInBuild = json.optBoolean("available_in_build", false),
+        )
+    }
+}
+
+data class WorkerRestartRespDto(
+    val accepted: Boolean,
+    val state: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = WorkerRestartRespDto(
+            accepted = json.optBoolean("accepted", false),
+            state = json.optString("state", "Dormant"),
+        )
+    }
+}
+
+data class MediaOpenRespDto(
+    val relPath: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val inlinePreviewAllowed: Boolean,
+    val osHandoffRequired: Boolean,
+    val tokenId: String?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = MediaOpenRespDto(
+            relPath = json.optString("rel_path"),
+            mimeType = json.optString("mime_type"),
+            sizeBytes = json.optLong("size_bytes", 0L),
+            inlinePreviewAllowed = json.optBoolean("inline_preview_allowed", false),
+            osHandoffRequired = json.optBoolean("os_handoff_required", false),
+            tokenId = if (json.isNull("token_id")) null else json.optString("token_id"),
+        )
+    }
+}
+
+data class PluginUiSlotActionRespDto(
+    val pluginId: String,
+    val slotId: String,
+    val actionId: String,
+    val accepted: Boolean,
+    val message: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = PluginUiSlotActionRespDto(
+            pluginId = json.optString("plugin_id"),
+            slotId = json.optString("slot_id"),
+            actionId = json.optString("action_id"),
+            accepted = json.optBoolean("accepted", false),
+            message = json.optString("message"),
+        )
+    }
+}

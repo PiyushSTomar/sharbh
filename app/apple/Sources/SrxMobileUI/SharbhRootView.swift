@@ -62,6 +62,7 @@ public enum ChatToolSheet: String, CaseIterable, Identifiable {
 
 /// Secondary views opened inside the compact Workspace sheet.
 public enum WorkspaceDestination: String, CaseIterable, Identifiable {
+    case tools
     case board
     case diff
     case terminal
@@ -77,6 +78,7 @@ public enum WorkspaceDestination: String, CaseIterable, Identifiable {
 
     public var title: String {
         switch self {
+        case .tools: return "Tools"
         case .board: return "Board"
         case .diff: return "Diff"
         case .terminal: return "Terminal"
@@ -92,6 +94,7 @@ public enum WorkspaceDestination: String, CaseIterable, Identifiable {
 
     public var subtitle: String {
         switch self {
+        case .tools: return "Open File, Review, Terminal, Browser, Media, Plugins, Tasks"
         case .board: return "Worktrees, runs, and MCP diagnostics"
         case .diff: return "Unified diffs and inline review"
         case .terminal: return "Live PTY sessions"
@@ -107,6 +110,7 @@ public enum WorkspaceDestination: String, CaseIterable, Identifiable {
 
     public var systemImage: String {
         switch self {
+        case .tools: return "wrench.and.screwdriver"
         case .board: return "rectangle.split.3x1"
         case .diff: return "doc.text.magnifyingglass"
         case .terminal: return "terminal"
@@ -406,6 +410,10 @@ public struct SharbhRootView: View {
     @ViewBuilder
     private func workspaceContent(_ dest: WorkspaceDestination) -> some View {
         switch dest {
+        case .tools:
+            ShellToolsSheetView(store: store, palette: palette) { next in
+                workspaceSheet = next
+            }
         case .board:
             BoardScreen(store: store, palette: palette) { id in
                 store.selectedDiffWorktreeId = id
@@ -478,10 +486,24 @@ struct TvWallboardView: View {
                     .font(.system(size: 24))
                     .foregroundStyle(.secondary)
 
-                HStack(alignment: .top, spacing: 20) {
-                    wallboardColumn(title: "Worktrees", count: store.worktrees.count, lines: store.worktrees.map { "\($0.slug) [\($0.cardState)]" }, cornerRadius: morphIntent.cardCornerRadius)
-                    wallboardColumn(title: "Runs", count: store.runs.count, lines: store.runs.map { "\($0.name) (\($0.status))" }, cornerRadius: morphIntent.cardCornerRadius)
-                    wallboardColumn(title: "Approvals", count: store.approvals.count, lines: store.approvals.map { "\($0.title) [\($0.status)]" }, cornerRadius: morphIntent.cardCornerRadius)
+                // Unified read-only 2x2 NormalizedTileGrid (`INV-SURF-10, 11`).
+                VStack(spacing: 20) {
+                    HStack(alignment: .top, spacing: 20) {
+                        wallboardColumn(title: "Worktrees", count: store.worktrees.count, lines: store.worktrees.map { "\($0.slug) [\($0.cardState)]" }, cornerRadius: morphIntent.cardCornerRadius)
+                        wallboardColumn(title: "Runs", count: store.runs.count, lines: store.runs.map { "\($0.name) (\($0.status))" }, cornerRadius: morphIntent.cardCornerRadius)
+                    }
+                    HStack(alignment: .top, spacing: 20) {
+                        wallboardColumn(title: "Approvals", count: store.approvals.count, lines: store.approvals.map { "\($0.title) [\($0.status)]" }, cornerRadius: morphIntent.cardCornerRadius)
+                        wallboardColumn(
+                            title: "Tasks & Health",
+                            count: Int(store.bgTasksSummary?.activeCount ?? 0),
+                            lines: [
+                                "Worker: \(store.workerHealth?.state ?? "Dormant")",
+                                "Failed: \(store.bgTasksSummary?.failedCount ?? 0)",
+                            ] + (store.bgTasksSummary?.entries.prefix(4).map { "\($0.label) [\($0.state)]" } ?? []),
+                            cornerRadius: morphIntent.cardCornerRadius
+                        )
+                    }
                 }
                 Spacer()
             }

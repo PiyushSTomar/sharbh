@@ -2719,3 +2719,78 @@ struct QuotaScreen: View {
         .refreshable { await store.refreshQuotaAndPool() }
     }
 }
+
+/// Minimal 7-tool launcher sheet (`Open File`, `Review`, `Terminal`, `Browser`, `Media`, `Plugins`, `Background Tasks`).
+struct ShellToolsSheetView: View {
+    @ObservedObject var store: SharbhStore
+    let palette: SrxThemeColors
+    let onNavigate: (WorkspaceDestination) -> Void
+
+    var body: some View {
+        let minTarget = CGFloat(max(44, Int(store.appearance.touchTargetIosPt)))
+        List {
+            Section("Internal Tools (7)") {
+                toolRow(title: "Open File", subtitle: "Read confined worktree files", dest: .files, minTarget: minTarget)
+                toolRow(title: "Review", subtitle: "Unified diffs and inline comments", dest: .diff, minTarget: minTarget)
+                toolRow(title: "Terminal", subtitle: "Predictive echo PTY sessions", dest: .terminal, minTarget: minTarget)
+                toolRow(title: "Browser", subtitle: "Worktree preview snapshots", dest: .board, minTarget: minTarget)
+                toolRow(title: "Media", subtitle: "Image and PDF metadata preview", dest: .files, minTarget: minTarget)
+                toolRow(title: "Plugins", subtitle: "Slots, policy, and lifecycle", dest: .ade, minTarget: minTarget)
+            }
+
+            Section("Background Tasks (\(store.bgTasksSummary?.activeCount ?? 0))") {
+                if let entries = store.bgTasksSummary?.entries, !entries.isEmpty {
+                    ForEach(entries) { entry in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.label).font(.subheadline.bold())
+                            Text("\(entry.kind) · \(entry.state)")
+                                .font(.caption.monospaced())
+                                .foregroundStyle(entry.failed ? Color(srxHex: palette.errorHex) : .secondary)
+                        }
+                        .frame(minHeight: minTarget, alignment: .leading)
+                    }
+                } else {
+                    Text("No active background tasks.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Webview Worker Health") {
+                let state = store.workerHealth?.state ?? "Dormant"
+                Text("State: \(state) · trips \(store.workerHealth?.crashTrips ?? 0)")
+                    .font(.caption.monospaced())
+                if !store.client.tvKiosk {
+                    Button("Restart Worker") {
+                        Task { await store.restartWorker() }
+                    }
+                    .buttonStyle(.bordered)
+                    .frame(minHeight: minTarget)
+                } else {
+                    Text("TV kiosk mode is read-only").font(.caption2)
+                }
+            }
+        }
+        .navigationTitle("Tools")
+        .task { await store.refreshShellTools() }
+        .refreshable { await store.refreshShellTools() }
+    }
+
+    private func toolRow(
+        title: String,
+        subtitle: String,
+        dest: WorkspaceDestination,
+        minTarget: CGFloat
+    ) -> some View {
+        Button {
+            onNavigate(dest)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: minTarget, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+    }
+}

@@ -80,6 +80,9 @@ public final class SharbhStore: ObservableObject {
     @Published public var selectedFileContent: WorkspaceFileReadResponse?
     @Published public var activeMediaBlob: MediaBlobHandle?
     @Published public var browserUrlInput: String = "http://127.0.0.1:3000"
+    @Published public var bgTasksSummary: BgTasksSummaryDto?
+    @Published public var workerHealth: WorkerHealthDto?
+    @Published public var lastMediaMeta: MediaOpenRespDto?
 
     public var pendingDeviceApprovalCount: Int {
         pairs.filter { !$0.revoked && !$0.approved }.count
@@ -1353,6 +1356,55 @@ public final class SharbhStore: ObservableObject {
             browserSnapshot = try await client.browserSnapshot(profile: profile)
         } catch {
             statusBanner = "Browser action failed: \(error.localizedDescription)"
+        }
+    }
+
+    /// Gracefully fetches background task rollups and worker health (`N-4` fallback keeps older daemons working).
+    public func refreshShellTools() async {
+        if let tasks = try? await client.fetchBgTasksSummary() {
+            bgTasksSummary = tasks
+        }
+        if let health = try? await client.fetchWorkerHealth() {
+            workerHealth = health
+        }
+    }
+
+    public func restartWorker(resetCircuitBreaker: Bool = false) async {
+        guard !client.tvKiosk else { return }
+        do {
+            _ = try await client.restartWorker(resetCircuitBreaker: resetCircuitBreaker)
+            await refreshShellTools()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func openWorkspaceMedia(worktreeId: String = "", relPath: String) async {
+        guard !client.tvKiosk else { return }
+        do {
+            lastMediaMeta = try await client.openWorkspaceMedia(worktreeId: worktreeId, relPath: relPath)
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func invokePluginSlotAction(
+        pluginId: String,
+        slotId: String,
+        actionId: String,
+        payloadJson: String? = nil
+    ) async {
+        guard !client.tvKiosk else { return }
+        do {
+            _ = try await client.invokePluginSlotAction(
+                pluginId: pluginId,
+                slotId: slotId,
+                actionId: actionId,
+                payloadJson: payloadJson
+            )
+            await refreshShellTools()
+        } catch {
+            lastErrorMessage = error.localizedDescription
         }
     }
 }

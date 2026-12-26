@@ -1648,6 +1648,56 @@ class GatewayClient(
         }
     }
 
+    fun fetchBgTasksSummary(
+        includeCompleted: Boolean = false,
+        limit: Int = 64,
+    ): BgTasksSummaryDto {
+        val bounded = limit.coerceIn(1, 512)
+        val raw = getRaw(
+            "/api/v1/tasks/summary",
+            mapOf(
+                "include_completed" to if (includeCompleted) "true" else "false",
+                "limit" to bounded.toString(),
+            ),
+        )
+        return BgTasksSummaryDto.fromJson(JSONObject(raw))
+    }
+
+    fun fetchWorkerHealth(): WorkerHealthDto =
+        WorkerHealthDto.fromJson(JSONObject(getRaw("/api/v1/workers/health")))
+
+    fun restartWorker(resetCircuitBreaker: Boolean = false): WorkerRestartRespDto {
+        ensureWritable()
+        val body = JSONObject().put("reset_circuit_breaker", resetCircuitBreaker)
+        return WorkerRestartRespDto.fromJson(JSONObject(postRaw("/api/v1/workers/restart", body)))
+    }
+
+    fun openWorkspaceMedia(
+        worktreeId: String = "",
+        relPath: String,
+    ): MediaOpenRespDto {
+        ensureWritable()
+        val body = JSONObject()
+            .put("worktree_id", worktreeId)
+            .put("rel_path", relPath)
+        return MediaOpenRespDto.fromJson(JSONObject(postRaw("/api/v1/media/open", body)))
+    }
+
+    fun invokePluginSlotAction(
+        pluginId: String,
+        slotId: String,
+        actionId: String,
+        payloadJson: String? = null,
+    ): PluginUiSlotActionRespDto {
+        ensureWritable()
+        val body = JSONObject()
+            .put("plugin_id", pluginId)
+            .put("slot_id", slotId)
+            .put("action_id", actionId)
+        if (payloadJson != null) body.put("payload_json", payloadJson)
+        return PluginUiSlotActionRespDto.fromJson(JSONObject(postRaw("/api/v1/plugins/slot-action", body)))
+    }
+
     companion object {
         const val MAX_MEDIA_BLOB_BYTES: Int = 10 * 1024 * 1024
         private val FORBIDDEN_DELTA_CLOUD_HOSTS = listOf("delta.dev", "zed.dev", "zed.industries")

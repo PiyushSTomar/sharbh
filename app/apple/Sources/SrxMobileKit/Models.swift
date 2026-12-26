@@ -2737,3 +2737,101 @@ public struct SseV2Chunk: Sendable {
         self.snapshot = snapshot
     }
 }
+
+/// Single background task rollup row returned by `GET /api/v1/tasks/summary`.
+public struct BgTaskRollupEntryDto: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let kind: String
+    public let label: String
+    public let state: String
+    public let failed: Bool
+}
+
+/// Background task summary returned by `GET /api/v1/tasks/summary`.
+public struct BgTasksSummaryDto: Codable, Equatable, Sendable {
+    public let activeCount: UInt16
+    public let failedCount: UInt16
+    public let entries: [BgTaskRollupEntryDto]
+    public let truncated: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case entries, truncated
+        case activeCount = "active_count"
+        case failedCount = "failed_count"
+    }
+}
+
+/// Lazy `srx-webview` worker health returned by `GET /api/v1/workers/health`.
+public struct WorkerHealthDto: Codable, Equatable, Sendable {
+    public let state: String
+    public let pid: UInt32?
+    public let lastHeartbeatMs: UInt64
+    public let crashTrips: UInt8
+    public let pssKib: UInt64
+    public let availableInBuild: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case state, pid
+        case lastHeartbeatMs = "last_heartbeat_ms"
+        case crashTrips = "crash_trips"
+        case pssKib = "pss_kib"
+        case availableInBuild = "available_in_build"
+    }
+}
+
+/// Response returned by `POST /api/v1/workers/restart`.
+public struct WorkerRestartRespDto: Codable, Equatable, Sendable {
+    public let accepted: Bool
+    public let state: String
+}
+
+/// Response returned by `POST /api/v1/media/open`.
+public struct MediaOpenRespDto: Codable, Equatable, Sendable {
+    public let relPath: String
+    public let mimeType: String
+    public let sizeBytes: UInt64
+    public let inlinePreviewAllowed: Bool
+    public let osHandoffRequired: Bool
+    public let tokenId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case relPath = "rel_path"
+        case mimeType = "mime_type"
+        case sizeBytes = "size_bytes"
+        case inlinePreviewAllowed = "inline_preview_allowed"
+        case osHandoffRequired = "os_handoff_required"
+        case tokenId = "token_id"
+    }
+}
+
+/// Response returned by `POST /api/v1/files/read`.
+public struct WorkspaceFileReadRespDto: Codable, Equatable, Sendable {
+    public let relPath: String
+    public let offset: UInt64
+    public let totalBytes: UInt64
+    public let eof: Bool
+    public let contentUtf8: String
+
+    enum CodingKeys: String, CodingKey {
+        case offset, eof
+        case relPath = "rel_path"
+        case totalBytes = "total_bytes"
+        case contentUtf8 = "content_utf8"
+    }
+}
+
+/// Response returned by `POST /api/v1/plugins/slot-action`.
+public struct PluginUiSlotActionRespDto: Codable, Equatable, Sendable {
+    public let pluginId: String
+    public let slotId: String
+    public let actionId: String
+    public let accepted: Bool
+    public let message: String
+
+    enum CodingKeys: String, CodingKey {
+        case accepted, message
+        case pluginId = "plugin_id"
+        case slotId = "slot_id"
+        case actionId = "action_id"
+    }
+}

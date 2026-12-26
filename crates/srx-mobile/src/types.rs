@@ -372,6 +372,18 @@ pub enum MobileRequest {
         target_rel_path: Option<String>,
         capture_utc_date: Option<String>,
     },
+    SyncBgTasksSummary {
+        summary: MobileBgTasksSummary,
+    },
+    GetBgTasksSummary,
+    SyncMediaMeta {
+        meta: MobileMediaMeta,
+    },
+    GetMediaMeta,
+    SyncWorkerHealth {
+        health: MobileWorkerHealth,
+    },
+    GetWorkerHealth,
 }
 
 /// Coarse response envelope returned by `srx_mobile_send_frame`.
@@ -461,6 +473,15 @@ pub enum MobileResponse {
     OutlinerFrameReply {
         response: srx_kit::OutlinerFrameResponse,
     },
+    BgTasksSummaryState {
+        summary: MobileBgTasksSummary,
+    },
+    MediaMetaState {
+        meta: Option<MobileMediaMeta>,
+    },
+    WorkerHealthState {
+        health: MobileWorkerHealth,
+    },
 }
 
 /// Event emitted to host UIs via `srx_mobile_poll_event`.
@@ -493,6 +514,14 @@ pub enum MobileEvent {
     },
     OutlinerUpdated {
         response: srx_kit::OutlinerFrameResponse,
+    },
+    BgTasksUpdated {
+        active_count: u16,
+        failed_count: u16,
+    },
+    WorkerHealthChanged {
+        state: String,
+        crash_trips: u8,
     },
 }
 
@@ -569,6 +598,49 @@ pub struct MobileSyncBatchPage {
     pub next_cursor: Option<u64>,
     pub quota_revision: u64,
     pub items: Vec<MobileSyncBatchItem>,
+}
+
+/// Sanitized background task rollup row carried over the mobile C-ABI.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobileBgTaskEntry {
+    pub id: String,
+    pub kind: String,
+    pub label: String,
+    pub state: String,
+    pub failed: bool,
+}
+
+/// Sanitized background task summary stored per mobile session.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobileBgTasksSummary {
+    pub active_count: u16,
+    pub failed_count: u16,
+    pub entries: Vec<MobileBgTaskEntry>,
+    pub truncated: bool,
+}
+
+/// Sanitized media metadata stored per mobile session.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobileMediaMeta {
+    pub rel_path: String,
+    pub mime_type: String,
+    pub size_bytes: u64,
+    pub inline_preview_allowed: bool,
+    pub os_handoff_required: bool,
+}
+
+/// Sanitized lazy `srx-webview` worker health snapshot stored per mobile session.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MobileWorkerHealth {
+    pub state: String,
+    pub pid: Option<u32>,
+    pub crash_trips: u8,
+    pub pss_kib: u64,
+    pub available_in_build: bool,
 }
 
 #[cfg(test)]
@@ -678,5 +750,79 @@ mod tests {
                 .unwrap_or_else(|e| panic!("decode SyncBatch: {e}")),
             r_sync
         );
+    }
+
+    #[test]
+    fn stage4_shell_tail_variants_roundtrip_without_shifting_existing_discriminants() {
+        let summary = MobileBgTasksSummary {
+            active_count: 2,
+            failed_count: 1,
+            entries: vec![MobileBgTaskEntry {
+                id: "run-1".to_owned(),
+                kind: "Run".to_owned(),
+                label: "cargo test".to_owned(),
+                state: "Running".to_owned(),
+                failed: false,
+            }],
+            truncated: false,
+        };
+        let meta = MobileMediaMeta {
+            rel_path: "assets/logo.png".to_owned(),
+            mime_type: "image/png".to_owned(),
+            size_bytes: 128,
+            inline_preview_allowed: true,
+            os_handoff_required: false,
+        };
+        let health = MobileWorkerHealth {
+            state: "Dormant".to_owned(),
+            pid: None,
+            crash_trips: 0,
+            pss_kib: 0,
+            available_in_build: false,
+        };
+
+        for req in [
+            MobileRequest::SyncBgTasksSummary {
+                summary: summary.clone(),
+            },
+            MobileRequest::GetBgTasksSummary,
+            MobileRequest::SyncMediaMeta { meta: meta.clone() },
+            MobileRequest::GetMediaMeta,
+            MobileRequest::SyncWorkerHealth {
+                health: health.clone(),
+            },
+            MobileRequest::GetWorkerHealth,
+        ] {
+            let bytes = postcard::to_allocvec(&req).unwrap_or_else(|e| panic!("encode req: {e}"));
+            let decoded: MobileRequest =
+                postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("decode req: {e}"));
+            assert_eq!(decoded, req);
+        }
+
+        for resp in [
+            MobileResponse::BgTasksSummaryState { summary },
+            MobileResponse::MediaMetaState { meta: Some(meta) },
+            MobileResponse::WorkerHealthState { health },
+        ] {
+            let bytes = postcard::to_allocvec(&resp).unwrap_or_else(|e| panic!("encode resp: {e}"));
+            let decoded: MobileResponse =
+                postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("decode resp: {e}"));
+            assert_eq!(decoded, resp);
+        }
+
+        let ev_bg = MobileEvent::BgTasksUpdated {
+            active_count: 2,
+            failed_count: 1,
+        };
+        let ev_wh = MobileEvent::WorkerHealthChanged {
+            state: "Ready".to_owned(),
+            crash_trips: 0,
+        };
+        for ev in [ev_bg, ev_wh] {
+            let bytes = postcard::to_allocvec(&ev).unwrap_or_else(|e| panic!("encode ev: {e}"));
+            let decoded: MobileEvent =
+                postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("decode ev: {e}"));
+            assert_eq!(decoded, ev);
+        }
     }
 }

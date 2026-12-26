@@ -1864,4 +1864,62 @@ public final class GatewayClient: @unchecked Sendable {
             localFileUrl: fileUrl
         )
     }
+
+    /// Reads background task summary (`GET /api/v1/tasks/summary`, allowed in TV kiosk mode).
+    public func fetchBgTasksSummary(
+        includeCompleted: Bool = false,
+        limit: UInt16 = 64
+    ) async throws -> BgTasksSummaryDto {
+        let query: [String: String] = [
+            "include_completed": includeCompleted ? "true" : "false",
+            "limit": String(max(1, min(limit, 512))),
+        ]
+        return try decoder.decode(BgTasksSummaryDto.self, from: await getData("/api/v1/tasks/summary", query: query))
+    }
+
+    /// Reads lazy `srx-webview` worker health (`GET /api/v1/workers/health`, allowed in TV kiosk mode).
+    public func fetchWorkerHealth() async throws -> WorkerHealthDto {
+        try decoder.decode(WorkerHealthDto.self, from: await getData("/api/v1/workers/health"))
+    }
+
+    /// Requests lazy `srx-webview` worker restart (`POST /api/v1/workers/restart`, blocked in TV kiosk mode).
+    public func restartWorker(resetCircuitBreaker: Bool = false) async throws -> WorkerRestartRespDto {
+        try ensureWritable()
+        let data = try await postData(
+            "/api/v1/workers/restart",
+            body: ["reset_circuit_breaker": resetCircuitBreaker]
+        )
+        return try decoder.decode(WorkerRestartRespDto.self, from: data)
+    }
+
+    /// Requests confined workspace media metadata (`POST /api/v1/media/open`, blocked in TV kiosk mode).
+    public func openWorkspaceMedia(
+        worktreeId: String = "",
+        relPath: String
+    ) async throws -> MediaOpenRespDto {
+        try ensureWritable()
+        let data = try await postData(
+            "/api/v1/media/open",
+            body: ["worktree_id": worktreeId, "rel_path": relPath]
+        )
+        return try decoder.decode(MediaOpenRespDto.self, from: data)
+    }
+
+    /// Dispatches an active plugin UI slot action (`POST /api/v1/plugins/slot-action`, blocked in TV kiosk mode).
+    public func invokePluginSlotAction(
+        pluginId: String,
+        slotId: String,
+        actionId: String,
+        payloadJson: String? = nil
+    ) async throws -> PluginUiSlotActionRespDto {
+        try ensureWritable()
+        var body: [String: Any] = [
+            "plugin_id": pluginId,
+            "slot_id": slotId,
+            "action_id": actionId,
+        ]
+        if let payloadJson { body["payload_json"] = payloadJson }
+        let data = try await postData("/api/v1/plugins/slot-action", body: body)
+        return try decoder.decode(PluginUiSlotActionRespDto.self, from: data)
+    }
 }
