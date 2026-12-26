@@ -39,6 +39,193 @@ public enum SrxMobileError: Error, LocalizedError, Equatable, Sendable {
     }
 }
 
+/// Sanitized terminal row carried in tail-only `ApplyTerminalGridPatch` / `TerminalGridPatch`.
+public struct SrxTerminalGridRow: Equatable, Sendable {
+    public let row: UInt16
+    public let text: String
+
+    public init(row: UInt16, text: String) {
+        self.row = row
+        self.text = text
+    }
+
+    func encode(into out: inout Data) {
+        SrxPostcardEncoder.writeVarint(UInt64(row), into: &out)
+        SrxPostcardEncoder.writeString(text, into: &out)
+    }
+
+    static func decode(from dec: inout SrxPostcardDecoder) throws -> Self {
+        let row = try dec.readU16()
+        let text = try dec.readString()
+        return Self(row: row, text: text)
+    }
+}
+
+/// Response returned by `MobileRequest::IngestSseChunk` and `ApplyTerminalGridPatch`.
+public struct SrxSseChunkApplied: Equatable, Sendable {
+    public let lastSeq: UInt64
+    public let resyncRequired: Bool
+
+    public init(lastSeq: UInt64, resyncRequired: Bool) {
+        self.lastSeq = lastSeq
+        self.resyncRequired = resyncRequired
+    }
+}
+
+/// Decoded `MobileEvent` frame emitted by `srx_mobile_poll_event`.
+public enum SrxMobileEvent: Equatable, Sendable {
+    case lifecycleChanged(SrxLifecyclePhase)
+    case approvalReady(requestId: [UInt8])
+    case networkResetRequired
+    case suspendedCleanly
+    case quotaRevisionChanged(revision: UInt64, alertActive: Bool)
+    case sessionDeltaBatch(sessionId: [UInt8], seq: UInt64, opsJson: Data)
+    case terminalGridPatch(sessionId: [UInt8], rows: [SrxTerminalGridRow])
+    case unknown(tag: UInt64, raw: Data)
+}
+
+/// Pure wire codec matching frozen tail-only `srx-mobile` `postcard` discriminants.
+public enum SrxTailPostcardCodec {
+    public static let reqIngestSseChunk: UInt64 = 25
+    public static let reqApplyTerminalGridPatch: UInt64 = 26
+    public static let respSseChunkApplied: UInt64 = 21
+
+    public static let evLifecycleChanged: UInt64 = 0
+    public static let evApprovalReady: UInt64 = 1
+    public static let evEditorViewportUpdated: UInt64 = 2
+    public static let evNetworkResetRequired: UInt64 = 3
+    public static let evSuspendedCleanly: UInt64 = 4
+    public static let evQuotaRevisionChanged: UInt64 = 5
+    public static let evSessionDeltaBatch: UInt64 = 6
+    public static let evTerminalGridPatch: UInt64 = 7
+
+    public static func encodeIngestSseChunk(_ chunk: Data) -> Data {
+        var out = Data()
+        SrxPostcardEncoder.writeVarint(reqIngestSseChunk, into: &out)
+        SrxPostcardEncoder.writeBytes(chunk, into: &out)
+        return out
+    }
+
+    public static func encodeApplyTerminalGridPatch(
+        sessionId: [UInt8],
+        rows: [SrxTerminalGridRow]
+    ) throws -> Data {
+        var out = Data()
+        SrxPostcardEncoder.writeVarint(reqApplyTerminalGridPatch, into: &out)
+        try SrxPostcardEncoder.writeFixed16(sessionId, into: &out)
+        SrxPostcardEncoder.writeVarint(UInt64(rows.count), into: &out)
+        for row in rows {
+            row.encode(into: &out)
+        }
+        return out
+    }
+
+    public static func decodeSseChunkApplied(_ data: Data) throws -> SrxSseChunkApplied {
+        var dec = SrxPostcardDecoder(data)
+        let tag = try dec.readVarint()
+        guard tag == respSseChunkApplied else {
+            throw SrxMobileError.decodeError
+        }
+        let lastSeq = try dec.readVarint()
+        let resyncRequired = try dec.readBool()
+        guard dec.isAtEnd else {
+            throw SrxMobileError.decodeError
+        }
+        return SrxSseChunkApplied(lastSeq: lastSeq, resyncRequired: resyncRequired)
+    }
+
+    public static func decodeEvent(_ data: Data) throws -> SrxMobileEvent {
+        var dec = SrxPostcardDecoder(data)
+        let tag = try dec.readVarint()
+        switch tag {
+        case evLifecycleChanged:
+            let rawPhase = try dec.readU8()
+            guard let phase = SrxLifecyclePhase(rawValue: rawPhase), dec.isAtEnd else {
+                throw SrxMobileError.decodeError
+            }
+            return .lifecycleChanged(phase)
+        case evApprovalReady:
+            let requestId = try dec.readFixed16()
+            guard dec.isAtEnd else {
+                throw SrxMobileError.decodeError
+            }
+            return .approvalReady(requestId: requestId)
+        case evNetworkResetRequired:
+            guard dec.isAtEnd else {
+                throw SrxMobileError.decodeError
+            }
+            return .networkResetRequired
+        case evSuspendedCleanly:
+            guard dec.isAtEnd else {
+                throw SrxMobileError.decodeError
+            }
+            return .suspendedCleanly
+        case evQuotaRevisionChanged:
+            let revision = try dec.readVarint()
+            let alertActive = try dec.readBool()
+            guard dec.isAtEnd else {
+                throw SrxMobileError.decodeError
+            }
+            return .quotaRevisionChanged(revision: revision, alertActive: alertActive)
+        case evSessionDeltaBatch:
+            let sessionId = try dec.readFixed16()
+            let seq = try dec.readVarint()
+            let opsJson = try dec.readBytes()
+            guard dec.isAtEnd else {
+                throw SrxMobileError.decodeError
+            }
+            return .sessionDeltaBatch(sessionId: sessionId, seq: seq, opsJson: opsJson)
+        case evTerminalGridPatch:
+            let sessionId = try dec.readFixed16()
+            let count = try dec.readVarint()
+            guard count <= 4_096 else {
+                throw SrxMobileError.decodeError
+            }
+            var rows: [SrxTerminalGridRow] = []
+            rows.reserveCapacity(Int(count))
+            for _ in 0..<count {
+                rows.append(try SrxTerminalGridRow.decode(from: &dec))
+            }
+            guard dec.isAtEnd else {
+                throw SrxMobileError.decodeError
+            }
+            return .terminalGridPatch(sessionId: sessionId, rows: rows)
+        default:
+            return .unknown(tag: tag, raw: data)
+        }
+    }
+}
+
+public extension SrxMobileBridge {
+    /// Forwards a raw SSE v2 chunk to `libsrx_mobile` (`MobileRequest::IngestSseChunk`).
+    func ingestSseChunk(_ chunk: Data) throws -> SrxSseChunkApplied {
+        let req = SrxTailPostcardCodec.encodeIngestSseChunk(chunk)
+        let resp = try sendFrame(req)
+        return try SrxTailPostcardCodec.decodeSseChunkApplied(resp)
+    }
+
+    /// Sends a terminal grid patch for OSC 52 stripping (`MobileRequest::ApplyTerminalGridPatch`).
+    func applyTerminalGridPatch(
+        sessionId: [UInt8],
+        rows: [SrxTerminalGridRow]
+    ) throws -> SrxSseChunkApplied {
+        let req = try SrxTailPostcardCodec.encodeApplyTerminalGridPatch(
+            sessionId: sessionId,
+            rows: rows
+        )
+        let resp = try sendFrame(req)
+        return try SrxTailPostcardCodec.decodeSseChunkApplied(resp)
+    }
+
+    /// Polls one pending event and decodes its `MobileEvent` variant.
+    func pollDecodedEvent() throws -> SrxMobileEvent? {
+        guard let raw = try pollEvent() else {
+            return nil
+        }
+        return try SrxTailPostcardCodec.decodeEvent(raw)
+    }
+}
+
 /// Safe Swift wrapper around the frozen 8-symbol `srx_mobile.h` C-ABI.
 public final class SrxMobileBridge: @unchecked Sendable {
     private let lock = NSLock()

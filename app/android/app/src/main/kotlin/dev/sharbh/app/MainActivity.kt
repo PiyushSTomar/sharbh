@@ -15,9 +15,13 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.sharbh.app.ffi.LifecyclePhase
+import dev.sharbh.app.ffi.MobileEvent
 import dev.sharbh.app.ffi.SrxMobileBridge
+import dev.sharbh.app.ffi.ingestSseChunk
+import dev.sharbh.app.ffi.pollDecodedEvent
 import dev.sharbh.app.net.GatewayClient
 import dev.sharbh.app.net.LiveSessionInfo
+import dev.sharbh.app.net.MediaTempFileManager
 import dev.sharbh.app.net.PairedDeviceRecord
 import dev.sharbh.app.net.PendingApprovalRecord
 import dev.sharbh.app.net.PlanListItem
@@ -41,9 +45,13 @@ class MainActivity : FragmentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var bridge: SrxMobileBridge? = null
     private lateinit var client: GatewayClient
+    private lateinit var mediaTempStore: MediaTempFileManager
     private var sseCall: Call? = null
     private val sseStopped = AtomicBoolean(false)
     private var sseGeneration = 0
+    private var lastSseEventId: String? = null
+    private var lifecyclePhase by mutableStateOf(LifecyclePhase.FOREGROUND)
+    private var statusBanner by mutableStateOf<String?>(null)
 
     private var worktrees by mutableStateOf<List<WorktreeRecord>>(emptyList())
     private var runs by mutableStateOf<List<RunRecord>>(emptyList())
@@ -68,6 +76,7 @@ class MainActivity : FragmentActivity() {
             ?.let { sealed -> runCatching { HardwareSecurity.decryptToken(sealed) }.getOrNull() }
             .orEmpty()
         client = GatewayClient(baseUrl = savedUrl, token = savedToken)
+        mediaTempStore = MediaTempFileManager(cacheDir)
         morphTelemetry = readMorphTelemetry()
 
         lifecycle.addObserver(
@@ -82,7 +91,17 @@ class MainActivity : FragmentActivity() {
                     else -> null
                 }
                 if (phase != null) {
-                    bridge?.setLifecycle(phase)
+                    lifecyclePhase = phase
+                    runCatching { bridge?.setLifecycle(phase) }
+                        .onFailure { statusBanner = it.message ?: "Lifecycle sync failed" }
+                    if (phase == LifecyclePhase.SUSPEND_NOW) {
+                        sseStopped.set(true)
+                        sseCall?.cancel()
+                        sseCall = null
+                        mediaTempStore.wipeAll()
+                    } else if (phase == LifecyclePhase.FOREGROUND && client.token.isNotEmpty() && sseCall == null) {
+                        restartLiveStream()
+                    }
                 }
             },
         )
@@ -102,6 +121,20 @@ class MainActivity : FragmentActivity() {
                 swarmEvents = swarmEvents,
                 daemonConnected = daemonConnected,
                 morphTelemetry = morphTelemetry,
+                lifecyclePhase = lifecyclePhase,
+                mediaTempStore = mediaTempStore,
+                statusBanner = statusBanner,
+                onDismissStatusBanner = { statusBanner = null },
+                onDeviceRevoked = {
+                    sseStopped.set(true)
+                    sseCall?.cancel()
+                    sseCall = null
+                    mediaTempStore.wipeAll()
+                    client.token = ""
+                    prefs.edit().remove(PREF_GATEWAY_TOKEN_ENC).apply()
+                    daemonConnected = false
+                    statusBanner = "Device revoked; local media cache cleared"
+                },
                 onApproveBiometric = { approvalId, allow ->
                     if (allow) {
                         HardwareSecurity.promptBiometric(this) { ok, _ ->
@@ -233,32 +266,82 @@ class MainActivity : FragmentActivity() {
         Thread {
             var backoffMs = 1_000L
             while (!sseStopped.get() && sseGeneration == myGen) {
-                val call = runCatching { client.openSseCall() }.getOrNull() ?: break
+                val call = runCatching {
+                    client.openSseCall(lastEventId = lastSseEventId, protocolV2 = true)
+                }.getOrNull() ?: break
                 sseCall = call
-                val ok = runCatching {
-                    client.readSse(call) { snap ->
+                val sseResult = runCatching {
+                    client.readSseV2(call) { block ->
                         backoffMs = 1_000L
+                        val evId = block.eventId
+                        if (!evId.isNullOrEmpty()) {
+                            lastSseEventId = evId
+                        }
+                        val applied = runCatching { bridge?.ingestSseChunk(block.rawBytes) }.getOrNull()
+                        if (applied != null) {
+                            if (applied.lastSeq > 0L) {
+                                lastSseEventId = applied.lastSeq.toString()
+                            }
+                            var needsRefresh = applied.resyncRequired
+                            if (applied.resyncRequired) {
+                                mainHandler.post { statusBanner = "Stream resynced after lag" }
+                            }
+                            repeat(64) {
+                                val ev = runCatching { bridge?.pollDecodedEvent() }.getOrNull() ?: return@repeat
+                                when (ev) {
+                                    is MobileEvent.ApprovalReady,
+                                    is MobileEvent.SessionDeltaBatch,
+                                    is MobileEvent.QuotaRevisionChanged,
+                                    -> needsRefresh = true
+                                    is MobileEvent.NetworkResetRequired -> {
+                                        mainHandler.post { statusBanner = "Network changed; reconnecting stream" }
+                                    }
+                                    else -> Unit
+                                }
+                            }
+                            if (needsRefresh) {
+                                refreshSnapshot()
+                            }
+                        }
+                        val snap = block.snapshot
                         mainHandler.post {
-                            worktrees = snap.worktrees
-                            runs = snap.runs
-                            sessions = snap.sessions
-                            approvals = snap.approvals
-                            if (snap.planItems.isNotEmpty() || planItems.isNotEmpty()) {
-                                planItems = snap.planItems
-                            }
-                            if (snap.planMermaid.isNotEmpty()) {
-                                planMermaid = snap.planMermaid
-                            }
-                            if (snap.swarmEvents.isNotEmpty()) {
-                                swarmEvents = snap.swarmEvents
+                            if (snap != null) {
+                                worktrees = snap.worktrees
+                                runs = snap.runs
+                                sessions = snap.sessions
+                                approvals = snap.approvals
+                                if (snap.planItems.isNotEmpty() || planItems.isNotEmpty()) {
+                                    planItems = snap.planItems
+                                }
+                                if (snap.planMermaid.isNotEmpty()) {
+                                    planMermaid = snap.planMermaid
+                                }
+                                if (snap.swarmEvents.isNotEmpty()) {
+                                    swarmEvents = snap.swarmEvents
+                                }
                             }
                             daemonConnected = true
                         }
                     }
-                }.isSuccess
+                }
                 if (sseStopped.get() || sseGeneration != myGen) break
-                if (!ok) {
-                    mainHandler.post { daemonConnected = false }
+                val err = sseResult.exceptionOrNull()
+                if (err != null) {
+                    val revoked = err.message?.contains("401") == true ||
+                        err.message?.contains("DeviceRevoked") == true
+                    if (revoked) {
+                        mediaTempStore.wipeAll()
+                        sseStopped.set(true)
+                        mainHandler.post {
+                            daemonConnected = false
+                            statusBanner = "Device revoked; local media cache cleared"
+                        }
+                        break
+                    }
+                    mainHandler.post {
+                        daemonConnected = false
+                        statusBanner = err.message ?: "SSE disconnected"
+                    }
                 }
                 if (runCatching { Thread.sleep(backoffMs) }.isFailure) break
                 backoffMs = (backoffMs * 2L).coerceAtMost(30_000L)
@@ -273,6 +356,9 @@ class MainActivity : FragmentActivity() {
         sseStopped.set(true)
         sseCall?.cancel()
         sseCall = null
+        if (::mediaTempStore.isInitialized) {
+            mediaTempStore.wipeAll()
+        }
         client.close()
         bridge?.close()
         bridge = null

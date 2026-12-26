@@ -29,6 +29,37 @@ public enum SharbhTab: Int, CaseIterable, Identifiable {
     }
 }
 
+/// Five isolated internal tool sheets opened directly from the Chat header.
+public enum ChatToolSheet: String, CaseIterable, Identifiable {
+    case previewBrowser
+    case review
+    case terminal
+    case media
+    case openFile
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .previewBrowser: return "Browser"
+        case .review: return "Review"
+        case .terminal: return "Terminal"
+        case .media: return "Media"
+        case .openFile: return "Files"
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .previewBrowser: return "globe"
+        case .review: return "doc.text.magnifyingglass"
+        case .terminal: return "terminal"
+        case .media: return "photo.on.rectangle.angled"
+        case .openFile: return "folder"
+        }
+    }
+}
+
 /// Secondary views opened inside the compact Workspace sheet.
 public enum WorkspaceDestination: String, CaseIterable, Identifiable {
     case board
@@ -39,6 +70,8 @@ public enum WorkspaceDestination: String, CaseIterable, Identifiable {
     case roadmap
     case ade
     case pair
+    case browser
+    case media
 
     public var id: String { rawValue }
 
@@ -52,6 +85,8 @@ public enum WorkspaceDestination: String, CaseIterable, Identifiable {
         case .roadmap: return "Roadmap"
         case .ade: return "ADE"
         case .pair: return "Pair"
+        case .browser: return "Browser"
+        case .media: return "Media"
         }
     }
 
@@ -65,6 +100,8 @@ public enum WorkspaceDestination: String, CaseIterable, Identifiable {
         case .roadmap: return "Plan DAG and task list"
         case .ade: return "Plugins, mesh, and identity"
         case .pair: return "Device pairing and host link"
+        case .browser: return "Sandboxed @eN preview browser"
+        case .media: return "Bounded ImageIO, PDFKit, and AVKit preview"
         }
     }
 
@@ -78,6 +115,8 @@ public enum WorkspaceDestination: String, CaseIterable, Identifiable {
         case .roadmap: return "point.3.connected.trianglepath.dotted"
         case .ade: return "sparkles.rectangle.stack"
         case .pair: return "qrcode"
+        case .browser: return "globe"
+        case .media: return "photo.on.rectangle.angled"
         }
     }
 }
@@ -106,6 +145,8 @@ public struct SharbhRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedTab: SharbhTab = .chat
     @State private var workspaceSheet: WorkspaceDestination?
+    @State private var chatToolSheet: ChatToolSheet?
+    @State private var showSessionDrawer: Bool = false
 
     public init(store: SharbhStore) {
         self.store = store
@@ -124,27 +165,27 @@ public struct SharbhRootView: View {
                 GeometryReader { proxy in
                     if proxy.size.width >= 600 {
                         NavigationSplitView {
-                            List(SharbhTab.allCases, selection: Binding<SharbhTab?>(
-                                get: { selectedTab },
-                                set: { if let next = $0 { selectedTab = next } }
-                            )) { tab in
-                                Label(tab.title, systemImage: tab.systemImage)
-                                    .frame(minHeight: CGFloat(store.appearance.touchTargetIosPt), alignment: .leading)
-                                    .contentShape(Rectangle())
-                                    .tag(tab)
-                            }
-                            .navigationTitle("Sharbh")
+                            sessionDrawerSidebar
+                                .navigationTitle("Sharbh")
                         } detail: {
-                            tabContent(selectedTab)
+                            VStack(spacing: 0) {
+                                zoneZeroApprovalBeacon
+                                statusBannerView
+                                tabContent(selectedTab)
+                            }
                         }
                     } else {
-                        TabView(selection: $selectedTab) {
-                            ForEach(SharbhTab.allCases) { tab in
-                                tabContent(tab)
-                                    .tabItem {
-                                        Label(tab.title, systemImage: tab.systemImage)
-                                    }
-                                    .tag(tab)
+                        VStack(spacing: 0) {
+                            zoneZeroApprovalBeacon
+                            statusBannerView
+                            TabView(selection: $selectedTab) {
+                                ForEach(SharbhTab.allCases) { tab in
+                                    tabContent(tab)
+                                        .tabItem {
+                                            Label(tab.title, systemImage: tab.systemImage)
+                                        }
+                                        .tag(tab)
+                                }
                             }
                         }
                     }
@@ -153,6 +194,36 @@ public struct SharbhRootView: View {
         }
         .preferredColorScheme(palette.isDark ? .dark : .light)
         .tint(Color(srxHex: palette.primaryHex))
+        .sheet(isPresented: $showSessionDrawer) {
+            NavigationStack {
+                sessionDrawerSidebar
+                    .navigationTitle("Sessions")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { showSessionDrawer = false }
+                                .frame(minHeight: CGFloat(store.appearance.touchTargetIosPt))
+                        }
+                    }
+            }
+            .preferredColorScheme(palette.isDark ? .dark : .light)
+            .tint(Color(srxHex: palette.primaryHex))
+        }
+        .sheet(item: $chatToolSheet) { tool in
+            NavigationStack {
+                chatToolContent(tool)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") {
+                                chatToolSheet = nil
+                            }
+                            .frame(minHeight: CGFloat(store.appearance.touchTargetIosPt))
+                            .contentShape(Rectangle())
+                        }
+                    }
+            }
+            .preferredColorScheme(palette.isDark ? .dark : .light)
+            .tint(Color(srxHex: palette.primaryHex))
+        }
         .sheet(item: $workspaceSheet) { dest in
             NavigationStack {
                 workspaceContent(dest)
@@ -192,11 +263,117 @@ public struct SharbhRootView: View {
         .transaction { if !morphIntent.animationsEnabled { $0.animation = nil } }
     }
 
+    private var sessionDrawerSidebar: some View {
+        List {
+            Section {
+                Button {
+                    showSessionDrawer = false
+                    workspaceSheet = .pair
+                } label: {
+                    Label("Pair Host", systemImage: "qrcode")
+                }
+                .frame(minHeight: CGFloat(store.appearance.touchTargetIosPt), alignment: .leading)
+            }
+            Section("Navigate") {
+                ForEach(SharbhTab.allCases) { tab in
+                    Button {
+                        selectedTab = tab
+                        showSessionDrawer = false
+                    } label: {
+                        Label(tab.title, systemImage: tab.systemImage)
+                    }
+                    .frame(minHeight: CGFloat(store.appearance.touchTargetIosPt), alignment: .leading)
+                }
+            }
+            Section("Sessions (\(store.chatSessions.count))") {
+                if store.chatSessions.isEmpty {
+                    Text("No active sessions.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(store.chatSessions.prefix(20)) { chat in
+                        Button {
+                            selectedTab = .chat
+                            showSessionDrawer = false
+                            Task { await store.openChatSession(sessionId: chat.sessionId) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(chat.title.isEmpty ? chat.sessionId : chat.title)
+                                    .font(.caption.monospaced())
+                                    .lineLimit(1)
+                                Text(chat.agentMode)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(minHeight: CGFloat(store.appearance.touchTargetIosPt), alignment: .leading)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var zoneZeroApprovalBeacon: some View {
+        if !store.approvals.isEmpty {
+            Button {
+                selectedTab = .approvals
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "shield.lefthalf.filled.badge.checkmark")
+                    Text("Zone 0 Approval Beacon: \(store.approvals.count) pending")
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    Text("Review")
+                        .font(.caption2.monospaced())
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(srxRgba: palette.capsuleTaintedBgRgba))
+                .foregroundStyle(Color(srxRgba: palette.capsuleTaintedFgRgba))
+                .overlay(
+                    Rectangle().frame(height: 1).foregroundStyle(Color(srxRgba: palette.capsuleTaintedBorderRgba)),
+                    alignment: .bottom
+                )
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder
+    private var statusBannerView: some View {
+        if let banner = store.statusBanner, !banner.isEmpty {
+            HStack(spacing: 8) {
+                Image(systemName: "info.circle")
+                    .font(.caption)
+                Text(banner)
+                    .font(.caption)
+                    .lineLimit(2)
+                Spacer()
+                Button("Dismiss") {
+                    store.statusBanner = nil
+                }
+                .font(.caption2)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color(srxHex: palette.surfaceHex))
+            .foregroundStyle(Color(srxHex: palette.foregroundHex))
+        }
+    }
+
     @ViewBuilder
     private func tabContent(_ tab: SharbhTab) -> some View {
         switch tab {
         case .chat:
-            ChatScreen(store: store, palette: palette)
+            ChatScreen(
+                store: store,
+                palette: palette,
+                onOpenDrawer: { showSessionDrawer = true },
+                onOpenPair: { workspaceSheet = .pair },
+                onOpenTool: { tool in chatToolSheet = tool }
+            )
         case .approvals:
             ApprovalsScreen(store: store, palette: palette)
         case .workspace:
@@ -205,6 +382,24 @@ public struct SharbhRootView: View {
             }
         case .settings:
             SettingsScreen(store: store, palette: palette)
+        }
+    }
+
+    @ViewBuilder
+    private func chatToolContent(_ tool: ChatToolSheet) -> some View {
+        switch tool {
+        case .previewBrowser:
+            PreviewBrowserSheet(store: store, palette: palette)
+        case .review:
+            DiffScreen(store: store, palette: palette)
+        case .terminal:
+            TerminalScreen(store: store, palette: palette)
+        case .media:
+            MediaPreviewSheet(store: store, palette: palette)
+        case .openFile:
+            FilesScreen(store: store, palette: palette) { _ in
+                chatToolSheet = .media
+            }
         }
     }
 
@@ -221,7 +416,9 @@ public struct SharbhRootView: View {
         case .terminal:
             TerminalScreen(store: store, palette: palette)
         case .files:
-            FilesScreen(store: store, palette: palette)
+            FilesScreen(store: store, palette: palette) { _ in
+                workspaceSheet = .media
+            }
         case .quota:
             QuotaScreen(store: store, palette: palette)
         case .roadmap:
@@ -230,6 +427,10 @@ public struct SharbhRootView: View {
             AdeScreen(store: store, palette: palette)
         case .pair:
             PairScreen(store: store, palette: palette)
+        case .browser:
+            PreviewBrowserSheet(store: store, palette: palette)
+        case .media:
+            MediaPreviewSheet(store: store, palette: palette)
         }
     }
 }

@@ -10,6 +10,64 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
+import java.util.UUID
+
+/** Manages owner-only (`0600`) app-sandbox temp files for bounded media previews. */
+class MediaTempFileManager(private val baseDir: File) {
+    private val trackedFiles = mutableSetOf<File>()
+    private val subdir: File
+        get() = File(baseDir, "srx-media-tmp")
+
+    @Synchronized
+    fun writeTempFile(relPath: String, bytes: ByteArray): File {
+        val dir = subdir
+        if (!dir.exists()) {
+            dir.mkdirs()
+        }
+        runCatching {
+            Files.setPosixFilePermissions(
+                dir.toPath(),
+                PosixFilePermissions.fromString("rwx------"),
+            )
+        }
+        val ext = relPath.substringAfterLast('.', "").takeIf {
+            it.isNotEmpty() && !it.contains('/') && !it.contains('\\') && it.length <= 12
+        }
+        val name = if (ext != null) "${UUID.randomUUID()}.$ext" else UUID.randomUUID().toString()
+        val file = File(dir, name)
+        file.writeBytes(bytes)
+        file.setReadable(false, false)
+        file.setWritable(false, false)
+        file.setExecutable(false, false)
+        file.setReadable(true, true)
+        file.setWritable(true, true)
+        runCatching {
+            Files.setPosixFilePermissions(
+                file.toPath(),
+                PosixFilePermissions.fromString("rw-------"),
+            )
+        }
+        trackedFiles.add(file)
+        return file
+    }
+
+    @Synchronized
+    fun wipeAll() {
+        for (file in trackedFiles) {
+            runCatching { if (file.exists()) file.delete() }
+        }
+        trackedFiles.clear()
+        val dir = subdir
+        if (dir.exists()) {
+            dir.listFiles()?.forEach { child ->
+                runCatching { child.delete() }
+            }
+        }
+    }
+}
 
 /** Authenticated REST, SSE, and WebSocket client for `srx-relay gateway`. */
 class GatewayClient(
@@ -373,31 +431,49 @@ class GatewayClient(
         return VoiceSessionResp.fromJson(JSONObject(postRaw("/api/v1/voice/session", payload)))
     }
 
-    fun openSseCall(lastEventId: String? = null): okhttp3.Call {
-        val query = if (token.isNotEmpty()) mapOf("token" to token) else emptyMap()
-        val builder = Request.Builder().url(buildUrl("/api/v1/events/sse", query))
+    fun openSseCall(lastEventId: String? = null, protocolV2: Boolean = true): okhttp3.Call {
+        val query = if (protocolV2) mapOf("protocol" to "v2") else emptyMap()
+        val builder = Request.Builder()
+            .url(buildUrl("/api/v1/events/sse", query))
+            .addHeader("Accept", "text/event-stream")
+        if (token.isNotEmpty()) {
+            builder.addHeader("Authorization", "Bearer $token")
+        }
         if (!lastEventId.isNullOrEmpty()) {
             builder.addHeader("Last-Event-ID", lastEventId)
         }
         return httpClient.newCall(builder.build())
     }
 
-    fun readSse(call: okhttp3.Call, onSnapshot: (GatewaySnapshot) -> Unit): Response {
+    fun readSseV2(call: okhttp3.Call, onBlock: (SseV2Block) -> Unit): Response {
         val resp = call.execute()
-        check(resp.isSuccessful) { "SSE connect failed (${resp.code})" }
+        check(resp.isSuccessful) { "SSE v2 connect failed (${resp.code})" }
         val source = resp.body?.source() ?: return resp
         val block = StringBuilder()
         while (!call.isCanceled() && !source.exhausted()) {
             val line = source.readUtf8Line() ?: break
             if (line.isEmpty()) {
-                parseSseSnapshotBlock(block.toString())?.let(onSnapshot)
-                block.setLength(0)
+                if (block.isNotEmpty()) {
+                    val rawText = block.toString()
+                    block.setLength(0)
+                    onBlock(
+                        SseV2Block(
+                            rawBytes = (rawText + "\n").toByteArray(Charsets.UTF_8),
+                            eventId = extractSseEventId(rawText),
+                            eventName = extractSseEventName(rawText),
+                            snapshot = parseSseSnapshotBlock(rawText),
+                        ),
+                    )
+                }
             } else {
                 block.append(line).append('\n')
             }
         }
         return resp
     }
+
+    fun readSse(call: okhttp3.Call, onSnapshot: (GatewaySnapshot) -> Unit): Response =
+        readSseV2(call) { block -> block.snapshot?.let(onSnapshot) }
 
     fun connectSse(onSnapshot: (GatewaySnapshot) -> Unit): Response = readSse(openSseCall(), onSnapshot)
 
@@ -407,25 +483,30 @@ class GatewayClient(
         httpClient.connectionPool.evictAll()
     }
 
-    fun connectTerminalWs(sessionId: String, listener: WebSocketListener): WebSocket {
+    fun buildTerminalWsRequest(sessionId: String): Request {
         val wsBase = cleanBase
             .replaceFirst("https://", "wss://")
             .replaceFirst("http://", "ws://")
-        val query = buildMap {
-            put("id", sessionId)
-            if (token.isNotEmpty()) put("token", token)
-        }
-        val req = Request.Builder()
-            .url("$wsBase/api/v1/sessions/ws".replaceFirst("wss://", "https://").replaceFirst("ws://", "http://")
-                .toHttpUrl().newBuilder()
-                .apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }
-                .build()
-                .toString()
-                .replaceFirst("https://", "wss://")
-                .replaceFirst("http://", "ws://"))
+        val httpUrl = "$wsBase/api/v1/sessions/ws"
+            .replaceFirst("wss://", "https://")
+            .replaceFirst("ws://", "http://")
+            .toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("id", sessionId)
             .build()
-        return httpClient.newWebSocket(req, listener)
+        val builder = Request.Builder().url(
+            httpUrl.toString()
+                .replaceFirst("https://", "wss://")
+                .replaceFirst("http://", "ws://"),
+        )
+        if (token.isNotEmpty()) {
+            builder.addHeader("Authorization", "Bearer $token")
+        }
+        return builder.build()
     }
+
+    fun connectTerminalWs(sessionId: String, listener: WebSocketListener): WebSocket =
+        httpClient.newWebSocket(buildTerminalWsRequest(sessionId), listener)
 
     private fun <T> parseArray(raw: String, mapper: (JSONObject) -> T): List<T> {
         val arr = JSONArray(raw)
@@ -444,7 +525,7 @@ class GatewayClient(
         archived: Boolean? = null,
         agentMode: String? = null,
     ): ChatSessionRecord {
-        requireMutable()
+        ensureWritable()
         val payload = JSONObject().put("session_id", sessionId)
         if (title != null) payload.put("title", title)
         if (archived != null) payload.put("archived", archived)
@@ -602,7 +683,7 @@ class GatewayClient(
         annotationId: String,
         resolved: Boolean,
     ): JSONObject {
-        requireMutable()
+        ensureWritable()
         return JSONObject(
             postRaw(
                 "/api/v1/diffs/comments/resolve",
@@ -1475,7 +1556,7 @@ class GatewayClient(
         accountFp: String,
         trustRing: String? = null,
     ): PoolActionResp {
-        requireWritable()
+        ensureWritable()
         val body = JSONObject()
             .put("action", action)
             .put("provider", provider)
@@ -1495,7 +1576,80 @@ class GatewayClient(
         return (0 until arr.length()).map { WorkspaceFileListItemDto.fromJson(arr.getJSONObject(it)) }
     }
 
+    fun listWorkspaceFilesPost(
+        worktreeId: String? = null,
+        relDir: String = "",
+        limit: Int = 256,
+    ): List<WorkspaceFileListItemDto> {
+        val body = JSONObject()
+            .put("worktree_id", worktreeId ?: "")
+            .put("rel_dir", relDir)
+            .put("limit", limit)
+        val raw = postRaw("/api/v1/files/list", body)
+        val arr = JSONObject(raw).optJSONArray("entries") ?: JSONArray()
+        return (0 until arr.length()).map { WorkspaceFileListItemDto.fromJson(arr.getJSONObject(it)) }
+    }
+
+    fun readWorkspaceFile(
+        relPath: String,
+        worktreeId: String? = null,
+        offsetBytes: Long = 0L,
+        maxBytes: Int = 48 * 1024,
+    ): WorkspaceFileReadResponse {
+        val body = JSONObject()
+            .put("worktree_id", worktreeId ?: "")
+            .put("rel_path", relPath)
+            .put("offset", offsetBytes)
+            .put("max_bytes", maxBytes.coerceAtMost(48 * 1024))
+        return WorkspaceFileReadResponse.fromJson(JSONObject(postRaw("/api/v1/files/read", body)))
+    }
+
+    fun checkDeviceApproval(
+        deviceId: ByteArray,
+        requestId: ByteArray,
+        nonce: ByteArray,
+        sigDer: ByteArray,
+    ): DeviceApprovalCheckResponse {
+        val body = JSONObject()
+            .put("device_id", JSONArray(deviceId.map { it.toInt() and 0xFF }))
+            .put("request_id", JSONArray(requestId.map { it.toInt() and 0xFF }))
+            .put("nonce", JSONArray(nonce.map { it.toInt() and 0xFF }))
+            .put("sig_der", JSONArray(sigDer.map { it.toInt() and 0xFF }))
+        return DeviceApprovalCheckResponse.fromJson(
+            JSONObject(postRaw("/api/v1/approvals/device-check", body)),
+        )
+    }
+
+    fun fetchMediaBlob(
+        relPath: String,
+        worktreeId: String? = null,
+        tempStore: MediaTempFileManager,
+    ): MediaBlobHandle {
+        val query = buildMap {
+            put("rel_path", relPath)
+            if (!worktreeId.isNullOrEmpty()) put("worktree_id", worktreeId)
+        }
+        val reqBuilder = Request.Builder().url(buildUrl("/api/v1/media/blob", query))
+        if (token.isNotEmpty()) {
+            reqBuilder.addHeader("Authorization", "Bearer $token")
+        }
+        httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+            check(resp.isSuccessful) { "GET /api/v1/media/blob failed (${resp.code})" }
+            val bytes = resp.body?.bytes() ?: ByteArray(0)
+            check(bytes.size <= MAX_MEDIA_BLOB_BYTES) { "media blob exceeds 10 MiB cap" }
+            val contentType = resp.header("Content-Type") ?: "application/octet-stream"
+            val file = tempStore.writeTempFile(relPath, bytes)
+            return MediaBlobHandle(
+                relPath = relPath,
+                contentType = contentType,
+                byteCount = bytes.size,
+                localFile = file,
+            )
+        }
+    }
+
     companion object {
+        const val MAX_MEDIA_BLOB_BYTES: Int = 10 * 1024 * 1024
         private val FORBIDDEN_DELTA_CLOUD_HOSTS = listOf("delta.dev", "zed.dev", "zed.industries")
 
         fun buildAddIdentityDeviceBody(
@@ -1569,6 +1723,28 @@ class GatewayClient(
                 "relay URL must use https:// or loopback http://"
             }
             return trimmed
+        }
+
+        fun extractSseEventId(block: String): String? {
+            for (rawLine in block.split('\n')) {
+                val line = rawLine.trimEnd('\r')
+                if (line.startsWith("id:")) {
+                    val value = line.substring(3).trim()
+                    return value.ifEmpty { null }
+                }
+            }
+            return null
+        }
+
+        fun extractSseEventName(block: String): String? {
+            for (rawLine in block.split('\n')) {
+                val line = rawLine.trimEnd('\r')
+                if (line.startsWith("event:")) {
+                    val value = line.substring(6).trim()
+                    return value.ifEmpty { null }
+                }
+            }
+            return null
         }
 
         fun parseSseSnapshotBlock(block: String): GatewaySnapshot? {

@@ -25,6 +25,18 @@ enum SrxPostcardEncoder {
         out.append(contentsOf: utf8)
     }
 
+    static func writeBytes(_ data: Data, into out: inout Data) {
+        writeVarint(UInt64(data.count), into: &out)
+        out.append(data)
+    }
+
+    static func writeFixed16(_ bytes: [UInt8], into out: inout Data) throws {
+        guard bytes.count == 16 else {
+            throw SrxMobileError.invalidArgument
+        }
+        out.append(contentsOf: bytes)
+    }
+
     static func writeOptionalU8(_ value: UInt8?, into out: inout Data) {
         if let v = value {
             out.append(1)
@@ -112,6 +124,26 @@ struct SrxPostcardDecoder {
         case 1: return try readString()
         default: throw SrxMobileError.decodeError
         }
+    }
+
+    mutating func readBytes() throws -> Data {
+        let len = try readVarint()
+        guard len <= UInt64(bytes.count - offset) else {
+            throw SrxMobileError.decodeError
+        }
+        let count = Int(len)
+        let data = Data(bytes[offset..<(offset + count)])
+        offset += count
+        return data
+    }
+
+    mutating func readFixed16() throws -> [UInt8] {
+        guard bytes.count - offset >= 16 else {
+            throw SrxMobileError.decodeError
+        }
+        let out = Array(bytes[offset..<(offset + 16)])
+        offset += 16
+        return out
     }
 
     var isAtEnd: Bool {

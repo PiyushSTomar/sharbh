@@ -1003,4 +1003,74 @@ class GatewayAndThemeTest {
             kiosk.runPoolAction("drain", "openai", "a1b2c3d4e5f6")
         }
     }
+
+    @Test
+    fun tailPostcardSseChunkAndTerminalGridPatchWireCodec() {
+        val chunk = "id: 7\nevent: approval\ndata: {}\n\n".toByteArray(Charsets.UTF_8)
+        val encodedReq = dev.sharbh.app.ffi.SrxTailPostcardCodec.encodeIngestSseChunk(chunk)
+        assertEquals(25, encodedReq[0].toInt() and 0xFF)
+        assertEquals(chunk.size, encodedReq[1].toInt() and 0xFF)
+
+        val sid = ByteArray(16) { 9 }
+        val encodedTerm = dev.sharbh.app.ffi.SrxTailPostcardCodec.encodeApplyTerminalGridPatch(
+            sessionId = sid,
+            rows = listOf(dev.sharbh.app.ffi.TerminalGridRow(row = 2, text = "ok")),
+        )
+        assertEquals(26, encodedTerm[0].toInt() and 0xFF)
+        // [u8; 16] has no length prefix in postcard.
+        assertEquals(9, encodedTerm[1].toInt() and 0xFF)
+        assertEquals(9, encodedTerm[16].toInt() and 0xFF)
+        assertEquals(1, encodedTerm[17].toInt() and 0xFF)
+
+        val respBytes = byteArrayOf(21, 7, 1)
+        val resp = dev.sharbh.app.ffi.SrxTailPostcardCodec.decodeSseChunkApplied(respBytes)
+        assertEquals(7L, resp.lastSeq)
+        assertTrue(resp.resyncRequired)
+
+        val approvalBytes = byteArrayOf(1) + ByteArray(16) { 0x11 }
+        val evApproval = dev.sharbh.app.ffi.SrxTailPostcardCodec.decodeMobileEvent(approvalBytes)
+        assertTrue(evApproval is dev.sharbh.app.ffi.MobileEvent.ApprovalReady)
+
+        val deltaBytes = byteArrayOf(6) + sid + byteArrayOf(42, 2, '{'.code.toByte(), '}'.code.toByte())
+        val evDelta = dev.sharbh.app.ffi.SrxTailPostcardCodec.decodeMobileEvent(deltaBytes)
+            as dev.sharbh.app.ffi.MobileEvent.SessionDeltaBatch
+        assertEquals(42L, evDelta.seq)
+        assertEquals("{}", String(evDelta.opsJson, Charsets.UTF_8))
+
+        val termBytes = byteArrayOf(7) + sid + byteArrayOf(1, 0, 2, 'h'.code.toByte(), 'i'.code.toByte())
+        val evTerm = dev.sharbh.app.ffi.SrxTailPostcardCodec.decodeMobileEvent(termBytes)
+            as dev.sharbh.app.ffi.MobileEvent.TerminalGridPatch
+        assertEquals(1, evTerm.rows.size)
+        assertEquals("hi", evTerm.rows[0].text)
+    }
+
+    @Test
+    fun sseV2AndTerminalWsUseBearerAuthWithoutQueryToken() {
+        val client = GatewayClient(baseUrl = "http://127.0.0.1:7840", token = "secret-tok")
+        val sseReq = client.openSseCall(lastEventId = "42", protocolV2 = true).request()
+        assertEquals("Bearer secret-tok", sseReq.header("Authorization"))
+        assertEquals("42", sseReq.header("Last-Event-ID"))
+        assertEquals("text/event-stream", sseReq.header("Accept"))
+        assertEquals("v2", sseReq.url.queryParameter("protocol"))
+        assertNull(sseReq.url.queryParameter("token"))
+
+        val wsReq = client.buildTerminalWsRequest("sess-1")
+        assertEquals("Bearer secret-tok", wsReq.header("Authorization"))
+        assertEquals("sess-1", wsReq.url.queryParameter("id"))
+        assertNull(wsReq.url.queryParameter("token"))
+    }
+
+    @Test
+    fun mediaTempFileManagerWipesFilesOnSuspendAndRevoke() {
+        val tmpRoot = java.nio.file.Files.createTempDirectory("srx-media-kt-").toFile()
+        try {
+            val mgr = dev.sharbh.app.net.MediaTempFileManager(tmpRoot)
+            val f = mgr.writeTempFile("shots/demo.png", byteArrayOf(1, 2, 3, 4))
+            assertTrue(f.exists())
+            mgr.wipeAll()
+            assertFalse(f.exists())
+        } finally {
+            tmpRoot.deleteRecursively()
+        }
+    }
 }

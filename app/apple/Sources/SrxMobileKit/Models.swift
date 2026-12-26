@@ -2581,15 +2581,116 @@ public struct PoolActionResp: Codable, Equatable, Sendable {
     }
 }
 
-/// Worktree file entry returned by `GET /api/v1/files`.
+/// Worktree file entry returned by `GET /api/v1/files` or `POST /api/v1/files/list`.
 public struct WorkspaceFileListItemDto: Codable, Equatable, Sendable {
     public let name: String
     public let isDir: Bool
     public let sizeBytes: UInt64
 
+    public init(name: String, isDir: Bool, sizeBytes: UInt64) {
+        self.name = name
+        self.isDir = isDir
+        self.sizeBytes = sizeBytes
+    }
+
     enum CodingKeys: String, CodingKey {
         case name
+        case relPath = "rel_path"
         case isDir = "is_dir"
         case sizeBytes = "size_bytes"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let relPath = try c.decodeIfPresent(String.self, forKey: .relPath), !relPath.isEmpty {
+            self.name = relPath
+        } else {
+            self.name = try c.decode(String.self, forKey: .name)
+        }
+        self.isDir = try c.decodeIfPresent(Bool.self, forKey: .isDir) ?? false
+        self.sizeBytes = try c.decodeIfPresent(UInt64.self, forKey: .sizeBytes) ?? 0
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(name, forKey: .name)
+        try c.encode(isDir, forKey: .isDir)
+        try c.encode(sizeBytes, forKey: .sizeBytes)
+    }
+}
+
+/// Paginated file read response returned by `POST /api/v1/files/read` (`CMD_WORKSPACE_FILE_READ`).
+public struct WorkspaceFileReadResponse: Codable, Equatable, Sendable {
+    public let relPath: String
+    public let offset: UInt64
+    public let totalBytes: UInt64
+    public let eof: Bool
+    public let contentUtf8: String
+
+    public init(
+        relPath: String,
+        offset: UInt64 = 0,
+        totalBytes: UInt64 = 0,
+        eof: Bool = true,
+        contentUtf8: String = ""
+    ) {
+        self.relPath = relPath
+        self.offset = offset
+        self.totalBytes = totalBytes
+        self.eof = eof
+        self.contentUtf8 = contentUtf8
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case offset, eof
+        case relPath = "rel_path"
+        case totalBytes = "total_bytes"
+        case contentUtf8 = "content_utf8"
+    }
+}
+
+/// Response returned by `POST /api/v1/approvals/device-check` (`CMD_DEVICE_APPROVAL_CHECK`).
+public struct DeviceApprovalCheckResponse: Codable, Equatable, Sendable {
+    public let accepted: Bool
+    public let reason: String?
+
+    public init(accepted: Bool, reason: String? = nil) {
+        self.accepted = accepted
+        self.reason = reason
+    }
+}
+
+/// Bounded media blob materialized into a `0600` app-sandbox temp file.
+public struct MediaBlobHandle: Equatable, Sendable {
+    public let relPath: String
+    public let contentType: String
+    public let byteCount: Int
+    public let localFileUrl: URL
+
+    public init(relPath: String, contentType: String, byteCount: Int, localFileUrl: URL) {
+        self.relPath = relPath
+        self.contentType = contentType
+        self.byteCount = byteCount
+        self.localFileUrl = localFileUrl
+    }
+}
+
+/// One raw SSE v2 event block streamed from `/api/v1/events/sse?protocol=v2`.
+public struct SseV2Chunk: Sendable {
+    public let rawBlock: Data
+    public let lastEventId: String?
+    public let eventName: String?
+    public let snapshot: GatewaySnapshot?
+
+    public init(
+        rawBlock: Data,
+        lastEventId: String?,
+        eventName: String?,
+        snapshot: GatewaySnapshot?
+    ) {
+        self.rawBlock = rawBlock
+        self.lastEventId = lastEventId
+        self.eventName = eventName
+        self.snapshot = snapshot
     }
 }

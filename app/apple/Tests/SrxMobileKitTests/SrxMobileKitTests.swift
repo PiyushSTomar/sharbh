@@ -1180,4 +1180,93 @@ final class SrxMobileKitTests: XCTestCase {
             XCTAssertTrue(true)
         }
     }
+
+    func testTailPostcardSseChunkAndTerminalGridPatchRoundTrip() throws {
+        let bridge = SrxMobileBridge()
+        let chunk = Data("id: 7\nevent: approval\ndata: {\"req\":\"ok\"}\n\n".utf8)
+        let applied = try bridge.ingestSseChunk(chunk)
+        XCTAssertEqual(applied, SrxSseChunkApplied(lastSeq: 7, resyncRequired: false))
+
+        for i in 0..<200 {
+            let delta = Data("id: \(8 + i)\nevent: chat.node\ndata: {\"s\":\(i % 10),\"i\":\(i)}\n\n".utf8)
+            _ = try bridge.ingestSseChunk(delta)
+        }
+
+        let resync = try bridge.ingestSseChunk(
+            Data("event: resync_required\ndata: {\"reason\":\"ring_overflow\"}\n\n".utf8)
+        )
+        XCTAssertTrue(resync.resyncRequired)
+
+        let termApplied = try bridge.applyTerminalGridPatch(
+            sessionId: Array(repeating: 9, count: 16),
+            rows: [
+                SrxTerminalGridRow(row: 0, text: "ok\u{001B}]52;c;ZXZpbA==\u{0007}after"),
+                SrxTerminalGridRow(row: 1, text: "a\u{001B}]52;c;ZXZpbDI=\u{001B}\\b"),
+            ]
+        )
+        XCTAssertGreaterThanOrEqual(termApplied.lastSeq, 7)
+
+        let first = try bridge.pollDecodedEvent()
+        if case .approvalReady = first {
+            // Expected high-priority lane.
+        } else {
+            XCTFail("Expected approvalReady first, got \(String(describing: first))")
+        }
+
+        var sawCleanTerm = false
+        var deltaCount = 0
+        while let ev = try bridge.pollDecodedEvent() {
+            deltaCount += 1
+            if case .terminalGridPatch(_, let rows) = ev {
+                XCTAssertEqual(rows.count, 2)
+                XCTAssertEqual(rows[0].text, "okafter")
+                XCTAssertEqual(rows[1].text, "ab")
+                sawCleanTerm = true
+            }
+        }
+        XCTAssertTrue(sawCleanTerm)
+        XCTAssertLessThanOrEqual(deltaCount, 64)
+    }
+
+    func testSseV2AndTerminalWsUseBearerAuthWithoutQueryToken() throws {
+        let client = GatewayClient(baseUrl: "http://127.0.0.1:7840", token: "secret-tok")
+        let sseReq = try client.makeSseV2Request(lastEventId: "42")
+        XCTAssertEqual(sseReq.value(forHTTPHeaderField: "Authorization"), "Bearer secret-tok")
+        XCTAssertEqual(sseReq.value(forHTTPHeaderField: "Last-Event-ID"), "42")
+        XCTAssertEqual(sseReq.value(forHTTPHeaderField: "Accept"), "text/event-stream")
+        let sseQuery = URLComponents(url: sseReq.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertEqual(sseQuery.first(where: { $0.name == "protocol" })?.value, "v2")
+        XCTAssertNil(sseQuery.first(where: { $0.name == "token" }))
+
+        let wsReq = try client.makeTerminalWsRequest(sessionId: "sess-1")
+        XCTAssertEqual(wsReq.value(forHTTPHeaderField: "Authorization"), "Bearer secret-tok")
+        let wsQuery = URLComponents(url: wsReq.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertEqual(wsQuery.first(where: { $0.name == "id" })?.value, "sess-1")
+        XCTAssertNil(wsQuery.first(where: { $0.name == "token" }))
+    }
+
+    @MainActor
+    func testMediaTempFilesWipedOnSuspendNowAndDeviceRevoked() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("srx-media-test-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: dir) }
+
+        let fileA = dir.appendingPathComponent("preview-a.png")
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: fileA)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileA.path)
+
+        let store = SharbhStore(baseUrl: "http://127.0.0.1:7840", token: "tok")
+        store.registerMediaTempFile(fileA)
+        store.handleLifecycle(.suspendNow)
+        XCTAssertFalse(fm.fileExists(atPath: fileA.path))
+
+        let fileB = dir.appendingPathComponent("preview-b.pdf")
+        try Data("%PDF-1.7".utf8).write(to: fileB)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileB.path)
+        store.registerMediaTempFile(fileB)
+        store.handleDeviceRevoked()
+        XCTAssertFalse(fm.fileExists(atPath: fileB.path))
+        XCTAssertEqual(store.client.token, "")
+    }
 }

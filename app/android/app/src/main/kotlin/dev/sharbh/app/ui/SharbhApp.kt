@@ -1,8 +1,13 @@
 package dev.sharbh.app.ui
 
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,10 +31,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -44,6 +52,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,13 +60,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import dev.sharbh.app.net.AskQuestionCard
 import dev.sharbh.app.net.BrowserSnapshot
 import dev.sharbh.app.net.ChatSessionRecord
@@ -87,12 +107,16 @@ import dev.sharbh.app.net.PoolStatusDto
 import dev.sharbh.app.net.QuotaSummaryDto
 import dev.sharbh.app.net.RunRecord
 import dev.sharbh.app.net.SwarmEventRecord
+import dev.sharbh.app.net.MediaBlobHandle
+import dev.sharbh.app.net.MediaTempFileManager
 import dev.sharbh.app.net.UsageSummary
 import dev.sharbh.app.net.WorkspaceFileListItemDto
+import dev.sharbh.app.net.WorkspaceFileReadResponse
 import dev.sharbh.app.net.WorktreeDiffResp
 import dev.sharbh.app.net.WorktreeRecord
 import dev.sharbh.app.net.movePinDown
 import dev.sharbh.app.net.movePinUp
+import dev.sharbh.app.ffi.LifecyclePhase
 import dev.sharbh.app.ffi.MobileAppearanceDto
 import dev.sharbh.app.ffi.MobileThemeEntry
 import dev.sharbh.app.ffi.SrxMobileBridge
@@ -151,8 +175,28 @@ fun SharbhApp(
     onConnectionSaved: (String, String) -> Unit = { _, _ -> },
     onRefresh: () -> Unit = {},
     morphTelemetry: SrxMorphTelemetry = SrxMorphTelemetry(),
+    lifecyclePhase: LifecyclePhase = LifecyclePhase.FOREGROUND,
+    mediaTempStore: MediaTempFileManager? = null,
+    statusBanner: String? = null,
+    onDismissStatusBanner: () -> Unit = {},
+    onDeviceRevoked: () -> Unit = {},
 ) {
-    val bridge = remember { runCatching { SrxMobileBridge() }.getOrNull() }
+    val bridge = remember { runCatching { SrxMobileBridge.open() }.getOrNull() }
+    val appScope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val context = LocalContext.current
+    val resolvedMediaStore = remember(mediaTempStore, context) {
+        mediaTempStore ?: MediaTempFileManager(context.cacheDir)
+    }
+    var activeMediaBlob by remember { mutableStateOf<MediaBlobHandle?>(null) }
+    var localBanner by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(lifecyclePhase, resolvedMediaStore) {
+        if (lifecyclePhase == LifecyclePhase.SUSPEND_NOW) {
+            resolvedMediaStore.wipeAll()
+            activeMediaBlob = null
+        }
+        onDispose {}
+    }
     var appearance by remember {
         mutableStateOf<MobileAppearanceDto?>(
             runCatching {
@@ -218,31 +262,81 @@ fun SharbhApp(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isWide = maxWidth >= 600.dp
             val content: @Composable (Modifier) -> Unit = { mod ->
-                when (selectedTab) {
-                    0 -> ChatScreen(mod, client, settings)
-                    1 -> ApprovalsScreen(mod, client, approvals, runs, onApproveBiometric, onRefresh)
-                    2 -> WorkspaceScreen(
-                        modifier = mod,
-                        minTouchDp = (appearance?.touchTargetAndroidDp ?: 48).coerceAtLeast(48),
-                        onOpen = { workspaceSheetRoute = it },
-                    )
-                    else -> SettingsScreen(
-                        modifier = mod,
-                        client = client,
-                        themeId = themeId,
-                        cvdSafe = cvdSafe,
-                        density = density,
-                        appearance = appearance,
-                        themeCatalog = themeCatalog,
-                        settings = settings,
-                        morphMode = morphMode,
-                        morphIntent = morphIntent,
-                        onThemeChange = { applyAppearance(nextSlug = it.slug) },
-                        onCvdChange = { applyAppearance(nextCvd = it) },
-                        onDensityChange = { applyAppearance(nextDensity = it) },
-                        onSettingsChange = { settings = it },
-                        onMorphModeChange = { morphMode = it },
-                    )
+                Column(modifier = mod) {
+                    if (approvals.isNotEmpty()) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .clickable { selectedTab = 1 },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "Zone 0 Approval Beacon: ${approvals.size} pending",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                Text("Review", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    val bannerText = statusBanner ?: localBanner
+                    if (!bannerText.isNullOrEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                bannerText,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            TextButton(onClick = {
+                                localBanner = null
+                                onDismissStatusBanner()
+                            }) { Text("Dismiss") }
+                        }
+                    }
+                    val pageMod = Modifier.weight(1f).fillMaxWidth()
+                    when (selectedTab) {
+                        0 -> ChatScreen(
+                            modifier = pageMod,
+                            client = client,
+                            settings = settings,
+                            onOpenDrawer = { appScope.launch { drawerState.open() } },
+                            onOpenPair = { workspaceSheetRoute = "Pair" },
+                            onOpenTool = { workspaceSheetRoute = it },
+                        )
+                        1 -> ApprovalsScreen(pageMod, client, approvals, runs, onApproveBiometric, onRefresh)
+                        2 -> WorkspaceScreen(
+                            modifier = pageMod,
+                            minTouchDp = (appearance?.touchTargetAndroidDp ?: 48).coerceAtLeast(48),
+                            onOpen = { workspaceSheetRoute = it },
+                        )
+                        else -> SettingsScreen(
+                            modifier = pageMod,
+                            client = client,
+                            themeId = themeId,
+                            cvdSafe = cvdSafe,
+                            density = density,
+                            appearance = appearance,
+                            themeCatalog = themeCatalog,
+                            settings = settings,
+                            morphMode = morphMode,
+                            morphIntent = morphIntent,
+                            onThemeChange = { applyAppearance(nextSlug = it.slug) },
+                            onCvdChange = { applyAppearance(nextCvd = it) },
+                            onDensityChange = { applyAppearance(nextDensity = it) },
+                            onSettingsChange = { settings = it },
+                            onMorphModeChange = { morphMode = it },
+                        )
+                    }
                 }
             }
             if (isWide) {
@@ -256,25 +350,61 @@ fun SharbhApp(
                                 label = { Text(label) },
                             )
                         }
+                        NavigationRailItem(
+                            selected = workspaceSheetRoute == "Pair",
+                            onClick = { workspaceSheetRoute = "Pair" },
+                            icon = { Text("P") },
+                            label = { Text("Pair") },
+                        )
                     }
                     content(Modifier.weight(1f).fillMaxSize())
                 }
             } else {
-                Scaffold(
-                    bottomBar = {
-                        NavigationBar {
-                            labels.forEachIndexed { idx, label ->
-                                NavigationBarItem(
-                                    selected = selectedTab == idx,
-                                    onClick = { selectedTab = idx },
-                                    icon = { Text(label.take(1)) },
-                                    label = { Text(label) },
-                                )
+                ModalNavigationDrawer(
+                    drawerState = drawerState,
+                    drawerContent = {
+                        ModalDrawerSheet {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text("Sharbh", style = MaterialTheme.typography.titleLarge)
+                                Button(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        appScope.launch { drawerState.close() }
+                                        workspaceSheetRoute = "Pair"
+                                    },
+                                ) { Text("Pair Host") }
+                                labels.forEachIndexed { idx, label ->
+                                    TextButton(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            selectedTab = idx
+                                            appScope.launch { drawerState.close() }
+                                        },
+                                    ) { Text(label) }
+                                }
                             }
                         }
                     },
-                ) { padding ->
-                    content(Modifier.padding(padding).fillMaxSize())
+                ) {
+                    Scaffold(
+                        bottomBar = {
+                            NavigationBar {
+                                labels.forEachIndexed { idx, label ->
+                                    NavigationBarItem(
+                                        selected = selectedTab == idx,
+                                        onClick = { selectedTab = idx },
+                                        icon = { Text(label.take(1)) },
+                                        label = { Text(label) },
+                                    )
+                                }
+                            }
+                        },
+                    ) { padding ->
+                        content(Modifier.padding(padding).fillMaxSize())
+                    }
                 }
             }
         }
@@ -297,9 +427,32 @@ fun SharbhApp(
                     val sheetMod = Modifier.fillMaxWidth().weight(1f, fill = false)
                     when (activeRoute) {
                         "Board" -> BoardScreen(sheetMod, client, worktrees, runs, onRefresh)
-                        "Diff" -> DiffScreen(sheetMod, client, worktrees, morphIntent)
-                        "Terminal" -> TerminalScreen(sheetMod, client, sessions, morphIntent, onRefresh)
-                        "Files" -> FilesScreen(sheetMod, client)
+                        "Diff", "Review" -> DiffScreen(sheetMod, client, worktrees, morphIntent)
+                        "Terminal" -> TerminalScreen(sheetMod, client, sessions, morphIntent, onRefresh, lifecyclePhase)
+                        "Files" -> FilesScreen(
+                            modifier = sheetMod,
+                            client = client,
+                            mediaTempStore = resolvedMediaStore,
+                            onMediaLoaded = { blob ->
+                                activeMediaBlob = blob
+                                workspaceSheetRoute = "Media"
+                            },
+                            onError = { localBanner = it },
+                        )
+                        "Browser" -> PreviewBrowserSheet(sheetMod, client) { localBanner = it }
+                        "Media" -> MediaPreviewSheet(
+                            modifier = sheetMod,
+                            client = client,
+                            mediaTempStore = resolvedMediaStore,
+                            activeBlob = activeMediaBlob,
+                            onBlobLoaded = { activeMediaBlob = it },
+                            onWiped = {
+                                resolvedMediaStore.wipeAll()
+                                activeMediaBlob = null
+                                localBanner = "Media temp cache cleared"
+                            },
+                            onError = { localBanner = it },
+                        )
                         "Quota" -> QuotaScreen(sheetMod, client)
                         "Roadmap" -> RoadmapScreen(sheetMod, client, planItems, planMermaid, swarmEvents)
                         "ADE" -> AdeScreen(sheetMod, client)
@@ -314,6 +467,11 @@ fun SharbhApp(
                             onCvdChange = { applyAppearance(nextCvd = it) },
                             onConnectionSaved = onConnectionSaved,
                             onRefresh = onRefresh,
+                            onDeviceRevoked = {
+                                resolvedMediaStore.wipeAll()
+                                activeMediaBlob = null
+                                onDeviceRevoked()
+                            },
                         )
                     }
                 }
@@ -331,7 +489,9 @@ private fun WorkspaceScreen(
     val items = listOf(
         "Board" to "Worktrees, runs, and MCP diagnostics",
         "Diff" to "Unified diffs and inline review",
+        "Browser" to "Sandboxed @eN preview browser",
         "Terminal" to "Live PTY sessions",
+        "Media" to "Bounded Coil, PdfRenderer, and Media3 preview",
         "Files" to "Confined worktree files",
         "Quota" to "Subscription quota and account pool",
         "Roadmap" to "Plan DAG and task list",
@@ -441,6 +601,7 @@ private fun BoardScreen(
     onRefresh: () -> Unit,
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val coroutineScope = rememberCoroutineScope()
     var newSlug by remember { mutableStateOf("") }
     var boardError by remember { mutableStateOf<String?>(null) }
     var mcpStatus by remember { mutableStateOf<McpStatusResp?>(null) }
@@ -449,7 +610,7 @@ private fun BoardScreen(
     var mcpError by remember { mutableStateOf<String?>(null) }
 
     fun refreshMcp() {
-        Thread {
+        coroutineScope.launch(Dispatchers.IO) {
             val statusRes = runCatching { client.mcpStatus() }
             val grantsRes = runCatching { client.listMcpGrants().grants }
             mainHandler.post {
@@ -461,7 +622,7 @@ private fun BoardScreen(
                     .onFailure { mcpError = it.message ?: "MCP status unavailable" }
                 grantsRes.onSuccess { mcpGrants = it }
             }
-        }.start()
+        }
     }
 
     LaunchedEffect(client.baseUrl, client.token) {
@@ -491,7 +652,7 @@ private fun BoardScreen(
                                 enabled = newSlug.isNotBlank(),
                                 onClick = {
                                     val slug = newSlug.trim()
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching { client.createWorktree(slug) }
                                         mainHandler.post {
                                             res
@@ -502,7 +663,7 @@ private fun BoardScreen(
                                                 }
                                                 .onFailure { boardError = it.message ?: "Create worktree failed" }
                                         }
-                                    }.start()
+                                    }
                                 },
                             ) { Text("Create") }
                         }
@@ -527,7 +688,7 @@ private fun BoardScreen(
                             Button(
                                 onClick = {
                                     val next = nextWorktreeState(wt.cardState)
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching { client.updateWorktreeCard(wt.id, next) }
                                         mainHandler.post {
                                             res
@@ -537,12 +698,12 @@ private fun BoardScreen(
                                                 }
                                                 .onFailure { boardError = it.message ?: "Update card failed" }
                                         }
-                                    }.start()
+                                    }
                                 },
                             ) { Text("Next State") }
                             OutlinedButton(
                                 onClick = {
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching { client.removeWorktree(wt.id, force = true) }
                                         mainHandler.post {
                                             res
@@ -552,7 +713,7 @@ private fun BoardScreen(
                                                 }
                                                 .onFailure { boardError = it.message ?: "Remove worktree failed" }
                                         }
-                                    }.start()
+                                    }
                                 },
                             ) { Text("Remove") }
                         }
@@ -606,7 +767,7 @@ private fun BoardScreen(
                                 }
                                 if (!client.tvKiosk) {
                                     OutlinedButton(onClick = {
-                                        Thread {
+                                        coroutineScope.launch(Dispatchers.IO) {
                                             val res = runCatching {
                                                 client.grantMcpTool(
                                                     sessionId = "android-session",
@@ -622,7 +783,7 @@ private fun BoardScreen(
                                                     }
                                                     .onFailure { mcpError = it.message ?: "MCP grant failed" }
                                             }
-                                        }.start()
+                                        }
                                     }) { Text("Grant") }
                                 }
                             }
@@ -644,7 +805,7 @@ private fun BoardScreen(
                                 if (!client.tvKiosk) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         OutlinedButton(onClick = {
-                                            Thread {
+                                            coroutineScope.launch(Dispatchers.IO) {
                                                 val res = runCatching {
                                                     client.callMcpTool(
                                                         sessionId = grant.sessionId,
@@ -660,10 +821,10 @@ private fun BoardScreen(
                                                         }
                                                         .onFailure { mcpError = it.message ?: "MCP call failed" }
                                                 }
-                                            }.start()
+                                            }
                                         }) { Text("Call") }
                                         OutlinedButton(onClick = {
-                                            Thread {
+                                            coroutineScope.launch(Dispatchers.IO) {
                                                 val res = runCatching {
                                                     client.revokeMcpTool(
                                                         sessionId = grant.sessionId,
@@ -679,7 +840,7 @@ private fun BoardScreen(
                                                         }
                                                         .onFailure { mcpError = it.message ?: "MCP revoke failed" }
                                                 }
-                                            }.start()
+                                            }
                                         }) { Text("Revoke") }
                                     }
                                 }
@@ -711,7 +872,7 @@ private fun BoardScreen(
                     }
                     if (!client.tvKiosk) {
                         OutlinedButton(onClick = {
-                            Thread {
+                            coroutineScope.launch(Dispatchers.IO) {
                                 val res = runCatching {
                                     client.probeMcp()
                                     client.mcpStatus()
@@ -724,7 +885,7 @@ private fun BoardScreen(
                                         }
                                         .onFailure { mcpError = it.message ?: "MCP probe failed" }
                                 }
-                            }.start()
+                            }
                         }) { Text("Probe MCP") }
                     }
                 }
@@ -740,8 +901,10 @@ private fun TerminalScreen(
     sessions: List<LiveSessionInfo>,
     morphIntent: SrxMorphEffectIntent,
     onRefresh: () -> Unit,
+    lifecyclePhase: LifecyclePhase = LifecyclePhase.FOREGROUND,
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val coroutineScope = rememberCoroutineScope()
     var selectedId by remember { mutableStateOf<String?>(sessions.firstOrNull()?.sessionId) }
     var commandInput by remember { mutableStateOf("") }
     var outputBuffer by remember { mutableStateOf("") }
@@ -749,9 +912,11 @@ private fun TerminalScreen(
     var terminalError by remember { mutableStateOf<String?>(null) }
     var activeSocket by remember { mutableStateOf<WebSocket?>(null) }
 
-    DisposableEffect(selectedId, client.baseUrl, client.token) {
+    DisposableEffect(selectedId, client.baseUrl, client.token, lifecyclePhase) {
         val targetId = selectedId
-        val socket = if (targetId != null) {
+        val isPaused = lifecyclePhase == LifecyclePhase.BACKGROUND_GRACE ||
+            lifecyclePhase == LifecyclePhase.SUSPEND_NOW
+        val socket = if (targetId != null && !isPaused) {
             outputBuffer = ""
             wsStatus = "Connecting"
             terminalError = null
@@ -814,7 +979,7 @@ private fun TerminalScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
-                        Thread {
+                        coroutineScope.launch(Dispatchers.IO) {
                             val res = runCatching { client.spawnSession() }
                             mainHandler.post {
                                 res
@@ -825,14 +990,14 @@ private fun TerminalScreen(
                                     }
                                     .onFailure { terminalError = it.message ?: "Spawn session failed" }
                             }
-                        }.start()
+                        }
                     },
                 ) { Text("Spawn") }
                 OutlinedButton(
                     enabled = selectedId != null,
                     onClick = {
                         val id = selectedId ?: return@OutlinedButton
-                        Thread {
+                        coroutineScope.launch(Dispatchers.IO) {
                             val res = runCatching { client.killSession(id) }
                             mainHandler.post {
                                 res
@@ -844,7 +1009,7 @@ private fun TerminalScreen(
                                     }
                                     .onFailure { terminalError = it.message ?: "Kill session failed" }
                             }
-                        }.start()
+                        }
                     },
                 ) { Text("Kill") }
                 TextButton(onClick = { outputBuffer = "" }) { Text("Clear") }
@@ -917,12 +1082,12 @@ private fun TerminalScreen(
                         if (socket != null) {
                             socket.send(line)
                         } else {
-                            Thread {
+                            coroutineScope.launch(Dispatchers.IO) {
                                 runCatching { client.writeSession(id, line) }
                                     .onFailure { err ->
                                         mainHandler.post { terminalError = err.message ?: "Write failed" }
                                     }
-                            }.start()
+                            }
                         }
                     },
                 ) { Text("Send") }
@@ -939,6 +1104,7 @@ private fun DiffScreen(
     morphIntent: SrxMorphEffectIntent,
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val coroutineScope = rememberCoroutineScope()
     var selectedWorktreeId by remember(worktrees) {
         mutableStateOf<String?>(worktrees.firstOrNull()?.id)
     }
@@ -951,16 +1117,16 @@ private fun DiffScreen(
     var newCommentBody by remember { mutableStateOf("") }
 
     fun loadComments() {
-        Thread {
+        coroutineScope.launch(Dispatchers.IO) {
             val loaded = runCatching { client.listDiffComments() }.getOrDefault(emptyList())
             mainHandler.post { comments = loaded }
-        }.start()
+        }
     }
 
     fun loadDiff(id: String, cached: Boolean) {
         loading = true
         diffError = null
-        Thread {
+        coroutineScope.launch(Dispatchers.IO) {
             val res = runCatching { client.worktreeDiff(id, cached) }
             mainHandler.post {
                 loading = false
@@ -971,7 +1137,7 @@ private fun DiffScreen(
                     }
                     .onFailure { diffError = it.message ?: "Load diff failed" }
             }
-        }.start()
+        }
     }
 
     LaunchedEffect(selectedWorktreeId, stagedOnly, client.baseUrl, client.token) {
@@ -1085,10 +1251,10 @@ private fun DiffScreen(
                             }
                             if (!client.tvKiosk) {
                                 OutlinedButton(onClick = {
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching { client.resolveDiffComment(c.annotationId, !c.resolved) }
                                         mainHandler.post { res.onSuccess { loadComments() } }
-                                    }.start()
+                                    }
                                 }) { Text(if (c.resolved) "Reopen" else "Resolve") }
                             }
                         }
@@ -1117,7 +1283,7 @@ private fun DiffScreen(
                     val body = newCommentBody.trim()
                     if (path.isEmpty() || body.isEmpty()) return@Button
                     newCommentBody = ""
-                    Thread {
+                    coroutineScope.launch(Dispatchers.IO) {
                         val res = runCatching {
                             client.addDiffComment(
                                 filePath = path,
@@ -1128,7 +1294,7 @@ private fun DiffScreen(
                             )
                         }
                         mainHandler.post { res.onSuccess { loadComments() } }
-                    }.start()
+                    }
                 }) { Text("Post") }
             }
         }
@@ -1144,6 +1310,7 @@ private fun RoadmapScreen(
     liveSwarmEvents: List<SwarmEventRecord> = emptyList(),
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val coroutineScope = rememberCoroutineScope()
     var items by remember { mutableStateOf(livePlanItems) }
     var cycleEdges by remember { mutableIntStateOf(0) }
     var swarmEvents by remember { mutableStateOf(liveSwarmEvents) }
@@ -1157,14 +1324,14 @@ private fun RoadmapScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     fun refreshRoadmap() {
-        Thread {
+        coroutineScope.launch(Dispatchers.IO) {
             val loadedItems = runCatching { client.listPlanItems().items }.getOrNull()
             val loadedCycles = runCatching { client.planGraph().parseDag().cycleEdges }.getOrNull()
             mainHandler.post {
                 if (loadedItems != null) items = loadedItems
                 if (loadedCycles != null) cycleEdges = loadedCycles
             }
-        }.start()
+        }
     }
 
     LaunchedEffect(client.baseUrl, client.token) {
@@ -1222,7 +1389,7 @@ private fun RoadmapScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
-                        Thread {
+                        coroutineScope.launch(Dispatchers.IO) {
                             val result = runCatching { client.getPlanItem(task.key) }
                             mainHandler.post {
                                 result
@@ -1237,7 +1404,7 @@ private fun RoadmapScreen(
                                         errorMessage = err.message ?: "Failed to load task detail"
                                     }
                             }
-                        }.start()
+                        }
                     },
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
@@ -1279,7 +1446,7 @@ private fun RoadmapScreen(
                             if (key.isEmpty() || title.isEmpty()) {
                                 errorMessage = "Task key and title are required."
                             } else {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching {
                                         client.createPlanTask(
                                             key = key,
@@ -1300,7 +1467,7 @@ private fun RoadmapScreen(
                                                 errorMessage = err.message ?: "Failed to create task"
                                             }
                                     }
-                                }.start()
+                                }
                             }
                         }) {
                             Text("Add Task")
@@ -1355,7 +1522,7 @@ private fun RoadmapScreen(
             confirmButton = {
                 if (!client.tvKiosk) {
                     Button(onClick = {
-                        Thread {
+                        coroutineScope.launch(Dispatchers.IO) {
                             val res = runCatching {
                                 client.updatePlanTask(
                                     key = detail.item.key,
@@ -1376,7 +1543,7 @@ private fun RoadmapScreen(
                                         errorMessage = err.message ?: "Failed to update task"
                                     }
                             }
-                        }.start()
+                        }
                     }) {
                         Text("Save")
                     }
@@ -1388,7 +1555,7 @@ private fun RoadmapScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!client.tvKiosk) {
                         OutlinedButton(onClick = {
-                            Thread {
+                            coroutineScope.launch(Dispatchers.IO) {
                                 val res = runCatching {
                                     client.deletePlanTask(
                                         key = detail.item.key,
@@ -1406,7 +1573,7 @@ private fun RoadmapScreen(
                                             errorMessage = err.message ?: "Failed to delete task"
                                         }
                                 }
-                            }.start()
+                            }
                         }) {
                             Text("Delete")
                         }
@@ -1428,18 +1595,19 @@ private fun ApprovalsScreen(
     onRefresh: () -> Unit,
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val coroutineScope = rememberCoroutineScope()
     var gates by remember { mutableStateOf<List<GateRecord>>(emptyList()) }
     var gateError by remember { mutableStateOf<String?>(null) }
 
     fun refreshGates() {
-        Thread {
+        coroutineScope.launch(Dispatchers.IO) {
             val loaded = runs.flatMap { run ->
                 runCatching { client.listGates(run.id) }.getOrDefault(emptyList())
             }
             mainHandler.post {
                 gates = loaded
             }
-        }.start()
+        }
     }
 
     LaunchedEffect(runs, client.baseUrl, client.token) {
@@ -1498,7 +1666,7 @@ private fun ApprovalsScreen(
                             opts.take(3).forEach { opt ->
                                 Button(
                                     onClick = {
-                                        Thread {
+                                        coroutineScope.launch(Dispatchers.IO) {
                                             val res = runCatching { client.resolveGate(gate.id, opt) }
                                             mainHandler.post {
                                                 res
@@ -1509,7 +1677,7 @@ private fun ApprovalsScreen(
                                                     }
                                                     .onFailure { gateError = it.message ?: "Resolve gate failed" }
                                             }
-                                        }.start()
+                                        }
                                     },
                                 ) { Text(opt) }
                             }
@@ -1533,8 +1701,10 @@ private fun PairScreen(
     onCvdChange: (Boolean) -> Unit,
     onConnectionSaved: (String, String) -> Unit,
     onRefresh: () -> Unit,
+    onDeviceRevoked: () -> Unit = {},
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val coroutineScope = rememberCoroutineScope()
     var url by remember(client.baseUrl) { mutableStateOf(client.baseUrl) }
     var token by remember(client.token) { mutableStateOf(client.token) }
     var localPairs by remember(pairs) { mutableStateOf(pairs) }
@@ -1543,7 +1713,7 @@ private fun PairScreen(
     var pairError by remember { mutableStateOf<String?>(null) }
 
     fun refreshPairs() {
-        Thread {
+        coroutineScope.launch(Dispatchers.IO) {
             val res = runCatching { client.listPairs() }
             mainHandler.post {
                 res
@@ -1553,7 +1723,7 @@ private fun PairScreen(
                     }
                     .onFailure { pairError = it.message ?: "Load pairs failed" }
             }
-        }.start()
+        }
     }
 
     LaunchedEffect(client.baseUrl, client.token) {
@@ -1632,7 +1802,7 @@ private fun PairScreen(
                     if (!client.tvKiosk) {
                         Button(
                             onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.createPair("tv", 120) }
                                     mainHandler.post {
                                         res
@@ -1644,7 +1814,7 @@ private fun PairScreen(
                                             }
                                             .onFailure { pairError = it.message ?: "Create pair failed" }
                                     }
-                                }.start()
+                                }
                             },
                         ) { Text("Pair TV (Read-Only)") }
                     }
@@ -1694,7 +1864,7 @@ private fun PairScreen(
                             if (!pair.approved) {
                                 Button(
                                     onClick = {
-                                        Thread {
+                                        coroutineScope.launch(Dispatchers.IO) {
                                             val res = runCatching { client.approvePairDevice(pair.id) }
                                             mainHandler.post {
                                                 res
@@ -1705,24 +1875,28 @@ private fun PairScreen(
                                                     }
                                                     .onFailure { pairError = it.message ?: "Approve failed" }
                                             }
-                                        }.start()
+                                        }
                                     },
                                 ) { Text("Approve") }
                             }
                             OutlinedButton(
                                 onClick = {
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching { client.revokePair(pair.id) }
                                         mainHandler.post {
                                             res
                                                 .onSuccess {
                                                     pairError = null
-                                                    refreshPairs()
-                                                    onRefresh()
+                                                    if (pair.surface != "tv") {
+                                                        onDeviceRevoked()
+                                                    } else {
+                                                        refreshPairs()
+                                                        onRefresh()
+                                                    }
                                                 }
                                                 .onFailure { pairError = it.message ?: "Revoke failed" }
                                         }
-                                    }.start()
+                                    }
                                 },
                             ) { Text("Revoke") }
                         }
@@ -1738,8 +1912,12 @@ private fun ChatScreen(
     modifier: Modifier,
     client: GatewayClient,
     settings: MobileSettingsState,
+    onOpenDrawer: () -> Unit = {},
+    onOpenPair: () -> Unit = {},
+    onOpenTool: (String) -> Unit = {},
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val coroutineScope = rememberCoroutineScope()
     var sessions by remember { mutableStateOf<List<ChatSessionRecord>>(emptyList()) }
     var pinnedIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var activeSessionId by remember { mutableStateOf<String?>(null) }
@@ -1760,14 +1938,14 @@ private fun ChatScreen(
     var usageSummary by remember { mutableStateOf<UsageSummary?>(null) }
 
     fun loadDetail(sid: String) {
-        Thread {
+        coroutineScope.launch(Dispatchers.IO) {
             val detail = runCatching { client.getChatSession(sid) }.getOrNull()
             mainHandler.post { if (detail != null) activeDetail = detail }
-        }.start()
+        }
     }
 
     fun refreshChat(overrideThreadId: String? = null) {
-        Thread {
+        coroutineScope.launch(Dispatchers.IO) {
             val s = runCatching { client.listChatSessions(includeArchived = showArchived) }.getOrDefault(emptyList())
             val p = runCatching { client.getPins().pinnedIds }.getOrDefault(emptyList())
             val t = runCatching { client.listThreads() }.getOrDefault(emptyList())
@@ -1787,7 +1965,7 @@ private fun ChatScreen(
                 if (chosen != null) loadDetail(chosen)
                 if (activeThreadId == null) activeThreadId = t.firstOrNull()?.id
             }
-        }.start()
+        }
     }
 
     LaunchedEffect(client.baseUrl, client.token) {
@@ -1801,6 +1979,17 @@ private fun ChatScreen(
     var importSnapshotJson by remember { mutableStateOf("") }
     val agentModes = listOf("Build", "Plan", "General", "Explore")
     LazyColumn(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { OutlinedButton(onClick = onOpenDrawer) { Text("Sessions") } }
+                item { OutlinedButton(onClick = onOpenPair) { Text("Pair") } }
+                item { OutlinedButton(onClick = { onOpenTool("Browser") }) { Text("Browser") } }
+                item { OutlinedButton(onClick = { onOpenTool("Review") }) { Text("Review") } }
+                item { OutlinedButton(onClick = { onOpenTool("Terminal") }) { Text("Terminal") } }
+                item { OutlinedButton(onClick = { onOpenTool("Media") }) { Text("Media") } }
+                item { OutlinedButton(onClick = { onOpenTool("Files") }) { Text("Files") } }
+            }
+        }
         item {
             OutlinedTextField(
                 value = sessionQuery,
@@ -1824,10 +2013,10 @@ private fun ChatScreen(
                             selectedAgentMode = agentModes[(idx + 1) % agentModes.size]
                             val sid = activeSessionId
                             if (sid != null) {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     runCatching { client.updateChatSession(sid, agentMode = selectedAgentMode) }
                                     mainHandler.post { refreshChat() }
-                                }.start()
+                                }
                             }
                         }) { Text(selectedAgentMode) }
                         OutlinedButton(onClick = {
@@ -1835,7 +2024,7 @@ private fun ChatScreen(
                             refreshChat()
                         }) { Text(if (showArchived) "Hide Archived" else "Show Archived") }
                         Button(onClick = {
-                            Thread {
+                            coroutineScope.launch(Dispatchers.IO) {
                                 val res = runCatching { client.createChatSession(selectedAgentMode) }
                                 mainHandler.post {
                                     res.onSuccess {
@@ -1844,7 +2033,7 @@ private fun ChatScreen(
                                         refreshChat()
                                     }.onFailure { status = it.message ?: "Create failed" }
                                 }
-                            }.start()
+                            }
                         }) { Text("New Session") }
                     }
                 }
@@ -1865,12 +2054,12 @@ private fun ChatScreen(
                                 TextButton(onClick = {
                                     val next = movePinUp(pinnedIds, pinId)
                                     pinnedIds = next
-                                    Thread { runCatching { client.syncPins(1, next) } }.start()
+                                    coroutineScope.launch(Dispatchers.IO) { runCatching { client.syncPins(1, next) } }
                                 }) { Text("Up") }
                                 TextButton(onClick = {
                                     val next = movePinDown(pinnedIds, pinId)
                                     pinnedIds = next
-                                    Thread { runCatching { client.syncPins(1, next) } }.start()
+                                    coroutineScope.launch(Dispatchers.IO) { runCatching { client.syncPins(1, next) } }
                                 }) { Text("Down") }
                             }
                         }
@@ -1910,7 +2099,7 @@ private fun ChatScreen(
                     if (!client.tvKiosk) {
                         if (chat.archived) {
                             OutlinedButton(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.updateChatSession(chat.sessionId, archived = false) }
                                     mainHandler.post {
                                         res.onSuccess {
@@ -1919,14 +2108,14 @@ private fun ChatScreen(
                                             refreshChat()
                                         }.onFailure { status = it.message ?: "Restore failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Restore") }
                         } else {
                             OutlinedButton(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.syncPins(2, listOf(chat.sessionId)) }
                                     mainHandler.post { res.onSuccess { pinnedIds = it.pinnedIds } }
-                                }.start()
+                                }
                             }) { Text(if (pinnedIds.contains(chat.sessionId)) "Unpin" else "Pin") }
                         }
                     }
@@ -1952,7 +2141,7 @@ private fun ChatScreen(
                         val next = renameTitle.trim()
                         if (next.isEmpty()) return@OutlinedButton
                         renameTitle = ""
-                        Thread {
+                        coroutineScope.launch(Dispatchers.IO) {
                             val res = runCatching { client.updateChatSession(sid, title = next) }
                             mainHandler.post {
                                 res.onSuccess {
@@ -1960,7 +2149,7 @@ private fun ChatScreen(
                                     refreshChat()
                                 }.onFailure { status = it.message ?: "Rename failed" }
                             }
-                        }.start()
+                        }
                     }) { Text("Rename") }
                 }
             }
@@ -1976,7 +2165,7 @@ private fun ChatScreen(
                         Text("T3 Code Thread Hub (${threads.size})", style = MaterialTheme.typography.titleMedium)
                         if (!client.tvKiosk) {
                             Button(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching {
                                         client.createThread(
                                             title = "Thread ${threads.size + 1}",
@@ -1990,7 +2179,7 @@ private fun ChatScreen(
                                             refreshChat()
                                         }.onFailure { status = it.message ?: "Create thread failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("+ Thread") }
                         }
                     }
@@ -2020,67 +2209,67 @@ private fun ChatScreen(
                         val nextProv = providers[(providers.indexOf(curProv).coerceAtLeast(0) + 1) % providers.size]
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     runCatching { client.switchThreadModel(curTid, nextProv, "default") }
                                     mainHandler.post { refreshChat() }
-                                }.start()
+                                }
                             }) { Text("Swap") }
                             OutlinedButton(onClick = {
                                 val text = promptText.trim().ifEmpty { "Continue" }
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     runCatching { client.queueThreadPrompt(curTid, settings.defaultPromptDelivery, text) }
                                     mainHandler.post { refreshChat() }
-                                }.start()
+                                }
                             }) { Text(if (settings.defaultPromptDelivery == "queue") "Queue" else "Steer") }
                             OutlinedButton(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     runCatching { client.handoffThread(curTid, nextProv) }
                                     mainHandler.post { refreshChat() }
-                                }.start()
+                                }
                             }) { Text("Handoff") }
                             OutlinedButton(onClick = {
                                 val turn = (threads.firstOrNull { it.id == curTid }?.turnCount ?: 0) + 1
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     runCatching { client.createThreadCheckpoint(curTid, turn, "mobile") }
                                     mainHandler.post { refreshChat() }
-                                }.start()
+                                }
                             }) { Text("Ckpt") }
                             OutlinedButton(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     runCatching { client.archiveThread(curTid) }
                                     mainHandler.post { refreshChat() }
-                                }.start()
+                                }
                             }) { Text("Archive") }
                         }
                         val wtId = threads.firstOrNull { it.id == curTid }?.worktreeId
                         if (wtId != null) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 OutlinedButton(onClick = {
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching { client.commitWorktree(wtId, "feat: mobile commit") }
                                         mainHandler.post {
                                             res.onSuccess { status = "Committed ${it.commitOid}" }
                                                 .onFailure { status = it.message ?: "Commit failed" }
                                         }
-                                    }.start()
+                                    }
                                 }) { Text("Commit") }
                                 OutlinedButton(onClick = {
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching { client.pushWorktree(wtId, "origin") }
                                         mainHandler.post {
                                             res.onSuccess { status = "Pushed ${it.branch} -> ${it.remote}" }
                                                 .onFailure { status = it.message ?: "Push failed" }
                                         }
-                                    }.start()
+                                    }
                                 }) { Text("Push") }
                                 OutlinedButton(onClick = {
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching { client.draftWorktreePr(wtId, settings.defaultPrBaseBranch) }
                                         mainHandler.post {
                                             res.onSuccess { prDraft = it }
                                                 .onFailure { status = it.message ?: "PR draft failed" }
                                         }
-                                    }.start()
+                                    }
                                 }) { Text("PR Draft") }
                             }
                         }
@@ -2095,10 +2284,10 @@ private fun ChatScreen(
                             val curTidForCp = activeThreadId
                             if (!client.tvKiosk && curTidForCp != null) {
                                 OutlinedButton(onClick = {
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         runCatching { client.revertThreadCheckpoint(curTidForCp, cp.id, true, cp.treeOid) }
                                         mainHandler.post { refreshChat() }
-                                    }.start()
+                                    }
                                 }) { Text("Revert") }
                             }
                         }
@@ -2154,7 +2343,7 @@ private fun ChatScreen(
                                     )
                                     OutlinedButton(onClick = {
                                         val sid = activeSessionId ?: return@OutlinedButton
-                                        Thread {
+                                        coroutineScope.launch(Dispatchers.IO) {
                                             val res = runCatching { client.cancelChatInbox(sid, pending.inboxId) }
                                             mainHandler.post {
                                                 res.onSuccess {
@@ -2162,7 +2351,7 @@ private fun ChatScreen(
                                                     loadDetail(sid)
                                                 }.onFailure { status = it.message ?: "Cancel failed" }
                                             }
-                                        }.start()
+                                        }
                                     }) { Text("Cancel") }
                                 }
                             }
@@ -2252,7 +2441,7 @@ private fun ChatScreen(
                                 val txt = promptText.trim()
                                 if (txt.isEmpty()) return@Button
                                 promptText = ""
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching {
                                         client.sendChatPrompt(sid, txt, delivery, settings.defaultAgentMode, btwMode)
                                     }
@@ -2267,12 +2456,12 @@ private fun ChatScreen(
                                             status = it.assistantText
                                         }.onFailure { status = it.message ?: "Prompt failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Send") }
                             OutlinedButton(onClick = {
                                 val sid = activeSessionId ?: return@OutlinedButton
                                 val txt = promptText.trim().ifEmpty { "status check" }
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching {
                                         client.voiceSession(sessionId = sid, action = "dictate", transcriptUtf8 = txt)
                                     }
@@ -2285,39 +2474,39 @@ private fun ChatScreen(
                                             }
                                         }.onFailure { voiceStatus = it.message ?: "Voice check failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Voice Check") }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = {
                                 val sid = activeSessionId ?: return@OutlinedButton
-                                Thread { runCatching { client.revertChat(sid, 0) } }.start()
+                                coroutineScope.launch(Dispatchers.IO) { runCatching { client.revertChat(sid, 0) } }
                             }) { Text("Stage") }
                             OutlinedButton(onClick = {
                                 val sid = activeSessionId ?: return@OutlinedButton
-                                Thread { runCatching { client.revertChat(sid, 1) } }.start()
+                                coroutineScope.launch(Dispatchers.IO) { runCatching { client.revertChat(sid, 1) } }
                             }) { Text("Clear") }
                             OutlinedButton(onClick = {
                                 val sid = activeSessionId ?: return@OutlinedButton
-                                Thread { runCatching { client.revertChat(sid, 2) } }.start()
+                                coroutineScope.launch(Dispatchers.IO) { runCatching { client.revertChat(sid, 2) } }
                             }) { Text("Commit") }
                             OutlinedButton(onClick = {
                                 val sid = activeSessionId ?: return@OutlinedButton
-                                Thread { runCatching { client.revertChat(sid, 3) } }.start()
+                                coroutineScope.launch(Dispatchers.IO) { runCatching { client.revertChat(sid, 3) } }
                             }) { Text("Undo") }
                             OutlinedButton(onClick = {
                                 val sid = activeSessionId ?: return@OutlinedButton
-                                Thread { runCatching { client.revertChat(sid, 4) } }.start()
+                                coroutineScope.launch(Dispatchers.IO) { runCatching { client.revertChat(sid, 4) } }
                             }) { Text("Redo") }
                             OutlinedButton(onClick = {
                                 val sid = activeSessionId ?: return@OutlinedButton
-                                Thread { runCatching { client.compactChat(sid) } }.start()
+                                coroutineScope.launch(Dispatchers.IO) { runCatching { client.compactChat(sid) } }
                             }) { Text("Compact") }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = {
                                 val sid = activeSessionId ?: return@OutlinedButton
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.moveChatSession(sid, "repo-alt") }
                                     mainHandler.post {
                                         res.onSuccess {
@@ -2325,11 +2514,11 @@ private fun ChatScreen(
                                             refreshChat()
                                         }.onFailure { status = it.message ?: "Move failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Move") }
                             OutlinedButton(onClick = {
                                 val sid = activeSessionId ?: return@OutlinedButton
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.createChatSession(parentSessionId = sid) }
                                     mainHandler.post {
                                         res.onSuccess {
@@ -2339,32 +2528,32 @@ private fun ChatScreen(
                                             refreshChat()
                                         }.onFailure { status = it.message ?: "Fork failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Fork") }
                             OutlinedButton(onClick = {
                                 val sid = activeSessionId ?: return@OutlinedButton
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.interruptChat(sid) }
                                     mainHandler.post {
                                         res.onSuccess { status = "Interrupted $sid" }
                                             .onFailure { status = it.message ?: "Interrupt failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Interrupt") }
                             OutlinedButton(onClick = {
                                 val sid = activeSessionId ?: return@OutlinedButton
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.exportChatSession(sid) }
                                     mainHandler.post {
                                         res.onSuccess {
                                             status = "sanitized=${it.sanitized} nodes=${it.nodeCount} sha256=${it.sha256Hex.take(12)}"
                                         }.onFailure { status = it.message ?: "Export failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Export") }
                             OutlinedButton(onClick = {
                                 val sid = activeSessionId ?: return@OutlinedButton
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.deleteChatSession(sid) }
                                     mainHandler.post {
                                         res.onSuccess {
@@ -2374,7 +2563,7 @@ private fun ChatScreen(
                                             refreshChat()
                                         }.onFailure { status = it.message ?: "Archive failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Archive") }
                         }
                         Row(
@@ -2393,7 +2582,7 @@ private fun ChatScreen(
                                 val raw = importSnapshotJson.trim()
                                 if (raw.isEmpty()) return@OutlinedButton
                                 importSnapshotJson = ""
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.importChatSession(raw) }
                                     mainHandler.post {
                                         res.onSuccess { obj ->
@@ -2406,7 +2595,7 @@ private fun ChatScreen(
                                             refreshChat()
                                         }.onFailure { status = it.message ?: "Import failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Import") }
                         }
                     }
@@ -2436,6 +2625,7 @@ private fun SettingsScreen(
     onMorphModeChange: (SrxMorphSliderMode) -> Unit,
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val coroutineScope = rememberCoroutineScope()
     var showThemePicker by remember { mutableStateOf(false) }
     var themeQuery by remember { mutableStateOf("") }
     var groupFilter by remember { mutableStateOf(SrxThemeGroupFilter.ALL) }
@@ -2457,7 +2647,7 @@ private fun SettingsScreen(
 
     LaunchedEffect(client.baseUrl, client.token) {
         if (client.token.isNotEmpty()) {
-            Thread {
+            coroutineScope.launch(Dispatchers.IO) {
                 val m = runCatching { client.listMachines() }.getOrDefault(emptyList())
                 val count = runCatching { client.fetchModelsCatalog().size }.getOrDefault(42)
                 val rt = runCatching { client.fetchSettingsSnapshot() }.getOrNull()
@@ -2470,7 +2660,7 @@ private fun SettingsScreen(
                     authAccounts = auth
                     pairedDevices = pairs
                 }
-            }.start()
+            }
         }
     }
 
@@ -2683,16 +2873,16 @@ private fun SettingsScreen(
                                 )
                                 if (!client.tvKiosk) {
                                     OutlinedButton(onClick = {
-                                        Thread {
+                                        coroutineScope.launch(Dispatchers.IO) {
                                             val res = runCatching { client.switchAuthProvider(a.provider, a.handleLabel) }
                                             mainHandler.post { res.onSuccess { authAccounts = it.accounts } }
-                                        }.start()
+                                        }
                                     }) { Text("Switch") }
                                     OutlinedButton(onClick = {
-                                        Thread {
+                                        coroutineScope.launch(Dispatchers.IO) {
                                             val res = runCatching { client.logoutAuthProvider(a.provider, a.handleLabel) }
                                             mainHandler.post { res.onSuccess { authAccounts = it.accounts } }
-                                        }.start()
+                                        }
                                     }) { Text("Logout") }
                                 }
                             }
@@ -2708,10 +2898,10 @@ private fun SettingsScreen(
                             val r = authKeyringRef.trim()
                             if (p.isEmpty() || l.isEmpty() || !r.startsWith("keychain://")) return@Button
                             authKeyringRef = ""
-                            Thread {
+                            coroutineScope.launch(Dispatchers.IO) {
                                 val res = runCatching { client.registerAuthProvider(p, l, r) }
                                 mainHandler.post { res.onSuccess { authAccounts = it.accounts } }
-                            }.start()
+                            }
                         }) { Text("Save Keychain Ref") }
                     }
                     OutlinedButton(onClick = {
@@ -2742,10 +2932,10 @@ private fun SettingsScreen(
                             if (lbl.isEmpty() || hst.isEmpty()) return@Button
                             newLabel = ""
                             newHost = ""
-                            Thread {
+                            coroutineScope.launch(Dispatchers.IO) {
                                 val res = runCatching { client.manageMachine("add", lbl, "ssh", hst) }
                                 mainHandler.post { res.onSuccess { machines = it } }
-                            }.start()
+                            }
                         }) { Text("Add SSH Machine") }
                     }
                 }
@@ -2870,11 +3060,11 @@ private fun SettingsScreen(
                                 Text("${dev.surface} · ${dev.id}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                                 if (!client.tvKiosk) {
                                     OutlinedButton(onClick = {
-                                        Thread {
+                                        coroutineScope.launch(Dispatchers.IO) {
                                             runCatching { client.approvePairDevice(dev.id) }
                                             val refreshed = runCatching { client.listPairs() }.getOrDefault(pairedDevices)
                                             mainHandler.post { pairedDevices = refreshed }
-                                        }.start()
+                                        }
                                     }) { Text("Approve") }
                                 }
                             }
@@ -2895,7 +3085,7 @@ private fun SettingsScreen(
                                 showByoQuotaTelemetry = settings.showByoQuotaTelemetry,
                                 voiceSafetyGate = settings.voiceSafetyGate,
                             )
-                            Thread {
+                            coroutineScope.launch(Dispatchers.IO) {
                                 val res = runCatching { client.updateAntigravitySettings(req) }
                                 mainHandler.post {
                                     res.onSuccess { saved ->
@@ -2915,7 +3105,7 @@ private fun SettingsScreen(
                                         )
                                     }
                                 }
-                            }.start()
+                            }
                         }) { Text("Save T3 Settings") }
                     }
                 }
@@ -2962,7 +3152,7 @@ private fun SettingsScreen(
             var adeStatus by remember { mutableStateOf("Workflows: ${antigravityMobileWorkflows.joinToString(" ")}") }
             LaunchedEffect(client.baseUrl, client.token) {
                 if (client.token.isNotEmpty()) {
-                    Thread {
+                    coroutineScope.launch(Dispatchers.IO) {
                         val loaded = runCatching { client.getAntigravitySettings() }.getOrNull()
                         if (loaded != null) {
                             mainHandler.post {
@@ -2976,7 +3166,7 @@ private fun SettingsScreen(
                                 adeKeepAwake = loaded.keepAwake
                             }
                         }
-                    }.start()
+                    }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -3104,7 +3294,7 @@ private fun SettingsScreen(
                                 twoPhaseRevert = ocTwoPhaseRevert,
                                 voiceSafetyGate = ocVoiceGate,
                             )
-                            Thread {
+                            coroutineScope.launch(Dispatchers.IO) {
                                 val res = runCatching {
                                     client.updateAntigravitySettings(req, projectScoped = adeProjectScoped)
                                 }
@@ -3119,7 +3309,7 @@ private fun SettingsScreen(
                                         adeStatus = it.message ?: "save failed"
                                     }
                                 }
-                            }.start()
+                            }
                         }) { Text("Save ADE Settings") }
                     }
                 }
@@ -3134,6 +3324,7 @@ private fun AdeScreen(
     client: GatewayClient,
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val coroutineScope = rememberCoroutineScope()
     var section by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("Tap Refresh ADE to sync subagents, schedules, and browser state.") }
     var urlInput by remember { mutableStateOf("https://example.com") }
@@ -3176,7 +3367,7 @@ private fun AdeScreen(
         pluginSlots = client.listPluginSlots().slots
     }
     fun refreshAde() {
-        Thread {
+        coroutineScope.launch(Dispatchers.IO) {
             val res = runCatching {
                 val sa = client.listSubagents()
                 val sc = client.listSchedules()
@@ -3203,7 +3394,7 @@ private fun AdeScreen(
                     status = "Loaded ${subagents.size} subagent(s), ${schedules.size} schedule(s), ${plugins.size} plugin(s)."
                 }.onFailure { status = it.message ?: "sync failed" }
             }
-        }.start()
+        }
     }
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(12.dp),
@@ -3242,14 +3433,14 @@ private fun AdeScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Button(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching {
                                         client.spawnSubagent("research", "Code Researcher", "Inspect workspace context")
                                     }
                                     mainHandler.post {
                                         res.onSuccess { refreshAde() }.onFailure { status = it.message ?: "spawn failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Spawn Research Subagent") }
                         }
                         subagents.forEach { sa ->
@@ -3260,20 +3451,20 @@ private fun AdeScreen(
                                         OutlinedButton(onClick = {
                                             val msg = subagentMsg.trim().ifEmpty { "Status please" }
                                             subagentMsg = ""
-                                            Thread {
+                                            coroutineScope.launch(Dispatchers.IO) {
                                                 val res = runCatching { client.messageSubagent(sa.conversationId, msg) }
                                                 mainHandler.post {
                                                     res.onSuccess { refreshAde() }.onFailure { status = it.message ?: "message failed" }
                                                 }
-                                            }.start()
+                                            }
                                         }) { Text("Send") }
                                         OutlinedButton(onClick = {
-                                            Thread {
+                                            coroutineScope.launch(Dispatchers.IO) {
                                                 val res = runCatching { client.killSubagent(sa.conversationId) }
                                                 mainHandler.post {
                                                     res.onSuccess { refreshAde() }.onFailure { status = it.message ?: "kill failed" }
                                                 }
-                                            }.start()
+                                            }
                                         }) { Text("Kill") }
                                     }
                                 }
@@ -3292,12 +3483,12 @@ private fun AdeScreen(
                             OutlinedTextField(value = scheduleCron, onValueChange = { scheduleCron = it }, label = { Text("Cron expression") })
                             OutlinedTextField(value = schedulePrompt, onValueChange = { schedulePrompt = it }, label = { Text("Task prompt") })
                             Button(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.createSchedule(scheduleCron, schedulePrompt) }
                                     mainHandler.post {
                                         res.onSuccess { refreshAde() }.onFailure { status = it.message ?: "create failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Create Schedule") }
                         }
                         schedules.forEach { sc ->
@@ -3306,28 +3497,28 @@ private fun AdeScreen(
                                 if (!client.tvKiosk) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         OutlinedButton(onClick = {
-                                            Thread {
+                                            coroutineScope.launch(Dispatchers.IO) {
                                                 val res = runCatching { client.toggleSchedule(sc.automationId, !sc.enabled) }
                                                 mainHandler.post {
                                                     res.onSuccess { refreshAde() }.onFailure { status = it.message ?: "toggle failed" }
                                                 }
-                                            }.start()
+                                            }
                                         }) { Text(if (sc.enabled) "Pause" else "Resume") }
                                         OutlinedButton(onClick = {
-                                            Thread {
+                                            coroutineScope.launch(Dispatchers.IO) {
                                                 val res = runCatching { client.runScheduleNow(sc.automationId) }
                                                 mainHandler.post {
                                                     res.onSuccess { status = "Triggered ${sc.automationId}" }.onFailure { status = it.message ?: "run failed" }
                                                 }
-                                            }.start()
+                                            }
                                         }) { Text("Run Now") }
                                         OutlinedButton(onClick = {
-                                            Thread {
+                                            coroutineScope.launch(Dispatchers.IO) {
                                                 val res = runCatching { client.deleteSchedule(sc.automationId) }
                                                 mainHandler.post {
                                                     res.onSuccess { refreshAde() }.onFailure { status = it.message ?: "delete failed" }
                                                 }
-                                            }.start()
+                                            }
                                         }) { Text("Delete") }
                                     }
                                 }
@@ -3346,15 +3537,15 @@ private fun AdeScreen(
                         if (!client.tvKiosk) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Button(onClick = {
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching { client.browserNavigate(urlInput) }
                                         mainHandler.post {
                                             res.onSuccess { status = "Browser navigated." }.onFailure { status = it.message ?: "navigation blocked" }
                                         }
-                                    }.start()
+                                    }
                                 }) { Text("Navigate (Vault-Blocked)") }
                                 OutlinedButton(onClick = {
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching { client.browserSnapshot() }
                                         mainHandler.post {
                                             res.onSuccess {
@@ -3362,27 +3553,27 @@ private fun AdeScreen(
                                                 status = "Captured ${it.elements.size} @eN ref(s)."
                                             }.onFailure { status = it.message ?: "snapshot failed" }
                                         }
-                                    }.start()
+                                    }
                                 }) { Text("Snapshot @eN") }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 OutlinedButton(onClick = {
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching { client.browserOpen() }
                                         mainHandler.post {
                                             res.onSuccess { status = "Opened isolated profile." }
                                                 .onFailure { status = it.message ?: "open failed" }
                                         }
-                                    }.start()
+                                    }
                                 }) { Text("Open Profile") }
                                 OutlinedButton(onClick = {
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching { client.browserLogs() }
                                         mainHandler.post {
                                             res.onSuccess { status = "Loaded browser logs." }
                                                 .onFailure { status = it.message ?: "logs failed" }
                                         }
-                                    }.start()
+                                    }
                                 }) { Text("Logs") }
                             }
                         }
@@ -3395,13 +3586,13 @@ private fun AdeScreen(
                                 Text("${el.handle} [${el.role}] ${el.accessibleName}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                                 if (!client.tvKiosk) {
                                     OutlinedButton(onClick = {
-                                        Thread {
+                                        coroutineScope.launch(Dispatchers.IO) {
                                             val res = runCatching { client.browserAddToChat(handle = el.handle) }
                                             mainHandler.post {
                                                 res.onSuccess { status = "Attached ${el.handle} to chat." }
                                                     .onFailure { status = it.message ?: "attach failed" }
                                             }
-                                        }.start()
+                                        }
                                     }) { Text("Add to Chat") }
                                 }
                             }
@@ -3445,7 +3636,7 @@ private fun AdeScreen(
                             OutlinedTextField(value = learnSlug, onValueChange = { learnSlug = it }, label = { Text("/learn Slug") })
                             OutlinedTextField(value = learnBody, onValueChange = { learnBody = it }, label = { Text("/learn Body") })
                             Button(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.draftLearn("rule", learnSlug, learnBody) }
                                     mainHandler.post {
                                         res.onSuccess {
@@ -3453,12 +3644,12 @@ private fun AdeScreen(
                                             status = "Drafted ${it.targetRelPath}"
                                         }.onFailure { status = it.message ?: "draft failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Draft Rule") }
                             lastDraft?.let { draft ->
                                 Text("SHA-256: ${draft.contentSha256Hex.take(16)}…", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                                 Button(onClick = {
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching {
                                             client.applyLearn(draft.kind, draft.slug, draft.markdown, draft.contentSha256Hex)
                                         }
@@ -3468,7 +3659,7 @@ private fun AdeScreen(
                                                 refreshAde()
                                             }.onFailure { status = it.message ?: "apply failed" }
                                         }
-                                    }.start()
+                                    }
                                 }) { Text("Confirm & Apply") }
                             }
                         }
@@ -3612,37 +3803,37 @@ private fun AdeScreen(
                     if (!client.tvKiosk) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.enableMesh() }
                                     mainHandler.post {
                                         res.onSuccess {
                                             meshStatus = it
-                                            Thread { refreshMesh() }.start()
+                                            coroutineScope.launch(Dispatchers.IO) { refreshMesh() }
                                         }.onFailure { status = it.message ?: "mesh enable failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Enable") }
                             OutlinedButton(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.pauseMesh(900L) }
                                     mainHandler.post {
                                         res.onSuccess {
                                             meshStatus = it
-                                            Thread { refreshMesh() }.start()
+                                            coroutineScope.launch(Dispatchers.IO) { refreshMesh() }
                                         }.onFailure { status = it.message ?: "mesh pause failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Pause 15m") }
                             OutlinedButton(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.disableMesh() }
                                     mainHandler.post {
                                         res.onSuccess {
                                             meshStatus = it
-                                            Thread { refreshMesh() }.start()
+                                            coroutineScope.launch(Dispatchers.IO) { refreshMesh() }
                                         }.onFailure { status = it.message ?: "mesh disable failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Disable") }
                         }
                     } else {
@@ -3667,13 +3858,13 @@ private fun AdeScreen(
                             )
                             if (!client.tvKiosk && !dev.revoked) {
                                 OutlinedButton(onClick = {
-                                    Thread {
+                                    coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching { client.revokeIdentityDevice(dev.nodeIdHex) }
                                         mainHandler.post {
-                                            res.onSuccess { Thread { refreshIdentity() }.start() }
+                                            res.onSuccess { coroutineScope.launch(Dispatchers.IO) { refreshIdentity() } }
                                                 .onFailure { status = it.message ?: "device revoke failed" }
                                         }
-                                    }.start()
+                                    }
                                 }) { Text("Revoke") }
                             }
                         }
@@ -3688,54 +3879,54 @@ private fun AdeScreen(
                     if (!client.tvKiosk) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.initIdentity("Android Mobile") }
                                     mainHandler.post {
-                                        res.onSuccess { Thread { refreshIdentity() }.start() }
+                                        res.onSuccess { coroutineScope.launch(Dispatchers.IO) { refreshIdentity() } }
                                             .onFailure { status = it.message ?: "identity init failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Init Identity") }
                             OutlinedButton(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.syncIdentityVaults() }
                                     mainHandler.post {
-                                        res.onSuccess { Thread { refreshIdentity() }.start() }
+                                        res.onSuccess { coroutineScope.launch(Dispatchers.IO) { refreshIdentity() } }
                                             .onFailure { status = it.message ?: "vault sync failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Sync Vaults") }
                             OutlinedButton(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.exportIdentityRecovery() }
                                     mainHandler.post {
                                         res.onSuccess { identityRecoverySummary = it }
                                             .onFailure { status = it.message ?: "recovery export failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Export Recovery") }
                             OutlinedButton(onClick = {
-                                Thread {
+                                coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching { client.unlinkIdentity() }
                                     mainHandler.post {
                                         res.onSuccess {
                                             identityRecoverySummary = null
-                                            Thread { refreshIdentity() }.start()
+                                            coroutineScope.launch(Dispatchers.IO) { refreshIdentity() }
                                         }.onFailure { status = it.message ?: "identity unlink failed" }
                                     }
-                                }.start()
+                                }
                             }) { Text("Unlink") }
                         }
                         OutlinedTextField(value = tvPairingCode, onValueChange = { tvPairingCode = it }, label = { Text("TV Pairing Code") })
                         OutlinedTextField(value = tvDeviceLabel, onValueChange = { tvDeviceLabel = it }, label = { Text("TV Label") })
                         OutlinedButton(onClick = {
-                            Thread {
+                            coroutineScope.launch(Dispatchers.IO) {
                                 val res = runCatching { client.linkTvDevice(tvPairingCode, tvDeviceLabel) }
                                 mainHandler.post {
-                                    res.onSuccess { Thread { refreshIdentity() }.start() }
+                                    res.onSuccess { coroutineScope.launch(Dispatchers.IO) { refreshIdentity() } }
                                         .onFailure { status = it.message ?: "link TV failed" }
                                 }
-                            }.start()
+                            }
                         }) { Text("Link TV") }
                     } else {
                         Text("TV kiosk mode is read-only.", style = MaterialTheme.typography.bodySmall)
@@ -3812,7 +4003,7 @@ private fun AdeScreen(
                     }
                     if (!client.tvKiosk) {
                         OutlinedButton(onClick = {
-                            Thread {
+                            coroutineScope.launch(Dispatchers.IO) {
                                 val res = runCatching { client.importVsCodeConfig() }
                                 mainHandler.post {
                                     res.onSuccess {
@@ -3820,7 +4011,7 @@ private fun AdeScreen(
                                         status = "Previewed .vscode/* import (dry-run)."
                                     }.onFailure { status = it.message ?: "import failed" }
                                 }
-                            }.start()
+                            }
                         }) { Text("Preview .vscode/* Import") }
                         val imp = lastIdeImport
                         if (imp != null) {
@@ -3892,18 +4083,66 @@ private fun sha256LowerHex(input: String): String =
 private fun FilesScreen(
     modifier: Modifier,
     client: GatewayClient,
+    mediaTempStore: MediaTempFileManager? = null,
+    onMediaLoaded: (MediaBlobHandle) -> Unit = {},
+    onError: (String) -> Unit = {},
 ) {
+    val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<WorkspaceFileListItemDto>>(emptyList()) }
+    var openFile by remember { mutableStateOf<WorkspaceFileReadResponse?>(null) }
+    val mediaExts = remember {
+        setOf("png", "jpg", "jpeg", "webp", "gif", "pdf", "mp3", "wav", "m4a", "mp4", "mov", "webm")
+    }
     LaunchedEffect(Unit) {
-        entries = runCatching { client.listWorkspaceFiles() }.getOrDefault(emptyList())
+        entries = withContext(Dispatchers.IO) {
+            runCatching {
+                if (client.tvKiosk) client.listWorkspaceFiles() else client.listWorkspaceFilesPost()
+            }.getOrElse {
+                runCatching { client.listWorkspaceFiles() }.getOrDefault(emptyList())
+            }
+        }
     }
     LazyColumn(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text("Files", style = MaterialTheme.typography.titleLarge) }
+        val opened = openFile
+        if (opened != null) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("${opened.relPath} (${opened.totalBytes} B)", style = MaterialTheme.typography.labelLarge)
+                        Text(opened.contentUtf8, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { openFile = null }) { Text("Close File") }
+                    }
+                }
+            }
+        }
         if (entries.isEmpty()) {
             item { Text("No files loaded.", style = MaterialTheme.typography.bodySmall) }
         } else {
             items(entries) { entry ->
-                Card(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(enabled = !entry.isDir) {
+                            val ext = entry.name.substringAfterLast('.', "").lowercase()
+                            scope.launch {
+                                if (ext in mediaExts && mediaTempStore != null) {
+                                    runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            client.fetchMediaBlob(entry.name, tempStore = mediaTempStore)
+                                        }
+                                    }.onSuccess(onMediaLoaded)
+                                        .onFailure { onError(it.message ?: "Media preview failed") }
+                                } else {
+                                    runCatching {
+                                        withContext(Dispatchers.IO) { client.readWorkspaceFile(entry.name) }
+                                    }.onSuccess { openFile = it }
+                                        .onFailure { onError(it.message ?: "Open file failed") }
+                                }
+                            }
+                        },
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -3913,6 +4152,184 @@ private fun FilesScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PreviewBrowserSheet(
+    modifier: Modifier,
+    client: GatewayClient,
+    onError: (String) -> Unit = {},
+) {
+    val scope = rememberCoroutineScope()
+    var urlInput by remember { mutableStateOf("http://127.0.0.1:3000") }
+    var snapshot by remember { mutableStateOf<BrowserSnapshot?>(null) }
+    LaunchedEffect(Unit) {
+        snapshot = withContext(Dispatchers.IO) {
+            runCatching { client.browserSnapshot() }.getOrNull()
+        }
+    }
+    LazyColumn(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Text("Preview Browser (Fail-Closed AirgapLocal)", style = MaterialTheme.typography.titleMedium) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = { urlInput = it },
+                    label = { Text("URL") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(onClick = {
+                    scope.launch {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                client.browserOpen()
+                                client.browserNavigate(urlInput)
+                                client.browserSnapshot()
+                            }
+                        }.onSuccess { snapshot = it }
+                            .onFailure { onError(it.message ?: "Browser navigation blocked") }
+                    }
+                }) { Text("Open") }
+            }
+        }
+        val snap = snapshot
+        if (snap != null) {
+            item { Text("${snap.url} (${snap.elements.size} @eN refs)", style = MaterialTheme.typography.bodySmall) }
+            items(snap.elements) { el ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("${el.handle} · ${el.role} ${el.accessibleName}", fontFamily = FontFamily.Monospace)
+                        if (!client.tvKiosk) {
+                            OutlinedButton(onClick = {
+                                scope.launch {
+                                    runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            client.browserAct(handle = el.handle, frameEpoch = snap.frameEpoch)
+                                            client.browserSnapshot()
+                                        }
+                                    }.onSuccess { snapshot = it }
+                                        .onFailure { onError(it.message ?: "Browser action failed") }
+                                }
+                            }) { Text("Click") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaPreviewSheet(
+    modifier: Modifier,
+    client: GatewayClient,
+    mediaTempStore: MediaTempFileManager,
+    activeBlob: MediaBlobHandle?,
+    onBlobLoaded: (MediaBlobHandle) -> Unit,
+    onWiped: () -> Unit,
+    onError: (String) -> Unit = {},
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var relPathInput by remember { mutableStateOf("") }
+    var pdfBitmap by remember(activeBlob) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(activeBlob) {
+        if (activeBlob?.contentType == "application/pdf") {
+            pdfBitmap = withContext(Dispatchers.IO) {
+                runCatching {
+                    val pfd = ParcelFileDescriptor.open(activeBlob.localFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                    pfd.use {
+                        PdfRenderer(it).use { renderer ->
+                            if (renderer.pageCount == 0) return@runCatching null
+                            val page = renderer.openPage(0)
+                            page.use { p ->
+                                val bmp = Bitmap.createBitmap(p.width, p.height, Bitmap.Config.ARGB_8888)
+                                p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                bmp
+                            }
+                        }
+                    }
+                }.getOrNull()
+            }
+        } else {
+            pdfBitmap = null
+        }
+    }
+
+    Column(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = relPathInput,
+                onValueChange = { relPathInput = it },
+                label = { Text("path/to/file.png or .pdf or .mp4") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            Button(onClick = {
+                val target = relPathInput.trim()
+                if (target.isEmpty()) return@Button
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) { client.fetchMediaBlob(target, tempStore = mediaTempStore) }
+                    }.onSuccess(onBlobLoaded)
+                        .onFailure { onError(it.message ?: "Media preview failed") }
+                }
+            }) { Text("Load") }
+        }
+        if (activeBlob == null) {
+            Text("Select a media file from Files or enter a confined path (<= 10 MiB).")
+        } else {
+            Text(
+                "${activeBlob.relPath} · ${activeBlob.contentType} · ${activeBlob.byteCount} B (0600 temp)",
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            when {
+                activeBlob.contentType.startsWith("image/") -> {
+                    AsyncImage(
+                        model = activeBlob.localFile,
+                        contentDescription = activeBlob.relPath,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
+                    )
+                }
+                activeBlob.contentType == "application/pdf" -> {
+                    val bmp = pdfBitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = activeBlob.relPath,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
+                        )
+                    } else {
+                        Text("Rendering PDF page 1...")
+                    }
+                }
+                activeBlob.contentType.startsWith("audio/") || activeBlob.contentType.startsWith("video/") -> {
+                    val exoPlayer = remember(activeBlob.localFile) {
+                        ExoPlayer.Builder(context).build().apply {
+                            setMediaItem(MediaItem.fromUri(Uri.fromFile(activeBlob.localFile)))
+                            prepare()
+                        }
+                    }
+                    DisposableEffect(exoPlayer) {
+                        onDispose { exoPlayer.release() }
+                    }
+                    AndroidView(
+                        factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer } },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
+                    )
+                }
+                else -> Text("Preview not supported for ${activeBlob.contentType}.")
+            }
+            OutlinedButton(onClick = onWiped) { Text("Wipe Temp Files") }
         }
     }
 }

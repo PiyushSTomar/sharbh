@@ -46,7 +46,13 @@ let package = Package(
         .target(
             name: "SrxMobileUI",
             dependencies: ["SrxMobileKit"],
-            path: "Sources/SrxMobileUI"
+            path: "Sources/SrxMobileUI",
+            linkerSettings: [
+                .linkedFramework("PDFKit"),
+                .linkedFramework("AVKit"),
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("ImageIO"),
+            ]
         ),
         .target(
             name: "SrxNotificationService",

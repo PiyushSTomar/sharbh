@@ -2388,9 +2388,53 @@ data class WorkspaceFileListItemDto(
 ) {
     companion object {
         fun fromJson(json: JSONObject) = WorkspaceFileListItemDto(
-            name = json.optString("name"),
+            name = json.optString("rel_path").ifEmpty { json.optString("name") },
             isDir = json.optBoolean("is_dir", false),
             sizeBytes = json.optLong("size_bytes", 0L),
         )
     }
 }
+
+data class WorkspaceFileReadResponse(
+    val relPath: String,
+    val offset: Long,
+    val totalBytes: Long,
+    val eof: Boolean,
+    val contentUtf8: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = WorkspaceFileReadResponse(
+            relPath = json.optString("rel_path"),
+            offset = json.optLong("offset", 0L),
+            totalBytes = json.optLong("total_bytes", 0L),
+            eof = json.optBoolean("eof", true),
+            contentUtf8 = json.optString("content_utf8"),
+        )
+    }
+}
+
+data class DeviceApprovalCheckResponse(
+    val accepted: Boolean,
+    val reason: String?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = DeviceApprovalCheckResponse(
+            accepted = json.optBoolean("accepted", false),
+            reason = if (json.isNull("reason")) null else json.optString("reason"),
+        )
+    }
+}
+
+data class MediaBlobHandle(
+    val relPath: String,
+    val contentType: String,
+    val byteCount: Int,
+    val localFile: java.io.File,
+)
+
+class SseV2Block(
+    val rawBytes: ByteArray,
+    val eventId: String?,
+    val eventName: String?,
+    val snapshot: GatewaySnapshot?,
+)

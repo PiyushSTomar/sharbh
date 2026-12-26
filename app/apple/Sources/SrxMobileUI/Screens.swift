@@ -1,5 +1,14 @@
+import AVFoundation
+import AVKit
+import ImageIO
+import PDFKit
 import SrxMobileKit
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct SrxMorphSurfaceModifier: ViewModifier {
     let intent: SrxMorphEffectIntent
@@ -386,9 +395,12 @@ struct TerminalScreen: View {
                     if !store.client.tvKiosk {
                         Button("Spawn") {
                             Task {
-                                if let spawned = try? await store.client.spawnSession() {
+                                do {
+                                    let spawned = try await store.client.spawnSession()
                                     selectedId = spawned.sessionId
                                     await store.refresh()
+                                } catch {
+                                    store.statusBanner = "Spawn failed: \(error.localizedDescription)"
                                 }
                             }
                         }
@@ -396,8 +408,12 @@ struct TerminalScreen: View {
                         Button("Kill", role: .destructive) {
                             guard let id = selectedId else { return }
                             Task {
-                                try? await store.client.killSession(sessionId: id)
-                                activeSocket?.close()
+                                do {
+                                    try await store.client.killSession(sessionId: id)
+                                } catch {
+                                    store.statusBanner = "Kill failed: \(error.localizedDescription)"
+                                }
+                                store.registerTerminalSocket(nil)
                                 activeSocket = nil
                                 selectedId = nil
                                 outputBuffer = ""
@@ -431,10 +447,14 @@ struct TerminalScreen: View {
                             let line = commandInput + "\n"
                             commandInput = ""
                             Task {
-                                if let socket = activeSocket {
-                                    try? await socket.sendInput(line)
-                                } else if let id = selectedId {
-                                    try? await store.client.writeSession(sessionId: id, dataUtf8: line)
+                                do {
+                                    if let socket = activeSocket {
+                                        try await socket.sendInput(line)
+                                    } else if let id = selectedId {
+                                        try await store.client.writeSession(sessionId: id, dataUtf8: line)
+                                    }
+                                } catch {
+                                    store.statusBanner = "Terminal send failed: \(error.localizedDescription)"
                                 }
                             }
                         }
@@ -444,25 +464,40 @@ struct TerminalScreen: View {
                 }
             }
             .navigationTitle("Terminal")
+            .onChange(of: store.terminalPausedForBackground) { _, paused in
+                if paused {
+                    store.pauseActiveTerminalSocket()
+                    activeSocket = nil
+                }
+            }
             .onChange(of: selectedId) { _, next in
-                activeSocket?.close()
+                store.registerTerminalSocket(nil)
                 activeSocket = nil
                 outputBuffer = ""
-                guard let id = next, let socket = try? store.client.connectTerminalWs(sessionId: id) else {
-                    return
-                }
-                activeSocket = socket
-                Task {
-                    for try await chunk in socket.outputStream() {
-                        outputBuffer.append(chunk)
-                        if outputBuffer.count > 32_768 {
-                            outputBuffer = String(outputBuffer.suffix(32_768))
+                guard let id = next else { return }
+                do {
+                    let socket = try store.client.connectTerminalWs(sessionId: id)
+                    activeSocket = socket
+                    store.registerTerminalSocket(socket)
+                    Task {
+                        do {
+                            for try await chunk in socket.outputStream() {
+                                outputBuffer.append(chunk)
+                                if outputBuffer.count > 32_768 {
+                                    outputBuffer = String(outputBuffer.suffix(32_768))
+                                }
+                            }
+                        } catch {
+                            store.statusBanner = "Terminal stream ended: \(error.localizedDescription)"
                         }
                     }
+                } catch {
+                    store.statusBanner = "Terminal WS failed: \(error.localizedDescription)"
                 }
             }
             .onDisappear {
-                activeSocket?.close()
+                store.registerTerminalSocket(nil)
+                activeSocket = nil
             }
         }
     }
@@ -980,6 +1015,9 @@ struct PairScreen: View {
 struct ChatScreen: View {
     @ObservedObject var store: SharbhStore
     let palette: SrxThemeColors
+    var onOpenDrawer: (() -> Void)? = nil
+    var onOpenPair: (() -> Void)? = nil
+    var onOpenTool: ((ChatToolSheet) -> Void)? = nil
 
     @State private var promptText = ""
     @State private var delivery: InboxDeliveryMode = .steer
@@ -996,6 +1034,39 @@ struct ChatScreen: View {
     var body: some View {
         NavigationStack {
             List {
+                if let onOpenTool {
+                    Section("Tools") {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                if let onOpenDrawer {
+                                    Button {
+                                        onOpenDrawer()
+                                    } label: {
+                                        Label("Sessions", systemImage: "sidebar.left")
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                                if let onOpenPair {
+                                    Button {
+                                        onOpenPair()
+                                    } label: {
+                                        Label("Pair", systemImage: "qrcode")
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                                ForEach(ChatToolSheet.allCases) { tool in
+                                    Button {
+                                        onOpenTool(tool)
+                                    } label: {
+                                        Label(tool.title, systemImage: tool.systemImage)
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                }
                 if !store.pinnedIds.isEmpty {
                     Section("Pinned Sessions (Drag to Reorder)") {
                         ForEach(store.pinnedIds, id: \.self) { pinId in
@@ -2304,28 +2375,61 @@ struct AdeScreen: View {
 struct FilesScreen: View {
     @ObservedObject var store: SharbhStore
     let palette: SrxThemeColors
+    var onOpenMedia: ((String) -> Void)? = nil
+
+    private static let mediaExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "webp", "gif", "pdf", "mp3", "wav", "m4a", "mp4", "mov", "webm",
+    ]
 
     var body: some View {
         let minTarget = CGFloat(max(44, Int(store.appearance.touchTargetIosPt)))
         List {
+            if let file = store.selectedFileContent {
+                Section("Open File: \(file.relPath)") {
+                    Text("offset \(file.offset) / \(file.totalBytes) B · eof=\(file.eof ? "yes" : "no")")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                    Text(file.contentUtf8)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                    Button("Close File") {
+                        store.selectedFileContent = nil
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
             if store.workspaceFiles.isEmpty {
                 Text("No files loaded. Pull to refresh.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(store.workspaceFiles, id: \.name) { entry in
-                    HStack {
-                        Image(systemName: entry.isDir ? "folder" : "doc.text")
-                            .foregroundStyle(Color(srxHex: palette.primaryHex))
-                        Text(entry.name)
-                            .font(.body.monospaced())
-                        Spacer()
-                        if !entry.isDir {
-                            Text("\(entry.sizeBytes) B")
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(.secondary)
+                    Button {
+                        guard !entry.isDir else { return }
+                        let ext = (entry.name as NSString).pathExtension.lowercased()
+                        if Self.mediaExtensions.contains(ext) {
+                            Task {
+                                await store.loadMediaBlob(relPath: entry.name)
+                                onOpenMedia?(entry.name)
+                            }
+                        } else {
+                            Task { await store.openWorkspaceFile(relPath: entry.name) }
+                        }
+                    } label: {
+                        HStack {
+                            Image(systemName: entry.isDir ? "folder" : "doc.text")
+                                .foregroundStyle(Color(srxHex: palette.primaryHex))
+                            Text(entry.name)
+                                .font(.body.monospaced())
+                            Spacer()
+                            if !entry.isDir {
+                                Text("\(entry.sizeBytes) B")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
+                    .buttonStyle(.plain)
                     .frame(minHeight: minTarget)
                 }
             }
@@ -2335,6 +2439,205 @@ struct FilesScreen: View {
         .refreshable { await store.loadWorkspaceFiles() }
     }
 }
+
+struct PreviewBrowserSheet: View {
+    @ObservedObject var store: SharbhStore
+    let palette: SrxThemeColors
+
+    var body: some View {
+        List {
+            Section("Preview Browser (Fail-Closed AirgapLocal)") {
+                HStack {
+                    TextField("http://127.0.0.1:3000", text: $store.browserUrlInput)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Open") {
+                        Task { await store.navigateBrowser(url: store.browserUrlInput) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                Button("Snapshot @eN") {
+                    Task { await store.loadBrowserSnapshot() }
+                }
+                .buttonStyle(.bordered)
+            }
+            if let snap = store.browserSnapshot {
+                Section("Accessibility Snapshot (\(snap.elements.count))") {
+                    if !snap.url.isEmpty {
+                        Text(snap.url)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(snap.elements.enumerated()), id: \.offset) { _, el in
+                        HStack {
+                            Text("\(el.handle) · \(el.role)")
+                                .font(.caption.monospaced())
+                            Spacer()
+                            if !el.accessibleName.isEmpty {
+                                Text(el.accessibleName)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            if !store.client.tvKiosk {
+                                Button("Click") {
+                                    Task {
+                                        await store.actBrowser(handle: el.handle, frameEpoch: snap.frameEpoch)
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Preview Browser")
+        .task { await store.loadBrowserSnapshot() }
+    }
+}
+
+struct MediaPreviewSheet: View {
+    @ObservedObject var store: SharbhStore
+    let palette: SrxThemeColors
+
+    @State private var relPathInput = ""
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                TextField("path/to/file.png or .pdf or .mp4", text: $relPathInput)
+                    .textFieldStyle(.roundedBorder)
+                Button("Load") {
+                    let target = relPathInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !target.isEmpty else { return }
+                    Task { await store.loadMediaBlob(relPath: target) }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(.horizontal)
+
+            if let blob = store.activeMediaBlob {
+                Text("\(blob.relPath) · \(blob.contentType) · \(blob.byteCount) B (0600 temp)")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+
+                if blob.contentType.hasPrefix("image/") {
+                    if let cgImage = loadImageIOThumbnail(url: blob.localFileUrl) {
+                        Image(decorative: cgImage, scale: 1.0)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .padding()
+                    } else {
+                        Text("ImageIO could not decode image preview.")
+                            .font(.caption)
+                            .padding()
+                    }
+                } else if blob.contentType == "application/pdf" {
+                    PdfKitPreviewView(url: blob.localFileUrl)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if blob.contentType.hasPrefix("audio/") || blob.contentType.hasPrefix("video/") {
+                    if let player {
+                        VideoPlayer(player: player)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        Text("Preparing AVPlayer...")
+                            .font(.caption)
+                            .padding()
+                    }
+                } else {
+                    Text("Preview not supported for \(blob.contentType).")
+                        .font(.caption)
+                        .padding()
+                }
+
+                Button("Wipe Temp Files", role: .destructive) {
+                    player?.pause()
+                    player = nil
+                    store.wipeMediaTempFiles()
+                }
+                .buttonStyle(.bordered)
+                .padding([.horizontal, .bottom])
+            } else {
+                Text("Select a media file from Files or enter a confined path (<= 10 MiB).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding()
+                Spacer()
+            }
+        }
+        .navigationTitle("Media")
+        .onChange(of: store.activeMediaBlob) { _, next in
+            player?.pause()
+            if let next, next.contentType.hasPrefix("audio/") || next.contentType.hasPrefix("video/") {
+                player = AVPlayer(url: next.localFileUrl)
+            } else {
+                player = nil
+            }
+        }
+        .onAppear {
+            if let blob = store.activeMediaBlob,
+               blob.contentType.hasPrefix("audio/") || blob.contentType.hasPrefix("video/")
+            {
+                player = AVPlayer(url: blob.localFileUrl)
+            }
+        }
+        .onDisappear {
+            player?.pause()
+            player = nil
+        }
+    }
+
+    private func loadImageIOThumbnail(url: URL) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return nil
+        }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1_280,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, opts as CFDictionary)
+    }
+}
+
+#if canImport(UIKit)
+private struct PdfKitPreviewView: UIViewRepresentable {
+    let url: URL
+
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.document = PDFDocument(url: url)
+        return view
+    }
+
+    func updateUIView(_ uiView: PDFView, context: Context) {
+        if uiView.document?.documentURL != url {
+            uiView.document = PDFDocument(url: url)
+        }
+    }
+}
+#elseif canImport(AppKit)
+private struct PdfKitPreviewView: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.document = PDFDocument(url: url)
+        return view
+    }
+
+    func updateNSView(_ nsView: PDFView, context: Context) {
+        if nsView.document?.documentURL != url {
+            nsView.document = PDFDocument(url: url)
+        }
+    }
+}
+#endif
 
 struct QuotaScreen: View {
     @ObservedObject var store: SharbhStore

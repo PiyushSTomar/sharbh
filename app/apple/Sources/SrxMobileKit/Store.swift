@@ -75,6 +75,11 @@ public final class SharbhStore: ObservableObject {
     @Published public var quotaSummary: QuotaSummaryDto?
     @Published public var poolStatus: PoolStatusDto?
     @Published public var workspaceFiles: [WorkspaceFileListItemDto] = []
+    @Published public var statusBanner: String?
+    @Published public var terminalPausedForBackground: Bool = false
+    @Published public var selectedFileContent: WorkspaceFileReadResponse?
+    @Published public var activeMediaBlob: MediaBlobHandle?
+    @Published public var browserUrlInput: String = "http://127.0.0.1:3000"
 
     public var pendingDeviceApprovalCount: Int {
         pairs.filter { !$0.revoked && !$0.approved }.count
@@ -83,6 +88,8 @@ public final class SharbhStore: ObservableObject {
     private static let t3Providers = ["claude", "codex", "opencode", "cursor", "grok", "antigravity", "local"]
 
     private var sseTask: Task<Void, Never>?
+    private var trackedMediaTempFiles: Set<URL> = []
+    private var activeTerminalSocket: TerminalSocket?
 
     public init(
         baseUrl: String = "http://127.0.0.1:7840",
@@ -95,13 +102,20 @@ public final class SharbhStore: ObservableObject {
         self.keychain = keychain
         self.morphTelemetry = SrxMorphTelemetry.currentHost(tvKiosk: tvKiosk)
         self.client = GatewayClient(baseUrl: baseUrl, token: token, tvKiosk: tvKiosk)
-        try? bridge.setSurface(tvKiosk: tvKiosk)
-        if let initial = try? bridge.getAppearance() {
+        var initWarnings: [String] = []
+        do {
+            try bridge.setSurface(tvKiosk: tvKiosk)
+        } catch {
+            initWarnings.append("Surface init: \(error.localizedDescription)")
+        }
+        do {
+            let initial = try bridge.getAppearance()
             self.appearance = initial
             self.themeId = SrxThemeId.fromSlug(initial.themeSlug)
             self.cvdSafe = initial.cvdSafe
             self.density = initial.density
-        } else {
+        } catch {
+            initWarnings.append("Appearance fallback: \(error.localizedDescription)")
             self.appearance = SrxMobileAppearanceDto(
                 themeSlug: SrxThemeId.sharbhDark.slug,
                 isDark: true,
@@ -138,8 +152,13 @@ public final class SharbhStore: ObservableObject {
                 capsuleTvBorderRgba: 0xFFFFFFFF
             )
         }
-        if let catalog = try? bridge.listThemes() {
-            self.themeCatalog = catalog
+        do {
+            self.themeCatalog = try bridge.listThemes()
+        } catch {
+            initWarnings.append("Theme catalog unavailable: \(error.localizedDescription)")
+        }
+        if !initWarnings.isEmpty {
+            self.statusBanner = initWarnings.joined(separator: " | ")
         }
     }
 
@@ -192,6 +211,56 @@ public final class SharbhStore: ObservableObject {
 
     deinit {
         sseTask?.cancel()
+        activeTerminalSocket?.close()
+    }
+
+    public func registerTerminalSocket(_ socket: TerminalSocket?) {
+        if activeTerminalSocket !== socket {
+            activeTerminalSocket?.close()
+        }
+        activeTerminalSocket = socket
+    }
+
+    public func pauseActiveTerminalSocket() {
+        activeTerminalSocket?.close()
+        activeTerminalSocket = nil
+    }
+
+    public func registerMediaTempFile(_ url: URL) {
+        trackedMediaTempFiles.insert(url)
+    }
+
+    public func wipeMediaTempFiles() {
+        let fm = FileManager.default
+        for url in trackedMediaTempFiles {
+            if fm.fileExists(atPath: url.path) {
+                do {
+                    try fm.removeItem(at: url)
+                } catch {
+                    statusBanner = "Temp media cleanup failed: \(error.localizedDescription)"
+                }
+            }
+        }
+        trackedMediaTempFiles.removeAll()
+        let defaultDir = fm.temporaryDirectory.appendingPathComponent("srx-media-tmp", isDirectory: true)
+        if fm.fileExists(atPath: defaultDir.path),
+           let entries = try? fm.contentsOfDirectory(at: defaultDir, includingPropertiesForKeys: nil)
+        {
+            for entry in entries {
+                try? fm.removeItem(at: entry)
+            }
+        }
+        activeMediaBlob = nil
+    }
+
+    public func handleDeviceRevoked() {
+        sseTask?.cancel()
+        sseTask = nil
+        pauseActiveTerminalSocket()
+        wipeMediaTempFiles()
+        client.token = ""
+        daemonConnected = false
+        statusBanner = "Device revoked; local media cache cleared"
     }
 
     public func handleLifecycle(_ phase: SrxLifecyclePhase) {
@@ -199,6 +268,25 @@ public final class SharbhStore: ObservableObject {
             try bridge.setLifecycle(phase)
         } catch {
             lastErrorMessage = error.localizedDescription
+            statusBanner = error.localizedDescription
+        }
+        switch phase {
+        case .foreground:
+            terminalPausedForBackground = false
+            if !client.token.isEmpty && sseTask == nil {
+                startSse()
+            }
+        case .backgroundGrace:
+            terminalPausedForBackground = true
+            pauseActiveTerminalSocket()
+        case .suspendNow:
+            terminalPausedForBackground = true
+            pauseActiveTerminalSocket()
+            sseTask?.cancel()
+            sseTask = nil
+            wipeMediaTempFiles()
+        case .networkChange:
+            statusBanner = "Network changed; reconnecting event stream"
         }
     }
 
@@ -206,7 +294,11 @@ public final class SharbhStore: ObservableObject {
         client.baseUrl = baseUrl
         client.token = token
         if persistInKeychain && !token.isEmpty {
-            try? keychain.storeToken(account: "gateway", token: token)
+            do {
+                try keychain.storeToken(account: "gateway", token: token)
+            } catch {
+                statusBanner = "Keychain save failed: \(error.localizedDescription)"
+            }
         }
         await refresh()
         startSse()
@@ -247,34 +339,39 @@ public final class SharbhStore: ObservableObject {
             var allGates: [GateRecord] = []
             for run in runsRes {
                 if allGates.count >= 128 { break }
-                if let runGates = try? await client.listGates(runId: run.id) {
-                    allGates.append(contentsOf: runGates)
+                do {
+                    allGates.append(contentsOf: try await client.listGates(runId: run.id))
+                } catch {
+                    statusBanner = "Gates refresh degraded: \(error.localizedDescription)"
                 }
             }
             gates = Array(allGates.prefix(128))
-            if let planResp = try? await client.listPlanItems() {
-                planItems = planResp.items
+            do { planItems = try await client.listPlanItems().items } catch {
+                statusBanner = "Plan items unavailable: \(error.localizedDescription)"
             }
-            if let graphResp = try? await client.planGraph() {
-                planMermaid = graphResp.mermaid
+            do { planMermaid = try await client.planGraph().mermaid } catch {
+                statusBanner = "Plan graph unavailable: \(error.localizedDescription)"
             }
-            if let chats = try? await client.listChatSessions(includeArchived: showArchivedSessions) {
-                chatSessions = chats
+            do {
+                chatSessions = try await client.listChatSessions(includeArchived: showArchivedSessions)
+            } catch {
+                statusBanner = "Chat sessions unavailable: \(error.localizedDescription)"
             }
-            if let pinResp = try? await client.getPins() {
-                pinnedIds = pinResp.pinnedIds
+            do { pinnedIds = try await client.getPins().pinnedIds } catch {
+                statusBanner = "Pins unavailable: \(error.localizedDescription)"
             }
-            if let comments = try? await client.listDiffComments() {
-                diffComments = comments
+            do { diffComments = try await client.listDiffComments() } catch {
+                statusBanner = "Diff comments unavailable: \(error.localizedDescription)"
             }
-            if let hostList = try? await client.listMachines() {
-                machines = hostList
+            do { machines = try await client.listMachines() } catch {
+                statusBanner = "Machines unavailable: \(error.localizedDescription)"
             }
             await refreshQuotaAndPool()
             lastErrorMessage = nil
         } catch {
             daemonConnected = false
             lastErrorMessage = error.localizedDescription
+            statusBanner = error.localizedDescription
         }
     }
 
@@ -287,31 +384,67 @@ public final class SharbhStore: ObservableObject {
             let maxBackoffNs: UInt64 = 30_000_000_000
             while !Task.isCancelled {
                 do {
-                    for try await snapshot in self.client.connectSse(lastEventId: self.lastSseEventId) {
+                    for try await chunk in self.client.connectSseV2(lastEventId: self.lastSseEventId) {
                         if Task.isCancelled { break }
                         backoffNs = 1_000_000_000
                         self.daemonConnected = true
-                        self.worktrees = snapshot.worktrees
-                        self.runs = snapshot.runs
-                        self.sessions = snapshot.sessions
-                        self.approvals = snapshot.approvals
-                        if !snapshot.planItems.isEmpty || !self.planItems.isEmpty {
-                            self.planItems = snapshot.planItems
+                        if let evId = chunk.lastEventId, !evId.isEmpty {
+                            self.lastSseEventId = evId
                         }
-                        if !snapshot.planMermaid.isEmpty {
-                            self.planMermaid = snapshot.planMermaid
+                        do {
+                            let applied = try self.bridge.ingestSseChunk(chunk.rawBlock)
+                            if applied.lastSeq > 0 {
+                                self.lastSseEventId = String(applied.lastSeq)
+                            }
+                            var needsRefresh = applied.resyncRequired
+                            if applied.resyncRequired {
+                                self.statusBanner = "Stream resynced after lag"
+                            }
+                            for _ in 0..<64 {
+                                guard let ev = try self.bridge.pollDecodedEvent() else { break }
+                                switch ev {
+                                case .approvalReady, .sessionDeltaBatch, .quotaRevisionChanged:
+                                    needsRefresh = true
+                                case .networkResetRequired:
+                                    self.statusBanner = "Network changed; reconnecting stream"
+                                case .lifecycleChanged, .suspendedCleanly, .terminalGridPatch, .unknown:
+                                    break
+                                }
+                            }
+                            if needsRefresh {
+                                await self.refresh()
+                            }
+                        } catch {
+                            self.statusBanner = "SSE ingest error: \(error.localizedDescription)"
                         }
-                        if !snapshot.swarmEvents.isEmpty {
-                            self.swarmEvents = snapshot.swarmEvents
+                        if let snapshot = chunk.snapshot {
+                            self.worktrees = snapshot.worktrees
+                            self.runs = snapshot.runs
+                            self.sessions = snapshot.sessions
+                            self.approvals = snapshot.approvals
+                            if !snapshot.planItems.isEmpty || !self.planItems.isEmpty {
+                                self.planItems = snapshot.planItems
+                            }
+                            if !snapshot.planMermaid.isEmpty {
+                                self.planMermaid = snapshot.planMermaid
+                            }
+                            if !snapshot.swarmEvents.isEmpty {
+                                self.swarmEvents = snapshot.swarmEvents
+                            }
                         }
                     }
                 } catch {
                     if !Task.isCancelled {
                         self.daemonConnected = false
+                        self.statusBanner = "SSE disconnected: \(error.localizedDescription)"
                     }
                 }
                 if Task.isCancelled { break }
-                try? await Task.sleep(nanoseconds: backoffNs)
+                do {
+                    try await Task.sleep(nanoseconds: backoffNs)
+                } catch {
+                    break
+                }
                 backoffNs = min(backoffNs * 2, maxBackoffNs)
             }
         }
@@ -369,8 +502,10 @@ public final class SharbhStore: ObservableObject {
         let adjusted = min(max(0, toOffset - fromOffsets.filter { $0 < toOffset }.count), next.count)
         next.insert(contentsOf: moving, at: adjusted)
         pinnedIds = next
-        if let resp = try? await client.syncPins(action: 1, sessionIds: next) {
-            pinnedIds = resp.pinnedIds
+        do {
+            pinnedIds = try await client.syncPins(action: 1, sessionIds: next).pinnedIds
+        } catch {
+            statusBanner = "Pin sync failed: \(error.localizedDescription)"
         }
     }
 
@@ -386,8 +521,10 @@ public final class SharbhStore: ObservableObject {
 
     public func openChatSession(sessionId: String) async {
         selectedChatSessionId = sessionId
-        if let detail = try? await client.getChatSession(sessionId: sessionId) {
-            activeChatDetail = detail
+        do {
+            activeChatDetail = try await client.getChatSession(sessionId: sessionId)
+        } catch {
+            statusBanner = "Failed to open session: \(error.localizedDescription)"
         }
     }
 
@@ -428,10 +565,22 @@ public final class SharbhStore: ObservableObject {
     }
 
     public func importChat(snapshotJson: String) async {
-        guard let data = snapshotJson.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else {
-            lastErrorMessage = "Invalid snapshot JSON."
+        guard let data = snapshotJson.data(using: .utf8) else {
+            lastErrorMessage = "Invalid snapshot JSON encoding."
+            statusBanner = lastErrorMessage
+            return
+        }
+        let obj: [String: Any]
+        do {
+            guard let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                lastErrorMessage = "Invalid snapshot JSON object."
+                statusBanner = lastErrorMessage
+                return
+            }
+            obj = parsed
+        } catch {
+            lastErrorMessage = "Invalid snapshot JSON: \(error.localizedDescription)"
+            statusBanner = lastErrorMessage
             return
         }
         do {
@@ -564,8 +713,8 @@ public final class SharbhStore: ObservableObject {
     }
 
     public func refreshAuthProviders() async {
-        if let resp = try? await client.listAuthProviders() {
-            authAccounts = resp.accounts
+        do { authAccounts = try await client.listAuthProviders().accounts } catch {
+            statusBanner = "Auth providers unavailable: \(error.localizedDescription)"
         }
     }
 
@@ -578,15 +727,18 @@ public final class SharbhStore: ObservableObject {
     }
 
     public func refreshModelsCatalog() async {
-        if let catalog = try? await client.fetchModelsCatalog() {
-            providerCatalog = catalog.providers
+        do { providerCatalog = try await client.fetchModelsCatalog().providers } catch {
+            statusBanner = "Model catalog unavailable: \(error.localizedDescription)"
         }
     }
 
     public func refreshRuntimeSettings() async {
-        if let snapshot = try? await client.fetchSettingsSnapshot() {
+        do {
+            let snapshot = try await client.fetchSettingsSnapshot()
             runtimeSettings = snapshot
             settings.compactionBufferPct = snapshot.compactionBufferPct
+        } catch {
+            statusBanner = "Settings unavailable: \(error.localizedDescription)"
         }
     }
 
@@ -599,9 +751,7 @@ public final class SharbhStore: ObservableObject {
                 lineEnd: lineEnd,
                 body: body
             )
-            if let comments = try? await client.listDiffComments() {
-                diffComments = comments
-            }
+            diffComments = try await client.listDiffComments()
         } catch {
             lastErrorMessage = error.localizedDescription
         }
@@ -610,9 +760,7 @@ public final class SharbhStore: ObservableObject {
     public func resolveDiffComment(annotationId: String, resolved: Bool) async {
         do {
             try await client.resolveDiffComment(annotationId: annotationId, resolved: resolved)
-            if let comments = try? await client.listDiffComments() {
-                diffComments = comments
-            }
+            diffComments = try await client.listDiffComments()
         } catch {
             lastErrorMessage = error.localizedDescription
         }
@@ -817,21 +965,39 @@ public final class SharbhStore: ObservableObject {
     }
 
     public func refreshAde() async {
-        if let u = try? await client.fetchUsageSummary() { usageSummary = u }
-        if let sa = try? await client.listSubagents() { subagents = sa }
-        if let sc = try? await client.listSchedules() { schedules = sc }
-        if let c = try? await client.listCustomizations() { customizations = c }
-        if let pl = try? await client.listPlugins() {
+        do { usageSummary = try await client.fetchUsageSummary() } catch {
+            statusBanner = "Usage unavailable: \(error.localizedDescription)"
+        }
+        do { subagents = try await client.listSubagents() } catch {
+            statusBanner = "Subagents unavailable: \(error.localizedDescription)"
+        }
+        do { schedules = try await client.listSchedules() } catch {
+            statusBanner = "Schedules unavailable: \(error.localizedDescription)"
+        }
+        do { customizations = try await client.listCustomizations() } catch {
+            statusBanner = "Customizations unavailable: \(error.localizedDescription)"
+        }
+        do {
+            let pl = try await client.listPlugins()
             pluginsSafeMode = pl.safeMode
             plugins = pl.plugins
+        } catch {
+            statusBanner = "Plugins unavailable: \(error.localizedDescription)"
         }
-        if let sl = try? await client.listPluginSlots() { pluginSlots = sl.slots }
+        do { pluginSlots = try await client.listPluginSlots().slots } catch {
+            statusBanner = "Plugin slots unavailable: \(error.localizedDescription)"
+        }
         await refreshMesh()
         await refreshIdentity()
-        if let ide = try? await client.getIdeState() { ideState = ide }
-        if let s = try? await client.getAntigravitySettings() {
+        do { ideState = try await client.getIdeState() } catch {
+            statusBanner = "IDE state unavailable: \(error.localizedDescription)"
+        }
+        do {
+            let s = try await client.getAntigravitySettings()
             antigravitySettings = s
             syncT3Settings(from: s)
+        } catch {
+            statusBanner = "Runtime settings unavailable: \(error.localizedDescription)"
         }
     }
 
@@ -903,8 +1069,12 @@ public final class SharbhStore: ObservableObject {
     }
 
     public func refreshMesh() async {
-        if let st = try? await client.meshStatus() { meshStatus = st }
-        if let ps = try? await client.meshPeers() { meshPeers = ps.peers }
+        do { meshStatus = try await client.meshStatus() } catch {
+            statusBanner = "Mesh status unavailable: \(error.localizedDescription)"
+        }
+        do { meshPeers = try await client.meshPeers().peers } catch {
+            statusBanner = "Mesh peers unavailable: \(error.localizedDescription)"
+        }
     }
 
     public func enableMesh() async {
@@ -938,8 +1108,12 @@ public final class SharbhStore: ObservableObject {
     }
 
     public func refreshIdentity() async {
-        if let st = try? await client.identityStatus() { identityStatus = st }
-        if let ds = try? await client.identityDevices() { identityDevices = ds.devices }
+        do { identityStatus = try await client.identityStatus() } catch {
+            statusBanner = "Identity status unavailable: \(error.localizedDescription)"
+        }
+        do { identityDevices = try await client.identityDevices().devices } catch {
+            statusBanner = "Identity devices unavailable: \(error.localizedDescription)"
+        }
     }
 
     public func initIdentity(deviceLabel: String = "Apple Mobile") async {
@@ -1087,11 +1261,15 @@ public final class SharbhStore: ObservableObject {
 
     /// Gracefully fetches quota and pool state (`N-4` fallback keeps older daemons working).
     public func refreshQuotaAndPool() async {
-        if let q = try? await client.fetchQuotaSummary() {
-            quotaSummary = q
+        do {
+            quotaSummary = try await client.fetchQuotaSummary()
+        } catch {
+            statusBanner = "Quota telemetry unavailable: \(error.localizedDescription)"
         }
-        if let p = try? await client.fetchPoolStatus() {
-            poolStatus = p
+        do {
+            poolStatus = try await client.fetchPoolStatus()
+        } catch {
+            statusBanner = "Pool status unavailable: \(error.localizedDescription)"
         }
     }
 
@@ -1112,12 +1290,69 @@ public final class SharbhStore: ObservableObject {
             await refreshQuotaAndPool()
         } catch {
             lastErrorMessage = error.localizedDescription
+            statusBanner = error.localizedDescription
         }
     }
 
     public func loadWorkspaceFiles(worktreeId: String? = nil) async {
-        if let items = try? await client.listWorkspaceFiles(worktreeId: worktreeId) {
-            workspaceFiles = items
+        do {
+            if client.tvKiosk {
+                workspaceFiles = try await client.listWorkspaceFiles(worktreeId: worktreeId)
+            } else {
+                workspaceFiles = try await client.listWorkspaceFilesPost(worktreeId: worktreeId)
+            }
+        } catch {
+            do {
+                workspaceFiles = try await client.listWorkspaceFiles(worktreeId: worktreeId)
+            } catch let fallbackError {
+                statusBanner = "Files unavailable: \(fallbackError.localizedDescription)"
+            }
+        }
+    }
+
+    public func openWorkspaceFile(relPath: String, worktreeId: String? = nil) async {
+        do {
+            selectedFileContent = try await client.readWorkspaceFile(relPath: relPath, worktreeId: worktreeId)
+        } catch {
+            statusBanner = "Open file failed: \(error.localizedDescription)"
+        }
+    }
+
+    public func loadMediaBlob(relPath: String, worktreeId: String? = nil) async {
+        do {
+            let handle = try await client.fetchMediaBlob(relPath: relPath, worktreeId: worktreeId)
+            registerMediaTempFile(handle.localFileUrl)
+            activeMediaBlob = handle
+        } catch {
+            statusBanner = "Media preview failed: \(error.localizedDescription)"
+        }
+    }
+
+    public func loadBrowserSnapshot(profile: String = "default") async {
+        do {
+            browserSnapshot = try await client.browserSnapshot(profile: profile)
+        } catch {
+            statusBanner = "Preview browser unavailable: \(error.localizedDescription)"
+        }
+    }
+
+    public func navigateBrowser(url: String, profile: String = "default") async {
+        browserUrlInput = url
+        do {
+            try await client.browserOpen(profile: profile)
+            try await client.browserNavigate(url: url, profile: profile)
+            browserSnapshot = try await client.browserSnapshot(profile: profile)
+        } catch {
+            statusBanner = "Browser navigation blocked: \(error.localizedDescription)"
+        }
+    }
+
+    public func actBrowser(handle: String, frameEpoch: UInt64 = 0, profile: String = "default") async {
+        do {
+            try await client.browserAct(profile: profile, handle: handle, frameEpoch: frameEpoch)
+            browserSnapshot = try await client.browserSnapshot(profile: profile)
+        } catch {
+            statusBanner = "Browser action failed: \(error.localizedDescription)"
         }
     }
 }

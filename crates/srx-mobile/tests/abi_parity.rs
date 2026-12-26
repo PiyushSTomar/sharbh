@@ -1026,3 +1026,135 @@ fn phase4_sse_v2_tail_frames_burst_approval_retention_and_osc52_drop() {
         assert!(gw.contains(route), "gateway.rs missing route token {route}");
     }
 }
+
+#[test]
+fn phase5_native_shells_wire_sse_v2_media_blob_and_lifecycle_hygiene() {
+    let root = repo_root();
+    let package_swift = std::fs::read_to_string(root.join("app/apple/Package.swift"))
+        .unwrap_or_else(|e| panic!("read Package.swift: {e}"));
+    for fw in ["PDFKit", "AVKit", "AVFoundation", "ImageIO"] {
+        assert!(
+            package_swift.contains(&format!(".linkedFramework(\"{fw}\")")),
+            "Package.swift missing framework {fw}"
+        );
+    }
+
+    let gradle = std::fs::read_to_string(root.join("app/android/app/build.gradle.kts"))
+        .unwrap_or_else(|e| panic!("read build.gradle.kts: {e}"));
+    for dep in [
+        "io.coil-kt.coil3:coil-compose:3.0.4",
+        "io.coil-kt.coil3:coil-svg:3.0.4",
+        "io.coil-kt.coil3:coil-gif:3.0.4",
+        "io.coil-kt.coil3:coil-network-okhttp:3.0.4",
+        "androidx.media3:media3-exoplayer:1.5.1",
+        "androidx.media3:media3-ui:1.5.1",
+        "androidx.media3:media3-datasource-okhttp:1.5.1",
+    ] {
+        assert!(
+            gradle.contains(dep),
+            "build.gradle.kts missing pinned dependency {dep}"
+        );
+    }
+
+    let gw_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Gateway.swift"))
+            .unwrap_or_else(|e| panic!("read Gateway.swift: {e}"));
+    let gw_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/net/GatewayClient.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read GatewayClient.kt: {e}"));
+    for (label, src) in [("Gateway.swift", &gw_swift), ("GatewayClient.kt", &gw_kt)] {
+        for token in [
+            "\"protocol\"",
+            "\"v2\"",
+            "Authorization",
+            "Bearer ",
+            "/api/v1/media/blob",
+            "/api/v1/files/list",
+            "/api/v1/files/read",
+            "/api/v1/approvals/device-check",
+        ] {
+            assert!(src.contains(token), "{label} missing token {token}");
+        }
+    }
+    assert!(
+        !gw_kt.contains("requireMutable(") && !gw_kt.contains("requireWritable("),
+        "GatewayClient.kt must unify write guards on ensureWritable()"
+    );
+
+    let store_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Store.swift"))
+            .unwrap_or_else(|e| panic!("read Store.swift: {e}"));
+    for token in [
+        "ingestSseChunk",
+        "wipeMediaTempFiles",
+        "handleDeviceRevoked",
+        "pauseActiveTerminalSocket",
+        ".suspendNow",
+        ".backgroundGrace",
+    ] {
+        assert!(
+            store_swift.contains(token),
+            "Store.swift missing lifecycle/SSE token {token}"
+        );
+    }
+
+    let sharbh_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read SharbhApp.kt: {e}"));
+    assert!(
+        !sharbh_kt.contains("Thread {"),
+        "SharbhApp.kt must not spawn raw Thread instances"
+    );
+    for token in [
+        "SrxMobileBridge.open()",
+        "ModalNavigationDrawer",
+        "Zone 0 Approval Beacon",
+        "PreviewBrowserSheet",
+        "MediaPreviewSheet",
+        "PdfRenderer",
+        "ExoPlayer",
+        "AsyncImage",
+        "BACKGROUND_GRACE",
+        "SUSPEND_NOW",
+    ] {
+        assert!(
+            sharbh_kt.contains(token),
+            "SharbhApp.kt missing Phase 5 token {token}"
+        );
+    }
+
+    let main_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/MainActivity.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read MainActivity.kt: {e}"));
+    for token in [
+        "mediaTempStore.wipeAll()",
+        "protocolV2 = true",
+        "ingestSseChunk",
+    ] {
+        assert!(main_kt.contains(token), "MainActivity.kt missing {token}");
+    }
+
+    let bridge_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Bridge.swift"))
+            .unwrap_or_else(|e| panic!("read Bridge.swift: {e}"));
+    let bridge_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ffi/SrxMobileBridge.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read SrxMobileBridge.kt: {e}"));
+    for (label, src) in [
+        ("Bridge.swift", &bridge_swift),
+        ("SrxMobileBridge.kt", &bridge_kt),
+    ] {
+        for sym in [
+            "ingestSseChunk",
+            "applyTerminalGridPatch",
+            "pollDecodedEvent",
+            "SseChunkApplied",
+        ] {
+            assert!(src.contains(sym), "{label} missing tail codec {sym}");
+        }
+    }
+}

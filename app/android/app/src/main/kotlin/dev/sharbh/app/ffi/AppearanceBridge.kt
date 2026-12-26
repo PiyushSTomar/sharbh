@@ -33,6 +33,18 @@ internal class SrxPostcardEncoder {
         return this
     }
 
+    fun writeBytes(value: ByteArray): SrxPostcardEncoder {
+        writeVarint(value.size.toULong())
+        out.write(value)
+        return this
+    }
+
+    fun writeFixed16(value: ByteArray): SrxPostcardEncoder {
+        require(value.size == 16) { "fixed [u8; 16] requires exactly 16 bytes" }
+        out.write(value)
+        return this
+    }
+
     fun writeOptionalU8(value: UByte?): SrxPostcardEncoder {
         if (value != null) {
             out.write(1)
@@ -100,6 +112,22 @@ internal class SrxPostcardDecoder(private val bytes: ByteArray) {
         0 -> null
         1 -> readString()
         else -> error("invalid option tag in postcard frame")
+    }
+
+    fun readBytes(): ByteArray {
+        val len = readVarint()
+        require(len <= (bytes.size - offset).toULong()) { "byte slice length overflow" }
+        val count = len.toInt()
+        val out = bytes.copyOfRange(offset, offset + count)
+        offset += count
+        return out
+    }
+
+    fun readFixed16(): ByteArray {
+        require(bytes.size - offset >= 16) { "unexpected EOF reading [u8; 16]" }
+        val out = bytes.copyOfRange(offset, offset + 16)
+        offset += 16
+        return out
     }
 
     fun requireEnd() {

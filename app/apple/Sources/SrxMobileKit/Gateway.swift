@@ -691,6 +691,33 @@ public final class GatewayClient: @unchecked Sendable {
         return nil
     }
 
+    /// Maximum bounded size for downloaded media previews (`10 MiB`).
+    public static let maxMediaBlobBytes: Int = 10 * 1024 * 1024
+
+    /// Extracts the `id:` field from a raw SSE event block.
+    public static func extractSseEventId(_ block: String) -> String? {
+        for rawLine in block.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = rawLine.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
+            if line.hasPrefix("id:") {
+                let value = line.dropFirst(3).trimmingCharacters(in: .whitespaces)
+                return value.isEmpty ? nil : value
+            }
+        }
+        return nil
+    }
+
+    /// Extracts the `event:` field from a raw SSE event block.
+    public static func extractSseEventName(_ block: String) -> String? {
+        for rawLine in block.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = rawLine.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
+            if line.hasPrefix("event:") {
+                let value = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
+                return value.isEmpty ? nil : value
+            }
+        }
+        return nil
+    }
+
     /// Parses one raw SSE block into a `GatewaySnapshot` when `event: snapshot`.
     public static func parseSseSnapshotBlock(_ block: String) -> GatewaySnapshot? {
         var eventName: String?
@@ -710,30 +737,47 @@ public final class GatewayClient: @unchecked Sendable {
         return try? JSONDecoder().decode(GatewaySnapshot.self, from: Data(json.utf8))
     }
 
-    /// Streams live daemon snapshots from `/api/v1/events/sse` with optional `Last-Event-ID`.
-    public func connectSse(lastEventId: String? = nil) -> AsyncThrowingStream<GatewaySnapshot, Error> {
+    /// Builds an authenticated SSE v2 request using `Authorization: Bearer` (no `?token=`).
+    public func makeSseV2Request(lastEventId: String? = nil) throws -> URLRequest {
+        let url = try makeUrl("/api/v1/events/sse", query: ["protocol": "v2"])
+        var request = URLRequest(url: url)
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        if !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        if let lastEventId, !lastEventId.isEmpty {
+            request.setValue(lastEventId, forHTTPHeaderField: "Last-Event-ID")
+        }
+        return request
+    }
+
+    /// Streams raw SSE v2 event blocks from `/api/v1/events/sse?protocol=v2`.
+    public func connectSseV2(lastEventId: String? = nil) -> AsyncThrowingStream<SseV2Chunk, Error> {
         AsyncThrowingStream { continuation in
             Task {
                 do {
-                    let query = token.isEmpty ? [:] : ["token": token]
-                    let url = try makeUrl("/api/v1/events/sse", query: query)
-                    var request = URLRequest(url: url)
-                    if let lastEventId, !lastEventId.isEmpty {
-                        request.setValue(lastEventId, forHTTPHeaderField: "Last-Event-ID")
-                    }
+                    let request = try makeSseV2Request(lastEventId: lastEventId)
                     let (bytes, response) = try await session.bytes(for: request)
                     guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                         let code = (response as? HTTPURLResponse)?.statusCode ?? -1
-                        throw GatewayError.httpStatus(code, "SSE connect failed")
+                        throw GatewayError.httpStatus(code, "SSE v2 connect failed")
                     }
                     var blockLines: [String] = []
                     for try await line in bytes.lines {
                         if line.isEmpty {
                             let block = blockLines.joined(separator: "\n")
                             blockLines.removeAll(keepingCapacity: true)
-                            if let snap = Self.parseSseSnapshotBlock(block) {
-                                continuation.yield(snap)
-                            }
+                            guard !block.isEmpty else { continue }
+                            let raw = Data((block + "\n\n").utf8)
+                            let evId = Self.extractSseEventId(block)
+                            let evName = Self.extractSseEventName(block)
+                            let snap = Self.parseSseSnapshotBlock(block)
+                            continuation.yield(SseV2Chunk(
+                                rawBlock: raw,
+                                lastEventId: evId,
+                                eventName: evName,
+                                snapshot: snap
+                            ))
                         } else {
                             blockLines.append(line)
                         }
@@ -746,25 +790,47 @@ public final class GatewayClient: @unchecked Sendable {
         }
     }
 
-    /// Opens a bidirectional RFC 6455 WebSocket stream to one live PTY session.
-    public func connectTerminalWs(sessionId: String) throws -> TerminalSocket {
+    /// Streams live daemon snapshots from `/api/v1/events/sse?protocol=v2` with `Bearer` auth.
+    public func connectSse(lastEventId: String? = nil) -> AsyncThrowingStream<GatewaySnapshot, Error> {
+        AsyncThrowingStream { continuation in
+            Task {
+                do {
+                    for try await chunk in connectSseV2(lastEventId: lastEventId) {
+                        if let snap = chunk.snapshot {
+                            continuation.yield(snap)
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+    }
+
+    /// Builds an authenticated RFC 6455 WebSocket upgrade request without `?token=`.
+    public func makeTerminalWsRequest(sessionId: String) throws -> URLRequest {
         let wsBase = cleanBase
             .replacingOccurrences(of: "https://", with: "wss://")
             .replacingOccurrences(of: "http://", with: "ws://")
-        var query = ["id": sessionId]
-        if !token.isEmpty {
-            query["token"] = token
-        }
         guard var components = URLComponents(string: "\(wsBase)/api/v1/sessions/ws") else {
             throw GatewayError.invalidUrl("\(wsBase)/api/v1/sessions/ws")
         }
-        components.queryItems = query.sorted(by: { $0.key < $1.key }).map {
-            URLQueryItem(name: $0.key, value: $0.value)
-        }
+        components.queryItems = [URLQueryItem(name: "id", value: sessionId)]
         guard let url = components.url else {
             throw GatewayError.invalidUrl("\(wsBase)/api/v1/sessions/ws")
         }
-        return TerminalSocket(task: session.webSocketTask(with: url))
+        var request = URLRequest(url: url)
+        if !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
+
+    /// Opens a bidirectional RFC 6455 WebSocket stream to one live PTY session.
+    public func connectTerminalWs(sessionId: String) throws -> TerminalSocket {
+        let request = try makeTerminalWsRequest(sessionId: sessionId)
+        return TerminalSocket(task: session.webSocketTask(with: request))
     }
 
     /// Fetches one chat session with transcript nodes.
@@ -1687,7 +1753,7 @@ public final class GatewayClient: @unchecked Sendable {
         return try decoder.decode(PoolActionResp.self, from: data)
     }
 
-    /// Lists confined worktree files (`GET /api/v1/files`).
+    /// Lists confined worktree files (`GET /api/v1/files`, kiosk-compatible).
     public func listWorkspaceFiles(worktreeId: String? = nil) async throws -> [WorkspaceFileListItemDto] {
         var query: [String: String] = [:]
         if let worktreeId { query["worktree_id"] = worktreeId }
@@ -1697,5 +1763,105 @@ public final class GatewayClient: @unchecked Sendable {
         }
         let decoded = try decoder.decode(DirPayload.self, from: data)
         return decoded.entries ?? []
+    }
+
+    /// Lists confined worktree files via daemon RPC (`POST /api/v1/files/list`).
+    public func listWorkspaceFilesPost(
+        worktreeId: String? = nil,
+        relDir: String = "",
+        limit: UInt16 = 256
+    ) async throws -> [WorkspaceFileListItemDto] {
+        let body: [String: Any] = [
+            "worktree_id": worktreeId ?? "",
+            "rel_dir": relDir,
+            "limit": Int(limit),
+        ]
+        let data = try await postData("/api/v1/files/list", body: body)
+        struct DirPayload: Codable {
+            let entries: [WorkspaceFileListItemDto]?
+        }
+        let decoded = try decoder.decode(DirPayload.self, from: data)
+        return decoded.entries ?? []
+    }
+
+    /// Reads one confined text file page (`POST /api/v1/files/read`, `<= 48 KiB`).
+    public func readWorkspaceFile(
+        relPath: String,
+        worktreeId: String? = nil,
+        offsetBytes: UInt64 = 0,
+        maxBytes: UInt32 = 48 * 1024
+    ) async throws -> WorkspaceFileReadResponse {
+        let body: [String: Any] = [
+            "worktree_id": worktreeId ?? "",
+            "rel_path": relPath,
+            "offset": offsetBytes,
+            "max_bytes": Int(min(maxBytes, 48 * 1024)),
+        ]
+        let data = try await postData("/api/v1/files/read", body: body)
+        return try decoder.decode(WorkspaceFileReadResponse.self, from: data)
+    }
+
+    /// Verifies a device-signed approval assertion via `POST /api/v1/approvals/device-check`.
+    public func checkDeviceApproval(
+        deviceId: [UInt8],
+        requestId: [UInt8],
+        nonce: [UInt8],
+        sigDer: [UInt8]
+    ) async throws -> DeviceApprovalCheckResponse {
+        let body: [String: Any] = [
+            "device_id": deviceId.map(Int.init),
+            "request_id": requestId.map(Int.init),
+            "nonce": nonce.map(Int.init),
+            "sig_der": sigDer.map(Int.init),
+        ]
+        let data = try await postData("/api/v1/approvals/device-check", body: body)
+        return try decoder.decode(DeviceApprovalCheckResponse.self, from: data)
+    }
+
+    /// Downloads `GET /api/v1/media/blob` (`<= 10 MiB`) into a `0600` app-sandbox temp file.
+    public func fetchMediaBlob(
+        relPath: String,
+        worktreeId: String? = nil,
+        tempDirectory: URL? = nil
+    ) async throws -> MediaBlobHandle {
+        var query: [String: String] = ["rel_path": relPath]
+        if let worktreeId, !worktreeId.isEmpty {
+            query["worktree_id"] = worktreeId
+        }
+        var request = URLRequest(url: try makeUrl("/api/v1/media/blob", query: query))
+        request.httpMethod = "GET"
+        if !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw GatewayError.invalidResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw GatewayError.httpStatus(http.statusCode, String(decoding: data, as: UTF8.self))
+        }
+        guard data.count <= Self.maxMediaBlobBytes else {
+            throw GatewayError.httpStatus(413, "media blob exceeds 10 MiB cap")
+        }
+        let contentType = http.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream"
+        let dir = tempDirectory
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("srx-media-tmp", isDirectory: true)
+        let fm = FileManager.default
+        try fm.createDirectory(
+            at: dir,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        let ext = (relPath as NSString).pathExtension
+        let fileName = ext.isEmpty ? UUID().uuidString : "\(UUID().uuidString).\(ext)"
+        let fileUrl = dir.appendingPathComponent(fileName)
+        try data.write(to: fileUrl, options: [.atomic])
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileUrl.path)
+        return MediaBlobHandle(
+            relPath: relPath,
+            contentType: contentType,
+            byteCount: data.count,
+            localFileUrl: fileUrl
+        )
     }
 }
