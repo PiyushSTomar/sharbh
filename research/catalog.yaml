@@ -721,6 +721,22 @@ swept:
     admitted: 9
     rejected: 0
     notes: Batch 34 targeted 2025+ OpenAlex/CrossRef baseline benchmark sweep across 9 domains (d26/rec13/base5)
+  - from: 2018-01-01
+    to: 2026-12-26
+    run: 2026-12-26
+    battery: targeted
+    domains:
+      - agents
+      - fuzzing
+      - memory
+      - orchestration
+      - terminal
+      - verification
+      - voice
+    hits_evaluated: 111
+    admitted: 7
+    rejected: 0
+    notes: "Batch 35 targeted peer-reviewed T1 DOI adopt sweep across 7 domains (353 papers, d27/pr12/ad9)"
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -16569,6 +16585,318 @@ papers:
         sharbh_implication: Gate destructive voice-triggered actions in `srx-voice` behind confidence checks and explicit user confirmation.
         target_artifact: specs/collab.md
     limitations: Covers four languages and omits specialized developer vocabulary or IDE symbol names.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.18653/2026.emnlp-main.711
+    pinned_id: 10.18653/2026.emnlp-main.711
+    channel: doi
+    title: "SHERLOC: Structured Diagnostic Localization for Code Repair Agents"
+    authors:
+      - Hovhannes Tamoyan
+      - Sean Narenthiran
+      - Erik Arakelyan
+      - Mira Mezini
+      - Boris Ginsburg
+    published: 2026-01-01
+    venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.emnlp-main.711
+    pdf_url: null
+    doi: 10.18653/2026.emnlp-main.711
+    code_url: null
+    domain: agents
+    subdomain: diagnostic-localization
+    sharbh_components:
+      - srx-agent
+      - srx-index
+    target_artifacts:
+      - specs/agent.md
+      - adr/0003-search.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - imprecision
+    summary: This EMNLP 2026 paper introduces SHERLOC to emit structured diagnostic findings and exact code sites before patch edits run.
+    claims:
+      - id: C1
+        claim: Structured diagnostic localization raises SWE-Bench Verified resolve rate by 5.95 percentage points and cuts total tokens by 23.1%.
+        evidence: Reported 84.33% Accuracy@1 on SWE-Bench Lite and 81.27% Recall@1 on SWE-Bench Verified without RL tuning.
+        sharbh_implication: Emit structured fault diagnoses from `srx-agent` localization passes before patch steps run inside `srx-editor`.
+        target_artifact: specs/agent.md
+    limitations: Evaluations target Python SWE-Bench repositories and need measurement on multi-language Rust workspaces.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3664603
+    pinned_id: 10.1145/3664603
+    channel: doi
+    title: "Graphuzz: Data-driven Seed Scheduling for Coverage-guided Greybox Fuzzing"
+    authors:
+      - Hang Xu
+      - Liheng Chen
+      - Shuitao Gan
+      - Chao Zhang
+      - Zheming Li
+      - Jiangan Ji
+      - Baojian Chen
+      - Fan Hu
+    published: 2024-09-30
+    venue: ACM Transactions on Software Engineering and Methodology
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3664603
+    pdf_url: null
+    doi: 10.1145/3664603
+    code_url: null
+    domain: fuzzing
+    subdomain: graph-seed-scheduling
+    sharbh_components:
+      - srx-verify
+      - LibAFL
+    target_artifacts:
+      - specs/verify.md
+      - adr/0007-sandbox.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - indirectness
+    summary: This TOSEM 2024 paper trains a self-attention graph scheduler over extended control-flow graphs to rank greybox fuzz seeds.
+    claims:
+      - id: C1
+        claim: Seed scheduling over extended control-flow and data-flow graphs beats AFL++ and K-Scheduler on code coverage and bug discovery.
+        evidence: Evaluated on 12 FuzzBench targets and 8 Magma real-world bug benchmarks atop AFL++.
+        sharbh_implication: Guide optional `VerifyLane 2` `LibAFL` seed queues with control-flow and data-flow coverage feedback.
+        target_artifact: specs/verify.md
+    limitations: Training a neural scheduler adds offline cost that fits long-horizon fuzz lanes rather than fast local checks.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.18653/2026.emnlp-main.81
+    pinned_id: 10.18653/2026.emnlp-main.81
+    channel: doi
+    title: "Fast and Focused: Interactive Repository-Level Fill-in-the-Middle Code Completion with Hybrid Structural Retrieval"
+    authors:
+      - Long S. T. Nguyen
+      - Dat Huynh
+      - Quynh Vo
+      - LE Dang Nguyen Hai
+      - Cong-Duy T Nguyen
+      - Anh Tuan Luu
+      - Anh Nguyen-Duc
+      - Tho Quan
+    published: 2026-01-01
+    venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.emnlp-main.81
+    pdf_url: null
+    doi: 10.18653/2026.emnlp-main.81
+    code_url: null
+    domain: memory
+    subdomain: hybrid-structural-retrieval
+    sharbh_components:
+      - srx-index
+      - srx-editor
+    target_artifacts:
+      - specs/agent.md
+      - adr/0003-search.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - imprecision
+    summary: "This EMNLP 2026 paper presents ACAR, which fuses lexical, AST, and LSP retrieval via line-level reciprocal rank fusion."
+    claims:
+      - id: C1
+        claim: "Hybrid lexical, AST, and LSP retrieval with RRF improves repository-level completion with 87 to 95 ms warm-cache overhead."
+        evidence: "Evaluated over 3,000 repositories across Python, Java, TypeScript, and C# on RepoEval, ReccEval, and CrossCodeEval."
+        sharbh_implication: "Fuse `srx-index` lexical, `tree-sitter` AST, and LSP signals via line-level RRF for inline `srx-editor` prompts."
+        target_artifact: specs/agent.md
+    limitations: Warm-cache latency assumes resident LSP indexes that compete with memory budgets on small hosts.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3611643.3616255
+    pinned_id: 10.1145/3611643.3616255
+    channel: doi
+    title: Accelerating Continuous Integration with Parallel Batch Testing
+    authors:
+      - Emad Fallahzadeh
+      - Amir Hossein Bavand
+      - Peter C. Rigby
+    published: 2023-11-30
+    venue: Proceedings of the 31st ACM Joint European Software Engineering Conference and Symposium on the Foundations of Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3611643.3616255
+    pdf_url: null
+    doi: 10.1145/3611643.3616255
+    code_url: null
+    domain: orchestration
+    subdomain: dynamic-batch-testing
+    sharbh_components:
+      - srx-kernel
+      - Refinery
+    target_artifacts:
+      - specs/kernel.md
+      - adr/0028-testing.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - imprecision
+    summary: This ESEC/FSE 2023 study shows dynamic CI batch sizing keeps feedback times steady while cutting test executions sharply.
+    claims:
+      - id: C1
+        claim: Dynamic batch sizing matches baseline CI feedback latency with up to 91% fewer machines and up to 99% fewer runs.
+        evidence: Evaluated industrial data from Ericsson plus 276 million test outcomes from Google Chrome.
+        sharbh_implication: Size `Refinery` verification batches dynamically from queue depth inside `srx-kernel` merge pipelines.
+        target_artifact: specs/kernel.md
+    limitations: High failure rates force batch splits and bisection overhead that narrow peak batch-size gains.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3830418.3843861
+    pinned_id: 10.1145/3830418.3843861
+    channel: doi
+    title: Ahead-of-Time Analysis of Shell Program Effects
+    authors:
+      - Lukas Lazarek
+      - Evangelos Lamprou
+      - George Kapetanakis
+      - Anirudh Narsipur
+      - Eric Zhao
+      - Zhiwen Zheng
+      - Michael Greenberg
+      - Konstantinos Kallas
+      - Nikos Vasilakis
+    published: 2026-09-29
+    venue: Proceedings of the ACM SIGOPS 32nd Symposium on Operating Systems Principles
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3830418.3843861
+    pdf_url: null
+    doi: 10.1145/3830418.3843861
+    code_url: null
+    domain: terminal
+    subdomain: shell-effect-analysis
+    sharbh_components:
+      - srx-pty
+      - srx-sandbox
+    target_artifacts:
+      - specs/pty.md
+      - adr/0005-vt.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - indirectness
+    summary: "This SOSP 2026 Best Paper presents SaSh, a static analyzer for shell word expansion and filesystem side effects."
+    claims:
+      - id: C1
+        claim: Optimistic symbolic execution over modeled filesystems caught 60 of 61 buggy shell scripts with zero false positives.
+        evidence: "Reported 104 new bug reports across 50 projects, including PyTorch, Kubernetes, and vLLM."
+        sharbh_implication: Screen risky shell commands in `srx-pty` and `srx-policy` with ahead-of-time expansion and effect analysis.
+        target_artifact: specs/pty.md
+    limitations: Focuses on POSIX shell semantics and modeled commands rather than arbitrary opaque binaries.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3779031.3779086
+    pinned_id: 10.1145/3779031.3779086
+    channel: doi
+    title: Using Ghost Ownership to Verify Union-Find and Persistent Arrays in Rust
+    authors:
+      - Arnaud Golfouse
+      - Armaël Guéneau
+      - Jacques-Henri Jourdan
+    published: 2026-01-08
+    venue: Proceedings of the 15th ACM SIGPLAN International Conference on Certified Programs and Proofs
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3779031.3779086
+    pdf_url: null
+    doi: 10.1145/3779031.3779086
+    code_url: null
+    domain: verification
+    subdomain: rust-ghost-ownership
+    sharbh_components:
+      - srx-verify
+    target_artifacts:
+      - specs/verify.md
+      - adr/0028-testing.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - indirectness
+    summary: This CPP 2026 paper extends Creusot with linear ghost ownership tokens to verify interior mutability and aliased Rust code.
+    claims:
+      - id: C1
+        claim: Linear ghost ownership tokens (`PtrOwn<T>`) verify raw-pointer aliasing and interior mutability in Rust with zero runtime cost.
+        evidence: Verified both Union-Find with path compression and persistent arrays inside Creusot alongside mutable borrows.
+        sharbh_implication: Use linear ghost permission tokens when `srx-verify` checks audited unsafe leaf Rust data structures.
+        target_artifact: specs/verify.md
+    limitations: Case studies cover core data structures rather than async daemon state machines or FFI bridges.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1109/asru65441.2025.11434752
+    pinned_id: 10.1109/asru65441.2025.11434752
+    channel: doi
+    title: Streaming Endpointer for Spoken Dialogue using Neural Audio Codecs and Label-Delayed Training
+    authors:
+      - Sathvik Udupa
+      - Shinji Watanabe
+      - Petr Schwarz
+      - Jan Cernocky
+    published: 2025-12-06
+    venue: 2025 IEEE Automatic Speech Recognition and Understanding Workshop (ASRU)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/asru65441.2025.11434752
+    pdf_url: null
+    doi: 10.1109/asru65441.2025.11434752
+    code_url: null
+    domain: voice
+    subdomain: streaming-codec-endpointer
+    sharbh_components:
+      - srx-voice
+      - srx-vad
+    target_artifacts:
+      - specs/collab.md
+      - adr/0006-transport.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - imprecision
+    summary: This IEEE ASRU 2025 paper pairs neural audio codec features with label-delayed endpointer training to reduce premature turn cutoffs.
+    claims:
+      - id: C1
+        claim: Codec features with label-delayed training cut premature cutoff errors by 42.7% (single-stream) at 160 ms median latency.
+        evidence: "Integrated with a codec speech LLM, median response time dropped by 1,200 ms with 35% fewer cutoffs."
+        sharbh_implication: Adopt label-delayed endpoint tuning in `srx-vad` to limit premature cutoffs during `srx-voice` pauses.
+        target_artifact: specs/collab.md
+    limitations: Results target spoken dialogue codecs and require tuning for short push-to-talk IDE commands.
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-26

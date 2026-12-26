@@ -1046,3 +1046,4 @@ Desktop v1 hosts the persistent `srx-mesh` worker binary inside `crates/srx-coll
 | [`10.1145/3837062.3839548`](https://doi.org/10.1145/3837062.3839548) | `baseline` | [crdt](../research/crdt.md) | Multi-model transaction baselines support relaxed local `srx-collab` edits with checkpoint repair. |
 | [`10.14722/madweb.2026.23024`](https://doi.org/10.14722/madweb.2026.23024) | `baseline` | [transport](../research/transport.md) | QuicMitm wild traffic data sets a baseline for direct HTTP/3 privacy audits in `srx-relay`. |
 | [`10.52202/087202-0146`](https://doi.org/10.52202/087202-0146) | `baseline` | [voice](../research/voice.md) | WildASR noise and hallucination drops set a confirmation gate baseline for `srx-voice` actions. |
+| [`10.1109/asru65441.2025.11434752`](https://doi.org/10.1109/asru65441.2025.11434752) | `adopt` | [voice](../research/voice.md) | Label-delayed codec endpointer training cuts premature `srx-vad` turn cutoffs in `srx-voice`. |

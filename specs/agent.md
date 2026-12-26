@@ -1225,3 +1225,5 @@ pub trait ForgeProvider: Send + Sync + 'static {
 | [`2612.33656v1`](https://arxiv.org/abs/2612.33656v1) | `validate` | [memory](../research/memory.md) | Code benchmarks miss valid positives; evaluate `srx-index` retrieval with multi-reference labels. |
 | [`10.18653/2026.findings-emnlp.306`](https://doi.org/10.18653/2026.findings-emnlp.306) | `baseline` | [decoding](../research/decoding.md) | Compressed draft KV memory sets a lossless 32K speculative decode baseline for `srx-llm`. |
 | [`10.18653/2026.findings-emnlp.1289`](https://doi.org/10.18653/2026.findings-emnlp.1289) | `baseline` | [memory](../research/memory.md) | LOCOMO-CONV sets an implicit-prompt baseline for context-driven `srx-index` recall checks. |
+| [`10.18653/2026.emnlp-main.711`](https://doi.org/10.18653/2026.emnlp-main.711) | `adopt` | [agents](../research/agents.md) | SHERLOC emits structured fault diagnoses from `srx-agent` localization before patch edits run. |
+| [`10.18653/2026.emnlp-main.81`](https://doi.org/10.18653/2026.emnlp-main.81) | `adopt` | [memory](../research/memory.md) | ACAR fuses lexical, AST, and LSP lookups via line-level RRF for inline `srx-index` prompts. |

@@ -379,6 +379,30 @@
   relation: validate
   sharbh_components: "srx-index, srx-agent"
   summary: "ContextBench evaluates intermediate context recall, precision, and efficiency across 1,136 coding agent tasks."
+- id: 10.18653/2026.emnlp-main.711
+  canonical_id: doi:10.18653/2026.emnlp-main.711
+  channel: doi
+  title: "SHERLOC: Structured Diagnostic Localization for Code Repair Agents"
+  authors:
+    - Hovhannes Tamoyan
+    - Sean Narenthiran
+    - Erik Arakelyan
+    - Mira Mezini
+    - Boris Ginsburg
+  published: 2026-01-01
+  venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/2026.emnlp-main.711
+  pdf_url: null
+  doi: 10.18653/2026.emnlp-main.711
+  domain: agents
+  subdomain: diagnostic-localization
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-agent, srx-index"
+  summary: This EMNLP 2026 paper introduces SHERLOC to emit structured diagnostic findings and exact code sites before patch edits run.
 - id: 2511.16858v3
   canonical_id: arxiv:2511.16858
   channel: arxiv
@@ -1353,6 +1377,28 @@
   relation: baseline
   sharbh_components: "srx-kernel, Refinery"
   summary: This ACL 2024 paper organizes LLM agents into role-based software development phases coordinated through structured chat chains.
+- id: 10.1145/3611643.3616255
+  canonical_id: doi:10.1145/3611643.3616255
+  channel: doi
+  title: Accelerating Continuous Integration with Parallel Batch Testing
+  authors:
+    - Emad Fallahzadeh
+    - Amir Hossein Bavand
+    - Peter C. Rigby
+  published: 2023-11-30
+  venue: Proceedings of the 31st ACM Joint European Software Engineering Conference and Symposium on the Foundations of Software Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3611643.3616255
+  pdf_url: null
+  doi: 10.1145/3611643.3616255
+  domain: orchestration
+  subdomain: dynamic-batch-testing
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-kernel, Refinery"
+  summary: This ESEC/FSE 2023 study shows dynamic CI batch sizing keeps feedback times steady while cutting test executions sharply.
 - id: 2308.00352v7
   canonical_id: arxiv:2308.00352
   channel: arxiv
@@ -2824,6 +2870,28 @@
   relation: counterpoint
   sharbh_components: srx-verify
   summary: This paper documents high false-positive rates in SAST tools that waste developer effort and erode trust. It notes graph-based triage models still miss interprocedural control-flow edges.
+- id: 10.1145/3779031.3779086
+  canonical_id: doi:10.1145/3779031.3779086
+  channel: doi
+  title: Using Ghost Ownership to Verify Union-Find and Persistent Arrays in Rust
+  authors:
+    - Arnaud Golfouse
+    - Armaël Guéneau
+    - Jacques-Henri Jourdan
+  published: 2026-01-08
+  venue: Proceedings of the 15th ACM SIGPLAN International Conference on Certified Programs and Proofs
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3779031.3779086
+  pdf_url: null
+  doi: 10.1145/3779031.3779086
+  domain: verification
+  subdomain: rust-ghost-ownership
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: adopt
+  sharbh_components: srx-verify
+  summary: This CPP 2026 paper extends Creusot with linear ghost ownership tokens to verify interior mutability and aliased Rust code.
 - id: 10.52202/087202-0087
   canonical_id: doi:10.52202/087202-0087
   channel: doi
@@ -3305,6 +3373,33 @@
   relation: counterpoint
   sharbh_components: "srx-index, srx-agent"
   summary: "Introduces Repo-Premium across Python, JS, TS, Go, Rust, and Java PRs (2022-2026) to test whether dense code embeddings truly beat tuned BM25 and `grep`."
+- id: 10.18653/2026.emnlp-main.81
+  canonical_id: doi:10.18653/2026.emnlp-main.81
+  channel: doi
+  title: "Fast and Focused: Interactive Repository-Level Fill-in-the-Middle Code Completion with Hybrid Structural Retrieval"
+  authors:
+    - Long S. T. Nguyen
+    - Dat Huynh
+    - Quynh Vo
+    - LE Dang Nguyen Hai
+    - Cong-Duy T Nguyen
+    - Anh Tuan Luu
+    - Anh Nguyen-Duc
+    - Tho Quan
+  published: 2026-01-01
+  venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/2026.emnlp-main.81
+  pdf_url: null
+  doi: 10.18653/2026.emnlp-main.81
+  domain: memory
+  subdomain: hybrid-structural-retrieval
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-index, srx-editor"
+  summary: "This EMNLP 2026 paper presents ACAR, which fuses lexical, AST, and LSP retrieval via line-level reciprocal rank fusion."
 - id: 10.18653/2026.findings-emnlp.1289
   canonical_id: doi:10.18653/2026.findings-emnlp.1289
   channel: doi
@@ -5498,6 +5593,33 @@
   relation: threat
   sharbh_components: srx-verify
   summary: "This empirical study examines continuous fuzzing harnesses across 510 OSS-Fuzz projects over time. Although aggregate coverage stays stable, individual unmaintained harnesses degrade and hide regression risks."
+- id: 10.1145/3664603
+  canonical_id: doi:10.1145/3664603
+  channel: doi
+  title: "Graphuzz: Data-driven Seed Scheduling for Coverage-guided Greybox Fuzzing"
+  authors:
+    - Hang Xu
+    - Liheng Chen
+    - Shuitao Gan
+    - Chao Zhang
+    - Zheming Li
+    - Jiangan Ji
+    - Baojian Chen
+    - Fan Hu
+  published: 2024-09-30
+  venue: ACM Transactions on Software Engineering and Methodology
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3664603
+  pdf_url: null
+  doi: 10.1145/3664603
+  domain: fuzzing
+  subdomain: graph-seed-scheduling
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-verify, LibAFL"
+  summary: This TOSEM 2024 paper trains a self-attention graph scheduler over extended control-flow graphs to rank greybox fuzz seeds.
 - id: 10.1109/sp54263.2024.00137
   canonical_id: doi:10.1109/sp54263.2024.00137
   channel: doi
@@ -6605,6 +6727,34 @@
   relation: threat
   sharbh_components: "srx-pty, srx-policy, AgentPolicyGate"
   summary: ParseGap differentially tests agent shell checkers against GNU Bash 5.2 and introduces ShellPlan for single-interpretation `execve` dispatch.
+- id: 10.1145/3830418.3843861
+  canonical_id: doi:10.1145/3830418.3843861
+  channel: doi
+  title: Ahead-of-Time Analysis of Shell Program Effects
+  authors:
+    - Lukas Lazarek
+    - Evangelos Lamprou
+    - George Kapetanakis
+    - Anirudh Narsipur
+    - Eric Zhao
+    - Zhiwen Zheng
+    - Michael Greenberg
+    - Konstantinos Kallas
+    - Nikos Vasilakis
+  published: 2026-09-29
+  venue: Proceedings of the ACM SIGOPS 32nd Symposium on Operating Systems Principles
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3830418.3843861
+  pdf_url: null
+  doi: 10.1145/3830418.3843861
+  domain: terminal
+  subdomain: shell-effect-analysis
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-pty, srx-sandbox"
+  summary: "This SOSP 2026 Best Paper presents SaSh, a static analyzer for shell word expansion and filesystem side effects."
 - id: 2608.03743v1
   canonical_id: arxiv:2608.03743
   channel: arxiv
@@ -8095,6 +8245,29 @@
   relation: validate
   sharbh_components: "srx-voice, srx-vad"
   summary: "Full-Duplex-Bench measures turn-taking, interruption, and backchannel handling in spoken dialogue systems."
+- id: 10.1109/asru65441.2025.11434752
+  canonical_id: doi:10.1109/asru65441.2025.11434752
+  channel: doi
+  title: Streaming Endpointer for Spoken Dialogue using Neural Audio Codecs and Label-Delayed Training
+  authors:
+    - Sathvik Udupa
+    - Shinji Watanabe
+    - Petr Schwarz
+    - Jan Cernocky
+  published: 2025-12-06
+  venue: 2025 IEEE Automatic Speech Recognition and Understanding Workshop (ASRU)
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/asru65441.2025.11434752
+  pdf_url: null
+  doi: 10.1109/asru65441.2025.11434752
+  domain: voice
+  subdomain: streaming-codec-endpointer
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: "srx-voice, srx-vad"
+  summary: This IEEE ASRU 2025 paper pairs neural audio codec features with label-delayed endpointer training to reduce premature turn cutoffs.
 - id: 10.21437/interspeech.2025-2660
   canonical_id: doi:10.21437/interspeech.2025-2660
   channel: doi
