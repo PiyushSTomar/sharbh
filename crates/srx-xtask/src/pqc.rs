@@ -7,9 +7,19 @@ use crate::sha256::sha256_file;
 #[cfg(unix)]
 use crate::sha256::sha256_hex;
 use std::collections::BTreeMap;
+#[cfg(any(unix, test))]
+use std::io::BufRead;
+#[cfg(test)]
+use std::io::Cursor;
+#[cfg(unix)]
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[cfg(unix)]
+use std::process::{ChildStdout, ExitStatus, Stdio};
 use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 const PQC_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const PQC_CARGO_PROBE_TIMEOUT: Duration = Duration::from_secs(600);
@@ -20,7 +30,19 @@ const PQC_MAX_STDERR_BYTES: usize = 256 * 1024;
 #[cfg(unix)]
 const PQC_HARNESS_TIMEOUT: Duration = Duration::from_secs(60);
 #[cfg(unix)]
-const PQC_DISASM_MAX_STDOUT_BYTES: usize = 32 * 1024 * 1024;
+const PQC_DISASM_TIMEOUT: Duration = Duration::from_secs(60);
+#[cfg(unix)]
+const PQC_STREAM_POLL_INTERVAL: Duration = Duration::from_millis(25);
+#[cfg(unix)]
+const PQC_DISASM_MAX_STREAM_BYTES: usize = 256 * 1024 * 1024;
+#[cfg(unix)]
+const PQC_FILTERED_DISASM_MAX_BYTES: usize = 2 * 1024 * 1024;
+#[cfg(unix)]
+const PQC_SECTION_DUMP_MAX_STREAM_BYTES: usize = 128 * 1024 * 1024;
+#[cfg(unix)]
+const PQC_TEXT_SECTION_MAX_BYTES: usize = 32 * 1024 * 1024;
+#[cfg(any(unix, test))]
+const PQC_DISASM_TARGET_FUNCTIONS: [&str; 2] = ["main", "srx_pqc_zeroize"];
 
 const PQC_MANIFEST: &str = "crates/srx-pqc-sys/Cargo.toml";
 const SHULNI_WORKSPACE_MANIFEST: &str = "shulni/Cargo.toml";
@@ -897,25 +919,177 @@ fn verify_linked_c_harness(repo_root: &Path, archive_path: &Path) -> Result<(), 
 }
 
 #[cfg(unix)]
+struct StreamingCmdOutput<T> {
+    status: ExitStatus,
+    parsed: Result<T, String>,
+}
+
+#[cfg(unix)]
+fn run_cmd_streaming_stdout<T, F>(
+    cmd: &mut Command,
+    timeout: Duration,
+    max_stderr: usize,
+    parse_stdout: F,
+) -> Result<StreamingCmdOutput<T>, String>
+where
+    T: Send + 'static,
+    F: FnOnce(BufReader<ChildStdout>) -> Result<T, String> + Send + 'static,
+{
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("spawn failed: {e}"))?;
+    let stdout_pipe = child
+        .stdout
+        .take()
+        .ok_or_else(|| "stdout pipe missing".to_owned())?;
+    let stderr_pipe = child
+        .stderr
+        .take()
+        .ok_or_else(|| "stderr pipe missing".to_owned())?;
+
+    let stdout_handle = std::thread::spawn(move || parse_stdout(BufReader::new(stdout_pipe)));
+    let stderr_handle = std::thread::spawn(move || {
+        let mut reader = stderr_pipe;
+        let cap = u64::try_from(max_stderr)
+            .unwrap_or(u64::MAX)
+            .saturating_add(1);
+        let mut buf = Vec::new();
+        let _ = reader.by_ref().take(cap).read_to_end(&mut buf);
+        if buf.len() > max_stderr {
+            buf.truncate(max_stderr);
+            let _ = std::io::copy(&mut reader, &mut std::io::sink());
+        }
+        buf
+    });
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = stdout_handle.join();
+                    let _ = stderr_handle.join();
+                    return Err(format!("command timed out after {}s", timeout.as_secs()));
+                }
+                std::thread::sleep(PQC_STREAM_POLL_INTERVAL);
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_handle.join();
+                let _ = stderr_handle.join();
+                return Err(format!("wait failed: {e}"));
+            }
+        }
+    };
+
+    let parsed = stdout_handle
+        .join()
+        .map_err(|_| "stdout reader thread panicked".to_owned())?;
+    let _stderr = stderr_handle
+        .join()
+        .map_err(|_| "stderr reader thread panicked".to_owned())?;
+    Ok(StreamingCmdOutput { status, parsed })
+}
+
+#[cfg(any(unix, test))]
+fn push_kept_line(kept: &mut String, line: &str, max_kept_bytes: usize) -> Result<(), String> {
+    let needed = kept.len().saturating_add(line.len()).saturating_add(1);
+    if needed > max_kept_bytes {
+        return Err(format!(
+            "filtered disassembly exceeded {max_kept_bytes} bytes."
+        ));
+    }
+    kept.push_str(line);
+    kept.push('\n');
+    Ok(())
+}
+
+#[cfg(any(unix, test))]
+fn header_matches_target(trimmed: &str, targets: &[&str]) -> bool {
+    targets.iter().any(|name| {
+        trimmed.ends_with(&format!("<{name}>:")) || trimmed.ends_with(&format!("<_{name}>:"))
+    })
+}
+
+#[cfg(any(unix, test))]
+fn filter_target_disasm_reader<R: BufRead>(
+    reader: R,
+    targets: &[&str],
+    max_stream_bytes: usize,
+    max_kept_bytes: usize,
+) -> Result<String, String> {
+    let limit = u64::try_from(max_stream_bytes)
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
+    let mut limited = reader.take(limit);
+    let mut buf = Vec::new();
+    let mut total_bytes = 0usize;
+    let mut collecting = false;
+    let mut kept = String::new();
+
+    loop {
+        buf.clear();
+        let n = limited
+            .read_until(b'\n', &mut buf)
+            .map_err(|e| format!("disassembly stream read failed: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        total_bytes = total_bytes.saturating_add(n);
+        if total_bytes > max_stream_bytes {
+            return Err(format!(
+                "disassembly output exceeded {max_stream_bytes} bytes."
+            ));
+        }
+        let line_cow = String::from_utf8_lossy(&buf);
+        let line = line_cow.trim_end_matches(['\r', '\n']);
+        let trimmed = line.trim();
+        if is_symbol_header(trimmed)
+            || trimmed.starts_with("Disassembly of section")
+            || trimmed.starts_with("(__")
+        {
+            if header_matches_target(trimmed, targets) {
+                collecting = true;
+                push_kept_line(&mut kept, line, max_kept_bytes)?;
+            } else if collecting {
+                push_kept_line(
+                    &mut kept,
+                    "0000000000000000 <_srx_pqc_end>:",
+                    max_kept_bytes,
+                )?;
+                collecting = false;
+            }
+        } else if collecting && !trimmed.is_empty() {
+            push_kept_line(&mut kept, line, max_kept_bytes)?;
+        }
+    }
+    Ok(kept)
+}
+
+#[cfg(unix)]
 fn dump_disassembly(bin_path: &Path) -> Result<String, String> {
     for tool in ["llvm-objdump", "objdump"] {
         let mut cmd = Command::new(tool);
         cmd.args(["-d"]).arg(bin_path);
-        let Ok(out) = run_cmd_bounded(
-            &mut cmd,
-            PQC_PROBE_TIMEOUT,
-            PQC_DISASM_MAX_STDOUT_BYTES,
-            PQC_MAX_STDERR_BYTES,
-        ) else {
+        let Ok(out) =
+            run_cmd_streaming_stdout(&mut cmd, PQC_DISASM_TIMEOUT, PQC_MAX_STDERR_BYTES, |r| {
+                filter_target_disasm_reader(
+                    r,
+                    &PQC_DISASM_TARGET_FUNCTIONS,
+                    PQC_DISASM_MAX_STREAM_BYTES,
+                    PQC_FILTERED_DISASM_MAX_BYTES,
+                )
+            })
+        else {
             continue;
         };
-        if out.stdout_truncated {
-            return Err(format!(
-                "{tool} disassembly output exceeded {PQC_DISASM_MAX_STDOUT_BYTES} bytes."
-            ));
-        }
         if out.status.success() {
-            return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
+            return out.parsed.map_err(|e| format!("{tool} {e}"));
         }
     }
     Err("No disassembly tool (llvm-objdump, objdump) succeeded on harness binary.".to_owned())
@@ -947,43 +1121,38 @@ fn extract_text_section_bytes(bin_path: &Path) -> Result<Vec<u8>, String> {
     {
         let mut cmd = Command::new("otool");
         cmd.args(["-s", "__TEXT", "__text"]).arg(bin_path);
-        let out = run_cmd_bounded(
-            &mut cmd,
-            PQC_PROBE_TIMEOUT,
-            PQC_DISASM_MAX_STDOUT_BYTES,
-            PQC_MAX_STDERR_BYTES,
-        )
-        .map_err(|e| format!("Failed invoking otool: {e}"))?;
+        let out =
+            run_cmd_streaming_stdout(&mut cmd, PQC_DISASM_TIMEOUT, PQC_MAX_STDERR_BYTES, |r| {
+                parse_otool_section_hex_reader(
+                    r,
+                    PQC_SECTION_DUMP_MAX_STREAM_BYTES,
+                    PQC_TEXT_SECTION_MAX_BYTES,
+                )
+            })
+            .map_err(|e| format!("Failed invoking otool: {e}"))?;
         if !out.status.success() {
             return Err(format!("otool exited with {}.", out.status));
         }
-        if out.stdout_truncated {
-            return Err(format!(
-                "otool section dump exceeded {PQC_DISASM_MAX_STDOUT_BYTES} bytes."
-            ));
-        }
-        parse_otool_section_hex(&String::from_utf8_lossy(&out.stdout))
+        out.parsed.map_err(|e| format!("otool {e}"))
     }
     #[cfg(not(target_os = "macos"))]
     {
         for tool in ["objdump", "llvm-objdump"] {
             let mut cmd = Command::new(tool);
             cmd.args(["-s", "-j", ".text"]).arg(bin_path);
-            let Ok(out) = run_cmd_bounded(
-                &mut cmd,
-                PQC_PROBE_TIMEOUT,
-                PQC_DISASM_MAX_STDOUT_BYTES,
-                PQC_MAX_STDERR_BYTES,
-            ) else {
+            let Ok(out) =
+                run_cmd_streaming_stdout(&mut cmd, PQC_DISASM_TIMEOUT, PQC_MAX_STDERR_BYTES, |r| {
+                    parse_objdump_section_hex_reader(
+                        r,
+                        PQC_SECTION_DUMP_MAX_STREAM_BYTES,
+                        PQC_TEXT_SECTION_MAX_BYTES,
+                    )
+                })
+            else {
                 continue;
             };
-            if out.stdout_truncated {
-                return Err(format!(
-                    "{tool} section dump exceeded {PQC_DISASM_MAX_STDOUT_BYTES} bytes."
-                ));
-            }
             if out.status.success() {
-                return parse_objdump_section_hex(&String::from_utf8_lossy(&out.stdout));
+                return out.parsed.map_err(|e| format!("{tool} {e}"));
             }
         }
         Err("No section dump tool (objdump, llvm-objdump) succeeded on harness binary.".to_owned())
@@ -1130,15 +1299,49 @@ fn decode_hex_token(tok: &str, out: &mut Vec<u8>) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(any(unix, test))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SectionParseState {
+    BeforeSection,
+    InSection,
+    Done,
+}
+
 #[cfg(any(target_os = "macos", test))]
-fn parse_otool_section_hex(output: &str) -> Result<Vec<u8>, String> {
-    let mut in_section = false;
+fn parse_otool_section_hex_reader<R: BufRead>(
+    reader: R,
+    max_stream_bytes: usize,
+    max_section_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    let limit = u64::try_from(max_stream_bytes)
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
+    let mut limited = reader.take(limit);
+    let mut buf = Vec::new();
+    let mut total_bytes = 0usize;
+    let mut state = SectionParseState::BeforeSection;
     let mut bytes = Vec::new();
-    for line in output.lines() {
-        let trimmed = line.trim();
-        if !in_section {
+
+    loop {
+        buf.clear();
+        let n = limited
+            .read_until(b'\n', &mut buf)
+            .map_err(|e| format!("section dump stream read failed: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        total_bytes = total_bytes.saturating_add(n);
+        if total_bytes > max_stream_bytes {
+            return Err(format!("section dump exceeded {max_stream_bytes} bytes."));
+        }
+        if state == SectionParseState::Done {
+            continue;
+        }
+        let line_cow = String::from_utf8_lossy(&buf);
+        let trimmed = line_cow.trim();
+        if state == SectionParseState::BeforeSection {
             if trimmed.contains("(__TEXT,__text) section") {
-                in_section = true;
+                state = SectionParseState::InSection;
             }
             continue;
         }
@@ -1146,12 +1349,18 @@ fn parse_otool_section_hex(output: &str) -> Result<Vec<u8>, String> {
             continue;
         }
         if trimmed.starts_with("Contents of") || trimmed.ends_with("section") {
-            break;
+            state = SectionParseState::Done;
+            continue;
         }
         let mut parts = trimmed.split_whitespace();
         let _addr = parts.next();
         for tok in parts {
             decode_hex_token(tok, &mut bytes)?;
+            if bytes.len() > max_section_bytes {
+                return Err(format!(
+                    "(__TEXT,__text) section exceeded {max_section_bytes} bytes."
+                ));
+            }
         }
     }
     if bytes.is_empty() {
@@ -1160,14 +1369,46 @@ fn parse_otool_section_hex(output: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+#[cfg(test)]
+fn parse_otool_section_hex(output: &str) -> Result<Vec<u8>, String> {
+    parse_otool_section_hex_reader(Cursor::new(output.as_bytes()), usize::MAX - 1, usize::MAX)
+}
+
 #[cfg(any(all(unix, not(target_os = "macos")), test))]
-fn parse_objdump_section_hex(output: &str) -> Result<Vec<u8>, String> {
-    let mut in_section = false;
+fn parse_objdump_section_hex_reader<R: BufRead>(
+    reader: R,
+    max_stream_bytes: usize,
+    max_section_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    let limit = u64::try_from(max_stream_bytes)
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
+    let mut limited = reader.take(limit);
+    let mut buf = Vec::new();
+    let mut total_bytes = 0usize;
+    let mut state = SectionParseState::BeforeSection;
     let mut bytes = Vec::new();
-    for line in output.lines() {
-        if !in_section {
+
+    loop {
+        buf.clear();
+        let n = limited
+            .read_until(b'\n', &mut buf)
+            .map_err(|e| format!("section dump stream read failed: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        total_bytes = total_bytes.saturating_add(n);
+        if total_bytes > max_stream_bytes {
+            return Err(format!("section dump exceeded {max_stream_bytes} bytes."));
+        }
+        if state == SectionParseState::Done {
+            continue;
+        }
+        let line_cow = String::from_utf8_lossy(&buf);
+        let line = line_cow.trim_end_matches(['\r', '\n']);
+        if state == SectionParseState::BeforeSection {
             if line.trim().contains("Contents of section .text:") {
-                in_section = true;
+                state = SectionParseState::InSection;
             }
             continue;
         }
@@ -1175,7 +1416,8 @@ fn parse_objdump_section_hex(output: &str) -> Result<Vec<u8>, String> {
             continue;
         }
         if !line.starts_with(' ') && !line.starts_with('\t') {
-            break;
+            state = SectionParseState::Done;
+            continue;
         }
         let trimmed = line.trim_start();
         let Some((_addr, rest)) = trimmed.split_once(' ') else {
@@ -1187,12 +1429,20 @@ fn parse_objdump_section_hex(output: &str) -> Result<Vec<u8>, String> {
             .map_or(after_addr, |(left, _ascii)| left);
         for tok in hex_part.split_whitespace() {
             decode_hex_token(tok, &mut bytes)?;
+            if bytes.len() > max_section_bytes {
+                return Err(format!(".text section exceeded {max_section_bytes} bytes."));
+            }
         }
     }
     if bytes.is_empty() {
         return Err("Failed extracting .text bytes from objdump output.".to_owned());
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+fn parse_objdump_section_hex(output: &str) -> Result<Vec<u8>, String> {
+    parse_objdump_section_hex_reader(Cursor::new(output.as_bytes()), usize::MAX - 1, usize::MAX)
 }
 
 fn dump_archive_symbols(archive_path: &Path) -> Result<String, String> {
@@ -1605,6 +1855,156 @@ Contents of section .rodata:
                 "skipping live test\n",
                 &["live_a ... ok"],
                 &["skipping live"],
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn filters_target_disassembly_from_large_stream_and_enforces_caps() -> Result<(), String> {
+        let mut elf = String::from(
+            "/tmp/c_abi_harness: file format elf64-x86-64\nDisassembly of section .text:\n",
+        );
+        elf.push_str("0000000000000100 <huge_noise_before>:\n");
+        for i in 0..40 {
+            elf.push_str(&format!(" {i:04x}:\t90\tnop\n"));
+        }
+        elf.push_str("0000000000001000 <main>:\n");
+        for (i, sym) in REQUIRED_SYMBOLS.iter().enumerate() {
+            elf.push_str(&format!(
+                " {:04x}:\te8 00 00 00 00\tcallq\t0x2000 <{sym}>\n",
+                0x1000 + i * 5
+            ));
+        }
+        elf.push_str(" 1200:\tc3\tretq\n");
+        elf.push_str("0000000000001500 <huge_noise_middle>:\n");
+        for i in 0..40 {
+            elf.push_str(&format!(" {i:04x}:\t90\tnop\n"));
+        }
+        elf.push_str("0000000000002000 <srx_pqc_zeroize>:\n");
+        elf.push_str(" 2000:\tc6 00 00\tmovb\t$0x0,(%rax)\n");
+        elf.push_str(" 2003:\tc3\tretq\n");
+        elf.push_str("0000000000003000 <huge_noise_after>:\n");
+        for i in 0..40 {
+            elf.push_str(&format!(" {i:04x}:\t90\tnop\n"));
+        }
+
+        let filtered = filter_target_disasm_reader(
+            Cursor::new(elf.as_bytes()),
+            &PQC_DISASM_TARGET_FUNCTIONS,
+            elf.len(),
+            16 * 1024,
+        )?;
+        assert!(!filtered.contains("huge_noise"));
+        verify_prestrip_disassembly(&filtered)?;
+
+        let mut macho = String::from("0000000100000100 <_noise>:\n 100: 1f2003d5\tnop\n");
+        macho.push_str("0000000100000400 <_main>:\n");
+        for (i, sym) in REQUIRED_SYMBOLS.iter().enumerate() {
+            macho.push_str(&format!(
+                " {:04x}: 94000001\tbl\t0x100000800 <_{sym}>\n",
+                0x400 + i * 4
+            ));
+        }
+        macho.push_str(" 0600: d65f03c0\tret\n");
+        macho.push_str("0000000100000800 <_srx_pqc_zeroize>:\n");
+        macho.push_str(" 0800: 3800141f\tstrb\twzr, [x0], #1\n");
+        macho.push_str(" 0804: d65f03c0\tret\n");
+        macho.push_str("(__TEXT,__stubs) section\n");
+        let macho_filtered = filter_target_disasm_reader(
+            Cursor::new(macho.as_bytes()),
+            &PQC_DISASM_TARGET_FUNCTIONS,
+            macho.len(),
+            16 * 1024,
+        )?;
+        assert!(!macho_filtered.contains("_noise"));
+        verify_prestrip_disassembly(&macho_filtered)?;
+
+        assert!(
+            filter_target_disasm_reader(
+                Cursor::new(elf.as_bytes()),
+                &PQC_DISASM_TARGET_FUNCTIONS,
+                elf.len() - 1,
+                16 * 1024,
+            )
+            .is_err()
+        );
+        assert!(
+            filter_target_disasm_reader(
+                Cursor::new(elf.as_bytes()),
+                &PQC_DISASM_TARGET_FUNCTIONS,
+                elf.len(),
+                64,
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn streaming_section_hex_parsers_drain_trailing_and_enforce_caps() -> Result<(), String> {
+        let otool_sample = "\
+/tmp/c_abi_harness:
+(__TEXT,__text) section
+00000001000004c0 55 48 89 e5 c3
+(__TEXT,__stubs) section
+0000000100000500 aa bb cc dd
+";
+        assert_eq!(
+            parse_otool_section_hex_reader(
+                Cursor::new(otool_sample.as_bytes()),
+                otool_sample.len(),
+                5,
+            )?,
+            vec![0x55, 0x48, 0x89, 0xe5, 0xc3]
+        );
+        assert!(
+            parse_otool_section_hex_reader(
+                Cursor::new(otool_sample.as_bytes()),
+                otool_sample.len() - 1,
+                16,
+            )
+            .is_err()
+        );
+        assert!(
+            parse_otool_section_hex_reader(
+                Cursor::new(otool_sample.as_bytes()),
+                otool_sample.len(),
+                4,
+            )
+            .is_err()
+        );
+
+        let objdump_sample = "\
+/tmp/c_abi_harness: file format elf64-x86-64
+
+Contents of section .text:
+ 1000 554889e5 c3  UH...
+Contents of section .rodata:
+ 2000 deadbeef     ....
+";
+        assert_eq!(
+            parse_objdump_section_hex_reader(
+                Cursor::new(objdump_sample.as_bytes()),
+                objdump_sample.len(),
+                5,
+            )?,
+            vec![0x55, 0x48, 0x89, 0xe5, 0xc3]
+        );
+        assert!(
+            parse_objdump_section_hex_reader(
+                Cursor::new(objdump_sample.as_bytes()),
+                objdump_sample.len() - 1,
+                16,
+            )
+            .is_err()
+        );
+        assert!(
+            parse_objdump_section_hex_reader(
+                Cursor::new(objdump_sample.as_bytes()),
+                objdump_sample.len(),
+                4,
             )
             .is_err()
         );
