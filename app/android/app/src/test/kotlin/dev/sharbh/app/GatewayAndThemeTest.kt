@@ -808,7 +808,17 @@ class GatewayAndThemeTest {
         }
 
         val writable = GatewayClient(baseUrl = "http://127.0.0.1:7840", token = "tok", tvKiosk = false)
-        for (bad in listOf("https://delta.dev/r", "https://api.zed.dev/r", "https://zed.industries/r", "http://evil.example.org/r")) {
+        for (bad in listOf(
+            "https://delta.dev/r",
+            "https://api.zed.dev/r",
+            "https://zed.industries/r",
+            "http://evil.example.org/r",
+            "http://127.0.0.1/r",
+            "http://[::1]:8080/r",
+            "https://169.254.169.254/latest",
+            "https://10.0.0.1/r",
+            "https://user@relay.example.org/r",
+        )) {
             assertThrows(IllegalArgumentException::class.java) {
                 writable.shareDeltaThread("thread-main", bad)
             }
@@ -817,6 +827,17 @@ class GatewayAndThemeTest {
             "https://relay.example.org",
             GatewayClient.validateSelfHostedDeltaRelay("https://relay.example.org"),
         )
+        val cursorsResp = dev.sharbh.app.net.CollabPeerCursorsResponse.fromJson(
+            JSONObject(
+                """{"cursors":[{"node_id":[1,2,3],"device_label":"laptop","doc_id":"src/lib.rs","line":12,"col":4,"updated_lamport":9}]}""",
+            ),
+        )
+        assertEquals(1, cursorsResp.cursors.size)
+        assertEquals("laptop", cursorsResp.cursors.first().deviceLabel)
+        assertEquals("src/lib.rs", cursorsResp.cursors.first().docId)
+        assertEquals(12, cursorsResp.cursors.first().line)
+        assertEquals(4, cursorsResp.cursors.first().col)
+        assertEquals(9L, cursorsResp.cursors.first().updatedLamport)
     }
 
     @Test

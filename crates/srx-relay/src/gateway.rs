@@ -1866,6 +1866,33 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/daemon/delta/share") => {
             Some((srx_proto::CMD_DELTA_SHARE, req.body.clone()))
         }
+        ("GET", "/api/v1/daemon/collab/cursors") => {
+            let room_id = match req.query.get("room_id") {
+                None => String::new(),
+                Some(raw) => {
+                    let t = raw.trim();
+                    if t.is_empty() {
+                        String::new()
+                    } else if t.len() <= 128
+                        && t != "."
+                        && t != ".."
+                        && !t.contains("..")
+                        && t.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+                    {
+                        t.to_owned()
+                    } else {
+                        return None;
+                    }
+                }
+            };
+            let payload = serde_json::to_vec(&srx_proto::CollabPeerCursorsReq {
+                room_id,
+                doc_id: None,
+            })
+            .ok()?;
+            Some((srx_proto::CMD_COLLAB_PEER_CURSORS, payload))
+        }
         ("GET", "/api/v1/index/status") => Some((CMD_INDEX_STATUS, Vec::new())),
         ("GET", "/api/v1/verify/status") => Some((CMD_VERIFY_STATUS, Vec::new())),
         ("POST", "/api/v1/verify/self-test") => Some((CMD_VERIFY_SELF_TEST, Vec::new())),
@@ -4100,6 +4127,11 @@ mod opencode_tests {
                 "POST",
                 "/api/v1/daemon/delta/share",
                 srx_proto::CMD_DELTA_SHARE,
+            ),
+            (
+                "GET",
+                "/api/v1/daemon/collab/cursors",
+                srx_proto::CMD_COLLAB_PEER_CURSORS,
             ),
         ];
         for (method, path, expected_cmd) in cases {

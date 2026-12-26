@@ -1538,6 +1538,27 @@ class GatewayClient(
             ),
         )
     }
+
+    fun fetchCollabPeerCursors(roomId: String = ""): CollabPeerCursorsResponse {
+        val trimmed = roomId.trim()
+        if (trimmed.isNotEmpty()) {
+            require(
+                trimmed.length <= 128 &&
+                    trimmed != "." &&
+                    trimmed != ".." &&
+                    !trimmed.contains("..") &&
+                    trimmed.all { it in '0'..'9' || it in 'A'..'Z' || it in 'a'..'z' || it == '-' || it == '_' || it == '.' },
+            ) {
+                "invalid room_id"
+            }
+        }
+        val path = if (trimmed.isEmpty()) {
+            "/api/v1/daemon/collab/cursors"
+        } else {
+            "/api/v1/daemon/collab/cursors?room_id=$trimmed"
+        }
+        return CollabPeerCursorsResponse.fromJson(JSONObject(getRaw(path)))
+    }
     fun getIdeState(): IdeStateSummary =
         IdeStateSummary.fromJson(JSONObject(getRaw("/api/v1/ide/state")))
 
@@ -1759,18 +1780,135 @@ class GatewayClient(
             return body
         }
 
+        private fun isForbiddenIPv4(o: IntArray): Boolean {
+            if (o.size != 4) return true
+            return o[0] == 0 ||
+                o[0] == 10 ||
+                o[0] == 127 ||
+                (o[0] == 100 && (o[1] and 0xC0) == 64) ||
+                (o[0] == 169 && o[1] == 254) ||
+                (o[0] == 172 && (o[1] and 0xF0) == 16) ||
+                (o[0] == 192 && o[1] == 0 && o[2] == 0) ||
+                (o[0] == 192 && o[1] == 168) ||
+                o[0] >= 224
+        }
+
+        private fun parseIPv4Octets(host: String): IntArray? {
+            val parts = host.split('.')
+            if (parts.size != 4) return null
+            val out = IntArray(4)
+            for (i in 0..3) {
+                val p = parts[i]
+                if (p.isEmpty() || !p.all { it in '0'..'9' }) return null
+                val v = p.toIntOrNull() ?: return null
+                if (v < 0 || v > 255) return null
+                out[i] = v
+            }
+            return out
+        }
+
+        private fun parseIPv6Segments(raw: String): IntArray? {
+            var text = raw.lowercase()
+            val tail = mutableListOf<Int>()
+            val lastColon = text.lastIndexOf(':')
+            if (lastColon >= 0 && text.substring(lastColon + 1).contains('.')) {
+                val o = parseIPv4Octets(text.substring(lastColon + 1)) ?: return null
+                tail.add((o[0] shl 8) or o[1])
+                tail.add((o[2] shl 8) or o[3])
+                text = text.substring(0, lastColon)
+                if (text.endsWith(':')) text += ':'
+            }
+            val halves = text.split("::")
+            if (halves.size > 2) return null
+            fun parsePart(s: String): List<Int>? {
+                if (s.isEmpty()) return emptyList()
+                val toks = s.split(':')
+                val out = mutableListOf<Int>()
+                for (tok in toks) {
+                    if (tok.isEmpty() || tok.length > 4) return null
+                    val v = tok.toIntOrNull(16) ?: return null
+                    out.add(v)
+                }
+                return out
+            }
+            val left = parsePart(halves[0]) ?: return null
+            if (halves.size == 1) {
+                val all = left + tail
+                return if (all.size == 8) all.toIntArray() else null
+            }
+            val right = parsePart(halves[1]) ?: return null
+            val filled = left.size + right.size + tail.size
+            if (filled >= 8) return null
+            val out = mutableListOf<Int>()
+            out.addAll(left)
+            repeat(8 - filled) { out.add(0) }
+            out.addAll(right)
+            out.addAll(tail)
+            return out.toIntArray()
+        }
+
+        private fun isForbiddenRelayIpLiteral(hostNorm: String): Boolean {
+            val v4 = parseIPv4Octets(hostNorm)
+            if (v4 != null) return isForbiddenIPv4(v4)
+            val s = parseIPv6Segments(hostNorm) ?: return false
+            val isUnspecified = s.all { it == 0 }
+            val isLoopback = (0 until 7).all { s[it] == 0 } && s[7] == 1
+            val isUla = (s[0] and 0xFE00) == 0xFC00
+            val isLinkLocal = (s[0] and 0xFFC0) == 0xFE80
+            val isMulticast = (s[0] and 0xFF00) == 0xFF00
+            val isV4Mapped = (0 until 5).all { s[it] == 0 } && s[5] == 0xFFFF
+            if (isV4Mapped) {
+                return isForbiddenIPv4(
+                    intArrayOf(
+                        (s[6] ushr 8) and 0xFF,
+                        s[6] and 0xFF,
+                        (s[7] ushr 8) and 0xFF,
+                        s[7] and 0xFF,
+                    ),
+                )
+            }
+            return isUnspecified || isLoopback || isUla || isLinkLocal || isMulticast
+        }
+
+        private fun isInvisibleOrControl(ch: Char): Boolean {
+            val v = ch.code
+            return v <= 0x1F ||
+                v in 0x7F..0x9F ||
+                v == 0x061C ||
+                v in 0x200B..0x200F ||
+                v in 0x202A..0x202E ||
+                v in 0x2060..0x206F ||
+                v == 0xFEFF
+        }
+
         fun validateSelfHostedDeltaRelay(relayUrl: String): String {
             val trimmed = relayUrl.trim()
+            require(trimmed.isNotEmpty() && trimmed.length <= 2048) {
+                "relay URL must be 1..=2048 chars"
+            }
+            require(trimmed.none { isInvisibleOrControl(it) || it.isWhitespace() }) {
+                "relay URL contains forbidden characters"
+            }
             val uri = java.net.URI(trimmed)
             val scheme = uri.scheme?.lowercase() ?: throw IllegalArgumentException("Invalid relay URL")
+            require(scheme == "https" || scheme == "wss") {
+                "relay URL must use https:// or wss://"
+            }
+            require(uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
+                "credentialed or query-bearing relay URLs are refused"
+            }
+            val rawAuthority = uri.rawAuthority ?: throw IllegalArgumentException("Invalid relay authority")
+            require(!rawAuthority.contains('%') && !rawAuthority.contains('@') && !rawAuthority.contains('\\')) {
+                "invalid relay authority"
+            }
             val hostRaw = uri.host?.lowercase() ?: throw IllegalArgumentException("Invalid relay host")
-            val host = hostRaw.trimEnd('.')
+            val host = hostRaw.trim('[', ']').trimEnd('.')
+            require(host.isNotEmpty()) { "Invalid relay host" }
             require(FORBIDDEN_DELTA_CLOUD_HOSTS.none { host == it || host.endsWith(".$it") }) {
                 "proprietary Zed/Delta Cloud endpoints are refused"
             }
-            val isLoopback = host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
-            require(scheme == "https" || (scheme == "http" && isLoopback)) {
-                "relay URL must use https:// or loopback http://"
+            require(host != "localhost" && !host.endsWith(".localhost") && !isForbiddenRelayIpLiteral(host)) {
+                "loopback, private, link-local, or reserved IP relay hosts are refused"
             }
             return trimmed
         }

@@ -730,3 +730,135 @@ impl TuiZedDeltaState {
         }
     }
 }
+
+/// Validated `/collab` slash command action dispatched to `srxd` (`0x00D0..=0x00D4`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TuiCollabAction {
+    Join {
+        thread_id: String,
+        relay_url: Option<String>,
+    },
+    Leave {
+        room_id: String,
+    },
+    Follow {
+        target_node_id: Option<[u8; 32]>,
+    },
+    Voice {
+        room_id: String,
+        muted: bool,
+        deafened: bool,
+    },
+    Cursors {
+        room_id: String,
+    },
+}
+
+fn parse_hex_node_id(raw: &str) -> Result<[u8; 32], String> {
+    if raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("node_id must be 64 hexadecimal characters".to_owned());
+    }
+    let mut out = [0u8; 32];
+    for (idx, pair) in raw.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        let s = std::str::from_utf8(pair).map_err(|_| "invalid hex node_id".to_owned())?;
+        out[idx] = u8::from_str_radix(s, 16).map_err(|_| "invalid hex node_id".to_owned())?;
+    }
+    Ok(out)
+}
+
+/// Parses and validates a `/collab` command against TV kiosk and relay SSRF policies.
+pub fn parse_tui_collab_command(arg: &str, kiosk: bool) -> Result<TuiCollabAction, String> {
+    let mut parts = arg.split_whitespace();
+    let sub = parts
+        .next()
+        .ok_or_else(|| "usage: /collab <join|leave|follow|voice|cursors> ...".to_owned())?;
+    match sub {
+        "join" => {
+            if kiosk {
+                return Err("TV kiosk is read-only".to_owned());
+            }
+            let thread_id = parts
+                .next()
+                .ok_or_else(|| "usage: /collab join <thread_id> [relay_url]".to_owned())?;
+            validate_clean_id(thread_id, "thread_id")?;
+            let relay_url = match parts.next() {
+                Some(raw) => Some(validate_self_hosted_relay_url(raw)?),
+                None => None,
+            };
+            Ok(TuiCollabAction::Join {
+                thread_id: thread_id.to_owned(),
+                relay_url,
+            })
+        }
+        "leave" => {
+            if kiosk {
+                return Err("TV kiosk is read-only".to_owned());
+            }
+            let room_id = parts
+                .next()
+                .ok_or_else(|| "usage: /collab leave <room_id>".to_owned())?;
+            validate_clean_id(room_id, "room_id")?;
+            Ok(TuiCollabAction::Leave {
+                room_id: room_id.to_owned(),
+            })
+        }
+        "follow" => {
+            if kiosk {
+                return Err("TV kiosk is read-only".to_owned());
+            }
+            let target = parts
+                .next()
+                .ok_or_else(|| "usage: /collab follow <node_id_hex|off>".to_owned())?;
+            let target_node_id = if target.eq_ignore_ascii_case("off")
+                || target.eq_ignore_ascii_case("none")
+            {
+                None
+            } else {
+                Some(parse_hex_node_id(target)?)
+            };
+            Ok(TuiCollabAction::Follow { target_node_id })
+        }
+        "voice" => {
+            if kiosk {
+                return Err("TV kiosk is read-only".to_owned());
+            }
+            let room_id = parts
+                .next()
+                .ok_or_else(|| "usage: /collab voice <room_id> <mute|unmute|deafen|undeafen>".to_owned())?;
+            validate_clean_id(room_id, "room_id")?;
+            let mode = parts
+                .next()
+                .ok_or_else(|| "usage: /collab voice <room_id> <mute|unmute|deafen|undeafen>".to_owned())?;
+            let (muted, deafened) = match mode {
+                "mute" => (true, false),
+                "unmute" | "undeafen" => (false, false),
+                "deafen" => (true, true),
+                other => {
+                    return Err(format!(
+                        "unknown voice mode '{}'; expected mute|unmute|deafen|undeafen",
+                        scrub_text(other, 32)
+                    ));
+                }
+            };
+            Ok(TuiCollabAction::Voice {
+                room_id: room_id.to_owned(),
+                muted,
+                deafened,
+            })
+        }
+        "cursors" => {
+            let room_id = match parts.next() {
+                Some(raw) if !raw.is_empty() => {
+                    validate_clean_id(raw, "room_id")?;
+                    raw.to_owned()
+                }
+                _ => String::new(),
+            };
+            Ok(TuiCollabAction::Cursors { room_id })
+        }
+        other => Err(format!(
+            "unknown /collab subcommand: {}",
+            scrub_text(other, 64)
+        )),
+    }
+}

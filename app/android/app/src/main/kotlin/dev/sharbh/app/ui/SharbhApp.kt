@@ -4127,7 +4127,7 @@ private fun AdeScreen(
                         Text("TV kiosk mode is read-only.", style = MaterialTheme.typography.bodySmall)
                     }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    Text("Zed Delta Provenance & Worktrees", style = MaterialTheme.typography.titleSmall)
+                    Text("Multiplayer Thread Provenance & Worktrees", style = MaterialTheme.typography.titleSmall)
                     val snap = deltaSnapshot
                     if (snap != null) {
                         Text(
@@ -4161,14 +4161,14 @@ private fun AdeScreen(
                             }
                         }
                     } else {
-                        Text("Refresh to load live Zed Delta provenance.", style = MaterialTheme.typography.bodySmall)
+                        Text("Refresh to load live Multiplayer Thread provenance.", style = MaterialTheme.typography.bodySmall)
                     }
                     if (!client.tvKiosk) {
                         OutlinedButton(onClick = {
                             runCatching {
                                 deltaSnapshot = client.fetchDeltaSnapshot()
                             }.onFailure { status = it.message ?: "delta refresh failed" }
-                        }) { Text("Refresh Delta") }
+                        }) { Text("Refresh Thread") }
                     } else {
                         Text("TV kiosk mode is read-only.", style = MaterialTheme.typography.bodySmall)
                     }

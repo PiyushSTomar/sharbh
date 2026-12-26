@@ -10524,6 +10524,21 @@ impl SharbhDesktopView {
             return true;
         }
 
+        // Zone-0 thread deep-link confirmation modal traps keyboard input until confirmed or cancelled.
+        if let Some(pending) = self.pending_thread_join.clone() {
+            match lower_key.as_str() {
+                "escape" => self.cancel_pending_thread_join(),
+                "enter" if !ctrl && !platform && !alt && !self.shell.is_kiosk_tv() => {
+                    let elapsed_ms =
+                        u64::try_from(pending.opened_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    let res = self.confirm_pending_thread_join(elapsed_ms);
+                    self.apply_action_status(res);
+                }
+                _ => {}
+            }
+            return true;
+        }
+
         // Modal overlays own keyboard input until dismissed with Escape.
         if self.palette_open {
             match lower_key.as_str() {

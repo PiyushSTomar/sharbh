@@ -1327,21 +1327,143 @@ public final class GatewayClient: @unchecked Sendable {
 
     private static let forbiddenDeltaCloudHosts = ["delta.dev", "zed.dev", "zed.industries"]
 
-    private static func validateSelfHostedDeltaRelay(_ relayUrl: String) throws -> String {
+    private static func isForbiddenIPv4(_ o: [UInt8]) -> Bool {
+        guard o.count == 4 else { return true }
+        return o[0] == 0
+            || o[0] == 10
+            || o[0] == 127
+            || (o[0] == 100 && (o[1] & 0xC0) == 64)
+            || (o[0] == 169 && o[1] == 254)
+            || (o[0] == 172 && (o[1] & 0xF0) == 16)
+            || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+            || (o[0] == 192 && o[1] == 168)
+            || o[0] >= 224
+    }
+
+    private static func parseIPv4Octets(_ host: String) -> [UInt8]? {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        var out: [UInt8] = []
+        out.reserveCapacity(4)
+        for p in parts {
+            guard !p.isEmpty, p.allSatisfy({ $0.isASCII && $0.isNumber }), let v = UInt8(p) else {
+                return nil
+            }
+            out.append(v)
+        }
+        return out
+    }
+
+    private static func parseIPv6Segments(_ raw: String) -> [UInt16]? {
+        var text = raw.lowercased()
+        var tailIPv4: [UInt16] = []
+        if let lastColon = text.lastIndex(of: ":"), text[text.index(after: lastColon)...].contains(".") {
+            let v4Str = String(text[text.index(after: lastColon)...])
+            guard let o = parseIPv4Octets(v4Str) else { return nil }
+            tailIPv4 = [
+                (UInt16(o[0]) << 8) | UInt16(o[1]),
+                (UInt16(o[2]) << 8) | UInt16(o[3]),
+            ]
+            text = String(text[..<lastColon])
+            if text.hasSuffix(":") {
+                text += ":"
+            }
+        }
+        let halves = text.components(separatedBy: "::")
+        guard halves.count <= 2 else { return nil }
+        func parsePart(_ s: String) -> [UInt16]? {
+            if s.isEmpty { return [] }
+            let toks = s.split(separator: ":", omittingEmptySubsequences: false)
+            var out: [UInt16] = []
+            for tok in toks {
+                guard !tok.isEmpty, tok.count <= 4, let val = UInt16(tok, radix: 16) else { return nil }
+                out.append(val)
+            }
+            return out
+        }
+        guard let left = parsePart(halves[0]) else { return nil }
+        if halves.count == 1 {
+            let all = left + tailIPv4
+            return all.count == 8 ? all : nil
+        }
+        guard let right = parsePart(halves[1]) else { return nil }
+        let filled = left.count + right.count + tailIPv4.count
+        guard filled < 8 else { return nil }
+        return left + Array(repeating: 0, count: 8 - filled) + right + tailIPv4
+    }
+
+    private static func isForbiddenRelayIpLiteral(_ hostNorm: String) -> Bool {
+        if let v4 = parseIPv4Octets(hostNorm) {
+            return isForbiddenIPv4(v4)
+        }
+        if let s = parseIPv6Segments(hostNorm) {
+            let isUnspecified = s.allSatisfy { $0 == 0 }
+            let isLoopback = s[0..<7].allSatisfy { $0 == 0 } && s[7] == 1
+            let isUla = (s[0] & 0xFE00) == 0xFC00
+            let isLinkLocal = (s[0] & 0xFFC0) == 0xFE80
+            let isMulticast = (s[0] & 0xFF00) == 0xFF00
+            let isV4Mapped = s[0..<5].allSatisfy { $0 == 0 } && s[5] == 0xFFFF
+            if isV4Mapped {
+                let o: [UInt8] = [
+                    UInt8((s[6] >> 8) & 0xFF),
+                    UInt8(s[6] & 0xFF),
+                    UInt8((s[7] >> 8) & 0xFF),
+                    UInt8(s[7] & 0xFF),
+                ]
+                return isForbiddenIPv4(o)
+            }
+            return isUnspecified || isLoopback || isUla || isLinkLocal || isMulticast
+        }
+        return false
+    }
+
+    private static func isInvisibleOrControl(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        return v <= 0x1F
+            || (v >= 0x7F && v <= 0x9F)
+            || v == 0x061C
+            || (v >= 0x200B && v <= 0x200F)
+            || (v >= 0x202A && v <= 0x202E)
+            || (v >= 0x2060 && v <= 0x206F)
+            || v == 0xFEFF
+    }
+
+    public static func validateSelfHostedDeltaRelay(_ relayUrl: String) throws -> String {
         let trimmed = relayUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.utf8.count <= 2048 else {
+            throw GatewayError.invalidUrl("relay URL must be 1..=2048 bytes")
+        }
+        if trimmed.unicodeScalars.contains(where: { isInvisibleOrControl($0) || CharacterSet.whitespacesAndNewlines.contains($0) }) {
+            throw GatewayError.invalidUrl("relay URL contains forbidden characters")
+        }
         guard let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(),
               let host = url.host?.lowercased()
         else {
             throw GatewayError.invalidUrl(relayUrl)
         }
-        let hostNorm = host.hasSuffix(".") ? String(host.dropLast()) : host
+        guard scheme == "https" || scheme == "wss" else {
+            throw GatewayError.invalidUrl("relay URL must use https:// or wss://")
+        }
+        guard url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
+            throw GatewayError.invalidUrl("credentialed or query-bearing relay URLs are refused")
+        }
+        if let rawAfterScheme = trimmed.components(separatedBy: "://").dropFirst().first {
+            let authority = rawAfterScheme.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+            if authority.contains("%") || authority.contains("@") || authority.contains("\\") {
+                throw GatewayError.invalidUrl("invalid relay authority")
+            }
+        }
+        let hostNorm = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+            .replacingOccurrences(of: #"\.+$"#, with: "", options: .regularExpression)
+        if hostNorm.isEmpty {
+            throw GatewayError.invalidUrl("invalid relay host")
+        }
         if forbiddenDeltaCloudHosts.contains(where: { hostNorm == $0 || hostNorm.hasSuffix(".\($0)") }) {
             throw GatewayError.invalidUrl("proprietary Zed/Delta Cloud endpoints are refused")
         }
-        let isLoopback = hostNorm == "localhost" || hostNorm == "127.0.0.1" || hostNorm == "::1"
-        guard scheme == "https" || (scheme == "http" && isLoopback) else {
-            throw GatewayError.invalidUrl("relay URL must use https:// or loopback http://")
+        if hostNorm == "localhost" || hostNorm.hasSuffix(".localhost") || isForbiddenRelayIpLiteral(hostNorm) {
+            throw GatewayError.invalidUrl("loopback, private, link-local, or reserved IP relay hosts are refused")
         }
         return trimmed
     }
@@ -1436,6 +1558,30 @@ public final class GatewayClient: @unchecked Sendable {
             "relay_url": validatedRelay,
         ])
         return try decoder.decode(DeltaShareResponse.self, from: data)
+    }
+
+    public func fetchCollabPeerCursors(roomId: String = "") async throws -> CollabPeerCursorsResponse {
+        let trimmed = roomId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            guard trimmed.count <= 128,
+                  trimmed != ".",
+                  trimmed != "..",
+                  !trimmed.contains(".."),
+                  trimmed.unicodeScalars.allSatisfy({
+                      ($0.value >= 0x30 && $0.value <= 0x39)
+                          || ($0.value >= 0x41 && $0.value <= 0x5A)
+                          || ($0.value >= 0x61 && $0.value <= 0x7A)
+                          || $0 == "-" || $0 == "_" || $0 == "."
+                  })
+            else {
+                throw GatewayError.invalidUrl("invalid room_id")
+            }
+        }
+        let path = trimmed.isEmpty
+            ? "/api/v1/daemon/collab/cursors"
+            : "/api/v1/daemon/collab/cursors?room_id=\(trimmed)"
+        let data = try await getData(path)
+        return try decoder.decode(CollabPeerCursorsResponse.self, from: data)
     }
 
     public func meshStatus() async throws -> MeshStatusResponse {

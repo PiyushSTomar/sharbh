@@ -1642,6 +1642,42 @@ data class DeltaShareResponse(
     }
 }
 
+data class CollabPeerCursorDto(
+    val nodeId: List<Int>,
+    val deviceLabel: String,
+    val docId: String,
+    val line: Int,
+    val col: Int,
+    val updatedLamport: Long,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): CollabPeerCursorDto {
+            val arr = json.optJSONArray("node_id") ?: org.json.JSONArray()
+            val nodeId = (0 until arr.length()).map { arr.optInt(it, 0) }
+            return CollabPeerCursorDto(
+                nodeId = nodeId,
+                deviceLabel = json.optString("device_label"),
+                docId = json.optString("doc_id"),
+                line = json.optInt("line", 0),
+                col = json.optInt("col", 0),
+                updatedLamport = json.optLong("updated_lamport", 0L),
+            )
+        }
+    }
+}
+
+data class CollabPeerCursorsResponse(
+    val cursors: List<CollabPeerCursorDto>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): CollabPeerCursorsResponse {
+            val arr = json.optJSONArray("cursors") ?: org.json.JSONArray()
+            val items = (0 until arr.length()).map { CollabPeerCursorDto.fromJson(arr.getJSONObject(it)) }
+            return CollabPeerCursorsResponse(cursors = items)
+        }
+    }
+}
+
 data class MeshStatusResponse(
     val enabled: Boolean,
     val donorProfile: String?,

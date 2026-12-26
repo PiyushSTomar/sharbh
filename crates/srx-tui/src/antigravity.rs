@@ -116,6 +116,10 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         summary: "Inspect DeltaLog ops, worktrees, blame, comments, and shares",
     },
     SlashCommandSpec {
+        command: "/collab",
+        summary: "Manage Multiplayer Thread room (join|leave|follow|voice|cursors)",
+    },
+    SlashCommandSpec {
         command: "/teamwork",
         summary: "Coordinate parallel subagents in worktrees",
     },

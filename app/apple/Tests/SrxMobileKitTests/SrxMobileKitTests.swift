@@ -769,14 +769,34 @@ final class SrxMobileKitTests: XCTestCase {
         }
 
         let writable = GatewayClient(baseUrl: "http://127.0.0.1:7840", token: "tok", tvKiosk: false)
-        for forbidden in ["https://delta.dev/relay", "https://api.zed.dev/relay", "https://zed.industries/sync", "http://evil.example.org/relay"] {
+        for forbidden in [
+            "https://delta.dev/relay",
+            "https://api.zed.dev/relay",
+            "https://zed.industries/sync",
+            "http://evil.example.org/relay",
+            "http://127.0.0.1/r",
+            "http://[::1]:8080/r",
+            "https://169.254.169.254/latest",
+            "https://10.0.0.1/r",
+            "https://user@relay.example.org/r",
+        ] {
             do {
                 _ = try await writable.shareDeltaThread(threadId: "thread-main", relayUrl: forbidden)
-                XCTFail("Expected proprietary cloud refusal for \(forbidden)")
+                XCTFail("Expected proprietary cloud or SSRF refusal for \(forbidden)")
             } catch let GatewayError.invalidUrl(_) {
                 // expected
             }
         }
+        let cursorsJson = """
+        {"cursors":[{"node_id":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32],"device_label":"laptop","doc_id":"src/lib.rs","line":12,"col":4,"updated_lamport":9}]}
+        """
+        let cursorsResp = try JSONDecoder().decode(CollabPeerCursorsResponse.self, from: Data(cursorsJson.utf8))
+        XCTAssertEqual(cursorsResp.cursors.count, 1)
+        XCTAssertEqual(cursorsResp.cursors[0].deviceLabel, "laptop")
+        XCTAssertEqual(cursorsResp.cursors[0].docId, "src/lib.rs")
+        XCTAssertEqual(cursorsResp.cursors[0].line, 12)
+        XCTAssertEqual(cursorsResp.cursors[0].col, 4)
+        XCTAssertEqual(cursorsResp.cursors[0].updatedLamport, 9)
     }
 
     @MainActor

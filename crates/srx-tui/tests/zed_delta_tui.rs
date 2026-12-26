@@ -420,3 +420,87 @@ mod unix_tui_live_delta_tests {
         let _ = fs::remove_dir_all(&work_dir);
     }
 }
+
+#[test]
+fn tui_collab_slash_command_parses_kiosk_ssrf_follow_and_voice() {
+    use srx_tui::zed::{TuiCollabAction, parse_tui_collab_command};
+
+    let mut app = TuiApp::new();
+    let ctx = srx_kernel::PathRedactionContext::default();
+    assert_eq!(
+        app.handle_slash_command("/collab cursors room-1", ctx),
+        SlashCommandResult::CollabCmd("cursors room-1".to_owned())
+    );
+
+    // TV kiosk refuses all mutating actions, allows read-only cursors.
+    for cmd in [
+        "join room-1",
+        "leave room-1",
+        "follow off",
+        "voice room-1 mute",
+    ] {
+        assert!(
+            parse_tui_collab_command(cmd, true).is_err(),
+            "kiosk must refuse /collab {cmd}"
+        );
+    }
+    assert_eq!(
+        parse_tui_collab_command("cursors room-1", true),
+        Ok(TuiCollabAction::Cursors {
+            room_id: "room-1".to_owned()
+        })
+    );
+
+    // Proprietary clouds and SSRF/loopback relays refused.
+    for bad in [
+        "join room-1 https://delta.dev/r",
+        "join room-1 https://169.254.169.254/latest",
+        "join room-1 https://127.0.0.1/r",
+        "join ../bad",
+    ] {
+        assert!(
+            parse_tui_collab_command(bad, false).is_err(),
+            "expected refusal for /collab {bad}"
+        );
+    }
+    assert_eq!(
+        parse_tui_collab_command("join room-1 https://relay.example.org:8443/r", false),
+        Ok(TuiCollabAction::Join {
+            thread_id: "room-1".to_owned(),
+            relay_url: Some("https://relay.example.org:8443/r".to_owned()),
+        })
+    );
+
+    // Follow accepts 64-hex node ID or off.
+    let hex = "ab".repeat(32);
+    assert_eq!(
+        parse_tui_collab_command(&format!("follow {hex}"), false),
+        Ok(TuiCollabAction::Follow {
+            target_node_id: Some([0xab; 32]),
+        })
+    );
+    assert_eq!(
+        parse_tui_collab_command("follow off", false),
+        Ok(TuiCollabAction::Follow {
+            target_node_id: None
+        })
+    );
+
+    // Voice deafen implies muted = true.
+    assert_eq!(
+        parse_tui_collab_command("voice room-1 deafen", false),
+        Ok(TuiCollabAction::Voice {
+            room_id: "room-1".to_owned(),
+            muted: true,
+            deafened: true,
+        })
+    );
+    assert_eq!(
+        parse_tui_collab_command("voice room-1 unmute", false),
+        Ok(TuiCollabAction::Voice {
+            room_id: "room-1".to_owned(),
+            muted: false,
+            deafened: false,
+        })
+    );
+}

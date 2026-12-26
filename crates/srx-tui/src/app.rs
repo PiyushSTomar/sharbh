@@ -336,6 +336,7 @@ pub enum SlashCommandResult {
     ConnectCmd(String),
     ZedCmd(String),
     DeltaCmd(String),
+    CollabCmd(String),
     EditorCmd(String),
 }
 
@@ -2167,6 +2168,7 @@ impl TuiApp {
                 self.push_chat_line(&msg);
                 SlashCommandResult::DeltaCmd(rest.to_owned())
             }
+            "/collab" => SlashCommandResult::CollabCmd(rest.to_owned()),
             "/distraction-free" => {
                 self.editor.distraction_free = !self.editor.distraction_free;
                 self.zen_mode = self.editor.distraction_free;

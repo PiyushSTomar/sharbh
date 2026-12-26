@@ -3811,6 +3811,99 @@ pub fn dispatch_submitted_line(
                     }
                 }
             }
+            SlashCommandResult::CollabCmd(arg) => {
+                match crate::zed::parse_tui_collab_command(&arg, false) {
+                    Err(err) => app.push_chat_line(&format!("[collab] error: {err}")),
+                    Ok(action) => {
+                        #[cfg(not(unix))]
+                        {
+                            let _ = action;
+                            app.push_chat_line(
+                                "[collab] Standalone mode (no --state-dir configured).",
+                            );
+                        }
+                        #[cfg(unix)]
+                        if let Some(b) = bridge {
+                            match action {
+                                crate::zed::TuiCollabAction::Join {
+                                    thread_id,
+                                    relay_url,
+                                } => {
+                                    let egress = if relay_url.is_some() {
+                                        srx_proto::EgressTier::InternetRelay
+                                    } else {
+                                        srx_proto::EgressTier::LanVpnMesh
+                                    };
+                                    match b.collab_join(&srx_proto::CollabJoinReq {
+                                        thread_id,
+                                        relay_url,
+                                        egress,
+                                        plane: srx_proto::SocketPlane::Client,
+                                        proto_version: srx_proto::ProtoVersion::CURRENT,
+                                    }) {
+                                        Ok(r) => app.push_chat_line(&format!(
+                                            "[collab] joined={} room={} peers={}",
+                                            r.joined, r.room_id, r.peer_count
+                                        )),
+                                        Err(e) => app.push_chat_line(&format!("[collab] {e}")),
+                                    }
+                                }
+                                crate::zed::TuiCollabAction::Leave { room_id } => {
+                                    match b.collab_leave(&srx_proto::CollabLeaveReq { room_id }) {
+                                        Ok(r) => app.push_chat_line(&format!(
+                                            "[collab] left={} idle_reap={}",
+                                            r.left, r.idle_reap_started
+                                        )),
+                                        Err(e) => app.push_chat_line(&format!("[collab] {e}")),
+                                    }
+                                }
+                                crate::zed::TuiCollabAction::Follow { target_node_id } => {
+                                    match b.collab_follow(&srx_proto::CollabFollowReq {
+                                        target_node_id,
+                                    }) {
+                                        Ok(r) => app.push_chat_line(&format!(
+                                            "[collab] following={}",
+                                            r.following_node_id.is_some()
+                                        )),
+                                        Err(e) => app.push_chat_line(&format!("[collab] {e}")),
+                                    }
+                                }
+                                crate::zed::TuiCollabAction::Voice {
+                                    room_id,
+                                    muted,
+                                    deafened,
+                                } => match b.collab_voice_state(&srx_proto::CollabVoiceStateReq {
+                                    room_id,
+                                    muted,
+                                    deafened,
+                                }) {
+                                    Ok(r) => app.push_chat_line(&format!(
+                                        "[collab] muted={} deafened={}",
+                                        r.muted, r.deafened
+                                    )),
+                                    Err(e) => app.push_chat_line(&format!("[collab] {e}")),
+                                },
+                                crate::zed::TuiCollabAction::Cursors { room_id } => {
+                                    match b.collab_peer_cursors(&srx_proto::CollabPeerCursorsReq {
+                                        room_id,
+                                        doc_id: None,
+                                    }) {
+                                        Ok(r) => app.push_chat_line(&format!(
+                                            "[collab] peer_cursors={}",
+                                            r.cursors.len()
+                                        )),
+                                        Err(e) => app.push_chat_line(&format!("[collab] {e}")),
+                                    }
+                                }
+                            }
+                        } else {
+                            app.push_chat_line(
+                                "[collab] Standalone mode (no --state-dir configured).",
+                            );
+                        }
+                    }
+                }
+            }
             SlashCommandResult::ScheduleCmd(arg) => {
                 #[cfg(not(unix))]
                 let _ = arg;

@@ -2375,7 +2375,7 @@ struct AdeScreen: View {
                     }
                 }
 
-                Section("Zed Delta Provenance & Worktrees") {
+                Section("Multiplayer Thread Provenance & Worktrees") {
                     if let snap = store.deltaSnapshot {
                         Text("Active worktree: \(snap.activeWorktreeId) · Ops: \(snap.ops.count) · Comments: \(snap.comments.count)")
                             .font(.caption.monospaced())
@@ -2406,11 +2406,11 @@ struct AdeScreen: View {
                             }
                         }
                     } else {
-                        Text("Refresh to load live Zed Delta provenance.")
+                        Text("Refresh to load live Multiplayer Thread provenance.")
                             .font(.caption)
                     }
                     if !store.client.tvKiosk {
-                        Button("Refresh Delta") {
+                        Button("Refresh Thread") {
                             Task { await store.refreshDelta() }
                         }
                     } else {

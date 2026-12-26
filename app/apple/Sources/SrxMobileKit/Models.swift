@@ -1807,6 +1807,30 @@ public struct DeltaShareResponse: Codable, Equatable, Sendable {
     public let link: String
 }
 
+/// One bounded remote peer cursor entry (`GET /api/v1/daemon/collab/cursors`).
+public struct CollabPeerCursorDto: Codable, Equatable, Sendable {
+    public let nodeId: [UInt8]
+    public let deviceLabel: String
+    public let docId: String
+    public let line: UInt32
+    public let col: UInt32
+    public let updatedLamport: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case nodeId = "node_id"
+        case deviceLabel = "device_label"
+        case docId = "doc_id"
+        case line
+        case col
+        case updatedLamport = "updated_lamport"
+    }
+}
+
+/// Read-only response returned by `GET /api/v1/daemon/collab/cursors`.
+public struct CollabPeerCursorsResponse: Codable, Equatable, Sendable {
+    public let cursors: [CollabPeerCursorDto]
+}
+
 /// Snapshot returned by `GET /api/v1/mesh/status`.
 public struct MeshStatusResponse: Codable, Equatable, Sendable {
     public let enabled: Bool

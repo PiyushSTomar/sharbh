@@ -2434,8 +2434,6 @@ pub const MAX_MOBILE_DELTA_WORKTREES: usize = 32;
 /// Maximum anchored review comments cached on mobile.
 pub const MAX_MOBILE_DELTA_COMMENTS: usize = 64;
 
-const MOBILE_FORBIDDEN_CLOUD_HOSTS: &[&str] = &["delta.dev", "zed.dev", "zed.industries"];
-
 /// Sanitized causal provenance op surfaced on phone/tablet companion views.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MobileDeltaOp {
@@ -2570,16 +2568,14 @@ impl MobileDeltaHubState {
         Ok(self.comment_drafts.len())
     }
 
-    /// Validates a self-hosted `srx://thread/<id>?relay=<url>` link, refusing proprietary clouds.
+    /// Validates a self-hosted `srx://thread/<id>?relay=<url>` link, refusing proprietary clouds and SSRF targets.
     pub fn validate_share_link(link: &str) -> Result<(String, String), MobileError> {
-        let is_bidi_char = |c: char| {
-            matches!(
-                c,
-                '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-            )
-        };
         let trimmed = link.trim();
-        if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || is_bidi_char(c)) {
+        if trimmed.is_empty()
+            || trimmed
+                .chars()
+                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+        {
             return Err(MobileError::Codec("invalid Delta share link".to_owned()));
         }
         let Some(rest) = trimmed.strip_prefix("srx://thread/") else {
@@ -2594,6 +2590,9 @@ impl MobileDeltaHubState {
         };
         if thread_id.is_empty()
             || thread_id.len() > 128
+            || thread_id == "."
+            || thread_id == ".."
+            || thread_id.contains("..")
             || !thread_id
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
@@ -2602,34 +2601,9 @@ impl MobileDeltaHubState {
                 "invalid thread ID in share link".to_owned(),
             ));
         }
-        let lower = relay_url.to_ascii_lowercase();
-        let authority = lower
-            .strip_prefix("https://")
-            .or_else(|| lower.strip_prefix("http://"))
-            .unwrap_or("")
-            .split('/')
-            .next()
-            .unwrap_or("")
-            .split(':')
-            .next()
-            .unwrap_or("");
-        if MOBILE_FORBIDDEN_CLOUD_HOSTS
-            .iter()
-            .any(|h| authority == *h || authority.ends_with(&format!(".{h}")))
-        {
-            return Err(MobileError::Codec(
-                "proprietary Zed/Delta Cloud relays are refused".to_owned(),
-            ));
-        }
-        if !(lower.starts_with("https://")
-            || lower.starts_with("http://127.0.0.1")
-            || lower.starts_with("http://localhost"))
-        {
-            return Err(MobileError::Codec(
-                "relay URL must use https:// or loopback http://".to_owned(),
-            ));
-        }
-        Ok((thread_id.to_owned(), relay_url.to_owned()))
+        let validated = srx_policy::validate_relay_authority(relay_url)
+            .map_err(|err| MobileError::Codec(err.to_string()))?;
+        Ok((thread_id.to_owned(), validated.canonical_url))
     }
 }
 
@@ -2695,20 +2669,22 @@ mod mobile_delta_tests {
             hub.stage_comment_draft("src/lib.rs", 3, "lgtm", false).ok(),
             Some(1)
         );
-        assert!(
-            MobileDeltaHubState::validate_share_link("srx://thread/t1?relay=https://delta.dev/r")
-                .is_err()
-        );
-        assert!(
-            MobileDeltaHubState::validate_share_link("srx://thread/t1?relay=https://api.zed.dev/r")
-                .is_err()
-        );
-        assert!(
-            MobileDeltaHubState::validate_share_link(
-                "srx://thread/t1?relay=https://zed.industries/r"
-            )
-            .is_err()
-        );
+        for bad in [
+            "srx://thread/t1?relay=https://delta.dev/r",
+            "srx://thread/t1?relay=https://api.zed.dev/r",
+            "srx://thread/t1?relay=https://zed.industries/r",
+            "srx://thread/t1?relay=http://127.0.0.1/r",
+            "srx://thread/t1?relay=http://[::1]:8080/r",
+            "srx://thread/t1?relay=https://169.254.169.254/latest",
+            "srx://thread/t1?relay=https://ok@delta.dev/r",
+            "srx://thread/../bad?relay=https://relay.example.org",
+            "srx://thread/t1\u{202E}?relay=https://relay.example.org",
+        ] {
+            assert!(
+                MobileDeltaHubState::validate_share_link(bad).is_err(),
+                "expected refusal for {bad}"
+            );
+        }
         assert_eq!(
             MobileDeltaHubState::validate_share_link(
                 "srx://thread/t1?relay=https://relay.example.org"

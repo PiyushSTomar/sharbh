@@ -3831,6 +3831,19 @@ fn thread_deep_link_enforces_airgap_kiosk_and_500ms_dwell_and_deafen_implies_mut
             .as_ref()
             .is_some_and(|p| p.opened_at.elapsed().as_secs() < 60)
     );
+    // Pressing Enter immediately traps input and blocks confirmation until 500 ms dwell elapses.
+    assert!(view.handle_key_input("enter", None, false, false));
+    assert!(view.pending_thread_join.is_some());
+    assert!(!view.zed_collab.in_call);
+    assert!(view.status_message.contains("dwell"));
+    // Pressing Escape cancels the staged join cleanly.
+    assert!(view.handle_key_input("escape", None, false, false));
+    assert!(view.pending_thread_join.is_none());
+    assert!(!view.zed_collab.in_call);
+
+    // Re-stage and verify dwell API contract.
+    view.open_thread_deep_link(link, 1_500, EgressTier::InternetRelay)
+        .unwrap_or_else(|e| panic!("re-open_thread_deep_link failed: {e}"));
     assert!(view.confirm_pending_thread_join(499).is_err());
     assert!(!view.zed_collab.in_call);
     view.confirm_pending_thread_join(500)
