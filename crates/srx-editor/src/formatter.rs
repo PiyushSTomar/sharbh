@@ -211,6 +211,7 @@ pub const FORMATTER_PRESETS: [FormatterPreset; FORMATTER_PRESET_COUNT] = [
 
 /// Fail-closed `SandboxTier 2` policy attached to every formatter invocation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FormatterSandboxPolicy {
     pub sandbox_tier: u8,
     pub zero_network: bool,
@@ -301,12 +302,19 @@ pub fn lookup_formatter_preset(id: &str) -> Option<&'static FormatterPreset> {
 
 /// Returns the first formatter preset registered for a file extension (without leading dot).
 pub fn formatter_for_extension(ext: &str) -> Option<&'static FormatterPreset> {
-    if ext.chars().any(|c| {
-        c.is_control() || c.is_whitespace() || crate::markdown::is_unsafe_invisible_or_bidi(c)
-    }) {
+    if ext.is_empty()
+        || ext.len() > 32
+        || ext.chars().any(|c| {
+            c.is_control() || c.is_whitespace() || crate::markdown::is_unsafe_invisible_or_bidi(c)
+        })
+    {
         return None;
     }
-    let lower = ext.trim_start_matches('.').to_ascii_lowercase();
+    let stripped = ext.strip_prefix('.').unwrap_or(ext);
+    if stripped.is_empty() || stripped.contains('.') {
+        return None;
+    }
+    let lower = stripped.to_ascii_lowercase();
     FORMATTER_PRESETS
         .iter()
         .find(|p| p.extensions.contains(&lower.as_str()))

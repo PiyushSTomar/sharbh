@@ -85,6 +85,7 @@ fn validate_registry_host(authority: &str) -> bool {
     let host = match authority.split_once(':') {
         Some((h, port_str)) => {
             if port_str.is_empty()
+                || port_str.starts_with('0')
                 || port_str.contains(':')
                 || !port_str.bytes().all(|b| b.is_ascii_digit())
             {
@@ -113,7 +114,17 @@ fn validate_registry_host(authority: &str) -> bool {
     {
         return false;
     }
-    host.split('.').all(|label| {
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        return !ip.is_unspecified();
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels
+        .last()
+        .is_some_and(|tld| !tld.is_empty() && tld.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return false;
+    }
+    labels.iter().all(|label| {
         (1..=63).contains(&label.len()) && !label.starts_with('-') && !label.ends_with('-')
     })
 }
@@ -210,11 +221,19 @@ fn validate_k8s_quantity(raw: &str, name: &str) -> Result<(), HoldReason> {
         .count();
     let num = &raw[..num_end];
     let suffix = &raw[num_end..];
+    let (int_part, frac_opt) = match num.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (num, None),
+    };
     if num.is_empty()
         || num == "."
         || num.starts_with('.')
         || num.ends_with('.')
         || num.bytes().filter(|b| *b == b'.').count() > 1
+        || int_part.is_empty()
+        || int_part.len() > 12
+        || (int_part.len() > 1 && int_part.starts_with('0'))
+        || frac_opt.is_some_and(|f| f.len() > 6)
         || !num.bytes().any(|b| matches!(b, b'1'..=b'9'))
         || !VALID_QUANTITY_SUFFIXES.contains(&suffix)
     {
@@ -439,13 +458,22 @@ impl K8sJobTarget {
                     && !name.is_empty()
                     && !name.contains('/')
                     && [ns, name].into_iter().all(|seg| {
-                        seg != "."
+                        (1..=63).contains(&seg.len())
+                            && seg != "."
                             && seg != ".."
                             && seg.bytes().all(|b| {
                                 b.is_ascii_lowercase()
                                     || b.is_ascii_digit()
                                     || matches!(b, b'-' | b'_')
                             })
+                            && seg
+                                .bytes()
+                                .next()
+                                .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                            && seg
+                                .bytes()
+                                .next_back()
+                                .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
                     })
             });
         if !pid_valid {
@@ -455,11 +483,22 @@ impl K8sJobTarget {
             ));
         }
         let world = spec.wit_world.as_str();
+        let world_name = world.strip_prefix("sharbh:core/").and_then(|s| {
+            s.strip_suffix("@1.0.0")
+                .or_else(|| s.strip_suffix("@2.0.0"))
+        });
         let world_valid = world.len() <= 128
-            && world.starts_with("sharbh:core/")
-            && (world.ends_with("@1.0.0") || world.ends_with("@2.0.0"))
-            && world.bytes().all(|b| {
-                b.is_ascii_alphanumeric() || matches!(b, b':' | b'/' | b'-' | b'@' | b'.')
+            && world_name.is_some_and(|wn| {
+                (1..=64).contains(&wn.len())
+                    && !wn.contains("--")
+                    && wn.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
+                    && wn
+                        .bytes()
+                        .next_back()
+                        .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                    && wn
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
             });
         if !world_valid {
             return Err((
@@ -475,11 +514,13 @@ impl K8sJobTarget {
                 )),
             ));
         }
-        if !(65_536..=MAX_WASI_BURST_MEMORY_BYTES).contains(&spec.max_linear_memory_bytes) {
+        if !(65_536..=MAX_WASI_BURST_MEMORY_BYTES).contains(&spec.max_linear_memory_bytes)
+            || !spec.max_linear_memory_bytes.is_multiple_of(65_536)
+        {
             return Err((
                 75,
                 HoldReason::InvalidJobSpec(format!(
-                    "max_linear_memory_bytes must be within 65536..={MAX_WASI_BURST_MEMORY_BYTES}"
+                    "max_linear_memory_bytes must be 65536-aligned within 65536..={MAX_WASI_BURST_MEMORY_BYTES}"
                 )),
             ));
         }

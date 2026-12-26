@@ -79,6 +79,7 @@ impl CachePartitionKey {
         if key.is_empty()
             || key.len() > 128
             || key == "."
+            || key.starts_with('.')
             || key.ends_with('.')
             || key.contains("..")
             || key.bytes().all(|b| b == b'.')

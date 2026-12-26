@@ -95,8 +95,12 @@ fn open_regular_nofollow(path: &Path) -> std::io::Result<File> {
 
 /// Default maximum directory traversal depth for [`FsWorkspaceSource`].
 pub const DEFAULT_MAX_WALK_DEPTH: usize = 64;
+/// Hard ceiling for [`FsWorkspaceSource::with_max_depth`].
+pub const MAX_WALK_DEPTH: usize = 256;
 /// Maximum number of directories visited during a single [`FsWorkspaceSource`] walk.
 pub const MAX_WALK_DIRS: usize = 32_768;
+/// Maximum number of directory entries collected from a single directory during walk.
+pub const MAX_WALK_DIR_ENTRIES: usize = 65_536;
 /// Maximum number of `.gitignore` files loaded during a single [`FsWorkspaceSource`] walk.
 pub const MAX_GITIGNORE_FILES: usize = 4_096;
 
@@ -140,9 +144,9 @@ impl FsWorkspaceSource {
         })
     }
 
-    /// Sets the maximum directory walk depth (clamped to at least `1`).
+    /// Sets the maximum directory walk depth (clamped to `1..=MAX_WALK_DEPTH`).
     pub fn with_max_depth(mut self, max_depth: usize) -> Self {
-        self.max_depth = max_depth.max(1);
+        self.max_depth = max_depth.clamp(1, MAX_WALK_DEPTH);
         self
     }
 
@@ -150,6 +154,39 @@ impl FsWorkspaceSource {
     pub fn root(&self) -> &Path {
         &self.root
     }
+}
+
+fn is_windows_reserved_stem(seg: &str) -> bool {
+    let trimmed = seg.trim_end_matches(['.', ' ']);
+    let stem = trimmed.split('.').next().unwrap_or(trimmed);
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "CONIN$"
+            | "CONOUT$"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
 }
 
 fn resolve_confined_segments(rel_path: &str) -> Option<Vec<&str>> {
@@ -168,7 +205,14 @@ fn resolve_confined_segments(rel_path: &str) -> Option<Vec<&str>> {
     }
     let mut segments = Vec::new();
     for seg in rel_path.split('/') {
-        if seg.is_empty() || seg == "." || seg == ".." {
+        if seg.is_empty()
+            || seg == "."
+            || seg == ".."
+            || seg == ".git"
+            || seg != seg.trim()
+            || seg.ends_with('.')
+            || is_windows_reserved_stem(seg)
+        {
             return None;
         }
         segments.push(seg);
@@ -248,6 +292,10 @@ impl WorkspaceSearchSource for FsWorkspaceSource {
             };
             let mut entries: Vec<(String, PathBuf)> = Vec::new();
             for entry_res in read_dir {
+                if entries.len() >= MAX_WALK_DIR_ENTRIES {
+                    result.truncated_files = true;
+                    break;
+                }
                 let Ok(entry) = entry_res else {
                     continue;
                 };

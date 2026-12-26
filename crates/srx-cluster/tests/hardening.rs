@@ -385,3 +385,149 @@ fn bus_ack_topic_cache_serde_image_pins_and_system_namespaces_fail_closed()
     }
     Ok(())
 }
+
+#[test]
+fn cluster_pass2_wasi_world_spiffe_quantity_bus_fence_and_cache_hardening()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_cluster::k8s::WasiPluginBurstSpec;
+
+    let id_str = "spiffe://sharbh.internal/ns/srx/sa/worker";
+    let mut pins = SpiffePinRegistry::new();
+    pins.pin(SpiffeId::parse(id_str)?, digest(0xAB))?;
+    let target = K8sJobTarget::new(pins);
+    let mut fsm = ClusterOfflineFsm::new();
+    let hex = "e".repeat(64);
+
+    // WASI burst rejects bad wit_world, leading/trailing -/_ plugin_id, and unaligned linear memory.
+    let base_burst = |rt: &str, plugin_id: &str, world: &str, mem: u64| {
+        let mut job = base_spec(
+            TenantId::parse("tenant-a").unwrap_or_else(|e| panic!("{e}")),
+            id_str,
+            digest(0xAB),
+        );
+        job.runtime_class = rt.to_owned();
+        WasiPluginBurstSpec {
+            job,
+            plugin_id: plugin_id.to_owned(),
+            wit_world: world.to_owned(),
+            max_fuel_budget: 1_000_000,
+            max_linear_memory_bytes: mem,
+        }
+    };
+    for bad_world in [
+        "sharbh:core/@2.0.0",
+        "sharbh:core/../evil@2.0.0",
+        "sharbh:core/tool--a@2.0.0",
+        "sharbh:core/1bad@2.0.0",
+        "sharbh:core/bad-@2.0.0",
+    ] {
+        assert!(
+            target
+                .prepare_wasi_plugin_burst(
+                    &mut fsm,
+                    true,
+                    true,
+                    &base_burst("wasmtime", "acme/lint", bad_world, 131_072)
+                )
+                .is_err(),
+            "expected reject for wit_world {bad_world:?}"
+        );
+    }
+    for bad_pid in ["-acme/lint", "acme_/lint", "acme/-lint", "acme/lint_"] {
+        assert!(
+            target
+                .prepare_wasi_plugin_burst(
+                    &mut fsm,
+                    true,
+                    true,
+                    &base_burst("wasmtime", bad_pid, "sharbh:core/tool@2.0.0", 131_072)
+                )
+                .is_err(),
+            "expected reject for plugin_id {bad_pid:?}"
+        );
+    }
+    assert!(
+        target
+            .prepare_wasi_plugin_burst(
+                &mut fsm,
+                true,
+                true,
+                &base_burst("wasmtime", "acme/lint", "sharbh:core/tool@2.0.0", 65_537)
+            )
+            .is_err()
+    );
+
+    // Registry host rejects leading-zero port, unspecified IP, and numeric TLD.
+    for bad_img in [
+        format!("registry.local:05000/worker@sha256:{hex}"),
+        format!("0.0.0.0/worker@sha256:{hex}"),
+        format!("registry.123/worker@sha256:{hex}"),
+    ] {
+        let mut s = base_spec(TenantId::parse("tenant-a")?, id_str, digest(0xAB));
+        s.image = bad_img.clone();
+        assert!(
+            matches!(
+                target.prepare_dispatch(&mut fsm, true, true, &s),
+                Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+            ),
+            "expected InvalidJobSpec for {bad_img}"
+        );
+    }
+
+    // Quantities reject leading-zero ints and >12-digit ints while keeping 0.5 valid.
+    for bad_cpu in ["01", "00.5", "1234567890123", "1.1234567"] {
+        let mut s = base_spec(TenantId::parse("tenant-a")?, id_str, digest(0xAB));
+        s.cpu_limit = bad_cpu.to_owned();
+        assert!(matches!(
+            target.prepare_dispatch(&mut fsm, true, true, &s),
+            Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+        ));
+    }
+    let mut ok_frac = base_spec(TenantId::parse("tenant-a")?, id_str, digest(0xAB));
+    ok_frac.cpu_limit = "0.5".to_owned();
+    assert!(
+        target
+            .prepare_dispatch(&mut fsm, true, true, &ok_frac)
+            .is_ok()
+    );
+
+    // SPIFFE rejects raw IPv4/unspecified and numeric-TLD trust domains.
+    for bad_spiffe in ["spiffe://0.0.0.0/ns/a", "spiffe://evil.123/ns/a"] {
+        assert!(matches!(
+            SpiffeId::parse(bad_spiffe),
+            Err(HoldReason::SpiffeIdentityMismatch(_))
+        ));
+    }
+
+    // FencedEventBus advances active_fence on higher-epoch publish so older epochs fail.
+    let bus = FencedEventBus::new(1);
+    let hi = BusEnvelope {
+        idempotency_key: IdempotencyKey([0x51u8; 16]),
+        fence_token: 5,
+        topic: "srx.cluster.epoch".to_owned(),
+        payload_digest: sha256(b"hi"),
+        payload_bytes: b"hi".to_vec(),
+    };
+    let _ = bus.publish(&hi)?;
+    let stale = BusEnvelope {
+        idempotency_key: IdempotencyKey([0x52u8; 16]),
+        fence_token: 4,
+        topic: "srx.cluster.epoch".to_owned(),
+        payload_digest: sha256(b"old"),
+        payload_bytes: b"old".to_vec(),
+    };
+    assert!(matches!(
+        bus.publish(&stale),
+        Err(HoldReason::StaleFenceToken {
+            active: 5,
+            received: 4
+        })
+    ));
+
+    // CachePartitionKey rejects leading-dot keys.
+    assert!(matches!(
+        CachePartitionKey::new(TenantId::parse("acme")?, TrustRank::ToolOutput, ".env"),
+        Err(HoldReason::TenantCacheViolation(_))
+    ));
+    Ok(())
+}

@@ -42,6 +42,7 @@ fn is_invisible_or_control_modeline(c: char) -> bool {
                 | '\u{FEFF}'
                 | '\u{FFA0}'
                 | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
         )
 }
 
@@ -482,7 +483,7 @@ fn parse_emacs_modeline(line: &str, out: &mut ModelineSettings) -> bool {
 }
 
 fn parse_strict_tab_size(val: &str) -> Option<usize> {
-    if val.is_empty() || !val.bytes().all(|b| b.is_ascii_digit()) {
+    if val.is_empty() || val.starts_with('0') || !val.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     let n = val.parse::<usize>().ok()?;
@@ -558,7 +559,7 @@ fn parse_vim_modeline(line: &str, out: &mut ModelineSettings) {
 
 fn sanitize_lang_token(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > 32 {
+    if trimmed.is_empty() || trimmed.len() > 32 || !trimmed.as_bytes()[0].is_ascii_alphanumeric() {
         return None;
     }
     if trimmed

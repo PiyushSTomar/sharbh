@@ -51,6 +51,10 @@ impl SpiffeId {
         };
         if trust_domain.is_empty()
             || trust_domain.len() > 255
+            || trust_domain
+                .rsplit('.')
+                .next()
+                .is_some_and(|tld| !tld.is_empty() && tld.bytes().all(|b| b.is_ascii_digit()))
             || !trust_domain.split('.').all(|label| {
                 !label.is_empty()
                     && label.len() <= 63

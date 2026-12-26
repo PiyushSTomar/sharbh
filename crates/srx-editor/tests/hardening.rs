@@ -373,3 +373,62 @@ fn jsonc_token_pasting_and_formatter_policy_hardening() {
         panic!("expected UnknownPreset, got {err:?}");
     }
 }
+
+#[test]
+fn editor_pass2_invisibles_fs_git_reserved_formatter_and_modeline_hardening() {
+    use srx_editor::{
+        FormatterSandboxPolicy, formatter_for_extension, parse_modeline, parse_safe_markdown,
+    };
+
+    // U+3164 Hangul filler and U+E0001 tag char blocked in FsWorkspaceSource and stripped in Markdown.
+    let root = temp_dir("pass2");
+    let src = FsWorkspaceSource::new(&root).unwrap_or_else(|e| panic!("new source: {e}"));
+    for bad in [
+        "src/a\u{3164}b.rs",
+        "src/a\u{E0001}b.rs",
+        ".git/config",
+        "CON",
+        "src/nul.txt",
+        "src/trail.",
+        " src/a.rs",
+        "src/a.rs ",
+    ] {
+        assert_eq!(
+            src.read_file_capped(bad, 1024),
+            WorkspaceFileRead::NotFoundOrDenied,
+            "expected deny for {bad:?}"
+        );
+    }
+    let md_doc = parse_safe_markdown("hello\u{3164}\u{E0001}world");
+    let md_rendered = format!("{:?}", md_doc.blocks);
+    assert!(!md_rendered.contains('\u{3164}'));
+    assert!(!md_rendered.contains('\u{E0001}'));
+
+    // FormatterSandboxPolicy denies unknown JSON fields and formatter_for_extension rejects "..rs"/"".
+    assert!(
+        serde_json::from_str::<FormatterSandboxPolicy>(
+            r#"{"sandbox_tier":2,"zero_network":true,"read_only_repo":true,"max_stdin_bytes":1024,"timeout_ms":1000,"extra":1}"#
+        )
+        .is_err()
+    );
+    assert_eq!(formatter_for_extension("rs").map(|p| p.id), Some("rustfmt"));
+    assert_eq!(
+        formatter_for_extension(".rs").map(|p| p.id),
+        Some("rustfmt")
+    );
+    assert!(formatter_for_extension("..rs").is_none());
+    assert!(formatter_for_extension("").is_none());
+
+    // Modeline rejects U+E0001, leading-zero ts=04, and flag-prefixed ft=--exec.
+    assert_eq!(
+        parse_modeline(&["// vim: set ts=2\u{E0001} et:"], &[]).tab_size,
+        None
+    );
+    assert_eq!(parse_modeline(&["// vim: set ts=04:"], &[]).tab_size, None);
+    assert_eq!(
+        parse_modeline(&["// vim: set ft=--exec:"], &[]).language,
+        None
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}

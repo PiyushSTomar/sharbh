@@ -131,6 +131,9 @@ impl ClusterEventBus for FencedEventBus {
             env.idempotency_key.0,
             (seq, env.topic.clone(), env.payload_digest.0),
         );
+        if env.fence_token > guard.active_fence {
+            guard.active_fence = env.fence_token;
+        }
         guard.seq_topics.insert(seq, env.topic.clone());
         Ok(seq)
     }
@@ -162,6 +165,9 @@ impl ClusterEventBus for FencedEventBus {
             return Err(HoldReason::TransportLost(
                 "event bus capacity exceeded".to_owned(),
             ));
+        }
+        if fence_token > guard.active_fence {
+            guard.active_fence = fence_token;
         }
         guard.acked.insert(key, fence_token);
         Ok(())

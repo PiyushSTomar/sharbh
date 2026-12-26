@@ -67,7 +67,10 @@ pub use formatter::{
     build_formatter_sandbox_plan, formatter_for_extension, lookup_formatter_preset,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use fs_source::{DEFAULT_MAX_WALK_DEPTH, FsWorkspaceSource, search_workspace_fs};
+pub use fs_source::{
+    DEFAULT_MAX_WALK_DEPTH, FsWorkspaceSource, MAX_WALK_DEPTH, MAX_WALK_DIR_ENTRIES,
+    search_workspace_fs,
+};
 pub use height::{FenwickHeightIndex, HeightIndex};
 pub use history::{
     AutoSavePolicy, LocalHistoryRing, LocalHistorySnapshot, MAX_LOCAL_HISTORY_SNAPSHOTS,
