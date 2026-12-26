@@ -1060,6 +1060,14 @@
 | **Submariner** (`submariner`) | Open-source, **Apache-2.0** | Go cross-cluster L3 | `.grype.yaml`, `.lichen.yaml`, OVN E2E (`v0.25.0`, `2,718` stars). | **Interop** | Vault PSKs; enforce `NetworkPolicy` ACLs (see [submariner](../dossiers/submariner/README.md)). |
 | **werf** (`werf`) | Open-source, **Apache-2.0** | Go Git+Helm CI CLI | `stapel/`, `schemas/`, `trdl_channels.yaml` (`v3.15.0`, `4,740` stars). | **Interop** | Split build/deploy creds; pin `stable` track (see [werf](../dossiers/werf/README.md)). |
 | **kcp** (`kcp`) | Open-source, **Apache-2.0** | Go logical API planes | Workspaces, `staging/`, `DCO` (`v0.34.1`, `2,866` stars). | **Interop** | Vault tenant tokens; audit `APIExport` RBAC (see [kcp](../dossiers/kcp/README.md)). |
+| **Keptn** (`keptn`) | Open-source, **Apache-2.0** | Go CNCF lifecycle | `lifecycle-operator/`, `metrics-operator/`, `SECURITY-INSIGHTS.yml` (`keptn-v2.5.0`, `428` stars). | **Interop** | Vault metric tokens; audit webhook TLS (see [keptn](../dossiers/keptn/README.md)). |
+| **Kluctl** (`kluctl`) | Open-source, **Apache-2.0** | Go Helm+Kustomize | `api/`, `lib/`, `e2e/`, `lychee.toml` (`v2.28.2`, `887` stars). | **Interop** | Review semantic diffs before apply or prune (see [kluctl](../dossiers/kluctl/README.md)). |
+| **Timoni** (`timoni`) | Open-source, **Apache-2.0** | Go CUE K8s modules | `blueprints/`, `schemas/`, `.mcp.json`, `DCO` (`v0.38.0`, `2,034` stars). | **Interop** | Pin OCI digests; validate CUE schemas (see [timoni](../dossiers/timoni/README.md)). |
+| **kapp** (`kapp`) | Open-source, **Apache-2.0** | Go K8s deploy CLI | Label-grouped apps, `vendor/`, `GOVERNANCE.md` (`v0.66.3`, `1,103` stars). | **Interop** | Review change plan; scope deploy RBAC (see [kapp](../dossiers/kapp/README.md)). |
+| **ytt** (`ytt`) | Open-source, **Apache-2.0** | Go YAML+Starlark | YAML-AST overlays, `proposals/`, `vendor/` (`v0.56.0`, `1,892` stars). | **Interop** | Lock Starlark inputs; validate schemas (see [ytt](../dossiers/ytt/README.md)). |
+| **Kamaji** (`kamaji`) | Open-source, **Apache-2.0** | Go hosted K8s CPs | `TenantControlPlane`, `indexers/`, `.ko.yaml` (`26.12.4-edge`, `2,124` stars). | **Interop** | Isolate shared datastore creds per tenant (see [kamaji](../dossiers/kamaji/README.md)). |
+| **Capsule** (`capsule`) | Open-source, **Apache-2.0** | Go K8s multi-tenancy | `Tenant` CRD, `SELF_ASSESSMENT.md`, `.fossa.yml` (`v0.16.1`, `2,240` stars). | **Interop** | Audit admission webhooks and quotas (see [capsule](../dossiers/capsule/README.md)). |
+| **Salt** (`salt`) | Open-source, **Apache-2.0** | Python fleet engine | `salt-ssh`, `rfcs/`, `.bandit`, `POLICY.rst` (`v3008.7`, `15,814` stars). | **Interop** | Vault master keys; scope pillar access (see [salt](../dossiers/salt/README.md)). |
 
 ---
 

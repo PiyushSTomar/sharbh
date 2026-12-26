@@ -255,6 +255,11 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `projectatomic/buildah` | [buildah](./buildah/README.md) | Transferred to `podman-container-tools/buildah` (verified 2026-12-26) |
 | `ubuntu/microk8s` | [microk8s](./microk8s/README.md) | Transferred to `canonical/microk8s` (verified 2026-12-26) |
 | `flant/werf` | [werf](./werf/README.md) | Transferred to `werf/werf` (verified 2026-12-26) |
+| `vmware-tanzu/carvel-kapp` | [kapp](./kapp/README.md) | Transferred to `carvel-dev/kapp` (verified 2026-12-26) |
+| `k14s/kapp` | [kapp](./kapp/README.md) | Transferred to `carvel-dev/kapp` (verified 2026-12-26) |
+| `vmware-tanzu/carvel-ytt` | [ytt](./ytt/README.md) | Transferred to `carvel-dev/ytt` (verified 2026-12-26) |
+| `k14s/ytt` | [ytt](./ytt/README.md) | Transferred to `carvel-dev/ytt` (verified 2026-12-26) |
+| `clastix/capsule` | [capsule](./capsule/README.md) | Transferred to `projectcapsule/capsule` (verified 2026-12-26) |
 
 ---
 

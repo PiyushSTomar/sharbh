@@ -1090,3 +1090,11 @@
 | Submariner | [submariner](./submariner/README.md) | Open-source, **Apache-2.0** *(cross-cluster K8s networking)* | **Interop** |
 | werf | [werf](./werf/README.md) | Open-source, **Apache-2.0** *(formerly `flant/werf`)* | **Interop** |
 | kcp | [kcp](./kcp/README.md) | Open-source, **Apache-2.0** *(multi-tenant logical control planes)* | **Interop** |
+| Keptn | [keptn](./keptn/README.md) | Open-source, **Apache-2.0** *(CNCF lifecycle toolkit)* | **Interop** |
+| Kluctl | [kluctl](./kluctl/README.md) | Open-source, **Apache-2.0** *(Helm and Kustomize deploy glue)* | **Interop** |
+| Timoni | [timoni](./timoni/README.md) | Open-source, **Apache-2.0** *(CUE Kubernetes package manager)* | **Interop** |
+| kapp | [kapp](./kapp/README.md) | Open-source, **Apache-2.0** *(formerly `vmware-tanzu/carvel-kapp`, `k14s/kapp`)* | **Interop** |
+| ytt | [ytt](./ytt/README.md) | Open-source, **Apache-2.0** *(formerly `vmware-tanzu/carvel-ytt`, `k14s/ytt`)* | **Interop** |
+| Kamaji | [kamaji](./kamaji/README.md) | Open-source, **Apache-2.0** *(hosted K8s control planes)* | **Interop** |
+| Capsule | [capsule](./capsule/README.md) | Open-source, **Apache-2.0** *(formerly `clastix/capsule`)* | **Interop** |
+| Salt | [salt](./salt/README.md) | Open-source, **Apache-2.0** *(fleet config and remote execution)* | **Interop** |
