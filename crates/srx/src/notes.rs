@@ -6,11 +6,13 @@ use crate::client::rpc_call_structured;
 use crate::{default_state_dir, print_or_json};
 use clap::Subcommand;
 use srx_proto::{
-    CMD_GRAPH_BACKLINKS, CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY,
-    CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS, CMD_OUTLINER_PATCH_FILE, GraphBacklinksReq,
-    GraphBacklinksResp, GraphNeighborsReq, GraphNeighborsResp, GraphPageListReq, GraphPageListResp,
-    GraphQueryReq, GraphQueryResp, GraphResolveRefReq, GraphResolveRefResp, GraphStatusReq,
-    GraphStatusResp, OutlinerPatchFileReq, OutlinerPatchFileResp, OutlinerPatchOp, SocketPlane,
+    CMD_GRAPH_BACKLINKS, CMD_GRAPH_DATALOG_QUERY, CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST,
+    CMD_GRAPH_QUERY, CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS, CMD_OUTLINER_PATCH_FILE,
+    DatalogResultPreset, GraphBacklinksReq, GraphBacklinksResp, GraphDatalogQueryReq,
+    GraphDatalogQueryResp, GraphNeighborsReq, GraphNeighborsResp, GraphPageListReq,
+    GraphPageListResp, GraphQueryReq, GraphQueryResp, GraphResolveRefReq, GraphResolveRefResp,
+    GraphStatusReq, GraphStatusResp, OutlinerPatchFileReq, OutlinerPatchFileResp, OutlinerPatchOp,
+    SocketPlane,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -98,6 +100,20 @@ pub enum NotesAction {
     /// Run a bounded flat `{{query ...}}` expression on the vault graph.
     Query {
         expr: String,
+        #[arg(long, default_value_t = 100)]
+        limit: u32,
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run a stratified `#+BEGIN_QUERY` Datalog query on the vault graph (`0x0818`).
+    Datalog {
+        expr: String,
+        #[arg(long, default_value = "table")]
+        preset: String,
         #[arg(long, default_value_t = 100)]
         limit: u32,
         #[arg(long)]
@@ -414,6 +430,58 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
             let human = match &resp.diagnostic {
                 Some(d) => format!("query diagnostic [{}]: {}", d.code, d.message),
                 None => format!("notes query: {} row(s)", resp.rows.len()),
+            };
+            emit_json_or_text(&resp, json || global_json, &human)?;
+            Ok(if resp.diagnostic.is_some() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            })
+        }
+        NotesAction::Datalog {
+            expr,
+            preset,
+            limit,
+            vault,
+            state_dir,
+            json,
+        } => {
+            let parsed_preset = match preset.to_ascii_lowercase().as_str() {
+                "table" => DatalogResultPreset::Table,
+                "list" => DatalogResultPreset::List,
+                "compact" => DatalogResultPreset::Compact,
+                "count" => DatalogResultPreset::Count,
+                other => {
+                    return Err(format!(
+                        "invalid --preset '{other}' (expected table|list|compact|count)"
+                    ));
+                }
+            };
+            let root = resolve_vault_root(vault)?;
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: GraphDatalogQueryResp = rpc_call_structured(
+                &dir,
+                SocketPlane::Client,
+                CMD_GRAPH_DATALOG_QUERY,
+                &GraphDatalogQueryReq {
+                    vault_root: root.to_string_lossy().into_owned(),
+                    query_expr: expr,
+                    preset: Some(parsed_preset),
+                    limit,
+                    cursor: None,
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            let human = match &resp.diagnostic {
+                Some(d) => format!("datalog diagnostic [{}]: {}", d.code, d.message),
+                None => format!(
+                    "notes datalog: {} total, {} returned (strata={}, joins={}, depth={})",
+                    resp.total_count,
+                    resp.rows.len(),
+                    resp.strata_used,
+                    resp.joins_used,
+                    resp.recursive_depth
+                ),
             };
             emit_json_or_text(&resp, json || global_json, &human)?;
             Ok(if resp.diagnostic.is_some() {

@@ -323,7 +323,7 @@ CREATE TABLE IF NOT EXISTS graph_pages (
     slug        TEXT NOT NULL,
     title       TEXT NOT NULL,
     namespace   TEXT,
-    grammar     INTEGER NOT NULL CHECK (grammar IN (0, 1)),
+    grammar     INTEGER NOT NULL CHECK (grammar IN (0, 1, 2)),
     rel_path    TEXT NOT NULL,
     mtime_ns    INTEGER NOT NULL,
     blake3      BLOB NOT NULL CHECK (length(blake3) = 32),
@@ -373,6 +373,18 @@ CREATE TABLE IF NOT EXISTS graph_props (
 
 CREATE INDEX IF NOT EXISTS idx_graph_props_lookup
     ON graph_props (vault_id, prop_key, prop_type, text_val);
+
+CREATE TABLE IF NOT EXISTS graph_srs_cards (
+    vault_id       BLOB NOT NULL CHECK (length(vault_id) = 32),
+    block_id       INTEGER NOT NULL REFERENCES graph_blocks(block_id) ON DELETE CASCADE,
+    ease_bp        INTEGER NOT NULL CHECK (ease_bp BETWEEN 1300 AND 3500),
+    interval_days  INTEGER NOT NULL CHECK (interval_days BETWEEN 0 AND 36500),
+    repetitions    INTEGER NOT NULL CHECK (repetitions >= 0),
+    lapses         INTEGER NOT NULL CHECK (lapses >= 0),
+    due_epoch_s    INTEGER NOT NULL,
+    last_rating    TEXT CHECK (last_rating IN ('again','hard','good','easy')),
+    PRIMARY KEY (vault_id, block_id)
+) STRICT;
 "#;
 
 /// Thread-safe SQLite FTS5 + vector RRF search index (`srx-index.db`).

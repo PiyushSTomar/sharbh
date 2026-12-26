@@ -37,6 +37,8 @@ pub enum DocumentGrammar {
     BulletOutliner = 0,
     /// Standard prose Markdown kept intact without bullet rewriting or `id::` injection.
     ProseSections = 1,
+    /// Org-mode outline inside a marked File Graph (`.org`; passive `#+BEGIN_SRC`, zero Babel exec).
+    OrgOutliner = 2,
 }
 
 /// Task status markers recognized at the start of a block body.
@@ -222,6 +224,9 @@ pub fn detect_document_grammar(
         || text.contains("<!-- srx:plan:meta")
     {
         return DocumentGrammar::ProseSections;
+    }
+    if lower.ends_with(".org") {
+        return DocumentGrammar::OrgOutliner;
     }
     if !is_vault_note_path(stripped) {
         return DocumentGrammar::ProseSections;
@@ -554,6 +559,10 @@ pub fn parse_outliner(rel_path: &str, in_marked_vault: bool, text: &str) -> Bloc
         };
     }
 
+    if grammar == DocumentGrammar::OrgOutliner {
+        return parse_org_outliner(text);
+    }
+
     let mut blocks: Vec<OutlinerBlock> = Vec::new();
     let mut stack: Vec<(u16, usize)> = Vec::new();
     let mut line_start_byte = 0usize;
@@ -633,6 +642,7 @@ pub fn parse_outliner(rel_path: &str, in_marked_vault: bool, text: &str) -> Bloc
                     last.line_end = line_idx;
                 }
             }
+            DocumentGrammar::OrgOutliner => {}
             DocumentGrammar::ProseSections => {
                 if !trimmed.is_empty() {
                     let body_end = line_start_byte + content_no_nl.len();
@@ -667,6 +677,232 @@ pub fn parse_outliner(rel_path: &str, in_marked_vault: bool, text: &str) -> Bloc
         grammar,
         raw_fallback: false,
         blocks,
+    }
+}
+
+/// Parses an Org-mode document inside a marked vault passively with zero Babel code execution.
+pub fn parse_org_outliner(text: &str) -> BlockTree {
+    if text.len() > MAX_OUTLINER_BYTES {
+        return BlockTree {
+            grammar: DocumentGrammar::OrgOutliner,
+            raw_fallback: true,
+            blocks: Vec::new(),
+        };
+    }
+
+    let mut blocks: Vec<OutlinerBlock> = Vec::new();
+    let mut stack: Vec<(u16, usize)> = Vec::new();
+    let mut line_start_byte = 0usize;
+    let mut in_props_drawer = false;
+    let mut in_src_block = false;
+
+    for (line_idx, raw_seg) in text.split_inclusive('\n').enumerate() {
+        let content_no_nl = raw_seg
+            .strip_suffix("\r\n")
+            .or_else(|| raw_seg.strip_suffix('\n'))
+            .unwrap_or(raw_seg);
+        let seg_end = line_start_byte + raw_seg.len();
+        let trimmed = content_no_nl.trim();
+        let upper = trimmed.to_ascii_uppercase();
+
+        if upper.starts_with("#+BEGIN_SRC") {
+            in_src_block = true;
+            if let Some(last) = blocks.last_mut() {
+                last.byte_range.end = ByteOffset(seg_end as u64);
+                last.line_end = line_idx;
+            }
+            line_start_byte = seg_end;
+            continue;
+        }
+        if in_src_block {
+            if upper.starts_with("#+END_SRC") {
+                in_src_block = false;
+            }
+            if let Some(last) = blocks.last_mut() {
+                last.byte_range.end = ByteOffset(seg_end as u64);
+                last.line_end = line_idx;
+            }
+            line_start_byte = seg_end;
+            continue;
+        }
+
+        if upper == ":PROPERTIES:" {
+            in_props_drawer = true;
+            if let Some(last) = blocks.last_mut() {
+                last.byte_range.end = ByteOffset(seg_end as u64);
+                last.line_end = line_idx;
+            }
+            line_start_byte = seg_end;
+            continue;
+        }
+        if in_props_drawer {
+            if upper == ":END:" {
+                in_props_drawer = false;
+            } else if let Some(rest) = trimmed.strip_prefix(':')
+                && let Some((raw_k, raw_v)) = rest.split_once(':')
+                && let Some(last) = blocks.last_mut()
+            {
+                let key = raw_k.trim().to_ascii_lowercase();
+                let value = raw_v.trim().to_owned();
+                if key == "id" && !value.is_empty() {
+                    last.explicit_uuid = Some(value.clone());
+                }
+                if !key.is_empty() {
+                    last.properties.push(BlockProperty {
+                        key,
+                        value,
+                        prop_type: PropertyType::Text,
+                    });
+                }
+            }
+            if let Some(last) = blocks.last_mut() {
+                last.byte_range.end = ByteOffset(seg_end as u64);
+                last.line_end = line_idx;
+            }
+            line_start_byte = seg_end;
+            continue;
+        }
+
+        let stars = content_no_nl.bytes().take_while(|&b| b == b'*').count();
+        if (1..=6).contains(&stars) && content_no_nl.as_bytes().get(stars) == Some(&b' ') {
+            let depth = u16::try_from(stars - 1).unwrap_or(0);
+            while stack.last().is_some_and(|(d, _)| *d >= depth) {
+                stack.pop();
+            }
+            let parent = stack.last().map(|(_, idx)| *idx);
+            let body_start = line_start_byte + stars + 1;
+            let body_end = line_start_byte + content_no_nl.len();
+            let rest = &content_no_nl[stars + 1..];
+
+            let (task_state, after_task) = match TaskMarker::parse_leading(rest) {
+                Some((marker, len)) => (Some(marker), rest[len..].trim_start()),
+                None => (None, rest),
+            };
+            let priority = parse_priority(after_task);
+            let (mut spans, mut links) = parse_inline_and_links(rest);
+            parse_org_links_and_tags(rest, &mut spans, &mut links);
+
+            let idx = blocks.len();
+            blocks.push(OutlinerBlock {
+                byte_range: ByteOffset(line_start_byte as u64)..ByteOffset(seg_end as u64),
+                content_range: ByteOffset(body_start as u64)..ByteOffset(body_end as u64),
+                line_start: line_idx,
+                line_end: line_idx,
+                depth,
+                parent,
+                explicit_uuid: None,
+                task_state,
+                priority,
+                properties: Vec::new(),
+                links,
+                spans,
+            });
+            stack.push((depth, idx));
+        } else if let Some(title_val) = trimmed
+            .strip_prefix("#+TITLE:")
+            .or_else(|| trimmed.strip_prefix("#+title:"))
+        {
+            let body_end = line_start_byte + content_no_nl.len();
+            let value = title_val.trim().to_owned();
+            blocks.push(OutlinerBlock {
+                byte_range: ByteOffset(line_start_byte as u64)..ByteOffset(seg_end as u64),
+                content_range: ByteOffset(line_start_byte as u64)..ByteOffset(body_end as u64),
+                line_start: line_idx,
+                line_end: line_idx,
+                depth: 0,
+                parent: None,
+                explicit_uuid: None,
+                task_state: None,
+                priority: None,
+                properties: vec![BlockProperty {
+                    key: "title".to_owned(),
+                    value,
+                    prop_type: PropertyType::Text,
+                }],
+                links: Vec::new(),
+                spans: vec![InlineSpan::Text(content_no_nl.to_owned())],
+            });
+        } else if !trimmed.is_empty()
+            && let Some(last) = blocks.last_mut()
+        {
+            let (_, extra_links) = parse_inline_and_links(content_no_nl);
+            for l in extra_links {
+                if !last.links.contains(&l) {
+                    last.links.push(l);
+                }
+            }
+            parse_org_links_and_tags(content_no_nl, &mut last.spans, &mut last.links);
+            last.byte_range.end = ByteOffset(seg_end as u64);
+            last.line_end = line_idx;
+        }
+
+        line_start_byte = seg_end;
+    }
+
+    BlockTree {
+        grammar: DocumentGrammar::OrgOutliner,
+        raw_fallback: false,
+        blocks,
+    }
+}
+
+fn parse_org_links_and_tags(
+    text: &str,
+    spans: &mut Vec<InlineSpan>,
+    links: &mut Vec<OutlinerLink>,
+) {
+    let mut rest = text;
+    while let Some(open) = rest.find("[[file:") {
+        let after_open = &rest[open + 7..];
+        let Some(close) = after_open.find("]]") else {
+            break;
+        };
+        let inner = &after_open[..close];
+        let target = inner
+            .split_once("][")
+            .map(|(t, _)| t)
+            .unwrap_or(inner)
+            .trim();
+        let slug = target
+            .rsplit('/')
+            .next()
+            .unwrap_or(target)
+            .trim_end_matches(".org")
+            .trim_end_matches(".md");
+        if !slug.is_empty() {
+            let link = OutlinerLink {
+                kind: OutlinerLinkKind::Page,
+                target: slug.to_ascii_lowercase(),
+            };
+            if !links.contains(&link) {
+                links.push(link);
+            }
+            spans.push(InlineSpan::WikiLink(slug.to_owned()));
+        }
+        rest = &after_open[close + 2..];
+    }
+
+    let trimmed = text.trim_end();
+    if let Some(last_ws) = trimmed.rfind(|c: char| c.is_whitespace()) {
+        let tail = &trimmed[last_ws + 1..];
+        if tail.len() >= 3 && tail.starts_with(':') && tail.ends_with(':') && !tail.contains(' ') {
+            for tag in tail.trim_matches(':').split(':') {
+                if !tag.is_empty()
+                    && tag
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                {
+                    let link = OutlinerLink {
+                        kind: OutlinerLinkKind::Tag,
+                        target: tag.to_ascii_lowercase(),
+                    };
+                    if !links.contains(&link) {
+                        links.push(link);
+                    }
+                    spans.push(InlineSpan::Tag(tag.to_owned()));
+                }
+            }
+        }
     }
 }
 
@@ -919,5 +1155,47 @@ mod tests {
                 prop_assert!(updated.ends_with(&expected_suffix));
             }
         }
+    }
+
+    #[test]
+    fn org_outliner_parses_headlines_drawers_links_tags_and_passive_src() {
+        let org = "#+TITLE: Architecture Notes\n* TODO [#A] Core Design :rust:arch:\n:PROPERTIES:\n:ID: org-uuid-1\n:OWNER: sarvex\n:END:\nSee [[file:specs/proto.org][Proto Spec]] and ((1111-2222)).\n#+BEGIN_SRC sh\nrm -rf / # never executed\n#+END_SRC\n** DONE Subtask\n";
+        assert_eq!(
+            detect_document_grammar("pages/arch.org", false, org),
+            DocumentGrammar::ProseSections
+        );
+        let tree = parse_outliner("pages/arch.org", true, org);
+        assert_eq!(tree.grammar, DocumentGrammar::OrgOutliner);
+        assert!(!tree.raw_fallback);
+        assert_eq!(tree.blocks.len(), 3);
+        let h1 = &tree.blocks[1];
+        assert_eq!(h1.depth, 0);
+        assert_eq!(h1.task_state, Some(TaskMarker::Todo));
+        assert_eq!(h1.priority, Some(1));
+        assert_eq!(h1.explicit_uuid.as_deref(), Some("org-uuid-1"));
+        assert!(
+            h1.properties
+                .iter()
+                .any(|p| p.key == "owner" && p.value == "sarvex")
+        );
+        assert!(
+            h1.links
+                .iter()
+                .any(|l| l.kind == OutlinerLinkKind::Tag && l.target == "rust")
+        );
+        assert!(
+            h1.links
+                .iter()
+                .any(|l| l.kind == OutlinerLinkKind::Page && l.target == "proto")
+        );
+        let h2 = &tree.blocks[2];
+        assert_eq!(h2.depth, 1);
+        assert_eq!(h2.parent, Some(1));
+        assert_eq!(h2.task_state, Some(TaskMarker::Done));
+
+        let big = "* item\n".repeat((MAX_OUTLINER_BYTES / 7) + 16);
+        let big_tree = parse_outliner("pages/big.org", true, &big);
+        assert_eq!(big_tree.grammar, DocumentGrammar::OrgOutliner);
+        assert!(big_tree.raw_fallback);
     }
 }

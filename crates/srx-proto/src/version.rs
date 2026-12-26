@@ -214,6 +214,7 @@ bitflags! {
         const PTC_V2                = 1 << 33;
         const INLINE_EDIT_V1        = 1 << 34;
         const MORPH_FIDELITY_V2     = 1 << 35;
+        const OUTLINER_V4_EXT       = 1 << 36;
     }
 }
 
@@ -376,7 +377,7 @@ pub mod rpc_kind {
     pub const PTY_START: u16 = 0x0701;
     pub const INDEX_RANGE_START: u16 = 0x0800;
     pub const CMD_INDEX_STATUS: u16 = crate::daemon_rpc::CMD_INDEX_STATUS;
-    // Outliner Core and lazy `srx-index serve` graph RPCs (`CapFlags::OUTLINER_GRAPH_V1`, `0x0810..=0x0817`; `0x0818..=0x082F` reserved).
+    // Outliner Core and lazy `srx-index serve` graph RPCs (`CapFlags::OUTLINER_GRAPH_V1`, `0x0810..=0x0817`; `CapFlags::OUTLINER_V4_EXT`, `0x0818..=0x081F`; `0x0820..=0x082F` reserved).
     pub const CMD_GRAPH_STATUS: u16 = crate::daemon_rpc::CMD_GRAPH_STATUS;
     pub const CMD_GRAPH_REINDEX_PATH: u16 = crate::daemon_rpc::CMD_GRAPH_REINDEX_PATH;
     pub const CMD_GRAPH_PAGE_LIST: u16 = crate::daemon_rpc::CMD_GRAPH_PAGE_LIST;
@@ -385,6 +386,14 @@ pub mod rpc_kind {
     pub const CMD_GRAPH_QUERY: u16 = crate::daemon_rpc::CMD_GRAPH_QUERY;
     pub const CMD_GRAPH_NEIGHBORS: u16 = crate::daemon_rpc::CMD_GRAPH_NEIGHBORS;
     pub const CMD_OUTLINER_PATCH_FILE: u16 = crate::daemon_rpc::CMD_OUTLINER_PATCH_FILE;
+    pub const CMD_GRAPH_DATALOG_QUERY: u16 = crate::daemon_rpc::CMD_GRAPH_DATALOG_QUERY;
+    pub const CMD_SRS_DUE_LIST: u16 = crate::daemon_rpc::CMD_SRS_DUE_LIST;
+    pub const CMD_SRS_RECORD_REVIEW: u16 = crate::daemon_rpc::CMD_SRS_RECORD_REVIEW;
+    pub const CMD_GRAPH_FORCE_LAYOUT: u16 = crate::daemon_rpc::CMD_GRAPH_FORCE_LAYOUT;
+    pub const CMD_WHITEBOARD_LOAD: u16 = crate::daemon_rpc::CMD_WHITEBOARD_LOAD;
+    pub const CMD_WHITEBOARD_PATCH: u16 = crate::daemon_rpc::CMD_WHITEBOARD_PATCH;
+    pub const CMD_PDF_ANNOTATION_LIST: u16 = crate::daemon_rpc::CMD_PDF_ANNOTATION_LIST;
+    pub const CMD_PDF_ANNOTATION_UPSERT: u16 = crate::daemon_rpc::CMD_PDF_ANNOTATION_UPSERT;
     pub const VERIFY_RANGE_START: u16 = 0x0900;
     pub const CMD_VERIFY_SELF_TEST: u16 = crate::daemon_rpc::CMD_VERIFY_SELF_TEST;
     pub const CMD_VERIFY_STATUS: u16 = crate::daemon_rpc::CMD_VERIFY_STATUS;

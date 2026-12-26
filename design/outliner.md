@@ -498,9 +498,9 @@ flowchart LR
     Srxd --> Clients
 ```
 
-### 3. Wire Protocol Reservation (`CapFlags::OUTLINER_V4_EXT = 1 << 35`)
+### 3. Wire Protocol Reservation (`CapFlags::OUTLINER_V4_EXT = 1 << 36`)
 
-`CapFlags::OUTLINER_V4_EXT = 1 << 35` gates all `v0.4.0` RPCs inside `INDEX_RANGE_START` (`0x0800..=0x08FF`). Opcodes `0x0820..=0x082F` remain reserved. Every DTO sets `#[serde(deny_unknown_fields)]` and uses fixed-width integers.
+`CapFlags::OUTLINER_V4_EXT = 1 << 36` gates all `v0.4.0` RPCs inside `INDEX_RANGE_START` (`0x0800..=0x08FF`). Opcodes `0x0820..=0x082F` remain reserved. Every DTO sets `#[serde(deny_unknown_fields)]` and uses fixed-width integers.
 
 | Opcode | Constant | Purpose |
 | :--- | :--- | :--- |

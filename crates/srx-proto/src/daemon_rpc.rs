@@ -203,7 +203,7 @@ pub const CMD_INDEX_STATUS: u16 = 0x0801;
 /// Deterministic supervisor worker ID for lazy persistent `srx-index serve` (`...0008`).
 pub const WORKER_ID_INDEX_BYTES: [u8; 16] =
     0x0194_0000_0000_7000_8000_0000_0000_0008u128.to_be_bytes();
-// Outliner Core and lazy `srx-index serve` graph RPC opcodes (`0x0810..=0x0817`; `0x0818..=0x082F` reserved).
+// Outliner Core and lazy `srx-index serve` graph RPC opcodes (`0x0810..=0x0817`; `v0.4.0` `0x0818..=0x081F`; `0x0820..=0x082F` reserved).
 pub const CMD_GRAPH_STATUS: u16 = 0x0810;
 pub const CMD_GRAPH_REINDEX_PATH: u16 = 0x0811;
 pub const CMD_GRAPH_PAGE_LIST: u16 = 0x0812;
@@ -212,6 +212,15 @@ pub const CMD_GRAPH_RESOLVE_REF: u16 = 0x0814;
 pub const CMD_GRAPH_QUERY: u16 = 0x0815;
 pub const CMD_GRAPH_NEIGHBORS: u16 = 0x0816;
 pub const CMD_OUTLINER_PATCH_FILE: u16 = 0x0817;
+// Logseq v0.4.0 Advanced Parity opcodes (`CapFlags::OUTLINER_V4_EXT = 1 << 36`).
+pub const CMD_GRAPH_DATALOG_QUERY: u16 = 0x0818;
+pub const CMD_SRS_DUE_LIST: u16 = 0x0819;
+pub const CMD_SRS_RECORD_REVIEW: u16 = 0x081A;
+pub const CMD_GRAPH_FORCE_LAYOUT: u16 = 0x081B;
+pub const CMD_WHITEBOARD_LOAD: u16 = 0x081C;
+pub const CMD_WHITEBOARD_PATCH: u16 = 0x081D;
+pub const CMD_PDF_ANNOTATION_LIST: u16 = 0x081E;
+pub const CMD_PDF_ANNOTATION_UPSERT: u16 = 0x081F;
 pub const CMD_VERIFY_SELF_TEST: u16 = 0x0900;
 pub const CMD_VERIFY_STATUS: u16 = 0x0901;
 pub const CMD_RELAY_STATUS: u16 = 0x0D60;
@@ -963,6 +972,50 @@ pub struct GraphQueryReq {
 pub struct GraphQueryResp {
     pub graph_rev: u64,
     pub rows: Vec<GraphQueryRow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cas_overflow_digest: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnostic: Option<GraphQueryDiagnostic>,
+}
+
+/// Closed declarative result rendering preset replacing executable Clojure `:view` lambdas (`FF-233`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DatalogResultPreset {
+    #[default]
+    Table,
+    List,
+    Compact,
+    Count,
+}
+
+/// Request sent to `CMD_GRAPH_DATALOG_QUERY` (`0x0818`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphDatalogQueryReq {
+    pub vault_root: String,
+    pub query_expr: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<DatalogResultPreset>,
+    pub limit: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+}
+
+/// Paginated response returned by `CMD_GRAPH_DATALOG_QUERY` (`0x0818`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphDatalogQueryResp {
+    pub graph_rev: u64,
+    pub preset: DatalogResultPreset,
+    pub strata_used: u8,
+    pub joins_used: u8,
+    pub recursive_depth: u8,
+    pub rows: Vec<GraphQueryRow>,
+    pub total_count: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
     pub has_more: bool,
@@ -4681,6 +4734,75 @@ mod collab_live_v1_tests {
                 r#"{"run_id":"r1","task_id":"t1","worktree_id":null,"agent":"claude","command":[],"parent_depth":0,"extra":1}"#
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn outliner_v4_ext_cap_opcodes_and_datalog_dto_roundtrip() {
+        assert_eq!(crate::version::CapFlags::OUTLINER_V4_EXT.bits(), 1u64 << 36);
+        assert_eq!(
+            crate::rpc_kind::CMD_GRAPH_DATALOG_QUERY,
+            CMD_GRAPH_DATALOG_QUERY
+        );
+        assert_eq!(crate::rpc_kind::CMD_SRS_DUE_LIST, CMD_SRS_DUE_LIST);
+        assert_eq!(
+            crate::rpc_kind::CMD_SRS_RECORD_REVIEW,
+            CMD_SRS_RECORD_REVIEW
+        );
+        assert_eq!(
+            crate::rpc_kind::CMD_GRAPH_FORCE_LAYOUT,
+            CMD_GRAPH_FORCE_LAYOUT
+        );
+        assert_eq!(crate::rpc_kind::CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_LOAD);
+        assert_eq!(crate::rpc_kind::CMD_WHITEBOARD_PATCH, CMD_WHITEBOARD_PATCH);
+        assert_eq!(
+            crate::rpc_kind::CMD_PDF_ANNOTATION_LIST,
+            CMD_PDF_ANNOTATION_LIST
+        );
+        assert_eq!(
+            crate::rpc_kind::CMD_PDF_ANNOTATION_UPSERT,
+            CMD_PDF_ANNOTATION_UPSERT
+        );
+
+        let req = GraphDatalogQueryReq {
+            vault_root: String::from("/vault"),
+            query_expr: String::from(
+                "#+BEGIN_QUERY {:query [:find ?b :where [?b :block/marker \"TODO\"]]} #+END_QUERY",
+            ),
+            preset: Some(DatalogResultPreset::Compact),
+            limit: 50,
+            cursor: None,
+        };
+        let req_json = serde_json::to_string(&req).unwrap_or_default();
+        assert!(!req_json.contains("cursor"));
+        assert_eq!(
+            serde_json::from_str::<GraphDatalogQueryReq>(&req_json).ok(),
+            Some(req)
+        );
+        assert!(
+            serde_json::from_str::<GraphDatalogQueryReq>(
+                r#"{"vault_root":"/v","query_expr":"q","limit":10,"extra":true}"#
+            )
+            .is_err()
+        );
+
+        let resp = GraphDatalogQueryResp {
+            graph_rev: 9,
+            preset: DatalogResultPreset::Count,
+            strata_used: 2,
+            joins_used: 3,
+            recursive_depth: 4,
+            rows: alloc::vec::Vec::new(),
+            total_count: 12,
+            next_cursor: None,
+            has_more: false,
+            cas_overflow_digest: None,
+            diagnostic: None,
+        };
+        let resp_json = serde_json::to_string(&resp).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<GraphDatalogQueryResp>(&resp_json).ok(),
+            Some(resp)
         );
     }
 }

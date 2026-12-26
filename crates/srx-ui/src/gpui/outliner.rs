@@ -318,6 +318,7 @@ pub fn render_outliner_stage(
     let grammar_label = match state.block_tree.grammar {
         DocumentGrammar::BulletOutliner => "BulletOutliner",
         DocumentGrammar::ProseSections => "ProseSections",
+        DocumentGrammar::OrgOutliner => "OrgOutliner",
     };
 
     let header = div()

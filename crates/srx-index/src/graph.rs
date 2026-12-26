@@ -136,7 +136,10 @@ fn page_slug_from_rel_path(rel_path: &str) -> Result<(String, String, Option<Str
         .strip_prefix("./")
         .or_else(|| normalized.strip_prefix('/'))
         .unwrap_or(&normalized);
-    let no_ext = stripped.strip_suffix(".md").unwrap_or(stripped);
+    let no_ext = stripped
+        .strip_suffix(".md")
+        .or_else(|| stripped.strip_suffix(".org"))
+        .unwrap_or(stripped);
     let base = no_ext.rsplit('/').next().unwrap_or(no_ext);
     let slug = normalize_page_slug(base)
         .map_err(|e| IndexError::InvalidInput(format!("invalid page slug for {rel_path}: {e}")))?;
@@ -521,7 +524,8 @@ pub fn scan_vault(
         let mut rel_paths = Vec::new();
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if !name.ends_with(".md") {
+            let lower = name.to_ascii_lowercase();
+            if !lower.ends_with(".md") && !lower.ends_with(".org") {
                 continue;
             }
             rel_paths.push(format!("{sub}/{name}"));

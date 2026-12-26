@@ -304,6 +304,7 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let grammar = match state.block_tree.grammar {
         DocumentGrammar::BulletOutliner => "Bullet",
         DocumentGrammar::ProseSections => "Prose",
+        DocumentGrammar::OrgOutliner => "Org",
     };
     let title = format!(
         " Outliner: {} [{} | {}] ",

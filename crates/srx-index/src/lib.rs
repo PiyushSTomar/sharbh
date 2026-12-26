@@ -3,6 +3,7 @@
 
 //! Hybrid SQLite FTS5 + vector RRF search index, `Codemap`, `CodeGraph`, and LRU LSP pool.
 
+pub mod datalog;
 pub mod graph;
 pub mod language;
 pub mod lsp;
@@ -14,6 +15,10 @@ pub mod store;
 pub mod types;
 pub mod vault;
 
+pub use datalog::{
+    DatalogClause, DatalogPlan, MAX_DATALOG_BYTES, MAX_DATALOG_JOINS, MAX_DATALOG_RECURSIVE_DEPTH,
+    MAX_DATALOG_ROWS, MAX_DATALOG_STRATA, execute_datalog_query, parse_datalog_query,
+};
 pub use graph::{
     DEFAULT_MAX_UNLINKED_HITS, DEFAULT_MAX_VAULT_FILES, GRAPH_PAGE_MAX_ITEMS, VaultScanSummary,
     compute_vault_id, graph_backlinks, graph_neighbors, graph_page_list, graph_resolve_ref,

@@ -768,10 +768,11 @@ fn handle_worker_envelope(
     body: &[u8],
 ) -> Result<Vec<u8>, (String, String)> {
     use srx_proto::{
-        CMD_GRAPH_BACKLINKS, CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY,
-        CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS, GraphBacklinksReq,
-        GraphNeighborsReq, GraphPageListReq, GraphQueryReq, GraphReindexPathReq,
-        GraphReindexPathResp, GraphResolveRefReq, GraphStatusReq,
+        CMD_GRAPH_BACKLINKS, CMD_GRAPH_DATALOG_QUERY, CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST,
+        CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS,
+        GraphBacklinksReq, GraphDatalogQueryReq, GraphNeighborsReq, GraphPageListReq,
+        GraphQueryReq, GraphReindexPathReq, GraphReindexPathResp, GraphResolveRefReq,
+        GraphStatusReq,
     };
 
     match kind {
@@ -866,6 +867,15 @@ fn handle_worker_envelope(
             let vault_id = srx_index::compute_vault_id(&root);
             ensure_vault_scanned(idx, &root, &vault_id)?;
             let resp = srx_index::execute_flat_query(idx, &vault_id, &req.query_expr, req.limit)
+                .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
+            encode_worker_json(&resp)
+        }
+        CMD_GRAPH_DATALOG_QUERY => {
+            let req: GraphDatalogQueryReq = decode_worker_json(body)?;
+            let root = validate_vault_root_dir(&req.vault_root)?;
+            let vault_id = srx_index::compute_vault_id(&root);
+            ensure_vault_scanned(idx, &root, &vault_id)?;
+            let resp = srx_index::execute_datalog_query(idx, &vault_id, &req)
                 .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
             encode_worker_json(&resp)
         }
@@ -1136,7 +1146,7 @@ mod tests {
         assert!(n.nodes.len() >= 2);
 
         let reindex_body = serde_json::to_vec(&GraphReindexPathReq {
-            vault_root: root_str,
+            vault_root: root_str.clone(),
             rel_path: "pages/Alpha.md".to_owned(),
             expected_blake3: [0u8; 32],
         })
@@ -1147,6 +1157,38 @@ mod tests {
             serde_json::from_slice(&reindex_out).unwrap_or_else(|e| panic!("decode reindex: {e}"));
         assert!(!reindex.removed);
         assert_eq!(reindex.blocks_indexed, 1);
+
+        let org_path = dir.join("pages/OrgNote.org");
+        std::fs::write(&org_path, "* TODO Org Task :rust:\n")
+            .unwrap_or_else(|e| panic!("write org: {e}"));
+        let org_reindex_body = serde_json::to_vec(&GraphReindexPathReq {
+            vault_root: root_str.clone(),
+            rel_path: "pages/OrgNote.org".to_owned(),
+            expected_blake3: [0u8; 32],
+        })
+        .unwrap_or_default();
+        let org_out = handle_worker_envelope(&idx, CMD_GRAPH_REINDEX_PATH, &org_reindex_body)
+            .unwrap_or_else(|e| panic!("org reindex: {e:?}"));
+        let org_res: GraphReindexPathResp =
+            serde_json::from_slice(&org_out).unwrap_or_else(|e| panic!("decode org: {e}"));
+        assert_eq!(org_res.blocks_indexed, 1);
+
+        let dl_body = serde_json::to_vec(&srx_proto::GraphDatalogQueryReq {
+            vault_root: root_str,
+            query_expr:
+                "#+BEGIN_QUERY { :query [:find ?b :where [?b :block/marker \"TODO\"]] } #+END_QUERY"
+                    .to_owned(),
+            preset: Some(srx_proto::DatalogResultPreset::Table),
+            limit: 50,
+            cursor: None,
+        })
+        .unwrap_or_default();
+        let dl_out = handle_worker_envelope(&idx, srx_proto::CMD_GRAPH_DATALOG_QUERY, &dl_body)
+            .unwrap_or_else(|e| panic!("datalog: {e:?}"));
+        let dl: srx_proto::GraphDatalogQueryResp =
+            serde_json::from_slice(&dl_out).unwrap_or_else(|e| panic!("decode datalog: {e}"));
+        assert!(dl.diagnostic.is_none());
+        assert!(dl.rows.iter().any(|r| r.body_redacted.contains("Org Task")));
 
         assert!(handle_worker_envelope(&idx, 0xFFFF, b"{}").is_err());
 

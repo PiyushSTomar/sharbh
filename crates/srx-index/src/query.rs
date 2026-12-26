@@ -251,7 +251,18 @@ fn is_allowed_table(name: &str) -> bool {
     )
 }
 
-fn attach_readonly_guards(conn: &mut Connection) -> Result<(), IndexError> {
+pub(crate) fn attach_readonly_guards(conn: &mut Connection) -> Result<(), IndexError> {
+    attach_readonly_guards_inner(conn, false)
+}
+
+pub(crate) fn attach_readonly_guards_recursive(conn: &mut Connection) -> Result<(), IndexError> {
+    attach_readonly_guards_inner(conn, true)
+}
+
+fn attach_readonly_guards_inner(
+    conn: &mut Connection,
+    allow_recursive: bool,
+) -> Result<(), IndexError> {
     let mut ticks = 0u32;
     conn.progress_handler(
         PROGRESS_STEP_INTERVAL,
@@ -261,8 +272,9 @@ fn attach_readonly_guards(conn: &mut Connection) -> Result<(), IndexError> {
         }),
     )
     .map_err(storage_err)?;
-    conn.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
+    conn.authorizer(Some(move |ctx: AuthContext<'_>| match ctx.action {
         AuthAction::Select | AuthAction::Function { .. } => Authorization::Allow,
+        AuthAction::Recursive if allow_recursive => Authorization::Allow,
         AuthAction::Read { table_name, .. } if is_allowed_table(table_name) => Authorization::Allow,
         AuthAction::Pragma { pragma_name, .. }
             if pragma_name.eq_ignore_ascii_case("query_only")
@@ -277,7 +289,7 @@ fn attach_readonly_guards(conn: &mut Connection) -> Result<(), IndexError> {
     Ok(())
 }
 
-fn clear_readonly_guards(conn: &mut Connection) {
+pub(crate) fn clear_readonly_guards(conn: &mut Connection) {
     let _ = conn.progress_handler(0, None::<fn() -> bool>);
     let _ = conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
 }

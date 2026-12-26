@@ -129,6 +129,7 @@ pub extern "C" fn srx_web_outliner_parse() -> u32 {
     let grammar = match tree.grammar {
         srx_editor::outliner::DocumentGrammar::BulletOutliner => "bullet",
         srx_editor::outliner::DocumentGrammar::ProseSections => "prose",
+        srx_editor::outliner::DocumentGrammar::OrgOutliner => "org",
     };
     let task_count = tree
         .blocks
