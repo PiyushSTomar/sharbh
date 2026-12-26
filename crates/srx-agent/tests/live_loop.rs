@@ -631,3 +631,92 @@ async fn wave5c_loopback_transport_decodes_chunked_json_split_sse_and_rejects_sm
 
     srv.await.unwrap_or_else(|e| panic!("srv join: {e}"));
 }
+
+#[tokio::test]
+async fn batch_av_loopback_transport_rejects_tag_chars_smuggled_headers_and_bad_content_length() {
+    use srx_agent::{
+        AccountHandle, BlobDigest, CacheRetention, GrammarConstraint, LlmError, LlmRequest,
+        LlmTransport, ModelIntent,
+    };
+    use srx_proto::{ContentDigest, IdempotencyKey, SessionId};
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr: {e}"))
+        .port();
+
+    let srv = tokio::spawn(async move {
+        let responses = [
+            "HTTP/1.1 200 OK\r\nX-Foo: 1\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\nok",
+            "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort",
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding : chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n",
+        ];
+        for resp in responses {
+            let (mut s, _) = listener
+                .accept()
+                .await
+                .unwrap_or_else(|e| panic!("accept: {e}"));
+            let _ = read_full_http_req(&mut s).await;
+            let _ = s.write_all(resp.as_bytes()).await;
+            drop(s);
+        }
+    });
+
+    let req = LlmRequest {
+        session: SessionId([9u8; 16]),
+        idempotency_key: IdempotencyKey([8u8; 16]),
+        prefix_hash: BlobDigest(ContentDigest([0xabu8; 32])),
+        model_id: "gpt-5".to_owned(),
+        intent: ModelIntent::Standard,
+        cache_retention: CacheRetention::Default,
+        grammar: GrammarConstraint::None,
+        max_output_tokens: 32,
+        messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
+        tools_json: None,
+    };
+
+    let client = LoopbackProxyTransport::new("127.0.0.1", port)
+        .unwrap_or_else(|e| panic!("client: {e}"))
+        .with_protocol(WireProtocol::OpenAiChat);
+
+    // Unicode Tag character in AccountHandle is rejected before connecting.
+    let bad_tag = client
+        .complete(&AccountHandle("acct\u{E0041}bad".to_owned()), req.clone())
+        .await;
+    assert!(matches!(bad_tag, Err(LlmError::TransportFailed { .. })));
+
+    let bare_lf = client
+        .complete(&AccountHandle("acct-lf".to_owned()), req.clone())
+        .await;
+    assert!(matches!(bare_lf, Err(LlmError::TransportFailed { .. })));
+
+    let dup_cl = client
+        .complete(&AccountHandle("acct-dup".to_owned()), req.clone())
+        .await;
+    assert!(matches!(
+        dup_cl,
+        Err(LlmError::TransportFailed { ref detail }) if detail.contains("duplicate content-length")
+    ));
+
+    let mismatch_cl = client
+        .complete(&AccountHandle("acct-mis".to_owned()), req.clone())
+        .await;
+    assert!(matches!(
+        mismatch_cl,
+        Err(LlmError::TransportFailed { ref detail }) if detail.contains("mismatch")
+    ));
+
+    let ws_hdr = client
+        .complete(&AccountHandle("acct-ws".to_owned()), req)
+        .await;
+    assert!(matches!(
+        ws_hdr,
+        Err(LlmError::TransportFailed { ref detail }) if detail.contains("invalid HTTP response header name")
+    ));
+
+    srv.await.unwrap_or_else(|e| panic!("srv join: {e}"));
+}

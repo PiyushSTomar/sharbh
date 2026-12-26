@@ -186,6 +186,62 @@ fn content_to_ephemeral_blocks(content: serde_json::Value) -> serde_json::Value 
 const ANTHROPIC_API_VERSION: &str = "2023-06-01";
 const LOOPBACK_HTTP_TIMEOUT_MS: u64 = 30_000;
 const MAX_LOOPBACK_CHUNKS: usize = 65_536;
+const MAX_LOOPBACK_TRAILER_BYTES: usize = 16 * 1024;
+const MAX_LOOPBACK_TRAILER_LINES: usize = 64;
+const MAX_LOOPBACK_ACCOUNT_BYTES: usize = 256;
+const MAX_LOOPBACK_ERR_SNIPPET_BYTES: usize = 512;
+
+fn is_http_token_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric()
+        || matches!(
+            b,
+            b'!' | b'#'
+                | b'$'
+                | b'%'
+                | b'&'
+                | b'\''
+                | b'*'
+                | b'+'
+                | b'-'
+                | b'.'
+                | b'^'
+                | b'_'
+                | b'`'
+                | b'|'
+                | b'~'
+        )
+}
+
+fn is_bidi_or_tag(c: char) -> bool {
+    matches!(
+        c,
+        '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{061C}'
+            | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
+}
+
+fn sanitize_http_error_snippet(raw: &str, max_bytes: usize) -> String {
+    let mut out = String::with_capacity(raw.len().min(max_bytes));
+    for ch in raw.chars() {
+        let mapped = if ch == '\r' || ch == '\n' || ch == '\t' {
+            ' '
+        } else if ch.is_control() || is_bidi_or_tag(ch) {
+            continue;
+        } else {
+            ch
+        };
+        if out.len().saturating_add(mapped.len_utf8()) > max_bytes {
+            break;
+        }
+        out.push(mapped);
+    }
+    out
+}
 
 fn decode_http_chunked(data: &[u8], max_bytes: usize) -> Result<Vec<u8>, LlmError> {
     let mut out = Vec::new();
@@ -202,7 +258,24 @@ fn decode_http_chunked(data: &[u8], max_bytes: usize) -> Result<Vec<u8>, LlmErro
             std::str::from_utf8(&data[pos..line_end]).map_err(|_| LlmError::TransportFailed {
                 detail: "malformed chunked response: non-UTF-8 chunk size".to_owned(),
             })?;
-        let size_hex = size_line.split(';').next().unwrap_or_default().trim();
+        if size_line
+            .bytes()
+            .any(|b| b == b'\r' || b == b'\n' || (b.is_ascii_control() && b != b'\t'))
+        {
+            return Err(LlmError::TransportFailed {
+                detail: "malformed chunked response: control character in chunk size line"
+                    .to_owned(),
+            });
+        }
+        let (size_part, has_ext) = match size_line.split_once(';') {
+            Some((s, _)) => (s, true),
+            None => (size_line, false),
+        };
+        let size_hex = if has_ext {
+            size_part.trim_end_matches([' ', '\t'])
+        } else {
+            size_part
+        };
         if size_hex.is_empty()
             || size_hex.len() > 16
             || !size_hex.bytes().all(|b| b.is_ascii_hexdigit())
@@ -217,12 +290,57 @@ fn decode_http_chunked(data: &[u8], max_bytes: usize) -> Result<Vec<u8>, LlmErro
         pos = line_end + 2;
         if len == 0 {
             let tail = &data[pos..];
-            if tail == b"\r\n" || tail.ends_with(b"\r\n\r\n") {
+            if tail == b"\r\n" {
                 return Ok(out);
             }
-            return Err(LlmError::TransportFailed {
-                detail: "malformed chunked response: missing terminator".to_owned(),
-            });
+            let Some(term) = tail.windows(4).position(|w| w == b"\r\n\r\n") else {
+                return Err(LlmError::TransportFailed {
+                    detail: "malformed chunked response: missing terminator".to_owned(),
+                });
+            };
+            if term + 4 != tail.len() {
+                return Err(LlmError::TransportFailed {
+                    detail: "malformed chunked response: unexpected trailing bytes".to_owned(),
+                });
+            }
+            if term > MAX_LOOPBACK_TRAILER_BYTES {
+                return Err(LlmError::TransportFailed {
+                    detail: "malformed chunked response: trailer exceeded size cap".to_owned(),
+                });
+            }
+            let trailers =
+                std::str::from_utf8(&tail[..term]).map_err(|_| LlmError::TransportFailed {
+                    detail: "malformed chunked response: non-UTF-8 trailer".to_owned(),
+                })?;
+            let mut trailer_count = 0usize;
+            for tline in trailers.split("\r\n") {
+                trailer_count = trailer_count.saturating_add(1);
+                if trailer_count > MAX_LOOPBACK_TRAILER_LINES {
+                    return Err(LlmError::TransportFailed {
+                        detail: "malformed chunked response: too many trailer lines".to_owned(),
+                    });
+                }
+                if tline
+                    .bytes()
+                    .any(|b| b == b'\r' || b == b'\n' || (b.is_ascii_control() && b != b'\t'))
+                {
+                    return Err(LlmError::TransportFailed {
+                        detail: "malformed chunked response: control character in trailer"
+                            .to_owned(),
+                    });
+                }
+                let Some((name, _val)) = tline.split_once(':') else {
+                    return Err(LlmError::TransportFailed {
+                        detail: "malformed chunked response: invalid trailer line".to_owned(),
+                    });
+                };
+                if name.is_empty() || !name.bytes().all(is_http_token_byte) {
+                    return Err(LlmError::TransportFailed {
+                        detail: "malformed chunked response: invalid trailer name".to_owned(),
+                    });
+                }
+            }
+            return Ok(out);
         }
         chunks = chunks.saturating_add(1);
         if chunks > MAX_LOOPBACK_CHUNKS {
@@ -263,13 +381,6 @@ fn decode_http_chunked(data: &[u8], max_bytes: usize) -> Result<Vec<u8>, LlmErro
     Err(LlmError::TransportFailed {
         detail: "truncated chunked response: missing zero chunk".to_owned(),
     })
-}
-
-fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
-    )
 }
 
 fn parse_validated_json_schema(raw: &str) -> Result<serde_json::Value, LlmError> {
@@ -571,6 +682,11 @@ mod tools_json_tests {
         assert!(decode_http_chunked(b"5\r\nhello\r\n", 64).is_err());
         assert!(decode_http_chunked(b"5\r\nhello\r\n0\r\n\r\n", 4).is_err());
         assert!(decode_http_chunked(b"zz\r\nhello\r\n0\r\n\r\n", 64).is_err());
+        assert!(decode_http_chunked(b"2\r\nok\r\n0\r\n\r\nEXTRA\r\n\r\n", 64).is_err());
+        assert!(decode_http_chunked(b"2\r\nok\r\n0\r\nX-A: 1\r\n\r\nSMUGGLE\r\n\r\n", 64).is_err());
+        assert!(decode_http_chunked(b" 2\r\nok\r\n0\r\n\r\n", 64).is_err());
+        assert!(decode_http_chunked(b"2;ext=\rbad\r\nok\r\n0\r\n\r\n", 64).is_err());
+        assert!(decode_http_chunked(b"2\r\nok\r\n0\r\nBad Trailer\r\n\r\n", 64).is_err());
     }
 }
 
@@ -681,13 +797,15 @@ impl LoopbackProxyTransport {
         stream: bool,
     ) -> Result<(u16, String), LlmError> {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        if account
-            .0
-            .chars()
-            .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
+        if account.0.trim().is_empty()
+            || account.0.len() > MAX_LOOPBACK_ACCOUNT_BYTES
+            || account
+                .0
+                .chars()
+                .any(|c| c == '\0' || c.is_control() || is_bidi_or_tag(c))
         {
             return Err(LlmError::TransportFailed {
-                detail: "control or bidi override character in account handle".to_owned(),
+                detail: "invalid, control, or bidi/tag character in account handle".to_owned(),
             });
         }
         let addr = std::net::SocketAddr::new(
@@ -767,33 +885,86 @@ impl LoopbackProxyTransport {
         let head = std::str::from_utf8(&raw[..split]).map_err(|_| LlmError::TransportFailed {
             detail: "non-UTF-8 HTTP response headers".to_owned(),
         })?;
-        let mut lines = head.lines();
-        let status: u16 = lines
-            .next()
-            .and_then(|l| l.split_whitespace().nth(1))
-            .and_then(|s| s.parse().ok())
+        let mut lines = head.split("\r\n");
+        let status_line = lines.next().ok_or_else(|| LlmError::TransportFailed {
+            detail: "missing HTTP status line".to_owned(),
+        })?;
+        if status_line.contains('\r') || status_line.contains('\n') {
+            return Err(LlmError::TransportFailed {
+                detail: "bare CR/LF in HTTP status line".to_owned(),
+            });
+        }
+        let after_ver = status_line
+            .strip_prefix("HTTP/1.1 ")
+            .or_else(|| status_line.strip_prefix("HTTP/1.0 "))
             .ok_or_else(|| LlmError::TransportFailed {
-                detail: "missing HTTP status".to_owned(),
+                detail: "unsupported HTTP response version".to_owned(),
             })?;
+        let code_str = after_ver
+            .split_once(' ')
+            .map_or(after_ver, |(code, _)| code);
+        if code_str.len() != 3 || !code_str.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(LlmError::TransportFailed {
+                detail: "malformed HTTP status code".to_owned(),
+            });
+        }
+        let status: u16 = code_str.parse().map_err(|_| LlmError::TransportFailed {
+            detail: "missing HTTP status".to_owned(),
+        })?;
+        if !(100..=599).contains(&status) {
+            return Err(LlmError::TransportFailed {
+                detail: "out-of-range HTTP status code".to_owned(),
+            });
+        }
         let mut is_chunked = false;
-        let mut has_content_length = false;
+        let mut content_length: Option<usize> = None;
         for line in lines {
-            if let Some((k, v)) = line.split_once(':') {
-                let key = k.trim();
-                let val = v.trim();
-                if key.eq_ignore_ascii_case("transfer-encoding") {
-                    if is_chunked || !val.eq_ignore_ascii_case("chunked") {
-                        return Err(LlmError::TransportFailed {
-                            detail: "unsupported or duplicate transfer-encoding header".to_owned(),
-                        });
-                    }
-                    is_chunked = true;
-                } else if key.eq_ignore_ascii_case("content-length") {
-                    has_content_length = true;
+            if line.contains('\r') || line.contains('\n') {
+                return Err(LlmError::TransportFailed {
+                    detail: "bare CR/LF in HTTP response header".to_owned(),
+                });
+            }
+            let Some((k, v)) = line.split_once(':') else {
+                return Err(LlmError::TransportFailed {
+                    detail: "malformed HTTP response header line".to_owned(),
+                });
+            };
+            if k.is_empty() || !k.bytes().all(is_http_token_byte) {
+                return Err(LlmError::TransportFailed {
+                    detail: "invalid HTTP response header name".to_owned(),
+                });
+            }
+            let val = v.trim_matches(|c| c == ' ' || c == '\t');
+            if k.eq_ignore_ascii_case("transfer-encoding") {
+                if is_chunked || !val.eq_ignore_ascii_case("chunked") {
+                    return Err(LlmError::TransportFailed {
+                        detail: "unsupported or duplicate transfer-encoding header".to_owned(),
+                    });
                 }
+                is_chunked = true;
+            } else if k.eq_ignore_ascii_case("content-length") {
+                if content_length.is_some() {
+                    return Err(LlmError::TransportFailed {
+                        detail: "duplicate content-length header".to_owned(),
+                    });
+                }
+                if val.is_empty() || !val.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(LlmError::TransportFailed {
+                        detail: "invalid content-length header".to_owned(),
+                    });
+                }
+                let cl: usize = val.parse().map_err(|_| LlmError::TransportFailed {
+                    detail: "content-length overflow".to_owned(),
+                })?;
+                if cl > MAX_BODY {
+                    return Err(LlmError::TransportFailed {
+                        detail: "content-length exceeded 4 MiB cap".to_owned(),
+                    });
+                }
+                content_length = Some(cl);
             }
         }
-        if is_chunked && has_content_length {
+        if is_chunked && content_length.is_some() {
             return Err(LlmError::TransportFailed {
                 detail: "conflicting transfer-encoding and content-length headers".to_owned(),
             });
@@ -802,6 +973,13 @@ impl LoopbackProxyTransport {
         let decoded_body = if is_chunked {
             decode_http_chunked(body_bytes, MAX_BODY)?
         } else {
+            if let Some(cl) = content_length
+                && body_bytes.len() != cl
+            {
+                return Err(LlmError::TransportFailed {
+                    detail: "HTTP body length mismatch with Content-Length".to_owned(),
+                });
+            }
             body_bytes.to_vec()
         };
         let resp_body = String::from_utf8_lossy(&decoded_body).into_owned();
@@ -817,8 +995,9 @@ impl LoopbackProxyTransport {
             });
         }
         if !(200..300).contains(&status) {
+            let snippet = sanitize_http_error_snippet(&resp_body, MAX_LOOPBACK_ERR_SNIPPET_BYTES);
             return Err(LlmError::TransportFailed {
-                detail: format!("unexpected HTTP status {status}: {resp_body}"),
+                detail: format!("unexpected HTTP status {status}: {snippet}"),
             });
         }
         Ok((status, resp_body))
