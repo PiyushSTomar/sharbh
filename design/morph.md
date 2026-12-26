@@ -619,6 +619,35 @@ Twenty-two candidate peer-reviewed papers (high-refresh latency `120–500 Hz`, 
 
 ---
 
+## Stage 0 Amendment: Six-Tier Pure-Visual Contract (`F0 Plain`–`F5 Optical`)
+
+Stage 0 locks the six-tier pure-visual redistribution while `VERSION` stays `0.0.1` (see [ADR-0021](../adr/0021-morph.md)). `SurfaceKind` owns host binary selection; `FidelityProfile` owns visual fidelity only.
+
+| Tier | Name | Slider (`%` / `bps`) | Visual Contract | Hardware / Policy Gate and Phase |
+| :---: | :--- | :---: | :--- | :--- |
+| `F0` | `Plain` | `0%` / `0` | `0 px` radius, ASCII or dashed wireframe, monochrome or `NO_COLOR`, `0 ms` motion. | Headless CLI, SSH (`TERM=dumb`, `NO_COLOR=1`), `< 30 MiB` RSS. |
+| `F1` | `Solid` | `20%` / `2_000` | `0–2 px` corners, solid `1 px` borders, indexed `C8`/`RGB565` or opaque sRGB, zero alpha or motion. | `<= 32 MiB` `VmRSS` (`srx-sbc`), `2 Hz` TV kiosk, `Critical` RAM or thermal, `hc-*`. |
+| `F2` | `Flat` | `40%` / `4_000` | `4 px` AA radii, TrueColor sRGB tonal planes, zero shadows, blur, or motion; native VRR typing. | SW raster (`lavapipe`/`WARP`), RDP/VDD, `BatterySaver`, `reduced_motion`, `shunya-dark`. |
+| `F3` | `Balanced` | `60%` / `6_000` | `6 px` radii, single-pass soft shadows, `<= 150 ms` micro-motion, zero backdrop blur. | `>= 16 GiB` HW GPU or unsupported probe ceiling; `P-13` active LLM ceiling. |
+| `F4` | `Layered` | `80%` / `8_000` | `8 px` radii, Display-P3 `oklch()`, layered shadows, OS vibrancy (`<= 144 Hz`) or linear-light scrims (`> 144 Hz`). | AC power, `>= 24 GiB` RAM, nominal thermal, no active LLM; Phase-A `gpui` max. |
+| `F5` | `Optical` | `100%` / `10_000` | `10–12 px` radii, HDR/EDR specular accents, `1/4`-res Dual Kawase modal blur (`APCA Lc >= 75`), tearing VRR (`>= 120 Hz`). | AC power, broker-verified RAM/VRAM headroom, nominal thermal, no active LLM; Phase-B `srx-ui` / `Prangri`. |
+
+* **Orthogonal axes and bounds:** Decouple `DisplayColorSpace` (`Srgb`, `DisplayP3`, `HdrEdr`) from RAM and VRAM tiers. Split `SurfaceFidelityBounds` into `renderable` and `auto_range`. Replace ordinal checks (`!= Full`) with `TierCapabilities` flags in `srx-kit::morph`.
+* **Memory, refresh, and Zone-0 guards:** Latch HDR swapchain format at window creation. Pair baked zero-FBO specular LUTs with transient purgeable `F5` modal blur targets purged on `Dormant0Hz`. Keep root swapchains opaque above `144 Hz` with scissor-clipped modal blur. Gate VRAM headroom via `srxd` `ResourceLeaseBroker`. Forbid `D3cold`-waking probes. Enforce APCA `Lc >= 75` without CPU readback. Draw Zone 0 in a final `BlendState::Opaque` pass without backdrop texture bindings.
+* **Two-row popover (`0 B` JS web):** Show the `Auto` toggle and live provenance caption on Row 1. Show the symmetrical six-cell `F0`–`F5` rail on Row 2 (`>= 44 px` touch targets). Tuck cross-hardware simulation under progressive disclosure on compact hosts. Hoist radio inputs to `<body>` for `0 B` JS on standard routes of `sharbh.dev`, `shulni.dev`, and `prangri.dev`.
+* **Provenance fields:** Emit `effective_profile`, `clamp_reason`, `shader_pass`, `shader_breaker_tripped`, and `offscreen_targets_allocated` from `srx doctor --json` and `SrxCapRing`.
+
+### Staged Cross-Repo Rollout (`F0`–`F5`)
+
+* **Stage 0 (Current):** Lock the pure-visual `F0`–`F5` contract in `adr/0021-morph.md` and `design/morph.md` (`sharbh` `origin/main` already tracks `prangri` gitlink `466b95a1`, ahead of `ADR-0011` `c0d0b465`).
+* **Stage 1 (`SharbhDev/sharbh` core):** Update `srx-proto` (`FidelityProfile` `0..=5`, `CapFlags`), `srx-kit::morph` (`TierCapabilities`, `DisplayColorSpace`, unified `default_level_pct`, `parse_str`, golden vectors), `srx-kernel::config`, and `srxd`/`srx-store`.
+* **Stage 2 (`SharbhDev/sharbh` surfaces and site):** Update `srx-ui`, `srx`, `srx-tui`, `srx-web`, `srx-mobile`, `app/apple`, `app/android`, `crates/srx-site`, and `VER-SURF-72..=77`.
+* **Stage 3 (`SharbhDev/prangri`):** Update `pn-core::morph`, golden vectors, Wave 3 `.sn` `@no_trap` fidelity module, `pn-ffi` pods, `G17`/`G18`, and `pn-site`.
+* **Stage 4 (`SharbhDev/shulni`):** Verify `srx-sn` compilation (`-std=c11 -pedantic-errors -Werror`) against updated Wave 3 `.sn`, and update `sn-site`.
+* **Stage 5 (Pin and parity):** Bump `./prangri` and `./shulni` submodule pointers in one signed commit. Add a non-Cargo golden-vector parity check in `srx-xtask`.
+
+---
+
 ## Detailed Implementation Plan
 
 All Phase 0 and Phase A changes stay inside the frozen `44`-crate Track A workspace (`Cargo.toml:3-48`), preserve workspace `#![forbid(unsafe_code)]` (`Cargo.toml:76-77`), obey `K-INV-15` (zero `wgpu` in `srxd`, `srx-kernel`, `srx-store`, or `srx-sys`), and keep zero dependency on `./prangri/` (`ADR-0009`).
