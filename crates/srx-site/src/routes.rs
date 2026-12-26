@@ -2915,12 +2915,23 @@ fn render_ide_parity_body(resolver: &UrlResolver, target: SiteTarget, p: &DocPre
 <div class=\"alert alert-info\"><strong>Epistemic Honesty:</strong> Sharbh runtime memory and startup numbers stay <code>Unmeasured (Pre-Receipt)</code> until Checkpoint <code>0C</code> emits a signed <code>bench-hooks</code> receipt.</div>\n\
 <h2>Six-Surface Native IDE Coverage</h2>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Surface</th><th>IDE Capabilities</th><th>Security Posture</th></tr></thead><tbody>\
-<tr><td>Desktop GPUI (<code>srx-ui</code>)</td><td>Editor grid, pinned tabs, Zen Mode, breadcrumbs, minimap, sticky scroll, Quick Diff, 6-tab bottom drawer, Debug/Tests/Notebooks/Plugins inspector, 10-section Settings modal</td><td>Zero in-process OS WebViews; fail-closed <code>WorkspaceTrustStore</code></td></tr>\
+<tr><td>Desktop GPUI (<code>srx-ui</code>)</td><td>Minimal Antigravity resting canvas (<code>tool_drawer = Closed</code>), one-action Workspace Morph (<code>Cmd+Shift+M</code>), <code>0 Hz</code> idle pacing, editor grid, pinned tabs, Zen Mode, breadcrumbs, minimap, sticky scroll, Quick Diff, on-demand 7-tool drawer, 6-tab bottom drawer, Debug/Tests/Notebooks/Plugins inspector, 10-section Settings modal</td><td>Zero in-process OS WebViews; fail-closed <code>WorkspaceTrustStore</code></td></tr>\
 <tr><td>CLI (<code>srx ide</code>)</td><td><code>status</code>, <code>import-vscode</code>, <code>tasks list|plan</code>, <code>settings</code>, <code>keybindings</code>, <code>profiles</code>, <code>trust</code>, <code>i18n</code></td><td>Dry-run default; <code>auto_run_denied = true</code>; <code>0600</code> writes</td></tr>\
-<tr><td>TUI (<code>srx-tui</code>)</td><td><code>/ide</code>, <code>/tasks</code>, <code>/problems</code>, <code>/settings</code>, <code>/keybindings</code>, <code>/trust</code>, <code>/import-vscode</code>, <code>/zen</code></td><td>Pure Ratatui; zero ANSI/BiDi leaks</td></tr>\
-<tr><td>Web IDE (<code>srx-web</code>)</td><td><code>GET /api/v1/ide/state</code>, <code>POST /api/v1/ide/import-vscode</code>, semantic HTML/CSS workbench panel</td><td>Strict CSP; zero cookies or Web Storage</td></tr>\
-<tr><td>Mobile &amp; Tablet</td><td>Companion workspace monitoring, approvals, and read-only diffs</td><td>Hardware-backed biometric approvals</td></tr>\
-<tr><td>TV Kiosk</td><td>10-foot wallboard status with read-only layout toggles</td><td><code>TvKioskReadOnly</code> blocks all mutations</td></tr>\
+<tr><td>TUI (<code>srx-tui</code>)</td><td><code>/tools</code>, <code>/ide</code>, <code>/tasks</code>, <code>/problems</code>, <code>/settings</code>, <code>/keybindings</code>, <code>/trust</code>, <code>/import-vscode</code>, <code>/zen</code></td><td>Pure Ratatui; zero ANSI/BiDi leaks</td></tr>\
+<tr><td>Web IDE (<code>srx-web</code>)</td><td><code>GET /ide</code> (<code>wasm32</code> island), <code>0 B</code> JS <code>&lt;details&gt;</code> 7-tool CSS drawer, <code>GET /api/v1/ide/state</code>, <code>POST /api/v1/ide/import-vscode</code>, <code>GET /api/v1/tasks/summary</code>, <code>GET /api/v1/workers/health</code>, <code>POST /api/v1/workers/restart</code>, <code>POST /api/v1/media/open</code>, <code>POST /api/v1/plugins/slot-action</code></td><td>Strict CSP; zero cookies or Web Storage; <code>KioskViewer</code> <code>403</code> on mutations</td></tr>\
+<tr><td>Mobile &amp; Tablet</td><td>On-demand 7-tool modal sheet (<code>ShellToolsSheetView</code> / <code>ShellToolsSheetScreen</code>), confined <code>POST /api/v1/files/read</code> + <code>GET /api/v1/media/blob</code>, predictive terminal echo, approvals, and read-only diffs</td><td>Frozen 8-symbol <code>srx_mobile.h</code> C-ABI; hardware-backed biometric approvals</td></tr>\
+<tr><td>TV Kiosk</td><td>Unified read-only 2&times;2 <code>NormalizedTileGrid</code> wallboard (<code>Worktrees</code>, <code>Runs</code>, <code>Approvals</code>, <code>Tasks &amp; Health</code>) with &ge;5% overscan safe area</td><td><code>TvKioskReadOnly</code> blocks all mutations</td></tr>\
+</tbody></table></div>\n\
+<h2>Minimal Resting Canvas &amp; Seven Internal Tools</h2>\n\
+<p>Sharbh opens on a clean resting canvas with closed drawers. All seven internal tools open on demand, and one-action Workspace Morph switches between the minimal thread view and the full IDE workbench.</p>\n\
+<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Internal Tool</th><th>Mount Region</th><th>Security Boundary</th></tr></thead><tbody>\
+<tr><td>Open File</td><td>Main Stage Editor</td><td>Confined worktree reads and secret-scrubbed preview</td></tr>\
+<tr><td>Review</td><td>Right Tool Drawer</td><td>Read-only unified diffs with inline review comments</td></tr>\
+<tr><td>Terminal</td><td>Bottom Terminal Dock</td><td>Batched PTY grid with OSC 52 stripping and <code>0 Hz</code> pacing when closed</td></tr>\
+<tr><td>Browser</td><td>Right Tool Drawer</td><td>Out-of-process pure-Rust <code>srx-webview</code> <code>@eN</code> snapshots under unified <code>PreviewUrlGuard</code> policy (<code>ADR-0001</code>)</td></tr>\
+<tr><td>Media</td><td>Right Tool Drawer</td><td>Native image and PDF raster preview with path confinement and SVG/EXIF guards</td></tr>\
+<tr><td>Plugins</td><td>Right Tool Drawer</td><td>Active-only <code>PLUGIN_UI_SLOT_ACTION</code> (<code>0x0F0D</code>) and deterministic capability digests</td></tr>\
+<tr><td>Background Tasks</td><td>Right Tool Drawer</td><td>Bounded <code>CMD_BG_TASKS_SUMMARY</code> (<code>0x00CB</code>) rollup and lazy worker health checks</td></tr>\
 </tbody></table></div>\n\
 <h2>Views &amp; Workflows Matrix</h2>\n\
 <div class=\"card-grid\">\
@@ -2952,7 +2963,9 @@ fn render_ide_parity_body(resolver: &UrlResolver, target: SiteTarget, p: &DocPre
 <h2>Verify Parity Locally</h2>\n\
 <div class=\"code-frame cli-card\"><div class=\"code-head\"><span class=\"code-lang\">shell</span><span class=\"cli-hint\">Click command to select</span></div>\
 <pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">srx ide status --json</span></span>\n\
-<span class=\"cli-line\"><span class=\"cli-cmd\">cargo test -p srx-drive ver_surf_68_rscode_complete_parity_gate</span></span></code></pre></div>\n\
+<span class=\"cli-line\"><span class=\"cli-cmd\">cargo test -p srx-drive ver_surf_68_rscode_complete_parity_gate</span></span>\n\
+<span class=\"cli-line\"><span class=\"cli-cmd\">cargo test -p srx-drive ver_surf_79_wave3_minimal_shell_and_tool_contract</span></span>\n\
+<span class=\"cli-line\"><span class=\"cli-cmd\">cargo test -p srx-drive stage6_minimal_shell_browser_policy_web_drawer_and_mobile_telemetry_gate</span></span></code></pre></div>\n\\
 {links}"
     )
 }

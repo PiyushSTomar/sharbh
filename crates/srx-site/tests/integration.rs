@@ -4143,9 +4143,29 @@ fn ide_parity_page_builds_cleanly_for_both_targets() {
         let html = fs::read_to_string(out.join("ide/index.html"))
             .unwrap_or_else(|e| panic!("read ide/index.html: {e}"));
         assert!(html.contains("Native IDE &amp; RSCode Parity"));
+        assert!(html.contains("Minimal Resting Canvas &amp; Seven Internal Tools"));
+        assert!(html.contains("Workspace Morph"));
+        assert!(html.contains("NormalizedTileGrid"));
+        for tool in [
+            "Open File",
+            "Review",
+            "Terminal",
+            "Browser",
+            "Media",
+            "Plugins",
+            "Background Tasks",
+        ] {
+            assert!(html.contains(tool), "ide/index.html missing tool {tool}");
+        }
         assert!(html.contains("Unmeasured (Pre-Receipt)"));
         assert!(html.contains("srx ide import-vscode"));
         assert!(html.contains("ver_surf_68_rscode_complete_parity_gate"));
+        assert!(html.contains("ver_surf_79_wave3_minimal_shell_and_tool_contract"));
+        assert!(
+            html.contains(
+                "stage6_minimal_shell_browser_policy_web_drawer_and_mobile_telemetry_gate"
+            )
+        );
         assert!(html.contains("/schema/ide.json"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
 
