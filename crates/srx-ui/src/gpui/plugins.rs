@@ -12,6 +12,23 @@ use srx_proto::{PluginLifecycleState, UiSlotNode, UiSlotTree};
 const MAX_DISPLAY_TABLE_ROWS: usize = 32;
 const DIGEST_PREFIX_CHARS: usize = 18;
 
+fn spawn_plugin_rpc<T, F, A>(cx: &mut Context<'_, SharbhDesktopView>, work: F, apply: A)
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+    A: FnOnce(&mut SharbhDesktopView, T) + 'static,
+{
+    cx.spawn(async move |this, cx| {
+        let out = cx.background_executor().spawn(async move { work() }).await;
+        let _ = this.update(cx, |this, cx| {
+            apply(this, out);
+            this.refresh_daemon();
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
 /// Returns only [`UiSlotTree`] entries that pass fail-closed `srx-kit` validation.
 #[must_use]
 pub fn validated_plugin_slots(slots: &[UiSlotTree]) -> Vec<&UiSlotTree> {
@@ -222,23 +239,26 @@ pub fn render_live_daemon_plugins_section(
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if let Some(dir) = this.shell.daemon_state_dir() {
-                                            match crate::daemon::UiDaemonBridge::new(dir)
-                                                .disable_plugin(&pid_dis)
-                                            {
-                                                Ok(r) => {
-                                                    this.status_message = format!(
-                                                        "Disabled plugin {} ({})",
-                                                        r.plugin_id,
-                                                        r.state.as_str()
-                                                    );
-                                                }
-                                                Err(e) => {
-                                                    this.status_message =
-                                                        format!("Disable plugin failed: {e}");
-                                                }
-                                            }
-                                            this.refresh_daemon();
-                                            cx.notify();
+                                            let pid = pid_dis.clone();
+                                            spawn_plugin_rpc(
+                                                cx,
+                                                move || {
+                                                    crate::daemon::UiDaemonBridge::new(dir)
+                                                        .disable_plugin(&pid)
+                                                },
+                                                |this, res| {
+                                                    this.status_message = match res {
+                                                        Ok(r) => format!(
+                                                            "Disabled plugin {} ({})",
+                                                            r.plugin_id,
+                                                            r.state.as_str()
+                                                        ),
+                                                        Err(e) => {
+                                                            format!("Disable plugin failed: {e}")
+                                                        }
+                                                    };
+                                                },
+                                            );
                                         }
                                     }))
                                     .child("Disable"),
@@ -257,23 +277,30 @@ pub fn render_live_daemon_plugins_section(
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if let Some(dir) = this.shell.daemon_state_dir() {
-                                            match crate::daemon::UiDaemonBridge::new(dir)
-                                                .revoke_plugin(&pid_rev, "desktop-ui-revoke", 1)
-                                            {
-                                                Ok(r) => {
-                                                    this.status_message = format!(
-                                                        "Revoked plugin {} ({})",
-                                                        r.plugin_id,
-                                                        r.state.as_str()
-                                                    );
-                                                }
-                                                Err(e) => {
-                                                    this.status_message =
-                                                        format!("Revoke plugin failed: {e}");
-                                                }
-                                            }
-                                            this.refresh_daemon();
-                                            cx.notify();
+                                            let pid = pid_rev.clone();
+                                            spawn_plugin_rpc(
+                                                cx,
+                                                move || {
+                                                    crate::daemon::UiDaemonBridge::new(dir)
+                                                        .revoke_plugin(
+                                                            &pid,
+                                                            "desktop-ui-revoke",
+                                                            1,
+                                                        )
+                                                },
+                                                |this, res| {
+                                                    this.status_message = match res {
+                                                        Ok(r) => format!(
+                                                            "Revoked plugin {} ({})",
+                                                            r.plugin_id,
+                                                            r.state.as_str()
+                                                        ),
+                                                        Err(e) => {
+                                                            format!("Revoke plugin failed: {e}")
+                                                        }
+                                                    };
+                                                },
+                                            );
                                         }
                                     }))
                                     .child("Revoke"),
@@ -328,23 +355,25 @@ pub fn render_live_daemon_plugins_section(
                                             approved_by: "operator".to_owned(),
                                             principal_kind: "User".to_owned(),
                                         };
-                                        match crate::daemon::UiDaemonBridge::new(dir)
-                                            .approve_plugin(&req)
-                                        {
-                                            Ok(r) => {
-                                                this.status_message = format!(
-                                                    "Approved plugin {} ({})",
-                                                    r.plugin_id,
-                                                    r.state.as_str()
-                                                );
-                                            }
-                                            Err(e) => {
-                                                this.status_message =
-                                                    format!("Approve plugin failed: {e}");
-                                            }
-                                        }
-                                        this.refresh_daemon();
-                                        cx.notify();
+                                        spawn_plugin_rpc(
+                                            cx,
+                                            move || {
+                                                crate::daemon::UiDaemonBridge::new(dir)
+                                                    .approve_plugin(&req)
+                                            },
+                                            |this, res| {
+                                                this.status_message = match res {
+                                                    Ok(r) => format!(
+                                                        "Approved plugin {} ({})",
+                                                        r.plugin_id,
+                                                        r.state.as_str()
+                                                    ),
+                                                    Err(e) => {
+                                                        format!("Approve plugin failed: {e}")
+                                                    }
+                                                };
+                                            },
+                                        );
                                     }
                                 }))
                                 .child("Approve"),
@@ -366,23 +395,26 @@ pub fn render_live_daemon_plugins_section(
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if let Some(dir) = this.shell.daemon_state_dir() {
-                                        match crate::daemon::UiDaemonBridge::new(dir)
-                                            .enable_plugin(&pid_en)
-                                        {
-                                            Ok(r) => {
-                                                this.status_message = format!(
-                                                    "Enabled plugin {} ({})",
-                                                    r.plugin_id,
-                                                    r.state.as_str()
-                                                );
-                                            }
-                                            Err(e) => {
-                                                this.status_message =
-                                                    format!("Enable plugin failed: {e}");
-                                            }
-                                        }
-                                        this.refresh_daemon();
-                                        cx.notify();
+                                        let pid = pid_en.clone();
+                                        spawn_plugin_rpc(
+                                            cx,
+                                            move || {
+                                                crate::daemon::UiDaemonBridge::new(dir)
+                                                    .enable_plugin(&pid)
+                                            },
+                                            |this, res| {
+                                                this.status_message = match res {
+                                                    Ok(r) => format!(
+                                                        "Enabled plugin {} ({})",
+                                                        r.plugin_id,
+                                                        r.state.as_str()
+                                                    ),
+                                                    Err(e) => {
+                                                        format!("Enable plugin failed: {e}")
+                                                    }
+                                                };
+                                            },
+                                        );
                                     }
                                 }))
                                 .child("Enable"),
@@ -406,23 +438,30 @@ pub fn render_live_daemon_plugins_section(
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if let Some(dir) = this.shell.daemon_state_dir() {
-                                            match crate::daemon::UiDaemonBridge::new(dir)
-                                                .revoke_plugin(&pid_rev, "desktop-ui-revoke", 1)
-                                            {
-                                                Ok(r) => {
-                                                    this.status_message = format!(
-                                                        "Revoked plugin {} ({})",
-                                                        r.plugin_id,
-                                                        r.state.as_str()
-                                                    );
-                                                }
-                                                Err(e) => {
-                                                    this.status_message =
-                                                        format!("Revoke plugin failed: {e}");
-                                                }
-                                            }
-                                            this.refresh_daemon();
-                                            cx.notify();
+                                            let pid = pid_rev.clone();
+                                            spawn_plugin_rpc(
+                                                cx,
+                                                move || {
+                                                    crate::daemon::UiDaemonBridge::new(dir)
+                                                        .revoke_plugin(
+                                                            &pid,
+                                                            "desktop-ui-revoke",
+                                                            1,
+                                                        )
+                                                },
+                                                |this, res| {
+                                                    this.status_message = match res {
+                                                        Ok(r) => format!(
+                                                            "Revoked plugin {} ({})",
+                                                            r.plugin_id,
+                                                            r.state.as_str()
+                                                        ),
+                                                        Err(e) => {
+                                                            format!("Revoke plugin failed: {e}")
+                                                        }
+                                                    };
+                                                },
+                                            );
                                         }
                                     }))
                                     .child("Revoke"),
@@ -441,23 +480,26 @@ pub fn render_live_daemon_plugins_section(
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if let Some(dir) = this.shell.daemon_state_dir() {
-                                            match crate::daemon::UiDaemonBridge::new(dir)
-                                                .remove_plugin(&pid_rm)
-                                            {
-                                                Ok(r) => {
-                                                    this.status_message = format!(
-                                                        "Removed plugin {} ({})",
-                                                        r.plugin_id,
-                                                        r.state.as_str()
-                                                    );
-                                                }
-                                                Err(e) => {
-                                                    this.status_message =
-                                                        format!("Remove plugin failed: {e}");
-                                                }
-                                            }
-                                            this.refresh_daemon();
-                                            cx.notify();
+                                            let pid = pid_rm.clone();
+                                            spawn_plugin_rpc(
+                                                cx,
+                                                move || {
+                                                    crate::daemon::UiDaemonBridge::new(dir)
+                                                        .remove_plugin(&pid)
+                                                },
+                                                |this, res| {
+                                                    this.status_message = match res {
+                                                        Ok(r) => format!(
+                                                            "Removed plugin {} ({})",
+                                                            r.plugin_id,
+                                                            r.state.as_str()
+                                                        ),
+                                                        Err(e) => {
+                                                            format!("Remove plugin failed: {e}")
+                                                        }
+                                                    };
+                                                },
+                                            );
                                         }
                                     }))
                                     .child("Remove"),
@@ -481,23 +523,26 @@ pub fn render_live_daemon_plugins_section(
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(dir) = this.shell.daemon_state_dir() {
-                                    match crate::daemon::UiDaemonBridge::new(dir)
-                                        .remove_plugin(&pid_rm)
-                                    {
-                                        Ok(r) => {
-                                            this.status_message = format!(
-                                                "Removed plugin {} ({})",
-                                                r.plugin_id,
-                                                r.state.as_str()
-                                            );
-                                        }
-                                        Err(e) => {
-                                            this.status_message =
-                                                format!("Remove plugin failed: {e}");
-                                        }
-                                    }
-                                    this.refresh_daemon();
-                                    cx.notify();
+                                    let pid = pid_rm.clone();
+                                    spawn_plugin_rpc(
+                                        cx,
+                                        move || {
+                                            crate::daemon::UiDaemonBridge::new(dir)
+                                                .remove_plugin(&pid)
+                                        },
+                                        |this, res| {
+                                            this.status_message = match res {
+                                                Ok(r) => format!(
+                                                    "Removed plugin {} ({})",
+                                                    r.plugin_id,
+                                                    r.state.as_str()
+                                                ),
+                                                Err(e) => {
+                                                    format!("Remove plugin failed: {e}")
+                                                }
+                                            };
+                                        },
+                                    );
                                 }
                             }))
                             .child("Remove"),
@@ -786,26 +831,33 @@ fn render_slot_node(
                             action_id: aid.clone(),
                             payload_json: None,
                         };
-                        match crate::daemon::UiDaemonBridge::new(dir).plugin_slot_action(&req) {
-                            Ok(resp) => {
-                                this.status_message = if resp.message.is_empty() {
-                                    format!(
-                                        "Plugin action {}::{} ({})",
-                                        resp.plugin_id,
-                                        resp.action_id,
-                                        if resp.accepted { "ok" } else { "rejected" }
-                                    )
-                                } else {
-                                    resp.message
+                        let pid_err = pid.clone();
+                        let aid_err = aid.clone();
+                        spawn_plugin_rpc(
+                            cx,
+                            move || {
+                                crate::daemon::UiDaemonBridge::new(dir).plugin_slot_action(&req)
+                            },
+                            move |this, res| {
+                                this.status_message = match res {
+                                    Ok(resp) => {
+                                        if resp.message.is_empty() {
+                                            format!(
+                                                "Plugin action {}::{} ({})",
+                                                resp.plugin_id,
+                                                resp.action_id,
+                                                if resp.accepted { "ok" } else { "rejected" }
+                                            )
+                                        } else {
+                                            resp.message
+                                        }
+                                    }
+                                    Err(e) => {
+                                        format!("Plugin action failed ({pid_err}::{aid_err}): {e}")
+                                    }
                                 };
-                            }
-                            Err(e) => {
-                                this.status_message =
-                                    format!("Plugin action failed ({pid}::{aid}): {e}");
-                            }
-                        }
-                        this.refresh_daemon();
-                        cx.notify();
+                            },
+                        );
                     }))
                     .child(label.clone())
                     .into_any_element()

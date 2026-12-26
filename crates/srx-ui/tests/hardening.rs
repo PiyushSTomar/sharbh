@@ -448,3 +448,29 @@ fn ui_crate_contains_zero_direct_process_commands() {
         "direct Command::new found in srx-ui/src: {hits:?}"
     );
 }
+
+#[test]
+fn gpui_plugins_pane_has_zero_synchronous_ui_bridge_calls() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/gpui/plugins.rs");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    assert!(
+        text.contains("fn spawn_plugin_rpc"),
+        "plugins.rs must route plugin RPCs through spawn_plugin_rpc"
+    );
+    let lines: Vec<&str> = text.lines().collect();
+    let mut outside_bg_executor = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        if line.contains("UiDaemonBridge::new") {
+            let start = idx.saturating_sub(8);
+            let window = lines[start..=idx].join("\n");
+            if !window.contains("spawn_plugin_rpc") {
+                outside_bg_executor.push((idx + 1, (*line).trim().to_owned()));
+            }
+        }
+    }
+    assert!(
+        outside_bg_executor.is_empty(),
+        "synchronous UiDaemonBridge::new found outside spawn_plugin_rpc in plugins.rs: {outside_bg_executor:?}"
+    );
+}

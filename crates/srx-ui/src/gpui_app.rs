@@ -448,6 +448,81 @@ impl std::future::Future for WakeupFuture<'_> {
     }
 }
 
+type BgIpcApplyFn = Box<dyn FnOnce(&mut SharbhDesktopView) + Send + 'static>;
+type BgIpcTask = Box<dyn FnOnce() -> BgIpcApplyFn + Send + 'static>;
+
+const BG_IPC_QUEUE_CAP: usize = 64;
+
+/// Bounded, lazily spawned background IPC dispatcher that runs blocking daemon RPCs
+/// off the GPUI UI thread and marshals view mutations back via [`WakeupFlag`].
+struct BgIpcDispatcher {
+    tx: std::sync::Mutex<Option<std::sync::mpsc::SyncSender<BgIpcTask>>>,
+    apply_tx: std::sync::mpsc::Sender<BgIpcApplyFn>,
+    apply_rx: std::sync::Mutex<std::sync::mpsc::Receiver<BgIpcApplyFn>>,
+    wakeup: std::sync::Arc<WakeupFlag>,
+}
+
+impl BgIpcDispatcher {
+    fn new(wakeup: std::sync::Arc<WakeupFlag>) -> Self {
+        let (apply_tx, apply_rx) = std::sync::mpsc::channel();
+        Self {
+            tx: std::sync::Mutex::new(None),
+            apply_tx,
+            apply_rx: std::sync::Mutex::new(apply_rx),
+            wakeup,
+        }
+    }
+
+    fn is_running(&self) -> bool {
+        self.tx.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    fn submit(&self, task: BgIpcTask) -> bool {
+        let mut guard = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<BgIpcTask>(BG_IPC_QUEUE_CAP);
+            let apply_tx = self.apply_tx.clone();
+            let wakeup = std::sync::Arc::clone(&self.wakeup);
+            let spawned = std::thread::Builder::new()
+                .name("srx-ui-bg-ipc".to_owned())
+                .spawn(move || {
+                    while let Ok(job) = rx.recv() {
+                        let apply = job();
+                        if apply_tx.send(apply).is_err() {
+                            break;
+                        }
+                        wakeup.notify();
+                    }
+                });
+            if spawned.is_err() {
+                return false;
+            }
+            *guard = Some(tx);
+        }
+        match guard.as_ref() {
+            Some(tx) => tx.try_send(task).is_ok(),
+            None => false,
+        }
+    }
+
+    fn take_pending(&self) -> Vec<BgIpcApplyFn> {
+        let mut out = Vec::new();
+        let guard = self.apply_rx.lock().unwrap_or_else(|e| e.into_inner());
+        while let Ok(apply) = guard.try_recv() {
+            out.push(apply);
+        }
+        out
+    }
+}
+
+impl Drop for BgIpcDispatcher {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.tx.lock() {
+            let _ = guard.take();
+        }
+    }
+}
+
 /// Root GPUI view wrapping [`DesktopShell`] and live `srxd` orchestration actions.
 /// Pending confirmation state staged by an `srx://thread/` deep link (`>= 500 ms` dwell).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -569,6 +644,7 @@ pub struct SharbhDesktopView {
     repo_root_hash: [u8; 32],
     daemon_worker: Option<crate::daemon::DaemonWorker>,
     daemon_wakeup: std::sync::Arc<WakeupFlag>,
+    bg_ipc: BgIpcDispatcher,
     daemon_req_seq: u64,
     daemon_worker_drain_task: Option<Task<()>>,
     pub raster_cache: crate::media::RasterLruCache,
@@ -880,6 +956,8 @@ impl SharbhDesktopView {
             },
         ]);
 
+        let daemon_wakeup = std::sync::Arc::new(WakeupFlag::default());
+        let bg_ipc = BgIpcDispatcher::new(std::sync::Arc::clone(&daemon_wakeup));
         let boot_ms = u64::try_from(boot_start.elapsed().as_millis()).unwrap_or(0);
         shell.record_shell_boot_telemetry(boot_ms, boot_ms, layout_migration_outcome);
 
@@ -965,7 +1043,8 @@ impl SharbhDesktopView {
             terminal_height_px: layout_v2.terminal_height_px,
             repo_root_hash,
             daemon_worker: None,
-            daemon_wakeup: std::sync::Arc::new(WakeupFlag::default()),
+            daemon_wakeup,
+            bg_ipc,
             daemon_req_seq: 0,
             daemon_worker_drain_task: None,
             raster_cache: crate::media::RasterLruCache::new(),
@@ -1791,23 +1870,34 @@ impl SharbhDesktopView {
                 self.observe_quota_rotation();
                 #[cfg(unix)]
                 if let Some(sd) = self.shell.daemon_state_dir() {
-                    let client = DesktopDaemonClient::new(sd);
-                    if let Ok(sessions) = client.list_chat_sessions() {
-                        self.oc.sessions = sessions;
-                    }
-                    if let Ok(pins) = client.sync_pins(&srx_proto::PinSyncReq::default()) {
-                        self.oc.pinned_ids = pins.pinned_ids;
-                    }
-                    if let Ok(comments) = client.list_diff_comments(None) {
-                        self.oc.diff_comments = comments;
-                        self.sync_resolved_comments_from_records();
-                    }
-                    if let Ok(machines) = client.list_machines() {
-                        self.oc.machines = machines;
-                    }
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let client = DesktopDaemonClient::new(sd);
+                        let sessions = client.list_chat_sessions().ok();
+                        let pins = client
+                            .sync_pins(&srx_proto::PinSyncReq::default())
+                            .ok()
+                            .map(|p| p.pinned_ids);
+                        let comments = client.list_diff_comments(None).ok();
+                        let machines = client.list_machines().ok();
+                        Box::new(move |view| {
+                            if let Some(s) = sessions {
+                                view.oc.sessions = s;
+                            }
+                            if let Some(p) = pins {
+                                view.oc.pinned_ids = p;
+                            }
+                            if let Some(c) = comments {
+                                view.oc.diff_comments = c;
+                                view.sync_resolved_comments_from_records();
+                            }
+                            if let Some(m) = machines {
+                                view.oc.machines = m;
+                            }
+                        })
+                    });
                 }
                 if self.inspector_tab == InspectorTab::Plugins {
-                    let _ = self.sync_marketplace_silent();
+                    self.sync_marketplace_async();
                 }
             }
             Err(err) => {
@@ -1830,89 +1920,115 @@ impl SharbhDesktopView {
         let next = self.oc.toggle_resolve_comment(&annotation_id);
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
-            match client.resolve_diff_comment(&srx_proto::DiffCommentResolveReq {
-                annotation_id: annotation_id.clone(),
-                resolved: next,
-            }) {
-                Ok(_) => {
-                    if let Ok(comments) = client.list_diff_comments(None) {
-                        self.oc.diff_comments = comments;
-                        self.sync_resolved_comments_from_records();
+            let aid = annotation_id;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client
+                    .resolve_diff_comment(&srx_proto::DiffCommentResolveReq {
+                        annotation_id: aid.clone(),
+                        resolved: next,
+                    })
+                    .map(|_| client.list_diff_comments(None).ok());
+                Box::new(move |view| match result {
+                    Ok(comments) => {
+                        if let Some(c) = comments {
+                            view.oc.diff_comments = c;
+                            view.sync_resolved_comments_from_records();
+                        }
+                        let state = if next { "Resolved" } else { "Reopened" };
+                        view.status_message = format!("{state} diff comment {aid}.");
                     }
-                    let state = if next { "Resolved" } else { "Reopened" };
-                    self.status_message = format!("{state} diff comment {annotation_id}.");
-                }
-                Err(e) => {
-                    let _ = self.oc.toggle_resolve_comment(&annotation_id);
-                    self.status_message = format!("Resolve comment failed: {e}");
-                }
-            }
+                    Err(e) => {
+                        let _ = view.oc.toggle_resolve_comment(&aid);
+                        view.status_message = format!("Resolve comment failed: {e}");
+                    }
+                })
+            });
         }
     }
 
     pub(crate) fn oc_refresh_all(&mut self) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
-            if let Ok(sessions) = client.list_chat_sessions_with_archived(self.oc.show_archived) {
-                self.oc.sessions = sessions;
-            }
-            if let Ok(pins) = client.sync_pins(&srx_proto::PinSyncReq::default()) {
-                self.oc.pinned_ids = pins.pinned_ids;
-            }
-            if let Ok(comments) = client.list_diff_comments(None) {
-                self.oc.diff_comments = comments;
-                self.sync_resolved_comments_from_records();
-            }
-            if let Ok(machines) = client.list_machines() {
-                self.oc.machines = machines;
-            }
-            if let Ok(auth) = client.auth_provider(&srx_proto::AuthProviderReq {
-                action: "list".to_owned(),
-                provider_id: None,
-                account_label: None,
-                keyring_ref: None,
-            }) {
-                self.oc.auth_accounts = auth.accounts;
-            }
-            if let Ok(s) = client.get_settings() {
-                self.oc.agent_mode = s.default_agent_mode;
-                self.oc.delivery_mode = if s.default_prompt_delivery.eq_ignore_ascii_case("queue") {
-                    srx_proto::InboxDeliveryMode::Queue
-                } else {
-                    srx_proto::InboxDeliveryMode::Steer
-                };
-                self.oc.settings.compaction_buffer_pct = s.compaction_buffer_pct;
-                self.oc.settings.theme_slug = s.theme_slug;
-                self.oc.settings.diff_mode = if s.diff_mode.eq_ignore_ascii_case("split") {
-                    crate::opencode_desk::DiffViewMode::Split
-                } else {
-                    crate::opencode_desk::DiffViewMode::Unified
-                };
-                self.oc.show_thinking = s.show_thinking;
-                self.oc.settings.two_phase_revert = s.two_phase_revert;
-                self.oc.settings.voice_safety_gate = s.voice_safety_gate;
-                self.oc.keymap_mode = match s.keymap_mode.as_str() {
-                    "vim" => srx_editor::KeymapMode::Vim,
-                    "helix" => srx_editor::KeymapMode::Helix,
-                    _ => srx_editor::KeymapMode::Cua,
-                };
-            }
-            if let Some(sid) = self.oc.active_session_id.clone()
-                && let Ok(detail) = client.get_chat_session(&sid)
-            {
-                self.oc.nodes = detail.nodes;
-                self.oc.inbox = detail.inbox;
-            }
-            self.status_message = format!(
-                "Synced OpenCode state: {} sessions, {} pins, {} comments, {} machines, {} auth refs.",
-                self.oc.sessions.len(),
-                self.oc.pinned_ids.len(),
-                self.oc.diff_comments.len(),
-                self.oc.machines.len(),
-                self.oc.auth_accounts.len()
-            );
+            let show_archived = self.oc.show_archived;
+            let active_sid = self.oc.active_session_id.clone();
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let sessions = client.list_chat_sessions_with_archived(show_archived).ok();
+                let pins = client
+                    .sync_pins(&srx_proto::PinSyncReq::default())
+                    .ok()
+                    .map(|p| p.pinned_ids);
+                let comments = client.list_diff_comments(None).ok();
+                let machines = client.list_machines().ok();
+                let auth_accounts = client
+                    .auth_provider(&srx_proto::AuthProviderReq {
+                        action: "list".to_owned(),
+                        provider_id: None,
+                        account_label: None,
+                        keyring_ref: None,
+                    })
+                    .ok()
+                    .map(|a| a.accounts);
+                let settings = client.get_settings().ok();
+                let detail = active_sid
+                    .as_deref()
+                    .and_then(|sid| client.get_chat_session(sid).ok());
+                Box::new(move |view| {
+                    if let Some(v) = sessions {
+                        view.oc.sessions = v;
+                    }
+                    if let Some(v) = pins {
+                        view.oc.pinned_ids = v;
+                    }
+                    if let Some(v) = comments {
+                        view.oc.diff_comments = v;
+                        view.sync_resolved_comments_from_records();
+                    }
+                    if let Some(v) = machines {
+                        view.oc.machines = v;
+                    }
+                    if let Some(v) = auth_accounts {
+                        view.oc.auth_accounts = v;
+                    }
+                    if let Some(s) = settings {
+                        view.oc.agent_mode = s.default_agent_mode;
+                        view.oc.delivery_mode =
+                            if s.default_prompt_delivery.eq_ignore_ascii_case("queue") {
+                                srx_proto::InboxDeliveryMode::Queue
+                            } else {
+                                srx_proto::InboxDeliveryMode::Steer
+                            };
+                        view.oc.settings.compaction_buffer_pct = s.compaction_buffer_pct;
+                        view.oc.settings.theme_slug = s.theme_slug;
+                        view.oc.settings.diff_mode = if s.diff_mode.eq_ignore_ascii_case("split") {
+                            crate::opencode_desk::DiffViewMode::Split
+                        } else {
+                            crate::opencode_desk::DiffViewMode::Unified
+                        };
+                        view.oc.show_thinking = s.show_thinking;
+                        view.oc.settings.two_phase_revert = s.two_phase_revert;
+                        view.oc.settings.voice_safety_gate = s.voice_safety_gate;
+                        view.oc.keymap_mode = match s.keymap_mode.as_str() {
+                            "vim" => srx_editor::KeymapMode::Vim,
+                            "helix" => srx_editor::KeymapMode::Helix,
+                            _ => srx_editor::KeymapMode::Cua,
+                        };
+                    }
+                    if let Some(d) = detail {
+                        view.oc.nodes = d.nodes;
+                        view.oc.inbox = d.inbox;
+                    }
+                    view.status_message = format!(
+                        "Synced OpenCode state: {} sessions, {} pins, {} comments, {} machines, {} auth refs.",
+                        view.oc.sessions.len(),
+                        view.oc.pinned_ids.len(),
+                        view.oc.diff_comments.len(),
+                        view.oc.machines.len(),
+                        view.oc.auth_accounts.len()
+                    );
+                })
+            });
             return;
         }
         self.status_message = "Offline: connect with --state-dir to sync srxd.".to_owned();
@@ -1921,22 +2037,28 @@ impl SharbhDesktopView {
     pub(crate) fn oc_create_session(&mut self) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
-            match client.create_chat_session(&srx_proto::ChatSessionCreateReq {
-                agent_mode: Some(self.oc.agent_mode.clone()),
-                ..srx_proto::ChatSessionCreateReq::default()
-            }) {
-                Ok(created) => {
-                    self.oc.active_session_id = Some(created.session_id.clone());
-                    self.oc.nodes.clear();
-                    self.oc.inbox.clear();
-                    if let Ok(sessions) = client.list_chat_sessions() {
-                        self.oc.sessions = sessions;
+            let agent_mode = self.oc.agent_mode.clone();
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client
+                    .create_chat_session(&srx_proto::ChatSessionCreateReq {
+                        agent_mode: Some(agent_mode),
+                        ..srx_proto::ChatSessionCreateReq::default()
+                    })
+                    .map(|created| (created.session_id, client.list_chat_sessions().ok()));
+                Box::new(move |view| match result {
+                    Ok((sid, sessions)) => {
+                        view.oc.active_session_id = Some(sid.clone());
+                        view.oc.nodes.clear();
+                        view.oc.inbox.clear();
+                        if let Some(s) = sessions {
+                            view.oc.sessions = s;
+                        }
+                        view.status_message = format!("Created session {sid}.");
                     }
-                    self.status_message = format!("Created session {}.", created.session_id);
-                }
-                Err(e) => self.status_message = format!("Create session failed: {e}"),
-            }
+                    Err(e) => view.status_message = format!("Create session failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: connect with --state-dir to create sessions.".to_owned();
@@ -1946,15 +2068,18 @@ impl SharbhDesktopView {
         self.oc.active_session_id = Some(session_id.clone());
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
-            match client.get_chat_session(&session_id) {
-                Ok(detail) => {
-                    self.oc.nodes = detail.nodes;
-                    self.oc.inbox = detail.inbox;
-                    self.status_message = format!("Opened session {session_id}.");
-                }
-                Err(e) => self.status_message = format!("Open session failed: {e}"),
-            }
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.get_chat_session(&session_id);
+                Box::new(move |view| match result {
+                    Ok(detail) => {
+                        view.oc.nodes = detail.nodes;
+                        view.oc.inbox = detail.inbox;
+                        view.status_message = format!("Opened session {session_id}.");
+                    }
+                    Err(e) => view.status_message = format!("Open session failed: {e}"),
+                })
+            });
         }
     }
 
@@ -1965,21 +2090,29 @@ impl SharbhDesktopView {
             self.shell.daemon_state_dir(),
             self.oc.active_session_id.clone(),
         ) {
-            let client = DesktopDaemonClient::new(sd);
-            match client.revert_chat(&srx_proto::ChatRevertReq {
-                session_id: sid.clone(),
-                phase,
-                target_node_id: None,
-                expected_worktree_digest: None,
-            }) {
-                Ok(r) => {
-                    if let Ok(detail) = client.get_chat_session(&sid) {
-                        self.oc.nodes = detail.nodes;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client
+                    .revert_chat(&srx_proto::ChatRevertReq {
+                        session_id: sid.clone(),
+                        phase,
+                        target_node_id: None,
+                        expected_worktree_digest: None,
+                    })
+                    .map(|r| {
+                        let nodes = client.get_chat_session(&sid).ok().map(|d| d.nodes);
+                        (r.phase, r.status, nodes)
+                    });
+                Box::new(move |view| match result {
+                    Ok((phase, status, nodes)) => {
+                        if let Some(n) = nodes {
+                            view.oc.nodes = n;
+                        }
+                        view.status_message = format!("Revert {phase} ({status}) complete.");
                     }
-                    self.status_message = format!("Revert {} ({}) complete.", r.phase, r.status);
-                }
-                Err(e) => self.status_message = format!("Revert failed: {e}"),
-            }
+                    Err(e) => view.status_message = format!("Revert failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = format!("Revert {phase:?} updated locally (offline).");
@@ -1991,22 +2124,30 @@ impl SharbhDesktopView {
             self.shell.daemon_state_dir(),
             self.oc.active_session_id.clone(),
         ) {
-            let client = DesktopDaemonClient::new(sd);
-            match client.compact_chat(&srx_proto::ChatCompactReq {
-                session_id: sid.clone(),
-                target_ratio_pct: Some(self.oc.settings.compaction_buffer_pct),
-            }) {
-                Ok(r) => {
-                    if let Ok(detail) = client.get_chat_session(&sid) {
-                        self.oc.nodes = detail.nodes;
+            let target_ratio_pct = self.oc.settings.compaction_buffer_pct;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client
+                    .compact_chat(&srx_proto::ChatCompactReq {
+                        session_id: sid.clone(),
+                        target_ratio_pct: Some(target_ratio_pct),
+                    })
+                    .map(|r| {
+                        let nodes = client.get_chat_session(&sid).ok().map(|d| d.nodes);
+                        (r.compacted_nodes, r.saved_tokens, nodes)
+                    });
+                Box::new(move |view| match result {
+                    Ok((compacted_nodes, saved_tokens, nodes)) => {
+                        if let Some(n) = nodes {
+                            view.oc.nodes = n;
+                        }
+                        view.status_message = format!(
+                            "Compacted {compacted_nodes} node(s), saved {saved_tokens} tokens."
+                        );
                     }
-                    self.status_message = format!(
-                        "Compacted {} node(s), saved {} tokens.",
-                        r.compacted_nodes, r.saved_tokens
-                    );
-                }
-                Err(e) => self.status_message = format!("Compact failed: {e}"),
-            }
+                    Err(e) => view.status_message = format!("Compact failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: select a live session to compact.".to_owned();
@@ -2015,20 +2156,28 @@ impl SharbhDesktopView {
     pub(crate) fn oc_sync_pins_replace(&mut self) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
-            if let Ok(resp) = client.sync_pins(&srx_proto::PinSyncReq {
-                action: srx_proto::PinSyncAction::Replace,
-                session_ids: self.oc.pinned_ids.clone(),
-            }) {
-                self.oc.pinned_ids = resp.pinned_ids;
-            }
+            let session_ids = self.oc.pinned_ids.clone();
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let resp = client
+                    .sync_pins(&srx_proto::PinSyncReq {
+                        action: srx_proto::PinSyncAction::Replace,
+                        session_ids,
+                    })
+                    .ok()
+                    .map(|r| r.pinned_ids);
+                Box::new(move |view| {
+                    if let Some(ids) = resp {
+                        view.oc.pinned_ids = ids;
+                    }
+                })
+            });
         }
     }
 
     pub(crate) fn oc_persist_opencode_settings(&mut self) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
             let delivery = match self.oc.delivery_mode {
                 srx_proto::InboxDeliveryMode::Steer => "steer",
                 srx_proto::InboxDeliveryMode::Queue => "queue",
@@ -2054,9 +2203,15 @@ impl SharbhDesktopView {
                 voice_safety_gate: Some(self.oc.settings.voice_safety_gate),
                 ..srx_proto::AntigravitySettingsUpdateReq::default()
             };
-            if let Err(e) = client.update_settings(&req) {
-                self.status_message = format!("OpenCode settings save failed: {e}");
-            }
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let err = client.update_settings(&req).err().map(|e| e.to_string());
+                Box::new(move |view| {
+                    if let Some(e) = err {
+                        view.status_message = format!("OpenCode settings save failed: {e}");
+                    }
+                })
+            });
         }
     }
 
@@ -2072,19 +2227,29 @@ impl SharbhDesktopView {
             self.shell.daemon_state_dir(),
             self.oc.active_session_id.clone(),
         ) {
-            let client = DesktopDaemonClient::new(sd);
-            if client
-                .update_chat_session(&srx_proto::ChatSessionUpdateReq {
-                    session_id: sid,
-                    title: None,
-                    archived: None,
-                    agent_mode: Some(self.oc.agent_mode.clone()),
+            let agent_mode = self.oc.agent_mode.clone();
+            let show_archived = self.oc.show_archived;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let sessions = if client
+                    .update_chat_session(&srx_proto::ChatSessionUpdateReq {
+                        session_id: sid,
+                        title: None,
+                        archived: None,
+                        agent_mode: Some(agent_mode),
+                    })
+                    .is_ok()
+                {
+                    client.list_chat_sessions_with_archived(show_archived).ok()
+                } else {
+                    None
+                };
+                Box::new(move |view| {
+                    if let Some(s) = sessions {
+                        view.oc.sessions = s;
+                    }
                 })
-                .is_ok()
-                && let Ok(sessions) = client.list_chat_sessions_with_archived(self.oc.show_archived)
-            {
-                self.oc.sessions = sessions;
-            }
+            });
         }
         self.status_message = format!("OpenCode agent mode: {}.", self.oc.agent_mode);
     }
@@ -2095,24 +2260,30 @@ impl SharbhDesktopView {
             self.shell.daemon_state_dir(),
             self.oc.active_session_id.clone(),
         ) {
-            let client = DesktopDaemonClient::new(sd);
-            match client.update_chat_session(&srx_proto::ChatSessionUpdateReq {
-                session_id: sid,
-                title: Some(title),
-                archived: None,
-                agent_mode: None,
-            }) {
-                Ok(updated) => {
-                    if let Ok(sessions) =
-                        client.list_chat_sessions_with_archived(self.oc.show_archived)
-                    {
-                        self.oc.sessions = sessions;
+            let show_archived = self.oc.show_archived;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client
+                    .update_chat_session(&srx_proto::ChatSessionUpdateReq {
+                        session_id: sid,
+                        title: Some(title),
+                        archived: None,
+                        agent_mode: None,
+                    })
+                    .map(|updated| {
+                        let sessions = client.list_chat_sessions_with_archived(show_archived).ok();
+                        (updated.session_id, updated.title, sessions)
+                    });
+                Box::new(move |view| match result {
+                    Ok((session_id, title, sessions)) => {
+                        if let Some(s) = sessions {
+                            view.oc.sessions = s;
+                        }
+                        view.status_message = format!("Renamed {session_id} -> {title}.");
                     }
-                    self.status_message =
-                        format!("Renamed {} -> {}.", updated.session_id, updated.title);
-                }
-                Err(e) => self.status_message = format!("Rename failed: {e}"),
-            }
+                    Err(e) => view.status_message = format!("Rename failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: select a live session to rename.".to_owned();
@@ -2122,24 +2293,31 @@ impl SharbhDesktopView {
     pub(crate) fn oc_unarchive_session(&mut self, session_id: String) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
-            match client.update_chat_session(&srx_proto::ChatSessionUpdateReq {
-                session_id: session_id.clone(),
-                title: None,
-                archived: Some(false),
-                agent_mode: None,
-            }) {
-                Ok(restored) => {
-                    self.oc.active_session_id = Some(restored.session_id.clone());
-                    if let Ok(sessions) =
-                        client.list_chat_sessions_with_archived(self.oc.show_archived)
-                    {
-                        self.oc.sessions = sessions;
+            let show_archived = self.oc.show_archived;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client
+                    .update_chat_session(&srx_proto::ChatSessionUpdateReq {
+                        session_id,
+                        title: None,
+                        archived: Some(false),
+                        agent_mode: None,
+                    })
+                    .map(|restored| {
+                        let sessions = client.list_chat_sessions_with_archived(show_archived).ok();
+                        (restored.session_id, sessions)
+                    });
+                Box::new(move |view| match result {
+                    Ok((sid, sessions)) => {
+                        view.oc.active_session_id = Some(sid.clone());
+                        if let Some(s) = sessions {
+                            view.oc.sessions = s;
+                        }
+                        view.status_message = format!("Restored session {sid}.");
                     }
-                    self.status_message = format!("Restored session {}.", restored.session_id);
-                }
-                Err(e) => self.status_message = format!("Restore failed: {e}"),
-            }
+                    Err(e) => view.status_message = format!("Restore failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: connect with --state-dir to restore sessions.".to_owned();
@@ -2163,23 +2341,30 @@ impl SharbhDesktopView {
                         return;
                     }
                 };
-            let client = DesktopDaemonClient::new(sd);
-            match client.import_chat_session(&snapshot) {
-                Ok(imported) => {
-                    self.oc.active_session_id = Some(imported.session_id.clone());
-                    if let Ok(detail) = client.get_chat_session(&imported.session_id) {
-                        self.oc.nodes = detail.nodes;
-                        self.oc.inbox = detail.inbox;
+            let show_archived = self.oc.show_archived;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.import_chat_session(&snapshot).map(|imported| {
+                    let sid = imported.session_id;
+                    let detail = client.get_chat_session(&sid).ok();
+                    let sessions = client.list_chat_sessions_with_archived(show_archived).ok();
+                    (sid, detail, sessions)
+                });
+                Box::new(move |view| match result {
+                    Ok((sid, detail, sessions)) => {
+                        view.oc.active_session_id = Some(sid.clone());
+                        if let Some(d) = detail {
+                            view.oc.nodes = d.nodes;
+                            view.oc.inbox = d.inbox;
+                        }
+                        if let Some(s) = sessions {
+                            view.oc.sessions = s;
+                        }
+                        view.status_message = format!("Imported session {sid}.");
                     }
-                    if let Ok(sessions) =
-                        client.list_chat_sessions_with_archived(self.oc.show_archived)
-                    {
-                        self.oc.sessions = sessions;
-                    }
-                    self.status_message = format!("Imported session {}.", imported.session_id);
-                }
-                Err(e) => self.status_message = format!("Import failed: {e}"),
-            }
+                    Err(e) => view.status_message = format!("Import failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: connect with --state-dir to import sessions.".to_owned();
@@ -2199,20 +2384,91 @@ impl SharbhDesktopView {
                 && !q.is_empty()
             {
                 if self.oc.active_session_id.is_none() {
-                    self.oc_create_session();
+                    self.oc_create_and_send_prompt(q.to_owned(), true);
+                } else {
+                    self.oc_send_prompt(q.to_owned(), true);
                 }
-                self.oc_send_prompt(q.to_owned(), true);
                 return;
             }
             if !raw.starts_with('/') {
                 if self.oc.active_session_id.is_none() {
-                    self.oc_create_session();
+                    self.oc_create_and_send_prompt(raw, false);
+                } else {
+                    self.oc_send_prompt(raw, false);
                 }
-                self.oc_send_prompt(raw, false);
                 return;
             }
         }
         self.status_message = local_status;
+    }
+
+    fn oc_create_and_send_prompt(&mut self, prompt: String, btw: bool) {
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let delivery = self.oc.delivery_mode;
+            let agent_mode = self.oc.agent_mode.clone();
+            let show_archived = self.oc.show_archived;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let created = match client.create_chat_session(&srx_proto::ChatSessionCreateReq {
+                    agent_mode: Some(agent_mode.clone()),
+                    ..srx_proto::ChatSessionCreateReq::default()
+                }) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        let msg = format!("Create session failed: {e}");
+                        return Box::new(move |view| {
+                            view.status_message = msg;
+                        });
+                    }
+                };
+                let sid = created.session_id;
+                let prompt_res = client.send_chat_prompt(&srx_proto::ChatPromptReq {
+                    session_id: sid.clone(),
+                    prompt,
+                    delivery,
+                    agent_mode,
+                    model_id: None,
+                    attachments: Vec::new(),
+                    btw,
+                });
+                let result = prompt_res.map(|resp| {
+                    let nodes = if btw {
+                        None
+                    } else {
+                        client.get_chat_session(&sid).ok().map(|d| d.nodes)
+                    };
+                    let sessions = client.list_chat_sessions_with_archived(show_archived).ok();
+                    (resp.assistant_text, nodes, sessions)
+                });
+                Box::new(move |view| {
+                    view.oc.active_session_id = Some(sid.clone());
+                    view.oc.nodes.clear();
+                    view.oc.inbox.clear();
+                    match result {
+                        Ok((assistant_text, nodes, sessions)) => {
+                            if btw {
+                                view.oc.btw_answer = Some(assistant_text);
+                            } else if let Some(n) = nodes {
+                                view.oc.nodes = n;
+                            }
+                            if let Some(s) = sessions {
+                                view.oc.sessions = s;
+                            }
+                            view.status_message = if btw {
+                                "Updated read-only /btw sidecar.".to_owned()
+                            } else {
+                                format!("Sent prompt to {sid}.")
+                            };
+                        }
+                        Err(e) => view.status_message = format!("Prompt failed: {e}"),
+                    }
+                })
+            });
+            return;
+        }
+        let _ = (prompt, btw);
+        self.status_message = "Offline: connect with --state-dir to send prompts.".to_owned();
     }
 
     pub(crate) fn oc_send_prompt(&mut self, prompt: String, btw: bool) {
@@ -2221,37 +2477,55 @@ impl SharbhDesktopView {
             self.shell.daemon_state_dir(),
             self.oc.active_session_id.clone(),
         ) {
-            let client = DesktopDaemonClient::new(sd);
-            match client.send_chat_prompt(&srx_proto::ChatPromptReq {
-                session_id: sid.clone(),
-                prompt,
-                delivery: self.oc.delivery_mode,
-                agent_mode: self.oc.agent_mode.clone(),
-                model_id: None,
-                attachments: Vec::new(),
-                btw,
-            }) {
-                Ok(resp) => {
-                    if btw {
-                        self.oc.btw_answer = Some(resp.assistant_text);
-                    } else {
-                        if let Ok(detail) = client.get_chat_session(&sid) {
-                            self.oc.nodes = detail.nodes;
+            let delivery = self.oc.delivery_mode;
+            let agent_mode = self.oc.agent_mode.clone();
+            let show_archived = self.oc.show_archived;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client
+                    .send_chat_prompt(&srx_proto::ChatPromptReq {
+                        session_id: sid.clone(),
+                        prompt,
+                        delivery,
+                        agent_mode,
+                        model_id: None,
+                        attachments: Vec::new(),
+                        btw,
+                    })
+                    .map(|resp| {
+                        let nodes = if btw {
+                            None
+                        } else {
+                            client.get_chat_session(&sid).ok().map(|d| d.nodes)
+                        };
+                        let sessions = if btw {
+                            None
+                        } else {
+                            client.list_chat_sessions_with_archived(show_archived).ok()
+                        };
+                        (resp.assistant_text, nodes, sessions)
+                    });
+                Box::new(move |view| match result {
+                    Ok((assistant_text, nodes, sessions)) => {
+                        if btw {
+                            view.oc.btw_answer = Some(assistant_text);
+                        } else {
+                            if let Some(n) = nodes {
+                                view.oc.nodes = n;
+                            }
+                            if let Some(s) = sessions {
+                                view.oc.sessions = s;
+                            }
                         }
-                        if let Ok(sessions) =
-                            client.list_chat_sessions_with_archived(self.oc.show_archived)
-                        {
-                            self.oc.sessions = sessions;
-                        }
+                        view.status_message = if btw {
+                            "Updated read-only /btw sidecar.".to_owned()
+                        } else {
+                            format!("Sent prompt to {sid}.")
+                        };
                     }
-                    self.status_message = if btw {
-                        "Updated read-only /btw sidecar.".to_owned()
-                    } else {
-                        format!("Sent prompt to {sid}.")
-                    };
-                }
-                Err(e) => self.status_message = format!("Prompt failed: {e}"),
-            }
+                    Err(e) => view.status_message = format!("Prompt failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: connect with --state-dir to send prompts.".to_owned();
@@ -2263,11 +2537,14 @@ impl SharbhDesktopView {
             self.shell.daemon_state_dir(),
             self.oc.active_session_id.clone(),
         ) {
-            let client = DesktopDaemonClient::new(sd);
-            match client.interrupt_chat(&sid) {
-                Ok(()) => self.status_message = format!("Interrupted session {sid}."),
-                Err(e) => self.status_message = format!("Interrupt failed: {e}"),
-            }
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.interrupt_chat(&sid);
+                Box::new(move |view| match result {
+                    Ok(()) => view.status_message = format!("Interrupted session {sid}."),
+                    Err(e) => view.status_message = format!("Interrupt failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: select a live session to interrupt.".to_owned();
@@ -2279,20 +2556,25 @@ impl SharbhDesktopView {
             self.shell.daemon_state_dir(),
             self.oc.active_session_id.clone(),
         ) {
-            let client = DesktopDaemonClient::new(sd);
-            match client.move_chat_session(&srx_proto::ChatSessionMoveReq {
-                session_id: sid.clone(),
-                target_repo_id: target_repo_id.clone(),
-            }) {
-                Ok(moved) => {
-                    if let Ok(sessions) = client.list_chat_sessions() {
-                        self.oc.sessions = sessions;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client
+                    .move_chat_session(&srx_proto::ChatSessionMoveReq {
+                        session_id: sid.clone(),
+                        target_repo_id: target_repo_id.clone(),
+                    })
+                    .map(|moved| (moved, client.list_chat_sessions().ok()));
+                Box::new(move |view| match result {
+                    Ok((moved, sessions)) => {
+                        if let Some(s) = sessions {
+                            view.oc.sessions = s;
+                        }
+                        view.status_message =
+                            format!("Moved session {sid} to {target_repo_id} (moved={moved}).");
                     }
-                    self.status_message =
-                        format!("Moved session {sid} to {target_repo_id} (moved={moved}).");
-                }
-                Err(e) => self.status_message = format!("Move session failed: {e}"),
-            }
+                    Err(e) => view.status_message = format!("Move session failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: select a live session to move.".to_owned();
@@ -2304,21 +2586,29 @@ impl SharbhDesktopView {
             self.shell.daemon_state_dir(),
             self.oc.active_session_id.clone(),
         ) {
-            let client = DesktopDaemonClient::new(sd);
-            match client.cancel_chat_inbox(&srx_proto::ChatInboxCancelReq {
-                session_id: sid.clone(),
-                inbox_id,
-            }) {
-                Ok(cancelled) => {
-                    if let Ok(detail) = client.get_chat_session(&sid) {
-                        self.oc.nodes = detail.nodes;
-                        self.oc.inbox = detail.inbox;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client
+                    .cancel_chat_inbox(&srx_proto::ChatInboxCancelReq {
+                        session_id: sid.clone(),
+                        inbox_id,
+                    })
+                    .map(|cancelled| {
+                        let detail = client.get_chat_session(&sid).ok();
+                        (cancelled, detail)
+                    });
+                Box::new(move |view| match result {
+                    Ok((cancelled, detail)) => {
+                        if let Some(d) = detail {
+                            view.oc.nodes = d.nodes;
+                            view.oc.inbox = d.inbox;
+                        }
+                        view.status_message =
+                            format!("Cancelled inbox item {inbox_id} (cancelled={cancelled}).");
                     }
-                    self.status_message =
-                        format!("Cancelled inbox item {inbox_id} (cancelled={cancelled}).");
-                }
-                Err(e) => self.status_message = format!("Cancel inbox failed: {e}"),
-            }
+                    Err(e) => view.status_message = format!("Cancel inbox failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: select a live session to cancel inbox items.".to_owned();
@@ -2330,25 +2620,34 @@ impl SharbhDesktopView {
             self.shell.daemon_state_dir(),
             self.oc.active_session_id.clone(),
         ) {
-            let client = DesktopDaemonClient::new(sd);
-            match client.create_chat_session(&srx_proto::ChatSessionCreateReq {
-                parent_session_id: Some(sid.clone()),
-                ..srx_proto::ChatSessionCreateReq::default()
-            }) {
-                Ok(forked) => {
-                    let fid = forked.session_id.clone();
-                    self.oc.active_session_id = Some(fid.clone());
-                    if let Ok(detail) = client.get_chat_session(&fid) {
-                        self.oc.nodes = detail.nodes;
-                        self.oc.inbox = detail.inbox;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client
+                    .create_chat_session(&srx_proto::ChatSessionCreateReq {
+                        parent_session_id: Some(sid.clone()),
+                        ..srx_proto::ChatSessionCreateReq::default()
+                    })
+                    .map(|forked| {
+                        let fid = forked.session_id;
+                        let detail = client.get_chat_session(&fid).ok();
+                        let sessions = client.list_chat_sessions().ok();
+                        (fid, detail, sessions)
+                    });
+                Box::new(move |view| match result {
+                    Ok((fid, detail, sessions)) => {
+                        view.oc.active_session_id = Some(fid.clone());
+                        if let Some(d) = detail {
+                            view.oc.nodes = d.nodes;
+                            view.oc.inbox = d.inbox;
+                        }
+                        if let Some(s) = sessions {
+                            view.oc.sessions = s;
+                        }
+                        view.status_message = format!("Forked session {sid} -> {fid}.");
                     }
-                    if let Ok(sessions) = client.list_chat_sessions() {
-                        self.oc.sessions = sessions;
-                    }
-                    self.status_message = format!("Forked session {sid} -> {fid}.");
-                }
-                Err(e) => self.status_message = format!("Fork session failed: {e}"),
-            }
+                    Err(e) => view.status_message = format!("Fork session failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: select a live session to fork.".to_owned();
@@ -2357,21 +2656,24 @@ impl SharbhDesktopView {
     pub(crate) fn oc_add_machine(&mut self, label: String, transport: String, host: String) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
-            match client.manage_machine(&srx_proto::MachineManageReq {
-                action: "add".to_owned(),
-                machine_id: None,
-                label: label.clone(),
-                transport,
-                host,
-                user: None,
-            }) {
-                Ok(list) => {
-                    self.oc.machines = list;
-                    self.status_message = format!("Added remote machine {label}.");
-                }
-                Err(e) => self.status_message = format!("Add machine failed: {e}"),
-            }
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.manage_machine(&srx_proto::MachineManageReq {
+                    action: "add".to_owned(),
+                    machine_id: None,
+                    label: label.clone(),
+                    transport,
+                    host,
+                    user: None,
+                });
+                Box::new(move |view| match result {
+                    Ok(list) => {
+                        view.oc.machines = list;
+                        view.status_message = format!("Added remote machine {label}.");
+                    }
+                    Err(e) => view.status_message = format!("Add machine failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: connect with --state-dir to add machines.".to_owned();
@@ -2390,19 +2692,23 @@ impl SharbhDesktopView {
         }
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
-            match client.auth_provider(&srx_proto::AuthProviderReq {
-                action: "login".to_owned(),
-                provider_id: Some(provider.clone()),
-                account_label: Some(label.clone()),
-                keyring_ref: Some(keyring_ref),
-            }) {
-                Ok(resp) => {
-                    self.oc.auth_accounts = resp.accounts;
-                    self.status_message = format!("Registered keychain ref {provider}/{label}.");
-                }
-                Err(e) => self.status_message = format!("Register keychain ref failed: {e}"),
-            }
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.auth_provider(&srx_proto::AuthProviderReq {
+                    action: "login".to_owned(),
+                    provider_id: Some(provider.clone()),
+                    account_label: Some(label.clone()),
+                    keyring_ref: Some(keyring_ref),
+                });
+                Box::new(move |view| match result {
+                    Ok(resp) => {
+                        view.oc.auth_accounts = resp.accounts;
+                        view.status_message =
+                            format!("Registered keychain ref {provider}/{label}.");
+                    }
+                    Err(e) => view.status_message = format!("Register keychain ref failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message =
@@ -2412,19 +2718,22 @@ impl SharbhDesktopView {
     pub(crate) fn oc_switch_auth(&mut self, provider: String, label: String) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
-            match client.auth_provider(&srx_proto::AuthProviderReq {
-                action: "switch".to_owned(),
-                provider_id: Some(provider.clone()),
-                account_label: Some(label.clone()),
-                keyring_ref: None,
-            }) {
-                Ok(resp) => {
-                    self.oc.auth_accounts = resp.accounts;
-                    self.status_message = format!("Switched keychain ref {provider}/{label}.");
-                }
-                Err(e) => self.status_message = format!("Switch keychain ref failed: {e}"),
-            }
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.auth_provider(&srx_proto::AuthProviderReq {
+                    action: "switch".to_owned(),
+                    provider_id: Some(provider.clone()),
+                    account_label: Some(label.clone()),
+                    keyring_ref: None,
+                });
+                Box::new(move |view| match result {
+                    Ok(resp) => {
+                        view.oc.auth_accounts = resp.accounts;
+                        view.status_message = format!("Switched keychain ref {provider}/{label}.");
+                    }
+                    Err(e) => view.status_message = format!("Switch keychain ref failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message =
@@ -2434,19 +2743,23 @@ impl SharbhDesktopView {
     pub(crate) fn oc_logout_auth(&mut self, provider: String, label: String) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
-            match client.auth_provider(&srx_proto::AuthProviderReq {
-                action: "logout".to_owned(),
-                provider_id: Some(provider.clone()),
-                account_label: Some(label.clone()),
-                keyring_ref: None,
-            }) {
-                Ok(resp) => {
-                    self.oc.auth_accounts = resp.accounts;
-                    self.status_message = format!("Logged out keychain ref {provider}/{label}.");
-                }
-                Err(e) => self.status_message = format!("Logout keychain ref failed: {e}"),
-            }
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.auth_provider(&srx_proto::AuthProviderReq {
+                    action: "logout".to_owned(),
+                    provider_id: Some(provider.clone()),
+                    account_label: Some(label.clone()),
+                    keyring_ref: None,
+                });
+                Box::new(move |view| match result {
+                    Ok(resp) => {
+                        view.oc.auth_accounts = resp.accounts;
+                        view.status_message =
+                            format!("Logged out keychain ref {provider}/{label}.");
+                    }
+                    Err(e) => view.status_message = format!("Logout keychain ref failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message =
@@ -2459,20 +2772,23 @@ impl SharbhDesktopView {
             self.shell.daemon_state_dir(),
             self.oc.active_session_id.clone(),
         ) {
-            let client = DesktopDaemonClient::new(sd);
-            match client.export_chat_session(&sid) {
-                Ok(exp) => {
-                    if let Ok(json) = serde_json::to_string_pretty(&exp) {
-                        self.oc.last_export_json = Some(json);
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.export_chat_session(&sid);
+                Box::new(move |view| match result {
+                    Ok(exp) => {
+                        if let Ok(json) = serde_json::to_string_pretty(&exp) {
+                            view.oc.last_export_json = Some(json);
+                        }
+                        view.status_message = format!(
+                            "Exported sanitized {sid} ({} nodes, sha256={}).",
+                            exp.nodes.len(),
+                            exp.sha256_hex
+                        );
                     }
-                    self.status_message = format!(
-                        "Exported sanitized {sid} ({} nodes, sha256={}).",
-                        exp.nodes.len(),
-                        exp.sha256_hex
-                    );
-                }
-                Err(e) => self.status_message = format!("Export failed: {e}"),
-            }
+                    Err(e) => view.status_message = format!("Export failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: select a live session to export.".to_owned();
@@ -2484,19 +2800,24 @@ impl SharbhDesktopView {
             self.shell.daemon_state_dir(),
             self.oc.active_session_id.clone(),
         ) {
-            let client = DesktopDaemonClient::new(sd);
-            match client.delete_chat_session(&sid) {
-                Ok(()) => {
-                    self.oc.active_session_id = None;
-                    self.oc.nodes.clear();
-                    self.oc.inbox.clear();
-                    if let Ok(sessions) = client.list_chat_sessions() {
-                        self.oc.sessions = sessions;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client
+                    .delete_chat_session(&sid)
+                    .map(|()| client.list_chat_sessions().ok());
+                Box::new(move |view| match result {
+                    Ok(sessions) => {
+                        view.oc.active_session_id = None;
+                        view.oc.nodes.clear();
+                        view.oc.inbox.clear();
+                        if let Some(s) = sessions {
+                            view.oc.sessions = s;
+                        }
+                        view.status_message = format!("Archived session {sid}.");
                     }
-                    self.status_message = format!("Archived session {sid}.");
-                }
-                Err(e) => self.status_message = format!("Archive failed: {e}"),
-            }
+                    Err(e) => view.status_message = format!("Archive failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: select a live session to archive.".to_owned();
@@ -2505,16 +2826,19 @@ impl SharbhDesktopView {
     pub(crate) fn oc_create_pair_qr(&mut self) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
-            match client.create_pair_ticket("ios", 120) {
-                Ok(pair) => {
-                    let uri = format!("sharbh://pair?code={}", pair.ticket_code);
-                    self.oc.last_pair_qr_uri = Some(uri.clone());
-                    self.select_tab(DesktopTab::Pairing);
-                    self.status_message = format!("Created mobile pairing QR: {uri}");
-                }
-                Err(e) => self.status_message = format!("Pair QR failed: {e}"),
-            }
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.create_pair_ticket("ios", 120);
+                Box::new(move |view| match result {
+                    Ok(pair) => {
+                        let uri = format!("sharbh://pair?code={}", pair.ticket_code);
+                        view.oc.last_pair_qr_uri = Some(uri.clone());
+                        view.select_tab(DesktopTab::Pairing);
+                        view.status_message = format!("Created mobile pairing QR: {uri}");
+                    }
+                    Err(e) => view.status_message = format!("Pair QR failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: connect with --state-dir to generate Pair QR.".to_owned();
@@ -2523,25 +2847,29 @@ impl SharbhDesktopView {
     pub(crate) fn oc_voice_check(&mut self, transcript: String) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
-            match client.voice_session(&srx_proto::VoiceSessionReq {
-                session_id: self.oc.active_session_id.clone(),
-                action: "dictate".to_owned(),
-                transcript_utf8: Some(transcript),
-                audio_digest_hex: None,
-                confidence_bps: 9_500,
-            }) {
-                Ok(v) => {
-                    self.status_message = if let Some(reason) = v.blocked_reason {
-                        format!("Voice BLOCKED: {reason}")
-                    } else if v.requires_confirmation {
-                        format!("Voice CONFIRM: {}", v.sanitized_transcript)
-                    } else {
-                        format!("Voice {}: {}", v.status, v.sanitized_transcript)
-                    };
-                }
-                Err(e) => self.status_message = format!("Voice check failed: {e}"),
-            }
+            let session_id = self.oc.active_session_id.clone();
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.voice_session(&srx_proto::VoiceSessionReq {
+                    session_id,
+                    action: "dictate".to_owned(),
+                    transcript_utf8: Some(transcript),
+                    audio_digest_hex: None,
+                    confidence_bps: 9_500,
+                });
+                Box::new(move |view| match result {
+                    Ok(v) => {
+                        view.status_message = if let Some(reason) = v.blocked_reason {
+                            format!("Voice BLOCKED: {reason}")
+                        } else if v.requires_confirmation {
+                            format!("Voice CONFIRM: {}", v.sanitized_transcript)
+                        } else {
+                            format!("Voice {}: {}", v.status, v.sanitized_transcript)
+                        };
+                    }
+                    Err(e) => view.status_message = format!("Voice check failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: connect with --state-dir for voice check.".to_owned();
@@ -2550,26 +2878,31 @@ impl SharbhDesktopView {
     pub(crate) fn oc_add_diff_comment(&mut self, file: String, body: String) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
-            match client.add_diff_comment(&srx_proto::DiffCommentAddReq {
-                worktree_id: None,
-                file_path: file,
-                content_hash: "0".repeat(64),
-                line_start: 1,
-                line_end: 1,
-                author: "desktop-reviewer".to_owned(),
-                body,
-                session_id: None,
-            }) {
-                Ok(c) => {
-                    if let Ok(comments) = client.list_diff_comments(None) {
-                        self.oc.diff_comments = comments;
-                        self.sync_resolved_comments_from_records();
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client
+                    .add_diff_comment(&srx_proto::DiffCommentAddReq {
+                        worktree_id: None,
+                        file_path: file,
+                        content_hash: "0".repeat(64),
+                        line_start: 1,
+                        line_end: 1,
+                        author: "desktop-reviewer".to_owned(),
+                        body,
+                        session_id: None,
+                    })
+                    .map(|c| (c.annotation_id, client.list_diff_comments(None).ok()));
+                Box::new(move |view| match result {
+                    Ok((annotation_id, comments)) => {
+                        if let Some(c) = comments {
+                            view.oc.diff_comments = c;
+                            view.sync_resolved_comments_from_records();
+                        }
+                        view.status_message = format!("Added diff comment {annotation_id}.");
                     }
-                    self.status_message = format!("Added diff comment {}.", c.annotation_id);
-                }
-                Err(e) => self.status_message = format!("Add diff comment failed: {e}"),
-            }
+                    Err(e) => view.status_message = format!("Add diff comment failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: connect with --state-dir to comment.".to_owned();
@@ -2578,76 +2911,95 @@ impl SharbhDesktopView {
     pub(crate) fn oc_remove_machine(&mut self, label: String, transport: String, host: String) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let client = DesktopDaemonClient::new(sd);
-            match client.manage_machine(&srx_proto::MachineManageReq {
-                action: "remove".to_owned(),
-                machine_id: None,
-                label: label.clone(),
-                transport,
-                host,
-                user: None,
-            }) {
-                Ok(machines) => {
-                    self.oc.machines = machines;
-                    self.status_message = format!("Removed machine {label}.");
-                }
-                Err(e) => self.status_message = format!("Remove machine failed: {e}"),
-            }
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.manage_machine(&srx_proto::MachineManageReq {
+                    action: "remove".to_owned(),
+                    machine_id: None,
+                    label: label.clone(),
+                    transport,
+                    host,
+                    user: None,
+                });
+                Box::new(move |view| match result {
+                    Ok(machines) => {
+                        view.oc.machines = machines;
+                        view.status_message = format!("Removed machine {label}.");
+                    }
+                    Err(e) => view.status_message = format!("Remove machine failed: {e}"),
+                })
+            });
             return;
         }
         self.status_message = "Offline: connect with --state-dir to manage machines.".to_owned();
     }
 
-    fn sync_marketplace_silent(&mut self) -> Result<(String, usize, u64, u64), String> {
+    fn sync_marketplace_async(&mut self) {
         #[cfg(unix)]
         {
             let Some(sd) = self.shell.daemon_state_dir() else {
-                return Err(
-                    "Marketplace browse requires live srxd (--state-dir) or srx hub search."
-                        .to_owned(),
-                );
+                self.status_message =
+                    "Marketplace: Marketplace browse requires live srxd (--state-dir) or srx hub search."
+                        .to_owned();
+                return;
             };
-            let bridge = crate::UiDaemonBridge::new(sd);
             let req = self.shell.subsystems().marketplace.build_search_request();
-            if req.tap.is_none() {
-                let shards = bridge
-                    .list_marketplace_shards()
-                    .map_err(|e| format!("{e}"))?;
-                self.shell
-                    .subsystems_mut()
-                    .marketplace
-                    .apply_shard_list(&shards);
-            }
-            let resp = bridge
-                .search_marketplace(&req)
-                .map_err(|e| format!("{e}"))?;
-            let tap = resp.tap.clone();
-            let count = resp.rows.len();
-            let ver = resp.snapshot_version;
-            let epoch = resp.revocation_epoch;
-            self.shell
-                .subsystems_mut()
-                .marketplace
-                .apply_search_response(&resp);
-            Ok((tap, count, ver, epoch))
+            let _ = self.dispatch_bg_ipc(move || {
+                let bridge = crate::UiDaemonBridge::new(sd);
+                let shards = if req.tap.is_none() {
+                    match bridge.list_marketplace_shards() {
+                        Ok(s) => Some(s),
+                        Err(e) => {
+                            let msg = format!("Marketplace: {e}");
+                            return Box::new(move |view| {
+                                view.status_message = msg;
+                            });
+                        }
+                    }
+                } else {
+                    None
+                };
+                let resp = bridge
+                    .search_marketplace(&req)
+                    .map_err(|e| format!("{e}"));
+                Box::new(move |view| {
+                    if let Some(s) = shards {
+                        view.shell
+                            .subsystems_mut()
+                            .marketplace
+                            .apply_shard_list(&s);
+                    }
+                    match resp {
+                        Ok(r) => {
+                            let tap = r.tap.clone();
+                            let count = r.rows.len();
+                            let ver = r.snapshot_version;
+                            let epoch = r.revocation_epoch;
+                            view.shell
+                                .subsystems_mut()
+                                .marketplace
+                                .apply_search_response(&r);
+                            view.status_message = format!(
+                                "Marketplace [{tap}] synced: {count} rows (v{ver}, rev {epoch})."
+                            );
+                        }
+                        Err(err) => {
+                            view.status_message = format!("Marketplace: {err}");
+                        }
+                    }
+                })
+            });
         }
         #[cfg(not(unix))]
         {
-            Err("Marketplace Unix IPC unavailable on this target.".to_owned())
+            self.status_message =
+                "Marketplace: Marketplace Unix IPC unavailable on this target.".to_owned();
         }
     }
 
     /// Refreshes verified Hub marketplace shards and search rows from `srxd`.
     pub fn refresh_marketplace(&mut self) {
-        match self.sync_marketplace_silent() {
-            Ok((tap, rows, ver, epoch)) => {
-                self.status_message =
-                    format!("Marketplace [{tap}] synced: {rows} rows (v{ver}, rev {epoch}).");
-            }
-            Err(err) => {
-                self.status_message = format!("Marketplace: {err}");
-            }
-        }
+        self.sync_marketplace_async();
     }
 
     /// Switches the active worktree selection and clears stale diff state.
@@ -3193,7 +3545,7 @@ impl SharbhDesktopView {
                 loop {
                     drain_wakeup.wait().await;
                     let Ok(keep_going) = this.update(cx, |view, cx| {
-                        if view.daemon_worker.is_none() {
+                        if view.daemon_worker.is_none() && !view.bg_ipc.is_running() {
                             return false;
                         }
                         if view.drain_daemon_worker_responses() > 0 {
@@ -3209,6 +3561,24 @@ impl SharbhDesktopView {
                 }
             },
         ));
+    }
+
+    /// Dispatches a blocking daemon RPC onto the bounded background IPC worker thread.
+    pub(crate) fn dispatch_bg_ipc<F>(&self, work: F) -> bool
+    where
+        F: FnOnce() -> BgIpcApplyFn + Send + 'static,
+    {
+        self.bg_ipc.submit(Box::new(work))
+    }
+
+    /// Drains completed background IPC apply callbacks without blocking.
+    pub(crate) fn drain_bg_ipc_callbacks(&mut self) -> usize {
+        let pending = self.bg_ipc.take_pending();
+        let count = pending.len();
+        for apply in pending {
+            apply(self);
+        }
+        count
     }
 
     /// Queues one action onto the persistent 3-lane [`crate::daemon::DaemonWorker`].
@@ -3237,10 +3607,11 @@ impl SharbhDesktopView {
         Ok(req_id)
     }
 
-    /// Drains completed envelopes from [`crate::daemon::DaemonWorker`] without blocking.
+    /// Drains completed envelopes from [`crate::daemon::DaemonWorker`] and background IPC callbacks without blocking.
     pub fn drain_daemon_worker_responses(&mut self) -> usize {
+        let mut count = self.drain_bg_ipc_callbacks();
         let Some(worker) = self.daemon_worker.as_ref() else {
-            return 0;
+            return count;
         };
         let mut drained = Vec::new();
         while let Some(env) = worker.try_recv_envelope() {
@@ -3248,7 +3619,7 @@ impl SharbhDesktopView {
         }
         let metrics = worker.metrics();
         self.shell.record_ipc_metrics(&metrics);
-        let count = drained.len();
+        count += drained.len();
         for env in drained {
             match env.result {
                 Ok(DesktopLiveResult::Snapshot(snapshot)) => {
@@ -4674,10 +5045,15 @@ impl SharbhDesktopView {
             let Some(sd) = self.shell.daemon_state_dir() else {
                 return Ok(self.zed_delta.ops().len());
             };
-            let client = crate::daemon::DesktopDaemonClient::new(sd);
-            let snap = client.delta_snapshot()?;
-            self.zed_delta.apply_daemon_snapshot(&snap);
-            Ok(snap.ops.len())
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = crate::daemon::DesktopDaemonClient::new(sd);
+                let result = client.delta_snapshot();
+                Box::new(move |view| match result {
+                    Ok(snap) => view.zed_delta.apply_daemon_snapshot(&snap),
+                    Err(e) => view.status_message = format!("Delta sync failed: {e}"),
+                })
+            });
+            Ok(self.zed_delta.ops().len())
         }
         #[cfg(not(unix))]
         {
@@ -4730,7 +5106,10 @@ impl SharbhDesktopView {
                 summary: summary.to_owned(),
                 timestamp_ns,
             };
-            let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_record_op(&req);
+            let _ = self.dispatch_bg_ipc(move || {
+                let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_record_op(&req);
+                Box::new(|_| {})
+            });
         }
         #[cfg(not(unix))]
         {
@@ -4747,19 +5126,23 @@ impl SharbhDesktopView {
         self.zed_delta.resolve_comment(cid, resolved, kiosk)?;
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_comment(
-                &srx_proto::DeltaCommentReq {
-                    action: "resolve".to_owned(),
-                    comment_id: Some(cid),
-                    thread_id: self.zed_delta.active_thread_id.clone(),
-                    file_path: String::new(),
-                    line_1based: 1,
-                    op_id: 0,
-                    author: "local-peer".to_owned(),
-                    body: String::new(),
-                    resolved,
-                },
-            );
+            let thread_id = self.zed_delta.active_thread_id.clone();
+            let _ = self.dispatch_bg_ipc(move || {
+                let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_comment(
+                    &srx_proto::DeltaCommentReq {
+                        action: "resolve".to_owned(),
+                        comment_id: Some(cid),
+                        thread_id,
+                        file_path: String::new(),
+                        line_1based: 1,
+                        op_id: 0,
+                        author: "local-peer".to_owned(),
+                        body: String::new(),
+                        resolved,
+                    },
+                );
+                Box::new(|_| {})
+            });
         }
         self.status_message = if resolved {
             format!("Resolved review comment #{cid}.")
@@ -6109,11 +6492,14 @@ impl SharbhDesktopView {
                 if self.zed_collab.following_peer.is_some() {
                     self.zed_collab.unfollow();
                     if let Some(dir) = self.shell.daemon_state_dir() {
-                        let _ = DesktopDaemonClient::new(dir).collab_follow(
-                            &srx_proto::CollabFollowReq {
-                                target_node_id: None,
-                            },
-                        );
+                        let _ = self.dispatch_bg_ipc(move || {
+                            let _ = DesktopDaemonClient::new(dir).collab_follow(
+                                &srx_proto::CollabFollowReq {
+                                    target_node_id: None,
+                                },
+                            );
+                            Box::new(|_| {})
+                        });
                     }
                     self.status_message = "Unfollowed P2P peer.".to_owned();
                 } else if let Some(peer_id) = self.zed_collab.peers().keys().next().cloned() {
@@ -6133,13 +6519,18 @@ impl SharbhDesktopView {
                 if self.zed_collab.in_call
                     && let Some(dir) = self.shell.daemon_state_dir()
                 {
-                    let _ = DesktopDaemonClient::new(dir).collab_voice_state(
-                        &srx_proto::CollabVoiceStateReq {
-                            room_id: self.zed_delta.active_worktree_id.clone(),
-                            muted,
-                            deafened: self.zed_collab.local_deafened,
-                        },
-                    );
+                    let room_id = self.zed_delta.active_worktree_id.clone();
+                    let deafened = self.zed_collab.local_deafened;
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let _ = DesktopDaemonClient::new(dir).collab_voice_state(
+                            &srx_proto::CollabVoiceStateReq {
+                                room_id,
+                                muted,
+                                deafened,
+                            },
+                        );
+                        Box::new(|_| {})
+                    });
                 }
                 self.status_message = if muted {
                     "P2P call muted.".to_owned()
@@ -6159,18 +6550,35 @@ impl SharbhDesktopView {
                 let validated = srx_policy::validate_relay_authority(raw_relay.trim())
                     .map_err(|e| SurfaceError::Platform(e.to_string()))?;
                 if let Some(dir) = self.shell.daemon_state_dir() {
-                    let _ =
-                        DesktopDaemonClient::new(dir).collab_join(&srx_proto::CollabJoinReq {
-                            thread_id: self.zed_delta.active_worktree_id.clone(),
-                            relay_url: Some(validated.canonical_url.clone()),
-                            egress: srx_proto::EgressTier::InternetRelay,
-                            plane: srx_proto::SocketPlane::Client,
-                            proto_version: srx_proto::ProtoVersion::CURRENT,
-                        })?;
+                    let thread_id = self.zed_delta.active_worktree_id.clone();
+                    let canonical_url = validated.canonical_url;
+                    self.status_message = "Joining collaboration room...".to_owned();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let result = DesktopDaemonClient::new(dir).collab_join(
+                            &srx_proto::CollabJoinReq {
+                                thread_id,
+                                relay_url: Some(canonical_url.clone()),
+                                egress: srx_proto::EgressTier::InternetRelay,
+                                plane: srx_proto::SocketPlane::Client,
+                                proto_version: srx_proto::ProtoVersion::CURRENT,
+                            },
+                        );
+                        Box::new(move |view| match result {
+                            Ok(_) => {
+                                view.zed_collab.relay_url = Some(canonical_url);
+                                view.zed_collab.in_call = true;
+                                view.status_message = "Joined collaboration room.".to_owned();
+                            }
+                            Err(e) => {
+                                view.status_message = format!("Join room failed: {e}");
+                            }
+                        })
+                    });
+                } else {
+                    self.zed_collab.relay_url = Some(validated.canonical_url);
+                    self.zed_collab.in_call = true;
+                    self.status_message = "Joined collaboration room.".to_owned();
                 }
-                self.zed_collab.relay_url = Some(validated.canonical_url);
-                self.zed_collab.in_call = true;
-                self.status_message = "Joined collaboration room.".to_owned();
             }
             "collab: toggle deafen" => {
                 let deafened = self.zed_collab.toggle_deafen(kiosk)?;
@@ -6200,10 +6608,12 @@ impl SharbhDesktopView {
                     return Err(SurfaceError::TvKioskReadOnly);
                 }
                 if let Some(dir) = self.shell.daemon_state_dir() {
-                    let _ =
-                        DesktopDaemonClient::new(dir).collab_leave(&srx_proto::CollabLeaveReq {
-                            room_id: self.zed_delta.active_worktree_id.clone(),
-                        });
+                    let room_id = self.zed_delta.active_worktree_id.clone();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let _ = DesktopDaemonClient::new(dir)
+                            .collab_leave(&srx_proto::CollabLeaveReq { room_id });
+                        Box::new(|_| {})
+                    });
                 }
                 self.zed_collab.in_call = false;
                 self.zed_collab.local_muted = false;
@@ -6555,13 +6965,17 @@ impl SharbhDesktopView {
                         .worktrees()
                         .get(&id)
                         .map_or(0, |wt| wt.base_op_id);
-                    let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_fork_worktree(
-                        &srx_proto::DeltaForkReq {
-                            name: "branch-alt".to_owned(),
-                            from_op_id,
-                            thread_id: self.zed_delta.active_thread_id.clone(),
-                        },
-                    );
+                    let thread_id = self.zed_delta.active_thread_id.clone();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_fork_worktree(
+                            &srx_proto::DeltaForkReq {
+                                name: "branch-alt".to_owned(),
+                                from_op_id,
+                                thread_id,
+                            },
+                        );
+                        Box::new(|_| {})
+                    });
                 }
                 self.status_message = format!("Forked virtual worktree {id}.");
             }
@@ -6583,11 +6997,13 @@ impl SharbhDesktopView {
                 self.zed_delta.switch_virtual_worktree(&next_id, kiosk)?;
                 #[cfg(unix)]
                 if let Some(sd) = self.shell.daemon_state_dir() {
-                    let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_switch_worktree(
-                        &srx_proto::DeltaSwitchReq {
-                            worktree_id: next_id.clone(),
-                        },
-                    );
+                    let worktree_id = next_id.clone();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_switch_worktree(
+                            &srx_proto::DeltaSwitchReq { worktree_id },
+                        );
+                        Box::new(|_| {})
+                    });
                 }
                 self.status_message = format!("Switched virtual worktree to {next_id}.");
             }
@@ -6610,12 +7026,16 @@ impl SharbhDesktopView {
                 self.zed_delta.rewind_active_worktree(target_op_id, kiosk)?;
                 #[cfg(unix)]
                 if let Some(sd) = self.shell.daemon_state_dir() {
-                    let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_rewind(
-                        &srx_proto::DeltaRewindReq {
-                            worktree_id: self.zed_delta.active_worktree_id.clone(),
-                            target_op_id,
-                        },
-                    );
+                    let worktree_id = self.zed_delta.active_worktree_id.clone();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_rewind(
+                            &srx_proto::DeltaRewindReq {
+                                worktree_id,
+                                target_op_id,
+                            },
+                        );
+                        Box::new(|_| {})
+                    });
                 }
                 self.status_message = format!(
                     "Rewound virtual worktree {} to op #{target_op_id}.",
@@ -6642,23 +7062,36 @@ impl SharbhDesktopView {
                     );
                 } else {
                     #[cfg(unix)]
-                    let remote_op = self.shell.daemon_state_dir().and_then(|sd| {
-                        crate::daemon::DesktopDaemonClient::new(sd)
-                            .delta_blame(&srx_proto::DeltaBlameReq {
-                                file_path: rel.clone(),
-                                line_1based: ln,
+                    if let Some(sd) = self.shell.daemon_state_dir() {
+                        let rel_bg = rel.clone();
+                        self.status_message = format!("Checking Delta blame for {rel}:{ln}...");
+                        let _ = self.dispatch_bg_ipc(move || {
+                            let remote_op = crate::daemon::DesktopDaemonClient::new(sd)
+                                .delta_blame(&srx_proto::DeltaBlameReq {
+                                    file_path: rel_bg.clone(),
+                                    line_1based: ln,
+                                })
+                                .ok()
+                                .and_then(|resp| resp.op);
+                            Box::new(move |view| {
+                                if let Some(op) = remote_op {
+                                    view.status_message = format!(
+                                        "Blame {rel_bg}:{ln} -> {} ({}): {}",
+                                        op.author_label, op.change_id_hex, op.summary
+                                    );
+                                } else {
+                                    view.status_message = format!(
+                                        "No Delta provenance recorded for {rel_bg}:{ln}."
+                                    );
+                                }
                             })
-                            .ok()
-                            .and_then(|resp| resp.op)
-                    });
-                    #[cfg(not(unix))]
-                    let remote_op: Option<srx_proto::DeltaOpDto> = None;
-                    if let Some(op) = remote_op {
-                        self.status_message = format!(
-                            "Blame {rel}:{ln} -> {} ({}): {}",
-                            op.author_label, op.change_id_hex, op.summary
-                        );
+                        });
                     } else {
+                        self.status_message =
+                            format!("No Delta provenance recorded for {rel}:{ln}.");
+                    }
+                    #[cfg(not(unix))]
+                    {
                         self.status_message =
                             format!("No Delta provenance recorded for {rel}:{ln}.");
                     }
@@ -6691,19 +7124,24 @@ impl SharbhDesktopView {
                         .zed_delta
                         .agent_blame_at(&rel, ln)
                         .map_or(0, |op| op.op_id);
-                    let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_comment(
-                        &srx_proto::DeltaCommentReq {
-                            action: "add".to_owned(),
-                            comment_id: None,
-                            thread_id: self.zed_delta.active_thread_id.clone(),
-                            file_path: rel.clone(),
-                            line_1based: ln,
-                            op_id,
-                            author: "local-peer".to_owned(),
-                            body: "Review note anchored to active line".to_owned(),
-                            resolved: false,
-                        },
-                    );
+                    let thread_id = self.zed_delta.active_thread_id.clone();
+                    let file_path = rel.clone();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_comment(
+                            &srx_proto::DeltaCommentReq {
+                                action: "add".to_owned(),
+                                comment_id: None,
+                                thread_id,
+                                file_path,
+                                line_1based: ln,
+                                op_id,
+                                author: "local-peer".to_owned(),
+                                body: "Review note anchored to active line".to_owned(),
+                                resolved: false,
+                            },
+                        );
+                        Box::new(|_| {})
+                    });
                 }
                 self.status_message = format!("Added review comment #{cid} at {rel}:{ln}.");
             }
@@ -6713,12 +7151,16 @@ impl SharbhDesktopView {
                     .build_share_link("https://relay.local.sharbh", kiosk)?;
                 #[cfg(unix)]
                 if let Some(sd) = self.shell.daemon_state_dir() {
-                    let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_share(
-                        &srx_proto::DeltaShareReq {
-                            thread_id: self.zed_delta.active_thread_id.clone(),
-                            relay_url: "https://relay.local.sharbh".to_owned(),
-                        },
-                    );
+                    let thread_id = self.zed_delta.active_thread_id.clone();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_share(
+                            &srx_proto::DeltaShareReq {
+                                thread_id,
+                                relay_url: "https://relay.local.sharbh".to_owned(),
+                            },
+                        );
+                        Box::new(|_| {})
+                    });
                 }
                 self.status_message = format!("Shared self-hosted thread: {link}");
             }
@@ -14370,6 +14812,11 @@ pub fn run_native_window_with_morph_level(
         .with_quit_mode(gpui::QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             crate::daemon::register_ui_main_thread();
+            if std::env::var_os("SRX_STRICT_MAIN_THREAD_IPC").as_deref()
+                == Some(std::ffi::OsStr::new("1"))
+            {
+                crate::daemon::set_strict_main_thread_ipc_guard(true);
+            }
             let boot_started = std::time::Instant::now();
             let font_dirs = default_sidecar_font_dirs(std::env::current_exe().ok().as_deref());
             let requested_font_profile = font_profile.clone();

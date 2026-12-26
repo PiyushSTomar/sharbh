@@ -3981,3 +3981,39 @@ fn quota_rotation_divider_exhaustion_summary_and_override_scope() {
     assert!(kiosk.status_message.contains("Read-only TV kiosk"));
     assert!(kiosk.rotation_notice.as_ref().is_some_and(|n| !n.dismissed));
 }
+
+#[test]
+fn bg_ipc_dispatcher_runs_off_registered_main_thread_with_zero_main_thread_ipc_calls() {
+    crate::daemon::register_ui_main_thread();
+    let main_tid = std::thread::current().id();
+    let before_calls = crate::daemon::main_thread_ipc_calls_total();
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let dispatched = view.dispatch_bg_ipc(move || {
+        let worker_tid = std::thread::current().id();
+        let _ = done_tx.send(worker_tid);
+        Box::new(move |v| {
+            v.status_message = format!("bg-ok:{worker_tid:?}");
+        })
+    });
+    assert!(dispatched);
+
+    let worker_tid = done_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap_or_else(|e| panic!("bg IPC worker did not run: {e}"));
+    assert_ne!(worker_tid, main_tid);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut drained = 0usize;
+    while std::time::Instant::now() < deadline {
+        drained += view.drain_daemon_worker_responses();
+        if drained > 0 {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    assert_eq!(drained, 1);
+    assert_eq!(view.status_message, format!("bg-ok:{worker_tid:?}"));
+    assert_eq!(crate::daemon::main_thread_ipc_calls_total(), before_calls);
+}
