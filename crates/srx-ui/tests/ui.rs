@@ -1647,8 +1647,9 @@ fn desktop_shell_morph_policy_slider_pressure_and_status_chip() {
         ThemeId::SharbhDark,
     );
     assert!(shell.telemetry.morph_startup_verdict().is_some());
-    assert_eq!(shell.morph_status_chip(false), "FX: Flat");
-    assert_eq!(shell.morph_status_chip(true), "FX: F2");
+    assert!(shell.morph_slider.auto);
+    assert!(shell.morph_status_chip(false).starts_with("FX: Auto ("));
+    assert!(shell.morph_status_chip(true).starts_with("FX: A-F"));
 
     // Simulate a live desktop host capable of Full fidelity at 240 Hz VRR.
     shell.host_snapshot.gpu_kind = GpuAdapterKind::Discrete;

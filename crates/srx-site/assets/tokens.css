@@ -1918,19 +1918,43 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 }
 @supports (backdrop-filter: blur(1px)) {
   @media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) {
+    :root:has(#morph-auto:checked) .page-backdrop::before { opacity: 0.72; }
     :root:has(#morph-auto:checked) .site-header::before,
     :root:has(#morph-f3:checked) .site-header::before {
-      -webkit-backdrop-filter: blur(12px) saturate(135%); backdrop-filter: blur(12px) saturate(135%);
-      background: color-mix(in srgb, var(--srx-header-bg) 86%, transparent);
+      -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%);
+      background: color-mix(in srgb, var(--srx-header-bg) 95%, transparent);
     }
+    :root:has(#morph-auto:checked) .card,
+    :root:has(#morph-auto:checked) .card-link,
+    :root:has(#morph-auto:checked) .stage-card,
+    :root:has(#morph-auto:checked) .gallery-card,
+    :root:has(#morph-auto:checked) .game-card {
+      -webkit-backdrop-filter: blur(12px) saturate(145%); backdrop-filter: blur(12px) saturate(145%);
+      background: color-mix(in srgb, var(--srx-panel) 86%, transparent);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), var(--srx-shadow-md);
+    }
+    :root:has(#morph-auto:checked) .btn-primary { box-shadow: 0 10px 26px -8px var(--srx-accent-glow); }
   }
 }
 @media (color-gamut: p3) {
+  :root:has(#morph-auto:checked) .morph-auto-pill,
   :root:has(#morph-auto:checked) .morph-thumb,
   :root:has(#morph-f4:checked) .morph-thumb,
   :root:has(#morph-f5:checked) .morph-thumb { border-color: color(display-p3 0.94 0.62 0.24 / 0.65); }
+  :root:has(#morph-auto:checked) .card,
+  :root:has(#morph-auto:checked) .card-link,
+  :root:has(#morph-auto:checked) .stage-card,
+  :root:has(#morph-auto:checked) .gallery-card,
+  :root:has(#morph-auto:checked) .game-card { border-color: color(display-p3 0.94 0.62 0.24 / 0.22); }
 }
 @media (dynamic-range: high) {
+  :root:has(#morph-auto:checked) .page-backdrop::before { opacity: 0.95; filter: saturate(150%) brightness(1.12); }
+  :root:has(#morph-auto:checked) .forge-beam { box-shadow: var(--srx-shadow-lg), 0 0 38px -14px var(--srx-accent-glow); }
+  :root:has(#morph-auto:checked) .card,
+  :root:has(#morph-auto:checked) .card-link,
+  :root:has(#morph-auto:checked) .stage-card,
+  :root:has(#morph-auto:checked) .gallery-card,
+  :root:has(#morph-auto:checked) .game-card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), var(--srx-shadow-lg), 0 0 32px -16px var(--srx-accent-glow); }
   :root:has(#morph-auto:checked) .morph-slider,
   :root:has(#morph-f5:checked) .morph-slider { box-shadow: 0 0 22px rgba(245, 158, 11, 0.24); }
 }
@@ -1950,7 +1974,10 @@ table code { overflow-wrap: normal; white-space: nowrap; }
   :root:has(#morph-f3:checked) .card-link,
   :root:has(#morph-f3:checked) .stage-card,
   :root:has(#morph-f3:checked) .gallery-card,
-  :root:has(#morph-f3:checked) .game-card { box-shadow: none; border-color: var(--srx-border-strong); }
+  :root:has(#morph-f3:checked) .game-card {
+    background: var(--srx-panel); -webkit-backdrop-filter: none; backdrop-filter: none;
+    box-shadow: none; border-color: var(--srx-border-strong);
+  }
 }
 
 /* F0 Plain Wireframe: 0 px corners, monospace, dashed borders, zero backdrop/motion */
@@ -2200,6 +2227,7 @@ th, td { padding: var(--srx-cell-pad); }
 @media (min-width: 780px) { .showcase-zones { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .zone-card { display: flex; flex-direction: column; gap: 0.55rem; }
 .zone-0-demo,
+:root:has(#morph-auto:checked) .zone-0-demo,
 :root:has(#morph-f4:checked) .zone-0-demo,
 :root:has(#morph-f5:checked) .zone-0-demo {
   background: var(--srx-bg); border: 2px solid var(--srx-danger);

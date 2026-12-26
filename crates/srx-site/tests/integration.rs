@@ -3240,7 +3240,8 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
     for html in [&web_home, &web_docs] {
         assert!(html.contains("name=\"srx-morph\""));
         assert!(html.contains("id=\"morph-f5\""));
-        assert!(html.contains("id=\"morph-f2\" checked"));
+        assert!(html.contains("id=\"morph-auto\" checked"));
+        assert!(!html.contains("id=\"morph-f2\" checked"));
         assert!(html.contains("class=\"morph-auto-row\""));
         assert!(html.contains("class=\"morph-slider\""));
         assert!(html.contains("id=\"morph-popover\""));
@@ -5942,7 +5943,7 @@ fn auto_propagation_covers_design_protocol_journeys_and_brand_catalogs() {
 }
 
 #[test]
-fn minimal_opencode_default_f2_and_density_modes_on_website_and_gh_pages() {
+fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
     use srx_site::verify::verify_site;
     let root = repo_root();
     for (target, origin, base_path, label) in [

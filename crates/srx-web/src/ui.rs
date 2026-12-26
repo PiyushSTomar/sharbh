@@ -1829,7 +1829,7 @@ impl Default for ShellAppearance<'static> {
             theme_slug: "sharbh-dark",
             cvd_safe: false,
             ui_density: UiDensity::Normal,
-            morph_profile: "f2",
+            morph_profile: "auto",
         }
     }
 }

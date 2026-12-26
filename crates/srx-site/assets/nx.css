@@ -583,6 +583,16 @@
   box-shadow: none;
 }
 
+@media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) {
+  :root:has(#morph-auto:checked) .nx-stepper,
+  :root:has(#morph-auto:checked) .nx-compare,
+  :root:has(#morph-auto:checked) .nx-bento-card,
+  :root:has(#morph-auto:checked) .nx-gauge-card {
+    -webkit-backdrop-filter: blur(12px) saturate(145%);
+    backdrop-filter: blur(12px) saturate(145%);
+  }
+}
+
 :root:has(#morph-f4:checked) .nx-stepper,
 :root:has(#morph-f4:checked) .nx-compare,
 :root:has(#morph-f4:checked) .nx-bento-card,

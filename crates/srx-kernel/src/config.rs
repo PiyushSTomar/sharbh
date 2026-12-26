@@ -2360,7 +2360,7 @@ impl ConfigResolver for DefaultConfigResolver {
             ),
             (
                 "surface.profile".into(),
-                "flat".into(),
+                "auto".into(),
                 ConfigLayer::BuiltIn,
             ),
             (
@@ -2717,7 +2717,7 @@ pub struct SurfaceConfig {
 impl Default for SurfaceConfig {
     fn default() -> Self {
         Self {
-            profile: "flat".to_owned(),
+            profile: "auto".to_owned(),
             level_pct: None,
             backdrop_mode: "auto".to_owned(),
             max_refresh_hz: None,
@@ -3767,7 +3767,7 @@ engine = "interop"
         let defaults = DefaultConfigResolver.explain_defaults();
         assert!(
             defaults.iter().any(|(k, v, l)| k == "surface.profile"
-                && v == "flat"
+                && v == "auto"
                 && *l == ConfigLayer::BuiltIn)
         );
         assert!(defaults.iter().any(|(k, v, l)| k == "surface.density"
@@ -3775,7 +3775,7 @@ engine = "interop"
             && *l == ConfigLayer::BuiltIn));
 
         let base = parse_surface_config_layers(None, None, None);
-        assert_eq!(base.profile, "flat");
+        assert_eq!(base.profile, "auto");
         assert_eq!(base.density, "normal");
         assert_eq!(base.org_mdm_locked_density, None);
         assert_eq!(base.invalid_user_density_value, None);
@@ -3783,7 +3783,7 @@ engine = "interop"
         // Untrusted repo config cannot override surface.profile via resolve() or layer parsing.
         let repo_override =
             parse_surface_config_layers(None, None, Some("[surface]\nprofile = \"full\"\n"));
-        assert_eq!(repo_override.profile, "flat");
+        assert_eq!(repo_override.profile, "auto");
         assert!(
             repo_override
                 .rejected_repo_surface_keys

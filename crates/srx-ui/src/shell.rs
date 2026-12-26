@@ -168,13 +168,7 @@ impl DesktopShell {
             frames_missed_deadline: 0,
             timestamp_ms: 0,
         });
-        let mut morph_slider = MorphSliderState {
-            auto: false,
-            level_pct: 0,
-            preferred_profile: Some(FidelityProfile::Flat),
-            active_profile: FidelityProfile::Flat,
-            ..MorphSliderState::default()
-        };
+        let mut morph_slider = MorphSliderState::default();
         let last_effect_intent = morph_engine.evaluate(&host_snapshot, &morph_slider, &[], 0);
         morph_slider.active_profile = last_effect_intent.profile;
         let layout = LayoutTree::new(1440);

@@ -297,7 +297,7 @@ fn default_theme_slug() -> String {
 }
 
 fn default_morph_profile() -> String {
-    "f2".to_owned()
+    "auto".to_owned()
 }
 
 /// Returns the canonical family slug for a built-in [`ThemeId`].
@@ -631,7 +631,7 @@ impl WebAuthState {
             theme_slug: "sharbh-dark".to_owned(),
             cvd_safe: false,
             ui_density: UiDensity::Normal,
-            morph_profile: "f2".to_owned(),
+            morph_profile: "auto".to_owned(),
         };
         let summary = WebSessionSummary::from(&session);
         self.sessions.insert(token_hex, session);
