@@ -496,7 +496,7 @@ Reproducible scratch crate preserved outside the workspace verified:
 ### Phase 4: `srxd` Supervision, Atomic Promotion, `srx-llm`, and `srx blob` CLI (Implemented)
 
 13. `crates/srxd/src/sup.rs`, `crates/srxd/src/lib.rs`, and `crates/srxd/src/blob.rs`: Wire `BackgroundIo` leases (`ResourceLeaseBroker`), `CMD_PRESSURE_UPDATE` and supervisor poll-tick soft-unload, `seed_after` read-only seeder respawn, `status` seeder rows, allowlisted `BEP 19` WebSeed proxy routing, `SSHSIG` pointer signing and hint-strip audits, exit-before-verify promotion, pre-flight quota checks, dedup, orphan-staging GC, `EgressTier` abort, and 5-in-60-s crash quarantine.
-14. `crates/srx-llm/src/main.rs` and `crates/srx-llm/src/cas.rs` (`Modify`): Support `ModelImportRequest::move_from_staging` on the unified `<data_dir>/weights/` mount with zero redundant byte copy.
+14. `crates/srx-llm/src/main.rs`, `crates/srx-llm/src/cas.rs`, and `crates/srxd/src/blob.rs` (`Modify`): Support zero-copy same-mount `move_from_staging` for single-file GGUF weights and multi-file safetensors bundles through `CMD_LLM_MODEL_IMPORT` and `verify_staged_to_model_path`.
 15. `crates/srx/src/main.rs`, `crates/srx/src/client.rs`, `crates/srx/src/blob.rs`, and `crates/srx/tests/blob_cli.rs`: Implement all 12 `srx blob` subcommands (`--room-peer`, `--webseed`, `verify`, `anchor`), `NativeCowClone` checkout, and offline plus live UDS CLI tests.
 * **Phase 4 Checkpoint:** Full workspace tests for touched crates, `cargo tree -p srxd --no-default-features` confirming zero `rustls`/`iroh`, and `cargo xtask docs check`.
 

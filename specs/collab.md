@@ -22,7 +22,7 @@ Core Sharbh code stays under `Apache-2.0` (`LICENSE`). Cargo dependencies follow
 | Crate | Runtime Role | Process Topology | Idle RSS Target | Active Limit | License Boundary |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `srx-vcs` | Read/write VCS, CoW worktrees, AI Blame, `ghost_commit`, Refinery queue, taste diff feed | Library linked by `srxd` and workers | Part of `srxd` (`<50 MB`) | Bounded worktree slots | `Apache-2.0`; `gix` `MIT OR Apache-2.0`; out-of-process `git` (`GPL-2.0`) and `jj` (`Apache-2.0`) |
-| `srx-collab` | `loro` CRDT store, Git COBs, `BlobSwarm`, `iroh` mesh, blind-TLS fallback, A/V, `/teleport` and `/handoff` | Lazy disposable worker outside `srx-sandbox` | `<40 MB` | Host lease capped | `Apache-2.0`; `loro` / `iroh` / `webrtc-rs` `MIT OR Apache-2.0`; `librqbit` / `mtorrent` `Apache-2.0` |
+| `srx-collab` | `loro` CRDT store, Git COBs, `BlobSwarm`, `iroh` mesh, blind-TLS fallback, A/V, `/teleport` and `/handoff` | Lazy disposable worker outside `srx-sandbox` | `<40 MB` | Host lease capped | `Apache-2.0`; `loro` / `iroh` / `webrtc-rs` `MIT OR Apache-2.0`; `blob-bt` clean-room `Apache-2.0` |
 | `srx-relay` | `v0.1.0` (`0E`): self-hosted `serve` relay + lazy host-side `srx-relay bridge` (`iroh` pairing, optional APNs/FCM push; keeps `rustls`/`iroh` out of `srxd`) | Standalone / lazy host binary | `<25 MB` (`0 MB` idle in `AirgapLocal`) | Per-tenant connection cap | `Apache-2.0`; `rustls` workspace TLS only |
 | `srx-voice` | `v0.4.0`: `Silero VAD` gate, `Parakeet INT8` STT, `Kokoro-82M` TTS, PTT, safety confirm gate | Lazy disposable worker with lease broker | `10–15 MB` (VAD only) | `1.5–2 GB` active (`Parakeet INT8` / `Kokoro-82M`) | `Apache-2.0`; `Silero` weights `MIT`; `Parakeet` weights `CC-BY-4.0`; `Kokoro` weights `Apache-2.0`; zero `GPL-3.0` `espeak-ng` linkage |
 
@@ -69,7 +69,7 @@ flowchart TD
 * Sharbh never links `automerge` or `yrs` inside `srx-collab`. External Yjs interop uses a JSON or OT edge bridge only.
 * If `loro` breaks wire rules or exceeds `<40 MB` idle RSS, Sharbh forks `loro` or builds clean-room `srx-crdt` from [2409.14252v1](https://arxiv.org/abs/2409.14252v1) and `ESBT` ([2607.28101v1](https://arxiv.org/abs/2607.28101v1)).
 * `srx-collab` holds Git-backed Collaborative Objects (COBs) under `refs/sharbh/*` and signs each operation with `SSHSIG`.
-* `BlobSwarm` wraps `librqbit` or `mtorrent` (`Apache-2.0`) behind one trait. Only `<2 KB` `BEP 52` `.torrent` pointers enter Git.
+* Per [ADR-0016](../adr/0016-blobs.md), `BlobSwarm` wraps `iroh-blobs` (`tls-ring-ml-kem`) by default and excludes `librqbit`. Only `<= 4 KiB` `.srx/blobs/<name>.toml` pointers enter Git.
 * `iroh` QUIC provides the primary encrypted P2P mesh and blind offline mailboxes.
 * When firewalls block UDP/QUIC, `srx-collab` falls back to pure-Rust blind-TLS over TCP/443 SNI via self-hosted `srx-relay`.
 * `webrtc-rs` provides default pure-Rust data channels and lightweight A/V transport. The default-off `collab-livekit` feature isolates `livekit-webrtc` for multi-party simulcast, FlexFEC, and AEC/NS rooms.
@@ -413,7 +413,7 @@ pub trait CobStore: Send + Sync {
     fn attach_review_badge(&self, change_id: ChangeId, envelope: &VerificationEnvelope) -> Result<(), CollabError>;
 }
 
-/// Tiny BEP 52 pointer stored in .srx/blobs/<name>.torrent (strictly under 2048 bytes).
+/// Tiny BEP 52 pointer stored in .srx/blobs/<name>.toml (strictly <= 4096 bytes).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BlobPointer {
@@ -426,7 +426,7 @@ pub struct BlobPointer {
     pub torrent_bytes: Vec<u8>,
 }
 
-/// Pure-Rust BitTorrent v2 engine trait wrapping librqbit or mtorrent.
+/// Pure-Rust blob swarm trait for iroh-blobs (default) and optional default-off BEP 52 peer-wire (--features blob-bt).
 pub trait BlobSwarm: Send + Sync {
     fn create_pointer(&self, file_path: &Path, public_release: bool) -> Result<BlobPointer, CollabError>;
     fn validate_pointer(&self, ptr: &BlobPointer, tier: EgressTier) -> Result<(), CollabError>;
@@ -717,7 +717,7 @@ Shadow refs use `refs/sharbh/ghost/<change_id_hex>/<checkpoint_id>`.
 | `plan/` ([plan.md](../features/plan.md); subsumes `refs/sharbh/{issues,boards}/*` in `v0.3.0`) | Epics, tasks, dependencies, Kanban tables, Mermaid DAGs | Sharded `loro` (`1` `plan-index:<genesis_oid_hex>` doc + `<= 8` hot `LoroText` prose docs) | `SSHSIG` per op |
 | `refs/sharbh/reviews/<change_id>` | Inline diff comments, EGM notes, `VerificationEnvelope` badges | Rebase-stable `ChangeId` COB | `SSHSIG` per op |
 | `loro` doc `srx:pins:v1` (`v0.3.0`) | Ordered desktop and mobile pinned thread IDs | `LoroMovableList` mirroring `thread_pins` | `SSHSIG` / MLS peer auth |
-| `.srx/blobs/<name>.torrent` | `BEP 52` SHA-256 Merkle-tree pointer manifest | Bencode; strict maximum `2048` bytes | Git commit + optional `SSHSIG` |
+| `.srx/blobs/<name>.toml` | `BEP 52` SHA-256 and `BLAKE3` pointer manifest | Canonical TOML; strict maximum `4096` bytes | Git commit + optional `SSHSIG` |
 
 Sharded `plan/` CRDT rules (`v0.3.0`): Pin `PeerID(0)` genesis to one immutable `genesis_commit_oid` in a signed migration marker and embed it in `plan-index:<genesis_oid_hex>`. Refuse bootstrap unless that exact commit tree exists; replay later commits under real peer IDs. Quarantine every node and intra-SCC edge in each nontrivial Tarjan SCC (`|SCC| >= 2` or self-loop) with `PlanEdge.cycle_conflict = true`. Block dispatch for the whole SCC until human repair. This quarantine is DFS-order-independent and ignores self-asserted `hlc_ts` (`CLB-03`). For UX "latest edge" display only, compare `(loro_lamport, peer_id, from_id, to_id)`. Transfer `plan-index` shallow snapshots through `iroh-blobs` (or shard by epic) so `5,000`-task sync respects `CLB-10` frame caps. Before `srx plan export --materialize`, verify all prose shards, `SSHSIG` and non-revoked peer status (`CLB-03`), plus `K-INV-12` and `K-INV-13`. Make `loro` the sole write authority in `v0.3.0`; disable bidirectional file-watcher writes into CRDT to prevent `CLB-01` rollback loops.
 
@@ -836,7 +836,7 @@ ptt_key = "Space"
 | `CLB-01` | `srx-collab` | CRDT test | Roll back `HolisticCheckpoint` over concurrent `loro 1.20` (`MIT`) edits | Compensating inverse ops and undo barrier prevent CRDT resurrection |
 | `CLB-02` | `srx-collab` | Merge storm | Run 4-peer COB edits across `refs/sharbh/peers/<node_id>/cob` with rogue op | Single-writer refs converge without contention; rogue op rejected via `ssh-key` |
 | `CLB-03` | `srx-collab` | Identity test | Inject clock skew, key rotation, and causal revocation frontier `F` | Self-asserted `created_ns` ignored; revoked peer ops fail closed |
-| `CLB-04` | `srx-collab` | Swarm test | Resume `iroh-blobs`/`librqbit 9.1` (`rust-tls`), inject Byzantine block and bit-rot | Bad Merkle block rejected; `BEP 14` hard-disabled in `AirgapLocal`; zero `openssl-sys` |
+| `CLB-04` | `srx-collab` | Swarm test | Resume `iroh-blobs` and `blob-bt` (`BEP 52`), inject Byzantine block and bit-rot | Bad Merkle block rejected; `BEP 14` hard-disabled in `AirgapLocal`; zero `librqbit` or `openssl-sys` |
 | `CLB-05` | `srx-relay` | Load / fault | Blackhole UDP (`<3 s` failover), run 500-client storm and Slowloris | `ClientHello <= 4 KiB`, `<= 2 s` timeout, zero DNS dial, zero relay pumping |
 | `CLB-06` | `srx-collab` | MLS DST (`v0.4.0`) | Deliver out-of-order epochs, duplicate seqs, and `>14 d` gap via `mls-rs 0.58.1` | Future epochs buffer in `srx-collab.db`; duplicates ACK idempotently; gap triggers snapshot rejoin |
 | `CLB-07` | `srx-collab` | A/V DST | Trigger `webrtc`/`str0m` glare and `15%` packet loss with `ice_servers = []` | Polite/impolite glare resolves; signed `srx-sdp-v1` binds DTLS fingerprints |
@@ -872,7 +872,7 @@ ptt_key = "Space"
 ### 5.1 Reconciled `srx-vcs`, `srx-collab`, `srx-relay`, and `srx-voice` Contracts (`A1`–`A2`)
 
 * **`srx-vcs`:** Use `gix 0.90/0.91` for object/diff/`files` reads and hardened `git for-each-ref` for `reftable` (no `gix-reftable` crate exists). Inspect `.git/config` via `gix-config` to block wildcard exec keys (`filter.*`, `diff.*.textconv`, `merge.*.driver`, `core.sshCommand`, `include.*`); use `GIT_CONFIG_GLOBAL=NUL` on Windows. Cut `jj-lib` (optional `jj` CLI `v0.4.0`). Remove `BootstrapLinkKind::Symlink` for agent worktrees (CoW/bounded copy only via `worktree_ops` `.staging/`). Store `ghost_commit` objects inside local-only `0700` `$XDG_DATA_HOME/srx/ghost-odb/<repo_id>/`. Key `AiBlameSpan.prompt_digest` with `BLAKE3_keyed`. Add `RefineryState::ConflictWaiting` 3-button resolver, `git merge-tree` speculative batching, `Esc-Esc` `RewindPreview`, `[`/`]` stack rail, and `srx absorb`.
-* **`srx-collab` and `srx-relay`:** Feature-split `srx-collab` (`client-mesh`, `crdt`). Demand-page `loro 1.20.0` (`MIT` only, `<= 8` hot docs, `30 s` evict). Replace contested COB refs with single-writer `refs/sharbh/peers/<node_id>/cob` + pure-Rust `ssh-key 0.6.7`. Drop `mtorrent` (v1-only); pair `iroh-blobs 0.105.0` (private swarms) with `librqbit 9.1.0` (`rust-tls` `BEP 52` validator) and "Shared Artifacts" UI. Ship `srx-relay` (`iroh 1.7` `tls-ring`, `iroh-relay 1.4.2`, lazy `srx-relay bridge` keeping `rustls`/`iroh` out of `srxd`, optional APNs/FCM push) in `v0.1.0` (`0E`). Ship `srx-collab` Git COBs, `<15 s` `RoomInviteTicket` QR + SAS, `<16 ms` Kanban, `/` slash Markdown docs, and audio-first `webrtc`/`str0m` huddles (`Esc` Co-Drive revoke) in `v0.3.0`. Stage `mls-rs 0.58.1` + `mls-rs-crypto-rustcrypto 0.23.0` (banning `openmls`), `srx-collab.db`, sealed-sender blind mailboxes, `/teleport`, and isolated `srx-av-livekit` (`LK_CUSTOM_WEBRTC`, `proprietary_codecs=false`) in `v0.4.0`. Add `srx-relay.toml`, derive `thiserror::Error` on errors, make transport traits `async`, and import `EgressTier`/`TransferManifest`/`ApprovalReceipt`/`ResourceGrant` from `srx-proto`.
+* **`srx-collab` and `srx-relay`:** Feature-split `srx-collab` (`client-mesh`, `crdt`). Demand-page `loro 1.20.0` (`MIT` only, `<= 8` hot docs, `30 s` evict). Replace contested COB refs with single-writer `refs/sharbh/peers/<node_id>/cob` + pure-Rust `ssh-key 0.6.7`. Drop `mtorrent` (v1-only) and exclude `librqbit 9.1.0` per [ADR-0016](../adr/0016-blobs.md); pair `iroh-blobs 0.105.0` (private swarms) with clean-room default-off `blob-bt` (`BEP 52`) and "Shared Artifacts" UI. Ship `srx-relay` (`iroh 1.7` `tls-ring`, `iroh-relay 1.4.2`, lazy `srx-relay bridge` keeping `rustls`/`iroh` out of `srxd`, optional APNs/FCM push) in `v0.1.0` (`0E`). Ship `srx-collab` Git COBs, `<15 s` `RoomInviteTicket` QR + SAS, `<16 ms` Kanban, `/` slash Markdown docs, and audio-first `webrtc`/`str0m` huddles (`Esc` Co-Drive revoke) in `v0.3.0`. Stage `mls-rs 0.58.1` + `mls-rs-crypto-rustcrypto 0.23.0` (banning `openmls`), `srx-collab.db`, sealed-sender blind mailboxes, `/teleport`, and isolated `srx-av-livekit` (`LK_CUSTOM_WEBRTC`, `proprietary_codecs=false`) in `v0.4.0`. Add `srx-relay.toml`, derive `thiserror::Error` on errors, make transport traits `async`, and import `EgressTier`/`TransferManifest`/`ApprovalReceipt`/`ResourceGrant` from `srx-proto`.
 * **`srx-voice`:** Default to `Hold Fn` (macOS) / `Hold RightAlt` (Linux/Windows). Use 4 unmistakable voice icons (`Voice Off`, `Voice VAD Standby`, `Voice Waking Model`, `Voice Mic Live`). Split `srx-vad` parent (`8–12 MB`, stack `VadSamples`, `10 s` pre-roll) from disposable `srx-speech` child (`SandboxTier 2`, `ZeroizeOnDrop`). Cut default `sherpa-onnx` and disable `cpal` `realtime`/`realtime-dbus`. Run `Parakeet INT8` and `Kokoro-82M INT8` directly on `srx-onnx` (`ort = "=2.0.0-rc.15"`) with `loqui-g2p 0.4.0`. Tier `<= 512`-term `VoiceVocab` with phonetic reranker and require UI/mobile `srx-proto::ApprovalReceipt` under expanded `Cedar` Invariant 4.
 
 ---

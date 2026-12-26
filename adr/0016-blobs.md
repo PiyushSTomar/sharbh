@@ -60,11 +60,9 @@ Sharbh adopts the following architecture for `v0.3.0` blob and torrent distribut
 
 ## Future Enhancements
 
-Default-off `--features blob-bt` (`crates/srx-collab/src/bt.rs`, `Apache-2.0`) and headless `srx-blob --anchor` (`srx blob anchor`) are now implemented. Remaining items:
+Sharbh now implements default-off `--features blob-bt`, headless `srx-blob --anchor`, `[collab.blob] anchor_peers`, deployment profiles, and private-import warnings. It also implements multi-file safetensors CAS indexing, `to_model` bundle staging, and the Windows AppContainer/WFP policy engine (`crates/srx-sandbox-sys/src/wfp.rs`). One item remains:
 
-* Windows AppContainer / WFP network filters to move Windows from `EgressEnforcement::BestEffort` to `Strict`.
-* Container and Helm deployment profiles for persistent `LanVpnMesh` anchor pinning, plus `import --private` anchor warnings.
-* Multi-file safetensors CAS index support for `WeightCasStore`.
+* Verify live Win32 `CreateAppContainerProfile` and `FwpmEngineOpen0` attachment on a Windows CI runner before `LocalSandboxProvider` upgrades from `EgressEnforcement::BestEffort` to `EgressEnforcement::Strict`.
 
 ## Alternatives Rejected
 
