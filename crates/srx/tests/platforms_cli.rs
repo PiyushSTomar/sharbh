@@ -1899,3 +1899,154 @@ fn srx_gateway_config_pinning_and_check_config_cli_enforce_guards() -> TestResul
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn srx_hub_inspect_and_cached_brand_auto_resolution_checks() -> TestResult {
+    let help = srx_bin().args(["hub", "inspect", "--help"]).output()?;
+    assert!(
+        help.status.success(),
+        "srx hub inspect --help failed: {}",
+        String::from_utf8_lossy(&help.stderr)
+    );
+
+    let dir = std::env::temp_dir().join(format!("srx-platforms-hub-inspect-{}", Uuid::now_v7()));
+    let tap_dir = dir.join("hub").join("taps").join("shulni");
+    std::fs::create_dir_all(&tap_dir)?;
+    let root_path = dir.join("root.json");
+    std::fs::write(&root_path, HUB_DEMO_ROOT_JSON)?;
+    std::fs::write(tap_dir.join("snapshot.json"), HUB_DEMO_SNAPSHOT_JSON)?;
+
+    // 1. srx hub list --brand shulni resolves the cached tap snapshot without --snapshot.
+    let list_out = srx_bin()
+        .args(["hub", "list", "--brand", "shulni", "--state-dir"])
+        .arg(&dir)
+        .arg("--root")
+        .arg(&root_path)
+        .args(["--now-utc", "1800000001", "--allow-wasi-plugins", "--json"])
+        .output()?;
+    assert!(
+        list_out.status.success(),
+        "srx hub list --brand shulni failed: {}",
+        String::from_utf8_lossy(&list_out.stderr)
+    );
+    let listed: Value = serde_json::from_slice(&list_out.stdout)?;
+    assert!(
+        listed.as_array().is_some_and(|rows| !rows.is_empty()),
+        "expected non-empty manifest list for cached shulni tap"
+    );
+
+    // 2. srx hub inspect --brand shulni returns coordinate, install/pull commands, sha256, and mirrors.
+    let inspect_out = srx_bin()
+        .args(["hub", "inspect", "--brand", "shulni", "--state-dir"])
+        .arg(&dir)
+        .arg("--root")
+        .arg(&root_path)
+        .args([
+            "--id",
+            "plugins-wasi/echo",
+            "--now-utc",
+            "1800000001",
+            "--allow-wasi-plugins",
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        inspect_out.status.success(),
+        "srx hub inspect --brand shulni failed: {}",
+        String::from_utf8_lossy(&inspect_out.stderr)
+    );
+    let inspected: Value = serde_json::from_slice(&inspect_out.stdout)?;
+    assert_eq!(inspected.get("status").and_then(Value::as_str), Some("ok"));
+    assert_eq!(inspected.get("tap").and_then(Value::as_str), Some("shulni"));
+    assert!(
+        inspected
+            .get("coordinate")
+            .and_then(Value::as_str)
+            .is_some_and(|c| c.starts_with("shulni/plugins-wasi/echo@")),
+        "unexpected coordinate: {inspected}"
+    );
+    assert!(
+        inspected
+            .get("install_command")
+            .and_then(Value::as_str)
+            .is_some_and(|c| c.starts_with("srx plugin add shulni/plugins-wasi/echo@")),
+        "unexpected install_command: {inspected}"
+    );
+    assert!(
+        inspected
+            .get("pull_command")
+            .and_then(Value::as_str)
+            .is_some_and(|c| c.contains("--brand shulni") && c.contains("--id plugins-wasi/echo")),
+        "unexpected pull_command: {inspected}"
+    );
+    assert!(
+        inspected
+            .get("sha256")
+            .and_then(Value::as_str)
+            .is_some_and(|s| s.len() == 64),
+        "expected 64-char sha256: {inspected}"
+    );
+    assert!(
+        inspected
+            .get("mirrors")
+            .and_then(Value::as_array)
+            .is_some_and(|m| !m.is_empty()),
+        "expected non-empty mirrors: {inspected}"
+    );
+
+    // 3. srx hub inspect rejects unknown manifest ids cleanly.
+    let missing_id = srx_bin()
+        .args(["hub", "inspect", "--brand", "shulni", "--state-dir"])
+        .arg(&dir)
+        .arg("--root")
+        .arg(&root_path)
+        .args([
+            "--id",
+            "skills/nonexistent",
+            "--now-utc",
+            "1800000001",
+            "--allow-wasi-plugins",
+        ])
+        .output()?;
+    assert!(!missing_id.status.success());
+    let missing_err = String::from_utf8_lossy(&missing_id.stderr);
+    assert!(
+        missing_err.contains("not found"),
+        "expected not found error: {missing_err}"
+    );
+
+    // 4. srx hub pull --brand shulni resolves and verifies the cached snapshot, then fails closed at airgap_local_denied.
+    let dest_path = dir.join("echo.wasm");
+    let pull_out = srx_bin()
+        .args(["hub", "pull", "--brand", "shulni", "--state-dir"])
+        .arg(&dir)
+        .arg("--root")
+        .arg(&root_path)
+        .args(["--id", "plugins-wasi/echo", "--dest"])
+        .arg(&dest_path)
+        .args(["--now-utc", "1800000001", "--allow-wasi-plugins"])
+        .output()?;
+    assert!(!pull_out.status.success());
+    let pull_err = String::from_utf8_lossy(&pull_out.stderr);
+    assert!(
+        pull_err.contains("airgap_local_denied"),
+        "expected airgap_local_denied after cached snapshot resolution: {pull_err}"
+    );
+    assert!(!dest_path.exists());
+
+    // 5. Uncached tap prints actionable sync hint.
+    let uncached = srx_bin()
+        .args(["hub", "inspect", "--brand", "prangri", "--state-dir"])
+        .arg(&dir)
+        .args(["--id", "themes/prangri"])
+        .output()?;
+    assert!(!uncached.status.success());
+    let uncached_err = String::from_utf8_lossy(&uncached.stderr);
+    assert!(
+        uncached_err.contains("srx hub sync --brand prangri --egress-tier internet_relay"),
+        "expected sync hint for uncached prangri tap: {uncached_err}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

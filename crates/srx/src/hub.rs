@@ -94,6 +94,94 @@ pub struct HubWebseedPullArgs {
     pub json: bool,
 }
 
+/// Boxed arguments for `srx hub inspect` to keep `clap` subcommand enum size small.
+#[derive(Args, Debug, Clone)]
+pub struct HubInspectArgs {
+    /// Manifest identifier inside the verified snapshot (for example, skills/ste100-check).
+    #[arg(long)]
+    pub id: String,
+    /// Path to the serialized StaticHubSnapshot JSON file (<= 2 MiB; defaults to cached tap snapshot).
+    #[arg(long)]
+    pub snapshot: Option<PathBuf>,
+    /// Path to the pinned TufRootMetadata JSON file (defaults to compiled-in Trinity root-1).
+    #[arg(long)]
+    pub root: Option<PathBuf>,
+    /// Tap identifier used to resolve cached snapshots and format coordinates.
+    #[arg(long)]
+    pub tap: Option<String>,
+    /// Optional Trinity brand preset for tap id (sharbh, shulni, prangri).
+    #[arg(long)]
+    pub brand: Option<String>,
+    /// Override Sharbh state directory used for default cached snapshot lookup.
+    #[arg(long)]
+    pub state_dir: Option<PathBuf>,
+    /// Optional Unix epoch seconds override for deterministic verification.
+    #[arg(long)]
+    pub now_utc: Option<i64>,
+    /// Enable Phase 4 WASI 0.3 plugin manifests (enforces WasiCapabilityProof).
+    #[arg(long)]
+    pub allow_wasi_plugins: bool,
+    /// Emit machine-readable JSON output.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Boxed arguments for `srx hub pull` to keep `clap` subcommand enum size small.
+#[derive(Args, Debug, Clone)]
+pub struct HubPullArgs {
+    /// Path to the verified local StaticHubSnapshot JSON file (<= 2 MiB; defaults to cached tap snapshot).
+    #[arg(long)]
+    pub snapshot: Option<PathBuf>,
+    /// Path to the pinned TufRootMetadata JSON file (defaults to compiled-in Trinity root-1).
+    #[arg(long)]
+    pub root: Option<PathBuf>,
+    /// Tap identifier used to resolve cached snapshots.
+    #[arg(long)]
+    pub tap: Option<String>,
+    /// Optional Trinity brand preset for tap id (sharbh, shulni, prangri).
+    #[arg(long)]
+    pub brand: Option<String>,
+    /// Override Sharbh state directory used for default cached snapshot lookup.
+    #[arg(long)]
+    pub state_dir: Option<PathBuf>,
+    /// Manifest identifier inside the verified snapshot.
+    #[arg(long)]
+    pub id: String,
+    /// Destination file path for the verified artifact (0400).
+    #[arg(long)]
+    pub dest: PathBuf,
+    /// Optional destination path for sibling WeightProvenance JSON (model_weight only, 0400).
+    #[arg(long)]
+    pub provenance_out: Option<PathBuf>,
+    /// Mirror entry index inside manifest.mirrors.
+    #[arg(long, default_value_t = 0)]
+    pub mirror_index: usize,
+    /// Outbound egress tier (airgap_local, lan_vpn_mesh, internet_relay).
+    #[arg(long, default_value = "airgap_local")]
+    pub egress_tier: String,
+    /// Allow RFC 1918 LAN IPs (valid only with --egress-tier lan_vpn_mesh).
+    #[arg(long)]
+    pub allow_lan_rfc1918: bool,
+    /// Repeatable allowlisted HTTPS CDN redirect hostname (unauthenticated).
+    #[arg(long = "redirect-host")]
+    pub redirect_hosts: Vec<String>,
+    /// Optional environment variable name holding a Bearer token.
+    #[arg(long)]
+    pub auth_bearer_env: Option<String>,
+    /// Optional explicit path to the isolated srx-proxy binary.
+    #[arg(long)]
+    pub proxy_bin: Option<PathBuf>,
+    /// Optional Unix epoch seconds override for deterministic verification.
+    #[arg(long)]
+    pub now_utc: Option<i64>,
+    /// Enable Phase 4 WASI 0.3 plugin manifests (enforces WasiCapabilityProof).
+    #[arg(long)]
+    pub allow_wasi_plugins: bool,
+    /// Emit machine-readable JSON output.
+    #[arg(long)]
+    pub json: bool,
+}
+
 /// Boxed arguments for `srx hub search` to keep `clap` subcommand enum size small.
 #[derive(Args, Debug, Clone)]
 pub struct HubSearchArgs {
@@ -496,12 +584,21 @@ pub enum HubAction {
     },
     /// Verify and list manifests inside a static signed Sharbh Hub snapshot.
     List {
-        /// Path to the serialized StaticHubSnapshot JSON file (<= 2 MiB).
+        /// Path to the serialized StaticHubSnapshot JSON file (<= 2 MiB; defaults to cached tap snapshot).
         #[arg(long)]
-        snapshot: PathBuf,
+        snapshot: Option<PathBuf>,
         /// Path to the pinned TufRootMetadata JSON file (defaults to compiled-in Trinity root-1).
         #[arg(long)]
         root: Option<PathBuf>,
+        /// Tap identifier used to resolve cached snapshots.
+        #[arg(long)]
+        tap: Option<String>,
+        /// Optional Trinity brand preset for tap id (sharbh, shulni, prangri).
+        #[arg(long)]
+        brand: Option<String>,
+        /// Override Sharbh state directory used for default cached snapshot lookup.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
         /// Optional artifact class filter (model_weight, skill, cedar_policy_pack, theme, eval_smoke_suite, wasi_plugin).
         #[arg(long)]
         class: Option<String>,
@@ -515,6 +612,8 @@ pub enum HubAction {
         #[arg(long)]
         json: bool,
     },
+    /// Verify and inspect one manifest inside a signed Sharbh Hub snapshot.
+    Inspect(Box<HubInspectArgs>),
     /// Verify and search manifests in memory or via srxd IPC with copyable srx plugin add commands (FF-173).
     Search(Box<HubSearchArgs>),
     /// List committed marketplace display shards over srxd IPC (0x0F82, FF-173).
@@ -553,50 +652,7 @@ pub enum HubAction {
     /// Fetch a remote StaticHubSnapshot via isolated srx-proxy and verify it before installing.
     Sync(Box<HubSyncArgs>),
     /// Verify a local snapshot and download a signed artifact via isolated srx-proxy.
-    Pull {
-        /// Path to the verified local StaticHubSnapshot JSON file (<= 2 MiB).
-        #[arg(long)]
-        snapshot: PathBuf,
-        /// Path to the pinned TufRootMetadata JSON file (defaults to compiled-in Trinity root-1).
-        #[arg(long)]
-        root: Option<PathBuf>,
-        /// Manifest identifier inside the verified snapshot.
-        #[arg(long)]
-        id: String,
-        /// Destination file path for the verified artifact (0400).
-        #[arg(long)]
-        dest: PathBuf,
-        /// Optional destination path for sibling WeightProvenance JSON (model_weight only, 0400).
-        #[arg(long)]
-        provenance_out: Option<PathBuf>,
-        /// Mirror entry index inside manifest.mirrors.
-        #[arg(long, default_value_t = 0)]
-        mirror_index: usize,
-        /// Outbound egress tier (airgap_local, lan_vpn_mesh, internet_relay).
-        #[arg(long, default_value = "airgap_local")]
-        egress_tier: String,
-        /// Allow RFC 1918 LAN IPs (valid only with --egress-tier lan_vpn_mesh).
-        #[arg(long)]
-        allow_lan_rfc1918: bool,
-        /// Repeatable allowlisted HTTPS CDN redirect hostname (unauthenticated).
-        #[arg(long = "redirect-host")]
-        redirect_hosts: Vec<String>,
-        /// Optional environment variable name holding a Bearer token.
-        #[arg(long)]
-        auth_bearer_env: Option<String>,
-        /// Optional explicit path to the isolated srx-proxy binary.
-        #[arg(long)]
-        proxy_bin: Option<PathBuf>,
-        /// Optional Unix epoch seconds override for deterministic verification.
-        #[arg(long)]
-        now_utc: Option<i64>,
-        /// Enable Phase 4 WASI 0.3 plugin manifests (enforces WasiCapabilityProof).
-        #[arg(long)]
-        allow_wasi_plugins: bool,
-        /// Emit machine-readable JSON output.
-        #[arg(long)]
-        json: bool,
-    },
+    Pull(Box<HubPullArgs>),
     /// Download a digest-pinned unsigned passive ModelWeight via isolated srx-proxy (UserPinned).
     PinPull {
         /// Immutable HTTPS mirror URL ending in .gguf or .safetensors.
@@ -684,6 +740,27 @@ struct SearchRow {
     byte_size: u64,
     sha256: String,
     install_command: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct InspectSummary {
+    status: &'static str,
+    tap: String,
+    coordinate: String,
+    id: String,
+    class: String,
+    version: String,
+    license_spdx: String,
+    trust_tier: &'static str,
+    byte_size: u64,
+    sha256: String,
+    root_version: u64,
+    timestamp_version: u64,
+    snapshot_version: u64,
+    revocation_epoch: u64,
+    mirrors: Vec<String>,
+    install_command: String,
+    pull_command: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -887,6 +964,60 @@ pub(crate) fn is_valid_tap_id(raw: &str) -> bool {
         && bytes
             .iter()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(*b, b'-' | b'_'))
+}
+
+fn validate_manifest_id(id: &str) -> Result<(), String> {
+    if id.is_empty() || id.len() > 256 {
+        return Err("manifest id must be 1..=256 bytes".to_owned());
+    }
+    if id
+        .chars()
+        .any(|c| c.is_control() || crate::audit::is_unsafe_path_char(c))
+    {
+        return Err("manifest id contains control or BiDi characters".to_owned());
+    }
+    Ok(())
+}
+
+fn sanitize_dest_filename(raw: &str) -> Option<String> {
+    let trimmed = raw
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." || trimmed.len() > 128 {
+        return None;
+    }
+    let clean: String = trimmed
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '.' | '-' | '_'))
+        .collect();
+    if clean.is_empty() || clean == "." || clean == ".." {
+        None
+    } else {
+        Some(clean)
+    }
+}
+
+fn derive_pull_dest_filename(id: &str, mirrors: &[String]) -> String {
+    mirrors
+        .first()
+        .and_then(|url| sanitize_dest_filename(url))
+        .or_else(|| sanitize_dest_filename(id))
+        .unwrap_or_else(|| "artifact.bin".to_owned())
+}
+
+fn format_pull_command(tap: &str, id: &str, dest_name: &str) -> String {
+    let tap_flag = match tap {
+        "hub" => "--brand sharbh".to_owned(),
+        "shulni" => "--brand shulni".to_owned(),
+        "prangri" => "--brand prangri".to_owned(),
+        other => format!("--tap {other}"),
+    };
+    format!("srx hub pull {tap_flag} --id {id} --dest ./{dest_name} --egress-tier internet_relay")
 }
 
 fn validate_search_query(query: &str) -> Result<(), String> {
@@ -1130,6 +1261,37 @@ pub(crate) fn cached_hub_snapshot_path(state_dir: &Path, tap: &str) -> PathBuf {
             .join("taps")
             .join(tap)
             .join("snapshot.json")
+    }
+}
+
+fn resolve_cached_snapshot_path(
+    snapshot: Option<&Path>,
+    tap: &str,
+    state_dir: Option<&Path>,
+) -> Result<PathBuf, String> {
+    if let Some(p) = snapshot {
+        return Ok(p.to_path_buf());
+    }
+    let sd = state_dir
+        .map(Path::to_path_buf)
+        .unwrap_or_else(crate::default_state_dir);
+    let candidate = cached_hub_snapshot_path(&sd, tap);
+    match std::fs::symlink_metadata(&candidate) {
+        Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_file() => Ok(candidate),
+        Ok(meta) if meta.file_type().is_symlink() => Err(format!(
+            "cached snapshot for tap '{tap}' at {} must be a regular non-symlink file",
+            crate::audit::sanitize_terminal_text(&candidate.to_string_lossy())
+        )),
+        _ => {
+            let hint_brand = match tap {
+                "hub" => "sharbh",
+                other => other,
+            };
+            Err(format!(
+                "no cached snapshot for tap '{tap}' at {}; pass --snapshot, or run `srx hub sync --brand {hint_brand} --egress-tier internet_relay`",
+                crate::audit::sanitize_terminal_text(&candidate.to_string_lossy())
+            ))
+        }
     }
 }
 
@@ -2112,11 +2274,21 @@ pub fn cmd_hub(action: HubAction) -> ExitCode {
         HubAction::List {
             snapshot,
             root,
+            tap,
+            brand,
+            state_dir,
             class,
             now_utc,
             allow_wasi_plugins,
             json,
         } => {
+            let tap = match resolve_search_tap(tap.as_deref(), brand.as_deref()) {
+                Ok(t) => t,
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    return ExitCode::FAILURE;
+                }
+            };
             let filter = match class.as_deref() {
                 Some(raw) => match parse_artifact_class(raw) {
                     Ok(c) => Some(c),
@@ -2127,8 +2299,17 @@ pub fn cmd_hub(action: HubAction) -> ExitCode {
                 },
                 None => None,
             };
+            let cached_path =
+                match resolve_cached_snapshot_path(snapshot.as_deref(), &tap, state_dir.as_deref())
+                {
+                    Ok(p) => p,
+                    Err(err) => {
+                        eprintln!("error: {err}");
+                        return ExitCode::FAILURE;
+                    }
+                };
             let verified = match verify_from_files_opt(
-                &snapshot,
+                &cached_path,
                 root.as_deref(),
                 None,
                 now_utc,
@@ -2168,6 +2349,124 @@ pub fn cmd_hub(action: HubAction) -> ExitCode {
                     row.sha256
                 );
             }
+            ExitCode::SUCCESS
+        }
+        HubAction::Inspect(args) => {
+            let HubInspectArgs {
+                id,
+                snapshot,
+                root,
+                tap,
+                brand,
+                state_dir,
+                now_utc,
+                allow_wasi_plugins,
+                json,
+            } = *args;
+            if let Err(err) = validate_manifest_id(&id) {
+                eprintln!("error: {err}");
+                return ExitCode::FAILURE;
+            }
+            let tap = match resolve_search_tap(tap.as_deref(), brand.as_deref()) {
+                Ok(t) => t,
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let cached_path =
+                match resolve_cached_snapshot_path(snapshot.as_deref(), &tap, state_dir.as_deref())
+                {
+                    Ok(p) => p,
+                    Err(err) => {
+                        eprintln!("error: {err}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+            let verified = match verify_from_files_opt(
+                &cached_path,
+                root.as_deref(),
+                None,
+                now_utc,
+                allow_wasi_plugins,
+            ) {
+                Ok(v) => v,
+                Err(err) => {
+                    eprintln!("error: hub snapshot rejected: {err}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let Some(entry) = verified.manifests.get(&id) else {
+                eprintln!(
+                    "error: manifest '{}' not found in tap '{tap}' snapshot v{}",
+                    crate::audit::sanitize_terminal_text(&id),
+                    verified.snapshot.version
+                );
+                return ExitCode::FAILURE;
+            };
+            let m = &entry.manifest;
+            let mirrors: Vec<String> = m.mirrors.iter().map(|l| l.url.clone()).collect();
+            let coordinate = format!("{tap}/{}@{}", m.id, m.version);
+            let install_command = format!("srx plugin add {coordinate}");
+            let dest_name = derive_pull_dest_filename(&m.id, &mirrors);
+            let pull_command = format_pull_command(&tap, &m.id, &dest_name);
+            let summary = InspectSummary {
+                status: "ok",
+                tap,
+                coordinate,
+                id: m.id.clone(),
+                class: class_label(&m.class).to_owned(),
+                version: m.version.clone(),
+                license_spdx: m.license_spdx.clone(),
+                trust_tier: "signed_manifest",
+                byte_size: m.byte_size,
+                sha256: m.sha256.clone(),
+                root_version: verified.root.version,
+                timestamp_version: verified.timestamp.version,
+                snapshot_version: verified.snapshot.version,
+                revocation_epoch: verified.revocation.epoch,
+                mirrors,
+                install_command,
+                pull_command,
+            };
+            if json {
+                return print_json(&summary);
+            }
+            println!(
+                "coordinate: {}",
+                crate::audit::sanitize_terminal_text(&summary.coordinate)
+            );
+            println!("id: {}", crate::audit::sanitize_terminal_text(&summary.id));
+            println!("class: {}", summary.class);
+            println!(
+                "version: {}",
+                crate::audit::sanitize_terminal_text(&summary.version)
+            );
+            println!(
+                "license_spdx: {}",
+                crate::audit::sanitize_terminal_text(&summary.license_spdx)
+            );
+            println!("trust_tier: {}", summary.trust_tier);
+            println!("byte_size: {}", summary.byte_size);
+            println!("sha256: {}", summary.sha256);
+            println!(
+                "snapshot: root=v{} timestamp=v{} snapshot=v{} revocation=e{}",
+                summary.root_version,
+                summary.timestamp_version,
+                summary.snapshot_version,
+                summary.revocation_epoch
+            );
+            for mirror in &summary.mirrors {
+                println!("mirror: {}", crate::audit::sanitize_terminal_text(mirror));
+            }
+            println!(
+                "install: {}",
+                crate::audit::sanitize_terminal_text(&summary.install_command)
+            );
+            println!(
+                "pull: {}",
+                crate::audit::sanitize_terminal_text(&summary.pull_command)
+            );
             ExitCode::SUCCESS
         }
         HubAction::Search(args) => {
@@ -2256,31 +2555,15 @@ pub fn cmd_hub(action: HubAction) -> ExitCode {
                 }
                 return ExitCode::SUCCESS;
             }
-            let cached_path = match snapshot.as_deref() {
-                Some(p) => p.to_path_buf(),
-                None => {
-                    let sd = state_dir.unwrap_or_else(crate::default_state_dir);
-                    let candidate = cached_hub_snapshot_path(&sd, &tap);
-                    match std::fs::symlink_metadata(&candidate) {
-                        Ok(meta)
-                            if !meta.file_type().is_symlink() && meta.file_type().is_file() =>
-                        {
-                            candidate
-                        }
-                        _ => {
-                            let hint_brand = match tap.as_str() {
-                                "hub" => "sharbh",
-                                other => other,
-                            };
-                            eprintln!(
-                                "error: no cached snapshot for tap '{tap}' at {}; pass --snapshot, --via-daemon, or run `srx hub sync --brand {hint_brand} --egress-tier internet_relay`",
-                                crate::audit::sanitize_terminal_text(&candidate.to_string_lossy())
-                            );
-                            return ExitCode::FAILURE;
-                        }
+            let cached_path =
+                match resolve_cached_snapshot_path(snapshot.as_deref(), &tap, state_dir.as_deref())
+                {
+                    Ok(p) => p,
+                    Err(err) => {
+                        eprintln!("error: {err}");
+                        return ExitCode::FAILURE;
                     }
-                }
-            };
+                };
             let verified = match verify_from_files_opt(
                 &cached_path,
                 root.as_deref(),
@@ -2542,24 +2825,44 @@ pub fn cmd_hub(action: HubAction) -> ExitCode {
                 }
             }
         }
-        HubAction::Pull {
-            snapshot,
-            root,
-            id,
-            dest,
-            provenance_out,
-            mirror_index,
-            egress_tier,
-            allow_lan_rfc1918,
-            redirect_hosts,
-            auth_bearer_env,
-            proxy_bin,
-            now_utc,
-            allow_wasi_plugins,
-            json,
-        } => {
+        HubAction::Pull(args) => {
+            let HubPullArgs {
+                snapshot,
+                root,
+                tap,
+                brand,
+                state_dir,
+                id,
+                dest,
+                provenance_out,
+                mirror_index,
+                egress_tier,
+                allow_lan_rfc1918,
+                redirect_hosts,
+                auth_bearer_env,
+                proxy_bin,
+                now_utc,
+                allow_wasi_plugins,
+                json,
+            } = *args;
+            let tap = match resolve_search_tap(tap.as_deref(), brand.as_deref()) {
+                Ok(t) => t,
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let cached_path =
+                match resolve_cached_snapshot_path(snapshot.as_deref(), &tap, state_dir.as_deref())
+                {
+                    Ok(p) => p,
+                    Err(err) => {
+                        eprintln!("error: {err}");
+                        return ExitCode::FAILURE;
+                    }
+                };
             let params = PullParams {
-                snapshot: &snapshot,
+                snapshot: &cached_path,
                 root: root.as_deref(),
                 id: &id,
                 dest: &dest,
@@ -3203,7 +3506,7 @@ mod tests {
                 brand: Some("shulni".to_owned()),
                 shard: None,
                 include_tombstone: false,
-                state_dir: Some(cache_state),
+                state_dir: Some(cache_state.clone()),
                 via_daemon: false,
                 limit: 10,
                 now_utc: Some(1_900_000_000),
@@ -3231,6 +3534,108 @@ mod tests {
                 json: false,
             }))),
             ExitCode::FAILURE
+        );
+        assert_eq!(
+            cmd_hub(HubAction::List {
+                snapshot: None,
+                root: Some(tmp.join("root.json")),
+                tap: None,
+                brand: Some("shulni".to_owned()),
+                state_dir: Some(cache_state.clone()),
+                class: Some("skill".to_owned()),
+                now_utc: Some(1_900_000_000),
+                allow_wasi_plugins: false,
+                json: true,
+            }),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            cmd_hub(HubAction::Inspect(Box::new(HubInspectArgs {
+                id: "skills/lint".to_owned(),
+                snapshot: None,
+                root: Some(tmp.join("root.json")),
+                tap: None,
+                brand: Some("shulni".to_owned()),
+                state_dir: Some(cache_state.clone()),
+                now_utc: Some(1_900_000_000),
+                allow_wasi_plugins: false,
+                json: false,
+            }))),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            cmd_hub(HubAction::Inspect(Box::new(HubInspectArgs {
+                id: "skills/lint".to_owned(),
+                snapshot: None,
+                root: Some(tmp.join("root.json")),
+                tap: None,
+                brand: Some("shulni".to_owned()),
+                state_dir: Some(cache_state.clone()),
+                now_utc: Some(1_900_000_000),
+                allow_wasi_plugins: false,
+                json: true,
+            }))),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            cmd_hub(HubAction::Inspect(Box::new(HubInspectArgs {
+                id: "skills/missing".to_owned(),
+                snapshot: None,
+                root: Some(tmp.join("root.json")),
+                tap: None,
+                brand: Some("shulni".to_owned()),
+                state_dir: Some(cache_state.clone()),
+                now_utc: Some(1_900_000_000),
+                allow_wasi_plugins: false,
+                json: false,
+            }))),
+            ExitCode::FAILURE
+        );
+        assert_eq!(
+            cmd_hub(HubAction::Inspect(Box::new(HubInspectArgs {
+                id: "skills/lint".to_owned(),
+                snapshot: None,
+                root: Some(tmp.join("root.json")),
+                tap: Some("hub".to_owned()),
+                brand: Some("shulni".to_owned()),
+                state_dir: Some(cache_state.clone()),
+                now_utc: Some(1_900_000_000),
+                allow_wasi_plugins: false,
+                json: false,
+            }))),
+            ExitCode::FAILURE
+        );
+        assert!(resolve_cached_snapshot_path(None, "prangri", Some(&cache_state)).is_err());
+        let explicit = resolve_cached_snapshot_path(
+            Some(&tmp.join("snap.json")),
+            "shulni",
+            Some(&cache_state),
+        )
+        .unwrap_or_else(|e| panic!("explicit snapshot path: {e}"));
+        assert_eq!(explicit, tmp.join("snap.json"));
+        let hub_resolved = resolve_cached_snapshot_path(None, "hub", Some(&cache_state))
+            .unwrap_or_else(|e| panic!("hub cached path: {e}"));
+        assert_eq!(hub_resolved, cache_state.join("hub").join("snapshot.json"));
+        #[cfg(unix)]
+        {
+            let sym_state = tmp.join("symlink-state");
+            let sym_dir = sym_state.join("hub").join("taps").join("prangri");
+            std::fs::create_dir_all(&sym_dir).unwrap_or_else(|e| panic!("mkdir sym_dir: {e}"));
+            let sym_snap = sym_dir.join("snapshot.json");
+            std::os::unix::fs::symlink(tmp.join("snap.json"), &sym_snap)
+                .unwrap_or_else(|e| panic!("symlink snap: {e}"));
+            assert!(matches!(
+                resolve_cached_snapshot_path(None, "prangri", Some(&sym_state)),
+                Err(ref err) if err.contains("non-symlink")
+            ));
+        }
+        assert_eq!(
+            format_pull_command("shulni", "skills/lint", "lint.md"),
+            "srx hub pull --brand shulni --id skills/lint --dest ./lint.md --egress-tier internet_relay"
+        );
+        assert_eq!(
+            format_pull_command("custom", "skills/lint", "lint.md"),
+            "srx hub pull --tap custom --id skills/lint --dest ./lint.md --egress-tier internet_relay"
         );
         assert_eq!(
             cmd_hub(HubAction::Shards {
