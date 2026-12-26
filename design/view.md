@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`@sarvex`)
 * **Version:** `0.0.1`
-* **Status:** Revised Draft (Post 5-Stage Review — 4-Cut Scope Collapse)
+* **Status:** Implemented
 * **Date:** 2026-12-26
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Workbench RFC](./workbench.md) | [Outliner Parity](./outliner.md) | [Shell Pointer](./shell.md) | [Antigravity Pointer](./antigravity.md) | [Sublime Parity](./sublime.md) | [OpenCode Surfaces](./opencode.md) | [T3 Code Parity](./t3code.md) | [Zed Parity](./zed.md) | [Adaptive Fidelity](./morph.md) | [Surfaces Spec](../specs/surfaces.md) | [Protocol Spec](../specs/proto.md) | [Kernel Spec](../specs/kernel.md) | [Feature Freeze](../features/freeze.md) | [Journeys Catalog](../journeys/README.md) | [Dossier Catalog](../dossiers/README.md) | [ADR-0001](../adr/0001-ui.md)
@@ -240,6 +240,19 @@ Add one unconditional, `wasm32`-clean module outside `#[cfg(feature = "editor")]
   * `cargo xtask gui wall`
   * `cargo xtask docs check`
   * `cargo xtask research check`
+
+---
+
+## Delivery Ledger
+
+All four slices landed on `origin/main`. Zero new opcodes, `CapFlags`, ADRs, schemas, runtime crates, mobile enum variants, or web routes were added.
+
+| Slice | Commits | Summary |
+| :--- | :--- | :--- |
+| **Slice 1** | `2b8eca3b`, `360a6589`, `15614e1b` | Added `dossiers/logseq/README.md`, unified `WorkbenchLayoutV2` with `"block_stack"`, and set an explicit `is_control_event` allowlist in `srx-mobile`. |
+| **Slice 2** | `b263af8e`, `ecaa00ee`, `9f7d48f7` | Added pure `SrxRefUri` (`srx-ref://`), blocked forged refs in `DeepLinkGuard` and `Osc8LinkGuard`, and routed CLI `open`. |
+| **Slice 3** | `1849c537`, `eba13144`, `2df2efed` | Unified chat on `self.oc`, removed `self.ag`, `self.zed_agent`, `CenterSplitMode`, and all 16 `DesktopTab` variants, and synced `journeys/`. |
+| **Slice 4** | `d102c932` | Wired `srx-ref://` jump dispatch into the Desktop `Cmd+P` palette and the TUI `/goto` command with unit tests. |
 
 ---
 
