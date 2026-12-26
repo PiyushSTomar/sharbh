@@ -26,6 +26,7 @@ fn bucket_name(bucket: SpanBucket) -> &'static str {
         SpanBucket::OfflineTransferIo => "offline_transfer_io",
         SpanBucket::ProximityRadio => "proximity_radio",
         SpanBucket::MeshOffload => "mesh_offload",
+        SpanBucket::IdentitySync => "identity_sync",
     }
 }
 
