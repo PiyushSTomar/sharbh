@@ -27,6 +27,8 @@ srx-kit = { workspace = true, features = ["std", "editor"] }
 srx-ui = { workspace = true }
 srx-tui = { workspace = true }
 srx-editor = { workspace = true, default-features = false }
+srx-index = { path = "../srx-index" }
+srx-onnx = { workspace = true }
 srx-icons = { workspace = true }
 srx-web = { workspace = true }
 srx-mobile = { workspace = true }
@@ -35,6 +37,7 @@ srx-kernel = { workspace = true }
 srx-webview = { workspace = true }
 srx-wit = { workspace = true }
 srx-wasm = { workspace = true }
+ratatui = { version = "0.30", default-features = false, features = ["layout-cache"] }
 blake3 = { workspace = true }
 ed25519-dalek = { workspace = true }
 serde = { workspace = true, features = ["std"] }

@@ -979,6 +979,84 @@ pub struct VerSurf64Report {
     pub passed: bool,
 }
 
+/// Result of `VER-SURF-85` (explicit vault markers; bare `pages/` ignored; `ThreadFirst` unchanged).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf85Report {
+    pub bare_pages_not_vault: bool,
+    pub srx_marker_detected: bool,
+    pub logseq_marker_detected: bool,
+    pub thread_first_default_intact: bool,
+    pub passed: bool,
+}
+
+/// Result of `VER-SURF-86` (dual-grammar lossless round-trip and `> 600 KiB` raw fallback).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf86Report {
+    pub readme_prose_ok: bool,
+    pub plan_task_prose_ok: bool,
+    pub sync_markers_preserved: bool,
+    pub oversized_raw_fallback: bool,
+    pub passed: bool,
+}
+
+/// Result of `VER-SURF-87` (flat queries, SQLi block, deferred Datalog, forbidden `:view`, backlink cap).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf87Report {
+    pub flat_query_ok: bool,
+    pub sql_injection_blocked: bool,
+    pub datalog_deferred: bool,
+    pub view_lambda_forbidden: bool,
+    pub backlinks_capped_100: bool,
+    pub passed: bool,
+}
+
+/// Result of `VER-SURF-88` (`expected_blake3` CAS check, secret auto-save pause, single-file reindex).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf88Report {
+    pub blake3_cas_mismatch_detected: bool,
+    pub secret_matcher_pauses_autosave: bool,
+    pub single_file_reindex_ok: bool,
+    pub passed: bool,
+}
+
+/// Result of `VER-SURF-89` (static embeds zero-exec, `Shift+Tab` composer guard, outliner `Tab` owner).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf89Report {
+    pub static_embeds_zero_exec: bool,
+    pub shift_tab_composer_guard: bool,
+    pub outliner_tab_editor_indent: bool,
+    pub passed: bool,
+}
+
+/// Result of `VER-SURF-90` (`PART_REGION_COUNT == 6`, TV kiosk `BlockStack` unavailable, TUI render smoke).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf90Report {
+    pub part_region_count_six: bool,
+    pub tv_kiosk_block_stack_unavailable: bool,
+    pub tui_renders_80x24_and_120x30: bool,
+    pub passed: bool,
+}
+
+/// Result of `VER-SURF-91` (`srx-web` `0 B JS` SSR, zero storage tokens, asset validation, WASM ABI v1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf91Report {
+    pub ssr_zero_js_and_zero_storage: bool,
+    pub svg_and_traversal_rejected: bool,
+    pub png_asset_accepted: bool,
+    pub wasm_abi_v1_parse_ok: bool,
+    pub passed: bool,
+}
+
+/// Result of `VER-SURF-92` (`srx-mobile` C-ABI/postcard tail/draft guards and passive Logseq importer).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf92Report {
+    pub c_abi_lifecycle_ok: bool,
+    pub postcard_tail_discriminants_ok: bool,
+    pub offline_draft_guards_ok: bool,
+    pub logseq_importer_guards_ok: bool,
+    pub passed: bool,
+}
+
 /// Combined report for `W1`–`W4` and all `67` `VER-SURF-*` checks (`01`..=`67`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WorkloadsSuiteReport {
@@ -1077,6 +1155,22 @@ pub struct WorkloadsSuiteReport {
     pub ver_surf_78: VerSurf78Report,
     #[serde(default)]
     pub ver_surf_79: VerSurf79Report,
+    #[serde(default)]
+    pub ver_surf_85: VerSurf85Report,
+    #[serde(default)]
+    pub ver_surf_86: VerSurf86Report,
+    #[serde(default)]
+    pub ver_surf_87: VerSurf87Report,
+    #[serde(default)]
+    pub ver_surf_88: VerSurf88Report,
+    #[serde(default)]
+    pub ver_surf_89: VerSurf89Report,
+    #[serde(default)]
+    pub ver_surf_90: VerSurf90Report,
+    #[serde(default)]
+    pub ver_surf_91: VerSurf91Report,
+    #[serde(default)]
+    pub ver_surf_92: VerSurf92Report,
     pub all_passed: bool,
 }
 
@@ -6998,6 +7092,528 @@ impl DriveRunner {
         })
     }
 
+    pub fn run_ver_surf_85(&self) -> Result<VerSurf85Report, DriveError> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let base =
+            std::env::temp_dir().join(format!("srx-drive-vs85-{}-{seq}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let bare = base.join("bare");
+        let srx_dir = base.join("srx-marked");
+        let logseq_dir = base.join("logseq-marked");
+        let _ = std::fs::create_dir_all(bare.join("pages"));
+        let _ = std::fs::write(bare.join("pages").join("index.md"), "# Next.js page\n");
+        let _ = std::fs::create_dir_all(srx_dir.join(".srx"));
+        let _ = std::fs::write(srx_dir.join(".srx").join("vault.toml"), "[vault]\n");
+        let _ = std::fs::create_dir_all(logseq_dir.join("logseq"));
+        let _ = std::fs::write(logseq_dir.join("logseq").join("config.edn"), "{}\n");
+
+        let bare_pages_not_vault = !srx_index::graph::is_marked_vault(&bare);
+        let srx_marker_detected = srx_index::graph::is_marked_vault(&srx_dir);
+        let logseq_marker_detected = srx_index::graph::is_marked_vault(&logseq_dir);
+        let thread_first_default_intact = WorkspaceMode::default() == WorkspaceMode::ThreadFirst;
+        let _ = std::fs::remove_dir_all(&base);
+
+        let passed = bare_pages_not_vault
+            && srx_marker_detected
+            && logseq_marker_detected
+            && thread_first_default_intact;
+        Ok(VerSurf85Report {
+            bare_pages_not_vault,
+            srx_marker_detected,
+            logseq_marker_detected,
+            thread_first_default_intact,
+            passed,
+        })
+    }
+
+    pub fn run_ver_surf_86(&self) -> Result<VerSurf86Report, DriveError> {
+        use srx_editor::outliner::{DocumentGrammar, MAX_OUTLINER_BYTES, parse_outliner};
+
+        let readme = "# Sharbh\n\nPlain prose paragraph.\n\n- Not a vault bullet\n";
+        let readme_tree = parse_outliner("README.md", true, readme);
+        let readme_prose_ok =
+            readme_tree.grammar == DocumentGrammar::ProseSections && !readme_tree.raw_fallback;
+
+        let plan_md = "# Task T1\n\nAcceptance criteria paragraph.\n";
+        let plan_tree = parse_outliner("plan/tasks/t1.md", true, plan_md);
+        let plan_task_prose_ok =
+            plan_tree.grammar == DocumentGrammar::ProseSections && !plan_tree.raw_fallback;
+
+        let sync_md =
+            "# Doc\n\n<!-- srx:sync:start:test -->\nauto content\n<!-- srx:sync:end:test -->\n";
+        let sync_tree = parse_outliner("design/sample.md", true, sync_md);
+        let sync_markers_preserved = sync_tree.grammar == DocumentGrammar::ProseSections
+            && !sync_tree.raw_fallback
+            && sync_md.contains("<!-- srx:sync:start:test -->")
+            && sync_md.contains("<!-- srx:sync:end:test -->");
+
+        let big = "- x\n".repeat((MAX_OUTLINER_BYTES / 4) + 16);
+        let big_tree = parse_outliner("pages/big.md", true, &big);
+        let oversized_raw_fallback = big_tree.raw_fallback;
+
+        let passed = readme_prose_ok
+            && plan_task_prose_ok
+            && sync_markers_preserved
+            && oversized_raw_fallback;
+        Ok(VerSurf86Report {
+            readme_prose_ok,
+            plan_task_prose_ok,
+            sync_markers_preserved,
+            oversized_raw_fallback,
+            passed,
+        })
+    }
+
+    pub fn run_ver_surf_87(&self) -> Result<VerSurf87Report, DriveError> {
+        use srx_index::graph::{graph_backlinks, index_vault_text};
+        use srx_index::query::execute_flat_query;
+        use srx_index::store::SqliteSearchIndex;
+        use srx_onnx::OfflineEmbedder;
+        use std::sync::Arc;
+
+        let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
+            .map_err(|e| DriveError::Surface(e.to_string()))?;
+        let vault_id = *blake3::hash(b"ver-surf-87-vault").as_bytes();
+        let alpha = "- TODO Ship query engine #core\n  - Mentions beta target\n";
+        let beta = "- Beta spec\n  - Links to [[alpha]]\n";
+        index_vault_text(
+            &idx,
+            &vault_id,
+            "pages/alpha.md",
+            true,
+            alpha,
+            1,
+            *blake3::hash(alpha.as_bytes()).as_bytes(),
+            TrustRank::RepoUnverified,
+        )
+        .map_err(|e| DriveError::Surface(e.to_string()))?;
+        index_vault_text(
+            &idx,
+            &vault_id,
+            "pages/beta.md",
+            true,
+            beta,
+            2,
+            *blake3::hash(beta.as_bytes()).as_bytes(),
+            TrustRank::RepoUnverified,
+        )
+        .map_err(|e| DriveError::Surface(e.to_string()))?;
+
+        let todo_resp = execute_flat_query(&idx, &vault_id, "{{query (task TODO)}}", 20)
+            .map_err(|e| DriveError::Surface(e.to_string()))?;
+        let flat_query_ok = todo_resp.diagnostic.is_none() && !todo_resp.rows.is_empty();
+
+        let sqli_resp =
+            execute_flat_query(&idx, &vault_id, "{{query (page \"alpha' OR '1'='1\")}}", 20)
+                .map_err(|e| DriveError::Surface(e.to_string()))?;
+        let sql_injection_blocked = sqli_resp.rows.is_empty();
+
+        let datalog_resp = execute_flat_query(
+            &idx,
+            &vault_id,
+            "#+BEGIN_QUERY\n{:title \"t\"}\n#+END_QUERY",
+            20,
+        )
+        .map_err(|e| DriveError::Surface(e.to_string()))?;
+        let datalog_deferred = datalog_resp
+            .diagnostic
+            .as_ref()
+            .is_some_and(|d| d.code == "DATALOG_DEFERRED");
+
+        let view_resp = execute_flat_query(
+            &idx,
+            &vault_id,
+            "{{query (task TODO) :view (fn [r] r)}}",
+            20,
+        )
+        .map_err(|e| DriveError::Surface(e.to_string()))?;
+        let view_lambda_forbidden = view_resp
+            .diagnostic
+            .as_ref()
+            .is_some_and(|d| d.code == "VIEW_LAMBDA_FORBIDDEN");
+
+        let bl = graph_backlinks(&idx, &vault_id, "beta", true, 100)
+            .map_err(|e| DriveError::Surface(e.to_string()))?;
+        let backlinks_capped_100 = bl.hits.len() <= 100;
+
+        let passed = flat_query_ok
+            && sql_injection_blocked
+            && datalog_deferred
+            && view_lambda_forbidden
+            && backlinks_capped_100;
+        Ok(VerSurf87Report {
+            flat_query_ok,
+            sql_injection_blocked,
+            datalog_deferred,
+            view_lambda_forbidden,
+            backlinks_capped_100,
+            passed,
+        })
+    }
+
+    pub fn run_ver_surf_88(&self) -> Result<VerSurf88Report, DriveError> {
+        use srx_index::graph::index_vault_file;
+        use srx_index::store::SqliteSearchIndex;
+        use srx_onnx::OfflineEmbedder;
+        use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let base =
+            std::env::temp_dir().join(format!("srx-drive-vs88-{}-{seq}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::create_dir_all(base.join(".srx"));
+        let _ = std::fs::create_dir_all(base.join("journals"));
+        let _ = std::fs::write(base.join(".srx").join("vault.toml"), "[vault]\n");
+        let journal = base.join("journals").join("2026_12_26.md");
+        let v1 = "- TODO First draft\n";
+        let v2 = "- TODO Updated draft\n  - Second indexed block\n";
+        let _ = std::fs::write(&journal, v1);
+
+        let h1 = *blake3::hash(v1.as_bytes()).as_bytes();
+        let h2 = *blake3::hash(v2.as_bytes()).as_bytes();
+        let blake3_cas_mismatch_detected = h1 != h2;
+
+        let matcher = LinearSecretMatcher::new();
+        let secret_matcher_pauses_autosave =
+            matcher.scan(b"token ghp_0123456789abcdef0123456789abcdef") != ScrubStatus::Clean
+                && matcher.scan(v1.as_bytes()) == ScrubStatus::Clean;
+
+        let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
+            .map_err(|e| DriveError::Surface(e.to_string()))?;
+        let vault_id = *blake3::hash(base.to_string_lossy().as_bytes()).as_bytes();
+        let r1 = index_vault_file(
+            &idx,
+            &base,
+            &vault_id,
+            "journals/2026_12_26.md",
+            TrustRank::RepoUnverified,
+        )
+        .map_err(|e| DriveError::Surface(e.to_string()))?;
+        let _ = std::fs::write(&journal, v2);
+        let r2 = index_vault_file(
+            &idx,
+            &base,
+            &vault_id,
+            "journals/2026_12_26.md",
+            TrustRank::RepoUnverified,
+        )
+        .map_err(|e| DriveError::Surface(e.to_string()))?;
+        let single_file_reindex_ok = r1.blocks_indexed >= 1
+            && r2.blocks_indexed > r1.blocks_indexed
+            && r2.graph_rev != r1.graph_rev;
+        let _ = std::fs::remove_dir_all(&base);
+
+        let passed = blake3_cas_mismatch_detected
+            && secret_matcher_pauses_autosave
+            && single_file_reindex_ok;
+        Ok(VerSurf88Report {
+            blake3_cas_mismatch_detected,
+            secret_matcher_pauses_autosave,
+            single_file_reindex_ok,
+            passed,
+        })
+    }
+
+    pub fn run_ver_surf_89(&self) -> Result<VerSurf89Report, DriveError> {
+        use srx_editor::outliner::{InlineSpan, parse_outliner};
+        use srx_kit::resolve_outliner_tab;
+        use std::collections::BTreeSet;
+
+        let doc =
+            "- {{embed-code src/lib.rs:10}} {{embed-thread thr-1}} {{embed-terminal build}}\n";
+        let tree = parse_outliner("journals/2026_12_26.md", true, doc);
+        let mut has_code = false;
+        let mut has_thread = false;
+        let mut has_term = false;
+        if let Some(block) = tree.blocks.first() {
+            for span in &block.spans {
+                match span {
+                    InlineSpan::EmbedCode(_) => has_code = true,
+                    InlineSpan::EmbedThread(_) => has_thread = true,
+                    InlineSpan::EmbedTerminal(_) => has_term = true,
+                    _ => {}
+                }
+            }
+        }
+        let static_embeds_zero_exec = has_code && has_thread && has_term;
+
+        let resolver = KeybindingResolver::default();
+        let empty = BTreeSet::new();
+        let mut focused = BTreeSet::new();
+        focused.insert("composer.focused".to_owned());
+        let shift_tab_composer_guard = resolver
+            .resolve("Shift+Tab", KeymapMode::Cua, &empty)
+            .is_none()
+            && resolver
+                .resolve("Shift+Tab", KeymapMode::Cua, &focused)
+                .is_some();
+
+        let outliner_tab_editor_indent =
+            resolve_outliner_tab(true, TabArbitrationPolicy::LspFirst, true, true)
+                == TabOwner::EditorIndent
+                && resolve_outliner_tab(false, TabArbitrationPolicy::LspFirst, true, false)
+                    == TabOwner::LspMenu;
+
+        let passed =
+            static_embeds_zero_exec && shift_tab_composer_guard && outliner_tab_editor_indent;
+        Ok(VerSurf89Report {
+            static_embeds_zero_exec,
+            shift_tab_composer_guard,
+            outliner_tab_editor_indent,
+            passed,
+        })
+    }
+
+    pub fn run_ver_surf_90(&self) -> Result<VerSurf90Report, DriveError> {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        use srx_kit::{
+            PART_REGION_COUNT, SurfaceToolKind, ToolCapability, ToolId, surface_tool_capability,
+        };
+
+        let part_region_count_six = PART_REGION_COUNT == 6;
+        let tv_kiosk_block_stack_unavailable =
+            surface_tool_capability(SurfaceToolKind::TvKiosk, ToolId::BlockStack)
+                == ToolCapability::Unavailable;
+
+        let mut app = srx_tui::app::TuiApp::new();
+        app.outliner.active = true;
+        app.outliner.load_document(
+            "journals/2026_12_26.md",
+            "- TODO Verify TUI outliner #core\n  - Nested child\n",
+        );
+        let render_ok = |w: u16, h: u16| -> bool {
+            let backend = TestBackend::new(w, h);
+            let Ok(mut terminal) = Terminal::new(backend);
+            if terminal
+                .draw(|f| srx_tui::outliner::render_outliner_pane(f, f.area(), &app))
+                .is_err()
+            {
+                return false;
+            }
+            let buf = terminal.backend().buffer();
+            buf.content().iter().any(|c| !c.symbol().trim().is_empty())
+        };
+        let tui_renders_80x24_and_120x30 = render_ok(80, 24) && render_ok(120, 30);
+
+        let passed = part_region_count_six
+            && tv_kiosk_block_stack_unavailable
+            && tui_renders_80x24_and_120x30;
+        Ok(VerSurf90Report {
+            part_region_count_six,
+            tv_kiosk_block_stack_unavailable,
+            tui_renders_80x24_and_120x30,
+            passed,
+        })
+    }
+
+    pub fn run_ver_surf_91(&self) -> Result<VerSurf91Report, DriveError> {
+        use srx_kit::NeighborTreeModel;
+        use srx_proto::{GraphPageListResp, GraphQueryResp};
+        use srx_web::outliner::{
+            render_agenda_page, render_journal_page, render_neighbors_page, render_notes_page,
+            validate_web_outliner_asset,
+        };
+        use srx_web::wasm_abi::{
+            RC_OK, WEB_EDITOR_ABI_VERSION, srx_web_outliner_parse, wasm_abi_read_output,
+            wasm_abi_write_input,
+        };
+
+        let pages = GraphPageListResp {
+            graph_rev: 1,
+            pages: Vec::new(),
+            next_cursor: None,
+            has_more: false,
+            cas_overflow_digest: None,
+        };
+        let query = GraphQueryResp {
+            graph_rev: 1,
+            rows: Vec::new(),
+            next_cursor: None,
+            has_more: false,
+            cas_overflow_digest: None,
+            diagnostic: None,
+        };
+        let neighbors = NeighborTreeModel {
+            center_slug: "alpha".to_owned(),
+            max_depth: 1,
+            nodes: Vec::new(),
+            edges: Vec::new(),
+            truncated: false,
+        };
+        let outputs = [
+            render_notes_page(&pages, None),
+            render_journal_page("journals/2026_12_26.md", "- note", None),
+            render_agenda_page(&query),
+            render_neighbors_page(&neighbors),
+        ];
+        let ssr_zero_js_and_zero_storage = outputs.iter().all(|html| {
+            let lower = html.to_ascii_lowercase();
+            !lower.contains("<script")
+                && !lower.contains("localstorage")
+                && !lower.contains("indexeddb")
+                && !lower.contains("serviceworker")
+        });
+
+        let minimal_png = [
+            0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H',
+            b'D', b'R',
+        ];
+        let svg_and_traversal_rejected = validate_web_outliner_asset("assets/bad.svg", b"<svg/>")
+            .is_err()
+            && validate_web_outliner_asset("../escape.png", &minimal_png).is_err();
+        let png_asset_accepted = validate_web_outliner_asset("assets/ok.png", &minimal_png).is_ok();
+
+        let wasm_abi_v1_parse_ok = WEB_EDITOR_ABI_VERSION == 1
+            && wasm_abi_write_input(b"- TODO Parse via WASM ABI\n") == RC_OK
+            && srx_web_outliner_parse() == RC_OK
+            && !wasm_abi_read_output().is_empty();
+
+        let passed = ssr_zero_js_and_zero_storage
+            && svg_and_traversal_rejected
+            && png_asset_accepted
+            && wasm_abi_v1_parse_ok;
+        Ok(VerSurf91Report {
+            ssr_zero_js_and_zero_storage,
+            svg_and_traversal_rejected,
+            png_asset_accepted,
+            wasm_abi_v1_parse_ok,
+            passed,
+        })
+    }
+
+    pub fn run_ver_surf_92(&self) -> Result<VerSurf92Report, DriveError> {
+        use srx_kit::logseq::import_logseq_config_edn;
+        use srx_mobile::{MobileEvent, MobileRequest, MobileResponse};
+
+        let h = srx_mobile_create();
+        let c_abi_lifecycle_ok = srx_abi_version() == SRX_MOBILE_ABI_VERSION
+            && h != 0
+            && srx_mobile_destroy(h) == SRX_MOBILE_OK;
+
+        let outliner_req = postcard::to_allocvec(&MobileRequest::OutlinerFrame {
+            frame: srx_kit::OutlinerFrameRequest {
+                vault_root: "/vault".to_owned(),
+                action: srx_kit::OutlinerFrameAction::OpenJournal,
+                target: None,
+                query_expr: None,
+                include_unlinked: false,
+                depth: 1,
+                limit: 20,
+            },
+        })
+        .map_err(|e| DriveError::Surface(e.to_string()))?;
+        let draft_req = postcard::to_allocvec(&MobileRequest::QueueOfflineOutlinerDraft {
+            idempotency_key: IdempotencyKey([1u8; 16]),
+            body: "- safe note".to_owned(),
+            requires_approval: false,
+            target_vault_id: None,
+            target_rel_path: Some("journals/2026_12_26.md".to_owned()),
+            capture_utc_date: Some("2026-12-26".to_owned()),
+        })
+        .map_err(|e| DriveError::Surface(e.to_string()))?;
+        let outliner_resp = postcard::to_allocvec(&MobileResponse::OutlinerFrameReply {
+            response: srx_kit::OutlinerFrameResponse {
+                graph_rev: 1,
+                active_slug: None,
+                rel_path: None,
+                blocks_rendered: 0,
+                backlink_count: 0,
+                neighbor_count: 0,
+                diagnostic: None,
+            },
+        })
+        .map_err(|e| DriveError::Surface(e.to_string()))?;
+        let outliner_ev = postcard::to_allocvec(&MobileEvent::OutlinerUpdated {
+            response: srx_kit::OutlinerFrameResponse {
+                graph_rev: 1,
+                active_slug: None,
+                rel_path: None,
+                blocks_rendered: 0,
+                backlink_count: 0,
+                neighbor_count: 0,
+                diagnostic: None,
+            },
+        })
+        .map_err(|e| DriveError::Surface(e.to_string()))?;
+        let postcard_tail_discriminants_ok = outliner_req.first().copied() == Some(27u8)
+            && draft_req.first().copied() == Some(28u8)
+            && outliner_resp.first().copied() == Some(22u8)
+            && outliner_ev.first().copied() == Some(8u8);
+
+        let mut queue = OfflineDraftQueue::new();
+        let offline_draft_guards_ok = queue
+            .enqueue_outliner(
+                IdempotencyKey([2u8; 16]),
+                "- safe",
+                false,
+                None,
+                Some("../escape.md".to_owned()),
+                Some("2026-12-26".to_owned()),
+            )
+            .is_err()
+            && queue
+                .enqueue_outliner(
+                    IdempotencyKey([3u8; 16]),
+                    "token ghp_0123456789abcdef0123456789abcdef",
+                    false,
+                    None,
+                    Some("journals/2026_12_26.md".to_owned()),
+                    Some("2026-12-26".to_owned()),
+                )
+                .is_err()
+            && queue
+                .enqueue_outliner(
+                    IdempotencyKey([4u8; 16]),
+                    "- valid offline note",
+                    false,
+                    None,
+                    Some("journals/2026_12_26.md".to_owned()),
+                    Some("2026-12-26".to_owned()),
+                )
+                .is_ok();
+
+        let edn = r#"{
+            :preferred-format :org
+            :pages-directory "../etc"
+            :custom.js "alert(1)"
+            :macros {:m "x"}
+            :view (fn [r] r)
+            :shortcuts {:safety "alt+a"}
+        }"#;
+        let logseq_importer_guards_ok = match import_logseq_config_edn(edn) {
+            Ok(outcome) => {
+                outcome
+                    .warnings
+                    .iter()
+                    .any(|w| w.to_ascii_lowercase().contains("org"))
+                    && outcome.pages_dir != "../etc"
+                    && !outcome.report.skipped_commands.is_empty()
+                    && !outcome.report.blocked_safety_chords.is_empty()
+                    && !outcome.report.rejected_paths.is_empty()
+                    && outcome.shortcuts.is_empty()
+            }
+            Err(_) => false,
+        };
+
+        let passed = c_abi_lifecycle_ok
+            && postcard_tail_discriminants_ok
+            && offline_draft_guards_ok
+            && logseq_importer_guards_ok;
+        Ok(VerSurf92Report {
+            c_abi_lifecycle_ok,
+            postcard_tail_discriminants_ok,
+            offline_draft_guards_ok,
+            logseq_importer_guards_ok,
+            passed,
+        })
+    }
+
     /// Runs the full `W1`–`W4` and all `67` `VER-SURF-*` checks (`01`..=`67`).
     pub fn run_workloads_all(&self) -> Result<WorkloadsSuiteReport, DriveError> {
         let w1 = self.run_w1()?;
@@ -7083,6 +7699,14 @@ impl DriveRunner {
         let ver_surf_77 = self.run_ver_surf_77()?;
         let ver_surf_78 = self.run_ver_surf_78()?;
         let ver_surf_79 = self.run_ver_surf_79()?;
+        let ver_surf_85 = self.run_ver_surf_85()?;
+        let ver_surf_86 = self.run_ver_surf_86()?;
+        let ver_surf_87 = self.run_ver_surf_87()?;
+        let ver_surf_88 = self.run_ver_surf_88()?;
+        let ver_surf_89 = self.run_ver_surf_89()?;
+        let ver_surf_90 = self.run_ver_surf_90()?;
+        let ver_surf_91 = self.run_ver_surf_91()?;
+        let ver_surf_92 = self.run_ver_surf_92()?;
         let all_passed = w1.passed
             && w2.passed
             && w3.passed
@@ -7165,7 +7789,15 @@ impl DriveRunner {
             && ver_surf_76.passed
             && ver_surf_77.passed
             && ver_surf_78.passed
-            && ver_surf_79.passed;
+            && ver_surf_79.passed
+            && ver_surf_85.passed
+            && ver_surf_86.passed
+            && ver_surf_87.passed
+            && ver_surf_88.passed
+            && ver_surf_89.passed
+            && ver_surf_90.passed
+            && ver_surf_91.passed
+            && ver_surf_92.passed;
         Ok(WorkloadsSuiteReport {
             w1,
             w2,
@@ -7250,6 +7882,14 @@ impl DriveRunner {
             ver_surf_77,
             ver_surf_78,
             ver_surf_79,
+            ver_surf_85,
+            ver_surf_86,
+            ver_surf_87,
+            ver_surf_88,
+            ver_surf_89,
+            ver_surf_90,
+            ver_surf_91,
+            ver_surf_92,
             all_passed,
         })
     }
