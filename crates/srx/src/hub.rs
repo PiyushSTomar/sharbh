@@ -11,7 +11,7 @@ use srx_proto::{
     WeightProvenance,
 };
 use srx_sandbox::{DEFAULT_MAX_REDIRECTS, PinnedAllowRule};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -364,12 +364,194 @@ fn resolve_search_tap(tap: Option<&str>, brand: Option<&str>) -> Result<String, 
     }
 }
 
+/// Boxed arguments for `srx hub status` to keep `clap` subcommand enum size small.
+#[derive(Args, Debug, Clone)]
+pub struct HubStatusArgs {
+    /// Optional Trinity brand preset (sharbh, shulni, prangri, or all; defaults to all three).
+    #[arg(long)]
+    pub brand: Option<String>,
+    /// Optional explicit tap identifier (mutually exclusive with --brand).
+    #[arg(long)]
+    pub tap: Option<String>,
+    /// Path to the pinned TufRootMetadata JSON file (defaults to compiled-in Trinity root-1).
+    #[arg(long)]
+    pub root: Option<PathBuf>,
+    /// Override Sharbh state directory used for cached snapshot lookup.
+    #[arg(long)]
+    pub state_dir: Option<PathBuf>,
+    /// Optional Unix epoch seconds override for deterministic verification.
+    #[arg(long)]
+    pub now_utc: Option<i64>,
+    /// Enable Phase 4 WASI 0.3 plugin manifests (enforces WasiCapabilityProof).
+    #[arg(long)]
+    pub allow_wasi_plugins: bool,
+    /// Emit machine-readable JSON output.
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct TapStatusRow {
+    tap: String,
+    brand: Option<String>,
+    state: &'static str,
+    snapshot_path: String,
+    client_state_path: String,
+    has_client_state: bool,
+    root_version: Option<u64>,
+    timestamp_version: Option<u64>,
+    snapshot_version: Option<u64>,
+    revocation_epoch: Option<u64>,
+    earliest_expires_utc_secs: Option<i64>,
+    manifest_count: usize,
+    class_counts: BTreeMap<String, usize>,
+    error: Option<String>,
+    sync_command: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct HubStatusSummary {
+    status: &'static str,
+    state_dir: String,
+    cached_taps: usize,
+    missing_taps: usize,
+    invalid_taps: usize,
+    total_manifests: usize,
+    taps: Vec<TapStatusRow>,
+}
+
+fn resolve_status_targets(
+    brand: Option<&str>,
+    tap: Option<&str>,
+) -> Result<Vec<(String, Option<&'static str>)>, String> {
+    if brand.is_some() && tap.is_some() {
+        return Err("pass either --tap or --brand, not both".to_owned());
+    }
+    if let Some(raw_tap) = tap {
+        if !is_valid_tap_id(raw_tap) {
+            return Err(format!("invalid tap id '{raw_tap}'"));
+        }
+        let brand_slug = match raw_tap {
+            "hub" => Some("sharbh"),
+            "shulni" => Some("shulni"),
+            "prangri" => Some("prangri"),
+            _ => None,
+        };
+        return Ok(vec![(raw_tap.to_owned(), brand_slug)]);
+    }
+    match brand {
+        None => Ok(vec![
+            ("hub".to_owned(), Some("sharbh")),
+            ("shulni".to_owned(), Some("shulni")),
+            ("prangri".to_owned(), Some("prangri")),
+        ]),
+        Some(raw) if raw.trim().eq_ignore_ascii_case("all") => Ok(vec![
+            ("hub".to_owned(), Some("sharbh")),
+            ("shulni".to_owned(), Some("shulni")),
+            ("prangri".to_owned(), Some("prangri")),
+        ]),
+        Some(raw) => {
+            let parsed = TrinityHubBrand::parse(raw)?;
+            let brand_slug = match parsed {
+                TrinityHubBrand::Sharbh => "sharbh",
+                TrinityHubBrand::Shulni => "shulni",
+                TrinityHubBrand::Prangri => "prangri",
+            };
+            Ok(vec![(parsed.default_tap_id().to_owned(), Some(brand_slug))])
+        }
+    }
+}
+
+fn inspect_cached_tap_status(
+    state_dir: &Path,
+    tap: &str,
+    brand: Option<&'static str>,
+    root: Option<&Path>,
+    now_utc: Option<i64>,
+    allow_wasi_plugins: bool,
+) -> TapStatusRow {
+    let snap_path = cached_hub_snapshot_path(state_dir, tap);
+    let client_state_path = snap_path.with_file_name("client-state.json");
+    let has_client_state = matches!(
+        std::fs::symlink_metadata(&client_state_path),
+        Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_file()
+    );
+    let sync_command = match brand {
+        Some(b) => format!("srx hub sync --brand {b} --egress-tier internet_relay"),
+        None => format!("srx hub sync --tap {tap} --egress-tier internet_relay"),
+    };
+    let mut row = TapStatusRow {
+        tap: tap.to_owned(),
+        brand: brand.map(str::to_owned),
+        state: "missing",
+        snapshot_path: snap_path.to_string_lossy().into_owned(),
+        client_state_path: client_state_path.to_string_lossy().into_owned(),
+        has_client_state,
+        root_version: None,
+        timestamp_version: None,
+        snapshot_version: None,
+        revocation_epoch: None,
+        earliest_expires_utc_secs: None,
+        manifest_count: 0,
+        class_counts: BTreeMap::new(),
+        error: None,
+        sync_command,
+    };
+    match std::fs::symlink_metadata(&snap_path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => {
+            row.state = "invalid";
+            row.error = Some(format!("cannot stat cached snapshot: {err}"));
+        }
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            row.state = "invalid";
+            row.error = Some("cached snapshot must be a regular non-symlink file".to_owned());
+        }
+        Ok(_) => match verify_from_files_opt(&snap_path, root, None, now_utc, allow_wasi_plugins) {
+            Ok(verified) => {
+                row.state = "cached";
+                row.root_version = Some(verified.root.version);
+                row.timestamp_version = Some(verified.timestamp.version);
+                row.snapshot_version = Some(verified.snapshot.version);
+                row.revocation_epoch = Some(verified.revocation.epoch);
+                row.earliest_expires_utc_secs = Some(
+                    verified
+                        .root
+                        .expires_utc_secs
+                        .min(verified.timestamp.expires_utc_secs)
+                        .min(verified.snapshot.expires_utc_secs)
+                        .min(verified.revocation.expires_utc_secs),
+                );
+                row.manifest_count = verified.manifests.len();
+                for entry in verified.manifests.values() {
+                    let cls = class_label(&entry.manifest.class).to_owned();
+                    *row.class_counts.entry(cls).or_insert(0) += 1;
+                }
+            }
+            Err(err) => {
+                row.state = "invalid";
+                row.error = Some(err);
+            }
+        },
+    }
+    row
+}
+
 /// Boxed arguments for `srx hub diff` to keep `clap` subcommand enum size small.
 #[derive(Args, Debug, Clone)]
 pub struct HubDiffArgs {
-    /// Path to the baseline (older) signed StaticHubSnapshot JSON file.
+    /// Path to the baseline (older) signed StaticHubSnapshot JSON file (defaults to cached tap snapshot).
     #[arg(long)]
-    pub old_snapshot: PathBuf,
+    pub old_snapshot: Option<PathBuf>,
+    /// Tap identifier used to resolve the cached baseline snapshot.
+    #[arg(long)]
+    pub tap: Option<String>,
+    /// Optional Trinity brand preset for cached baseline tap (sharbh, shulni, prangri).
+    #[arg(long)]
+    pub brand: Option<String>,
+    /// Override Sharbh state directory used for default cached baseline snapshot lookup.
+    #[arg(long)]
+    pub state_dir: Option<PathBuf>,
     /// Path to the candidate (newer) signed StaticHubSnapshot JSON file.
     #[arg(long)]
     pub new_snapshot: PathBuf,
@@ -614,6 +796,8 @@ pub enum HubAction {
     },
     /// Verify and inspect one manifest inside a signed Sharbh Hub snapshot.
     Inspect(Box<HubInspectArgs>),
+    /// Report offline verification health across cached Trinity hub taps.
+    Status(Box<HubStatusArgs>),
     /// Verify and search manifests in memory or via srxd IPC with copyable srx plugin add commands (FF-173).
     Search(Box<HubSearchArgs>),
     /// List committed marketplace display shards over srxd IPC (0x0F82, FF-173).
@@ -3012,9 +3196,113 @@ pub fn cmd_hub(action: HubAction) -> ExitCode {
                 }
             }
         }
+        HubAction::Status(args) => {
+            let HubStatusArgs {
+                brand,
+                tap,
+                root,
+                state_dir,
+                now_utc,
+                allow_wasi_plugins,
+                json,
+            } = *args;
+            let targets = match resolve_status_targets(brand.as_deref(), tap.as_deref()) {
+                Ok(t) => t,
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let sd = state_dir.unwrap_or_else(crate::default_state_dir);
+            let mut rows = Vec::with_capacity(targets.len());
+            let mut cached_taps = 0usize;
+            let mut missing_taps = 0usize;
+            let mut invalid_taps = 0usize;
+            let mut total_manifests = 0usize;
+            for (tap_id, brand_slug) in targets {
+                let row = inspect_cached_tap_status(
+                    &sd,
+                    &tap_id,
+                    brand_slug,
+                    root.as_deref(),
+                    now_utc,
+                    allow_wasi_plugins,
+                );
+                match row.state {
+                    "cached" => {
+                        cached_taps += 1;
+                        total_manifests += row.manifest_count;
+                    }
+                    "missing" => missing_taps += 1,
+                    _ => invalid_taps += 1,
+                }
+                rows.push(row);
+            }
+            let summary = HubStatusSummary {
+                status: if invalid_taps == 0 { "ok" } else { "degraded" },
+                state_dir: sd.to_string_lossy().into_owned(),
+                cached_taps,
+                missing_taps,
+                invalid_taps,
+                total_manifests,
+                taps: rows,
+            };
+            if json {
+                let _ = print_json(&summary);
+                return if summary.invalid_taps == 0 {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::FAILURE
+                };
+            }
+            println!(
+                "hub cache status: {} (cached={} missing={} invalid={} manifests={})",
+                summary.status,
+                summary.cached_taps,
+                summary.missing_taps,
+                summary.invalid_taps,
+                summary.total_manifests
+            );
+            for row in &summary.taps {
+                match row.state {
+                    "cached" => println!(
+                        "  [cached] tap={} root=v{} snapshot=v{} revocation=e{} manifests={} client_state={} path={}",
+                        crate::audit::sanitize_terminal_text(&row.tap),
+                        row.root_version.unwrap_or(0),
+                        row.snapshot_version.unwrap_or(0),
+                        row.revocation_epoch.unwrap_or(0),
+                        row.manifest_count,
+                        if row.has_client_state { "yes" } else { "no" },
+                        crate::audit::sanitize_terminal_text(&row.snapshot_path)
+                    ),
+                    "missing" => println!(
+                        "  [missing] tap={} path={} sync=`{}`",
+                        crate::audit::sanitize_terminal_text(&row.tap),
+                        crate::audit::sanitize_terminal_text(&row.snapshot_path),
+                        crate::audit::sanitize_terminal_text(&row.sync_command)
+                    ),
+                    _ => println!(
+                        "  [invalid] tap={} path={} error={}",
+                        crate::audit::sanitize_terminal_text(&row.tap),
+                        crate::audit::sanitize_terminal_text(&row.snapshot_path),
+                        crate::audit::sanitize_terminal_text(
+                            row.error.as_deref().unwrap_or("unknown error")
+                        )
+                    ),
+                }
+            }
+            if summary.invalid_taps == 0 {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
         HubAction::Diff(args) => {
             let HubDiffArgs {
                 old_snapshot,
+                tap,
+                brand,
+                state_dir,
                 new_snapshot,
                 root,
                 now_utc,
@@ -3022,8 +3310,26 @@ pub fn cmd_hub(action: HubAction) -> ExitCode {
                 allow_rollback,
                 json,
             } = *args;
+            let tap = match resolve_search_tap(tap.as_deref(), brand.as_deref()) {
+                Ok(t) => t,
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let old_path = match resolve_cached_snapshot_path(
+                old_snapshot.as_deref(),
+                &tap,
+                state_dir.as_deref(),
+            ) {
+                Ok(p) => p,
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    return ExitCode::FAILURE;
+                }
+            };
             let old_verified = match verify_from_files_opt(
-                &old_snapshot,
+                &old_path,
                 root.as_deref(),
                 None,
                 now_utc,
@@ -3637,6 +3943,88 @@ mod tests {
             format_pull_command("custom", "skills/lint", "lint.md"),
             "srx hub pull --tap custom --id skills/lint --dest ./lint.md --egress-tier internet_relay"
         );
+        let default_targets = resolve_status_targets(None, None)
+            .unwrap_or_else(|e| panic!("default status targets: {e}"));
+        assert_eq!(default_targets.len(), 3);
+        let all_targets = resolve_status_targets(Some("all"), None)
+            .unwrap_or_else(|e| panic!("all status targets: {e}"));
+        assert_eq!(all_targets, default_targets);
+        assert!(resolve_status_targets(Some("shulni"), Some("hub")).is_err());
+        assert!(resolve_status_targets(None, Some("../evil")).is_err());
+        let status_state = tmp.join("status-state");
+        let _ = persist_verified_hub_snapshot(&status_state, "shulni", &raw_snap)
+            .unwrap_or_else(|e| panic!("persist shulni status snap: {e}"));
+        assert_eq!(
+            cmd_hub(HubAction::Status(Box::new(HubStatusArgs {
+                brand: None,
+                tap: None,
+                root: Some(tmp.join("root.json")),
+                state_dir: Some(status_state.clone()),
+                now_utc: Some(1_900_000_000),
+                allow_wasi_plugins: false,
+                json: true,
+            }))),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            cmd_hub(HubAction::Status(Box::new(HubStatusArgs {
+                brand: Some("shulni".to_owned()),
+                tap: None,
+                root: Some(tmp.join("root.json")),
+                state_dir: Some(status_state.clone()),
+                now_utc: Some(1_900_000_000),
+                allow_wasi_plugins: false,
+                json: false,
+            }))),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            cmd_hub(HubAction::Diff(Box::new(HubDiffArgs {
+                old_snapshot: None,
+                tap: None,
+                brand: Some("shulni".to_owned()),
+                state_dir: Some(status_state.clone()),
+                new_snapshot: tmp.join("snap.json"),
+                root: Some(tmp.join("root.json")),
+                now_utc: Some(1_900_000_000),
+                allow_wasi_plugins: false,
+                allow_rollback: false,
+                json: true,
+            }))),
+            ExitCode::SUCCESS
+        );
+        let corrupt_dir = status_state.join("hub").join("taps").join("prangri");
+        std::fs::create_dir_all(&corrupt_dir).unwrap_or_else(|e| panic!("mkdir corrupt: {e}"));
+        std::fs::write(corrupt_dir.join("snapshot.json"), b"{bad json")
+            .unwrap_or_else(|e| panic!("write corrupt: {e}"));
+        assert_eq!(
+            cmd_hub(HubAction::Status(Box::new(HubStatusArgs {
+                brand: Some("prangri".to_owned()),
+                tap: None,
+                root: Some(tmp.join("root.json")),
+                state_dir: Some(status_state),
+                now_utc: Some(1_900_000_000),
+                allow_wasi_plugins: false,
+                json: false,
+            }))),
+            ExitCode::FAILURE
+        );
+        #[cfg(unix)]
+        {
+            let sym_status_state = tmp.join("symlink-state");
+            assert_eq!(
+                cmd_hub(HubAction::Status(Box::new(HubStatusArgs {
+                    brand: Some("prangri".to_owned()),
+                    tap: None,
+                    root: Some(tmp.join("root.json")),
+                    state_dir: Some(sym_status_state),
+                    now_utc: Some(1_900_000_000),
+                    allow_wasi_plugins: false,
+                    json: true,
+                }))),
+                ExitCode::FAILURE
+            );
+        }
         assert_eq!(
             cmd_hub(HubAction::Shards {
                 state_dir: Some(missing_dir),

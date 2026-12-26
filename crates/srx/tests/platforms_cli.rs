@@ -2050,3 +2050,128 @@ fn srx_hub_inspect_and_cached_brand_auto_resolution_checks() -> TestResult {
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn srx_hub_status_and_diff_cached_brand_checks() -> TestResult {
+    let help = srx_bin().args(["hub", "status", "--help"]).output()?;
+    assert!(
+        help.status.success(),
+        "srx hub status --help failed: {}",
+        String::from_utf8_lossy(&help.stderr)
+    );
+
+    let dir = std::env::temp_dir().join(format!("srx-platforms-hub-status-{}", Uuid::now_v7()));
+    let shulni_dir = dir.join("hub").join("taps").join("shulni");
+    std::fs::create_dir_all(&shulni_dir)?;
+    let root_path = dir.join("root.json");
+    let shulni_snap = shulni_dir.join("snapshot.json");
+    std::fs::write(&root_path, HUB_DEMO_ROOT_JSON)?;
+    std::fs::write(&shulni_snap, HUB_DEMO_SNAPSHOT_JSON)?;
+
+    // 1. Default status inspects all 3 Trinity taps offline with mixed cached/missing states.
+    let status_out = srx_bin()
+        .args(["hub", "status", "--state-dir"])
+        .arg(&dir)
+        .arg("--root")
+        .arg(&root_path)
+        .args(["--now-utc", "1800000001", "--allow-wasi-plugins", "--json"])
+        .output()?;
+    assert!(
+        status_out.status.success(),
+        "srx hub status failed: {}",
+        String::from_utf8_lossy(&status_out.stderr)
+    );
+    let summary: Value = serde_json::from_slice(&status_out.stdout)?;
+    assert_eq!(summary.get("status").and_then(Value::as_str), Some("ok"));
+    assert_eq!(summary.get("cached_taps").and_then(Value::as_u64), Some(1));
+    assert_eq!(summary.get("missing_taps").and_then(Value::as_u64), Some(2));
+    assert_eq!(summary.get("invalid_taps").and_then(Value::as_u64), Some(0));
+    let taps = summary
+        .get("taps")
+        .and_then(Value::as_array)
+        .ok_or("missing taps array in hub status JSON")?;
+    let shulni = taps
+        .iter()
+        .find(|t| t.get("tap").and_then(Value::as_str) == Some("shulni"))
+        .ok_or("missing shulni row in hub status JSON")?;
+    assert_eq!(shulni.get("state").and_then(Value::as_str), Some("cached"));
+    assert!(
+        shulni
+            .get("manifest_count")
+            .and_then(Value::as_u64)
+            .is_some_and(|n| n > 0)
+    );
+    let prangri = taps
+        .iter()
+        .find(|t| t.get("tap").and_then(Value::as_str) == Some("prangri"))
+        .ok_or("missing prangri row in hub status JSON")?;
+    assert_eq!(
+        prangri.get("state").and_then(Value::as_str),
+        Some("missing")
+    );
+    assert!(
+        prangri
+            .get("sync_command")
+            .and_then(Value::as_str)
+            .is_some_and(|c| c.contains("srx hub sync --brand prangri"))
+    );
+
+    // 2. srx hub diff --brand shulni resolves the cached baseline without --old-snapshot.
+    let diff_out = srx_bin()
+        .args(["hub", "diff", "--brand", "shulni", "--state-dir"])
+        .arg(&dir)
+        .arg("--new-snapshot")
+        .arg(&shulni_snap)
+        .arg("--root")
+        .arg(&root_path)
+        .args(["--now-utc", "1800000001", "--allow-wasi-plugins", "--json"])
+        .output()?;
+    assert!(
+        diff_out.status.success(),
+        "srx hub diff --brand shulni failed: {}",
+        String::from_utf8_lossy(&diff_out.stderr)
+    );
+    let diff: Value = serde_json::from_slice(&diff_out.stdout)?;
+    assert_eq!(
+        diff.get("added").and_then(Value::as_array).map(Vec::len),
+        Some(0)
+    );
+    assert_eq!(
+        diff.get("removed").and_then(Value::as_array).map(Vec::len),
+        Some(0)
+    );
+    assert_eq!(
+        diff.get("updated").and_then(Value::as_array).map(Vec::len),
+        Some(0)
+    );
+
+    // 3. Corrupted cached snapshot reports degraded/invalid and exits non-zero.
+    let prangri_dir = dir.join("hub").join("taps").join("prangri");
+    std::fs::create_dir_all(&prangri_dir)?;
+    std::fs::write(prangri_dir.join("snapshot.json"), b"{corrupt")?;
+    let bad_status = srx_bin()
+        .args(["hub", "status", "--brand", "prangri", "--state-dir"])
+        .arg(&dir)
+        .arg("--root")
+        .arg(&root_path)
+        .arg("--json")
+        .output()?;
+    assert!(!bad_status.status.success());
+    let bad_summary: Value = serde_json::from_slice(&bad_status.stdout)?;
+    assert_eq!(
+        bad_summary.get("invalid_taps").and_then(Value::as_u64),
+        Some(1)
+    );
+    assert_eq!(
+        bad_summary
+            .get("taps")
+            .and_then(Value::as_array)
+            .and_then(|rows| rows.first())
+            .and_then(|r| r.get("state"))
+            .and_then(Value::as_str),
+        Some("invalid")
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
