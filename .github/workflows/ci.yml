@@ -137,6 +137,23 @@ jobs:
       - name: Run optional FF-172 Wasmtime 48 LTS AOT and WASM-01 tests
         run: cargo test -p srx-wasm --features aot-wasmtime
 
+      - name: Run ADR-0016 srx-collab blob-iroh and blob-bt tests
+        run: |
+          cargo test -p srx-collab --features blob-iroh --test blob_worker_e2e
+          cargo test -p srx-collab --features blob-iroh,blob-bt
+
+      - name: Run ADR-0016 live srxd blob supervision suite
+        if: matrix.os != 'windows-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build -p srx-collab --features blob-iroh,blob-bt --bin srx-blob
+          cargo build -p srx-sandbox --features proxy --bin srx-proxy
+          SRX_BLOB_BIN="$PWD/target/debug/srx-blob" \
+            SRX_PROXY_BIN="$PWD/target/debug/srx-proxy" \
+            SRX_BLOB_BT_ALLOW_LOOPBACK=1 \
+            cargo test -p srxd --test blob_supervision
+
       - name: Smoke-test srx doctor in clean HOME
         shell: bash
         run: |
@@ -164,7 +181,7 @@ jobs:
             fi
             for mode in $MODES; do
               TREE="$(cargo tree $mode -p "$pkg")"
-              if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(kube|k8s-openapi|async-nats|spiffe|tower-http|tonic|opencode-ai|mistral\.rs|mistralrs|candle-core|ort|llguidance|reqwest|gpui|iced|floem|rune|accesskit|wgpu|openssl-sys|aws-lc-rs|tantivy|duckdb|wasmtime|argon2|onig|onig_sys|srx-sn|sn-base|sn-sys|pn-sbc|srx-pqc-sys)([^[:alnum:]_-]|$)'; then
+              if echo "$TREE" | grep -Eq '(^|[^[:alnum:]_-])(kube|k8s-openapi|async-nats|spiffe|tower-http|tonic|opencode-ai|mistral\.rs|mistralrs|candle-core|ort|llguidance|reqwest|gpui|iced|floem|rune|accesskit|wgpu|openssl-sys|aws-lc-rs|librqbit|tantivy|duckdb|wasmtime|argon2|onig|onig_sys|srx-sn|sn-base|sn-sys|pn-sbc|srx-pqc-sys)([^[:alnum:]_-]|$)'; then
                 echo "Forbidden crate detected in $pkg ($mode)"
                 exit 1
               fi
@@ -323,6 +340,11 @@ jobs:
           TREE_MESH="$(cargo tree --edges normal --features compute-mesh -p srx-collab)"
           if echo "$TREE_MESH" | grep -Eq '(^|[^[:alnum:]_-])(srxd|candle-core|ort|llguidance|openssl-sys|aws-lc-rs|srx-sn|pn-sbc)([^[:alnum:]_-]|$)'; then
             echo "Forbidden crate detected in srx-collab (--features compute-mesh)"
+            exit 1
+          fi
+          BLOB_TREE="$(cargo tree -p srx-collab --features blob-iroh,blob-bt)"
+          if echo "$BLOB_TREE" | grep -Eq '(^|[^[:alnum:]_-])(librqbit|aws-lc-rs|aws-lc-sys|openssl-sys|native-tls|axum|option-ext)([^[:alnum:]_-]|$)'; then
+            echo "Forbidden ADR-0016 crate detected in srx-collab (--features blob-iroh,blob-bt)"
             exit 1
           fi
           TREE_GPUI="$(cargo tree -p srx-ui --features gpui-native)"

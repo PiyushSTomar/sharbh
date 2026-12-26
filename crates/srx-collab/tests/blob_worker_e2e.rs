@@ -93,6 +93,7 @@ fn recv_frame<R: Read>(reader: &mut R, tracker: &mut StreamSeqTracker) -> Option
     Some(env)
 }
 
+#[cfg(not(feature = "blob-bt"))]
 #[test]
 fn bt_public_mode_fails_closed_with_exit_3() {
     let dir = unique_temp_dir("bt-public");
