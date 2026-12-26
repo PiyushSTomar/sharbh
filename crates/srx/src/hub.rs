@@ -462,6 +462,36 @@ fn resolve_status_targets(
     }
 }
 
+fn reject_symlink_cache_ancestors(state_dir: &Path, tap: &str) -> Result<(), String> {
+    let hub_dir = state_dir.join("hub");
+    let taps_dir = hub_dir.join("taps");
+    let tap_dir = taps_dir.join(tap);
+    let mut checks = vec![state_dir.to_path_buf(), hub_dir];
+    if tap != HUB_DEFAULT_TAP_ID {
+        checks.push(taps_dir);
+        checks.push(tap_dir);
+    }
+    for dir in checks {
+        match std::fs::symlink_metadata(&dir) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                return Err(format!(
+                    "cannot stat cache directory {}: {err}",
+                    crate::audit::sanitize_terminal_text(&dir.to_string_lossy())
+                ));
+            }
+            Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => {
+                return Err(format!(
+                    "cache directory {} must be a real non-symlink directory",
+                    crate::audit::sanitize_terminal_text(&dir.to_string_lossy())
+                ));
+            }
+            Ok(_) => {}
+        }
+    }
+    Ok(())
+}
+
 fn inspect_cached_tap_status(
     state_dir: &Path,
     tap: &str,
@@ -472,10 +502,6 @@ fn inspect_cached_tap_status(
 ) -> TapStatusRow {
     let snap_path = cached_hub_snapshot_path(state_dir, tap);
     let client_state_path = snap_path.with_file_name("client-state.json");
-    let has_client_state = matches!(
-        std::fs::symlink_metadata(&client_state_path),
-        Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_file()
-    );
     let sync_command = match brand {
         Some(b) => format!("srx hub sync --brand {b} --egress-tier internet_relay"),
         None => format!("srx hub sync --tap {tap} --egress-tier internet_relay"),
@@ -486,7 +512,7 @@ fn inspect_cached_tap_status(
         state: "missing",
         snapshot_path: snap_path.to_string_lossy().into_owned(),
         client_state_path: client_state_path.to_string_lossy().into_owned(),
-        has_client_state,
+        has_client_state: false,
         root_version: None,
         timestamp_version: None,
         snapshot_version: None,
@@ -497,6 +523,26 @@ fn inspect_cached_tap_status(
         error: None,
         sync_command,
     };
+    if let Err(err) = reject_symlink_cache_ancestors(state_dir, tap) {
+        row.state = "invalid";
+        row.error = Some(err);
+        return row;
+    }
+    let has_client_state = match std::fs::symlink_metadata(&client_state_path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+        Err(err) => {
+            row.state = "invalid";
+            row.error = Some(format!("cannot stat cached client-state: {err}"));
+            return row;
+        }
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            row.state = "invalid";
+            row.error = Some("cached client-state must be a regular non-symlink file".to_owned());
+            return row;
+        }
+        Ok(_) => true,
+    };
+    row.has_client_state = has_client_state;
     match std::fs::symlink_metadata(&snap_path) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => {
@@ -507,32 +553,35 @@ fn inspect_cached_tap_status(
             row.state = "invalid";
             row.error = Some("cached snapshot must be a regular non-symlink file".to_owned());
         }
-        Ok(_) => match verify_from_files_opt(&snap_path, root, None, now_utc, allow_wasi_plugins) {
-            Ok(verified) => {
-                row.state = "cached";
-                row.root_version = Some(verified.root.version);
-                row.timestamp_version = Some(verified.timestamp.version);
-                row.snapshot_version = Some(verified.snapshot.version);
-                row.revocation_epoch = Some(verified.revocation.epoch);
-                row.earliest_expires_utc_secs = Some(
-                    verified
-                        .root
-                        .expires_utc_secs
-                        .min(verified.timestamp.expires_utc_secs)
-                        .min(verified.snapshot.expires_utc_secs)
-                        .min(verified.revocation.expires_utc_secs),
-                );
-                row.manifest_count = verified.manifests.len();
-                for entry in verified.manifests.values() {
-                    let cls = class_label(&entry.manifest.class).to_owned();
-                    *row.class_counts.entry(cls).or_insert(0) += 1;
+        Ok(_) => {
+            let state_opt = has_client_state.then_some(client_state_path.as_path());
+            match verify_from_files_opt(&snap_path, root, state_opt, now_utc, allow_wasi_plugins) {
+                Ok(verified) => {
+                    row.state = "cached";
+                    row.root_version = Some(verified.root.version);
+                    row.timestamp_version = Some(verified.timestamp.version);
+                    row.snapshot_version = Some(verified.snapshot.version);
+                    row.revocation_epoch = Some(verified.revocation.epoch);
+                    row.earliest_expires_utc_secs = Some(
+                        verified
+                            .root
+                            .expires_utc_secs
+                            .min(verified.timestamp.expires_utc_secs)
+                            .min(verified.snapshot.expires_utc_secs)
+                            .min(verified.revocation.expires_utc_secs),
+                    );
+                    row.manifest_count = verified.manifests.len();
+                    for entry in verified.manifests.values() {
+                        let cls = class_label(&entry.manifest.class).to_owned();
+                        *row.class_counts.entry(cls).or_insert(0) += 1;
+                    }
+                }
+                Err(err) => {
+                    row.state = "invalid";
+                    row.error = Some(err);
                 }
             }
-            Err(err) => {
-                row.state = "invalid";
-                row.error = Some(err);
-            }
-        },
+        }
     }
     row
 }
@@ -1459,10 +1508,11 @@ fn resolve_cached_snapshot_path(
     let sd = state_dir
         .map(Path::to_path_buf)
         .unwrap_or_else(crate::default_state_dir);
+    reject_symlink_cache_ancestors(&sd, tap)?;
     let candidate = cached_hub_snapshot_path(&sd, tap);
     match std::fs::symlink_metadata(&candidate) {
         Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_file() => Ok(candidate),
-        Ok(meta) if meta.file_type().is_symlink() => Err(format!(
+        Ok(_) => Err(format!(
             "cached snapshot for tap '{tap}' at {} must be a regular non-symlink file",
             crate::audit::sanitize_terminal_text(&candidate.to_string_lossy())
         )),
@@ -3310,6 +3360,10 @@ pub fn cmd_hub(action: HubAction) -> ExitCode {
                 allow_rollback,
                 json,
             } = *args;
+            if old_snapshot.is_some() && (tap.is_some() || brand.is_some()) {
+                eprintln!("error: pass either --old-snapshot or --tap/--brand, not both");
+                return ExitCode::FAILURE;
+            }
             let tap = match resolve_search_tap(tap.as_deref(), brand.as_deref()) {
                 Ok(t) => t,
                 Err(err) => {
@@ -3993,6 +4047,85 @@ mod tests {
             }))),
             ExitCode::SUCCESS
         );
+        // Reject conflicting --old-snapshot + --brand flags.
+        assert_eq!(
+            cmd_hub(HubAction::Diff(Box::new(HubDiffArgs {
+                old_snapshot: Some(tmp.join("snap.json")),
+                tap: None,
+                brand: Some("shulni".to_owned()),
+                state_dir: Some(status_state.clone()),
+                new_snapshot: tmp.join("snap.json"),
+                root: Some(tmp.join("root.json")),
+                now_utc: Some(1_900_000_000),
+                allow_wasi_plugins: false,
+                allow_rollback: false,
+                json: true,
+            }))),
+            ExitCode::FAILURE
+        );
+        // Corrupted client-state.json beside valid cached snapshot marks status invalid.
+        let cs_path = status_state
+            .join("hub")
+            .join("taps")
+            .join("shulni")
+            .join("client-state.json");
+        std::fs::write(&cs_path, b"{corrupt client state")
+            .unwrap_or_else(|e| panic!("write corrupt client-state: {e}"));
+        let cs_row = inspect_cached_tap_status(
+            &status_state,
+            "shulni",
+            Some("shulni"),
+            Some(&tmp.join("root.json")),
+            Some(1_900_000_000),
+            false,
+        );
+        assert_eq!(cs_row.state, "invalid");
+        let _ = std::fs::remove_file(&cs_path);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let outside = tmp.join("outside-tap");
+            std::fs::create_dir_all(&outside).unwrap_or_else(|e| panic!("mkdir outside: {e}"));
+            std::fs::copy(tmp.join("snap.json"), outside.join("snapshot.json"))
+                .unwrap_or_else(|e| panic!("copy snap: {e}"));
+            let sym_state = tmp.join("sym-ancestor-state");
+            let sym_taps = sym_state.join("hub").join("taps");
+            std::fs::create_dir_all(&sym_taps).unwrap_or_else(|e| panic!("mkdir sym_taps: {e}"));
+            symlink(&outside, sym_taps.join("shulni"))
+                .unwrap_or_else(|e| panic!("symlink tap dir: {e}"));
+            let sym_row = inspect_cached_tap_status(
+                &sym_state,
+                "shulni",
+                Some("shulni"),
+                Some(&tmp.join("root.json")),
+                Some(1_900_000_000),
+                false,
+            );
+            assert_eq!(sym_row.state, "invalid");
+            assert!(resolve_cached_snapshot_path(None, "shulni", Some(&sym_state)).is_err());
+
+            let sym_cs_state = tmp.join("sym-cs-state");
+            let _ = persist_verified_hub_snapshot(&sym_cs_state, "shulni", &raw_snap)
+                .unwrap_or_else(|e| panic!("persist sym_cs_state: {e}"));
+            symlink(
+                tmp.join("snap.json"),
+                sym_cs_state
+                    .join("hub")
+                    .join("taps")
+                    .join("shulni")
+                    .join("client-state.json"),
+            )
+            .unwrap_or_else(|e| panic!("symlink client-state: {e}"));
+            let sym_cs_row = inspect_cached_tap_status(
+                &sym_cs_state,
+                "shulni",
+                Some("shulni"),
+                Some(&tmp.join("root.json")),
+                Some(1_900_000_000),
+                false,
+            );
+            assert_eq!(sym_cs_row.state, "invalid");
+        }
         let corrupt_dir = status_state.join("hub").join("taps").join("prangri");
         std::fs::create_dir_all(&corrupt_dir).unwrap_or_else(|e| panic!("mkdir corrupt: {e}"));
         std::fs::write(corrupt_dir.join("snapshot.json"), b"{bad json")
