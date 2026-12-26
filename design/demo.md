@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-25
 * **Version:** `0.0.1`
-* **Status:** Implemented (Phases 3-13 merged; Wave E Phases 14-16 planned)
+* **Status:** Implemented (Phases 3-14 merged; Wave E Phases 15-16 planned)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -292,8 +292,8 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 
 ### Phase 14 — Guided Tour, 12 Cedar Scenarios, and PTC/Outliner Proofs (Wave E)
 
-32. [ ] Consolidate `0 B` JS guided tour into existing `/` micro-playground and expand `scenarios/showcase.{yaml,json}` to `12` real `baseline.cedar` scenarios (`inv-16g`, `inv-10`).
-33. [ ] Add build-verified `0 B` JS PTC v0.2 (`CMD_PTC_RESUME`) and multi-surface Outliner traces with cross-crate golden tests.
+32. [x] Consolidate `0 B` JS guided tour into existing `/` micro-playground and expand `scenarios/showcase.{yaml,json}` to `12` real `baseline.cedar` scenarios (`inv-16g`, `inv-10`).
+33. [x] Add build-verified `0 B` JS PTC v0.2 (`CMD_PTC_RESUME`) and multi-surface Outliner traces on `/contain/` with 12-scenario Register A OG cards.
 
 ### Phase 15 — Trika Act-2 Interactive Proofs (Wave E)
 

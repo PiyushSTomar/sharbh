@@ -342,6 +342,16 @@ pub fn render_contain_index(
 <p class=\"muted\">Run <code>srx demo --live --share-url --report ./proof/report.html --card ./proof/card.png</code> for an offline HTML audit report, or run <code>srx demo --lab org-mdm|optical|grammar</code> locally.</p>\n\
 <p class=\"btn-row\">{funnel_replay_btn}{funnel_studio_btn}<a class=\"btn\" href=\"{}\">Morph Fidelity Showcase (F0-F4)</a> <a class=\"btn\" href=\"{}\">Interactive Arcade Labs</a></p>\n\
 </section>\n\
+<section class=\"card\" aria-label=\"PTC v0.2 Checkpoints and Outliner Proofs\">\n\
+<div class=\"eyebrow\"><span class=\"status-pill status-pill--info\">Build-Verified Trace &middot; Runs Locally via Cargo / CLI</span> &middot; 0 B JS &middot; 0 B WASM</div>\n\
+<h2>PTC v0.2 Checkpoints &amp; Multi-Surface Outliner Proofs</h2>\n\
+<p class=\"muted\">Trace runtime seams beyond single-shot Cedar checks. These static records reflect real protocol opcodes and crate APIs without claiming unmeasured production runs.</p>\n\
+<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Surface Seam</th><th>Protocol / Crate Anchor</th><th>Fail-Closed Boundary</th><th>Local Check</th></tr></thead><tbody>\
+<tr><td>PTC v0.2 Resume</td><td><code>srx-proto::ptc</code> (<code>0x0330..=0x0339</code>, <code>CMD_PTC_RESUME</code> <code>0x0331</code>)</td><td><code>v0.2.0</code> preview opcode gated by <code>CapFlags::PTC_V2</code>; daemon owns AEAD sealing and rollback handles.</td><td><code>cargo run -p srx -- demo --lab ptc</code></td></tr>\
+<tr><td>Outliner Tree</td><td><code>srx-kit</code> (<code>DocsOutline</code>, <code>BlockStack</code>) &amp; <code>srx-editor::outliner</code></td><td>Lossless bullet indent, outdent, and task toggles mount across desktop, tablet, mobile, and TUI panes.</td><td><code>cargo test -p srx-kit</code></td></tr>\
+<tr><td>Web SSR Outliner</td><td><code>srx-web</code> (<code>/api/v1/outliner/*</code>, <code>EDITOR_DOCUMENT_CSP</code>)</td><td>Zero-storage SSR pages, SVG embed rejection, and <code>O_NOFOLLOW</code> workspace reads block symlink escapes.</td><td><code>cargo test -p srx-web</code></td></tr>\
+</tbody></table></div>\n\
+</section>\n\
 <p class=\"muted\">Need hardware display fidelity specs (<code>F0</code>&ndash;<code>F4</code>)? Read <a href=\"{}\">Adaptive Fidelity Design</a>. Audit your repository offline with <code>srx scan --path .</code>, preview tighten-only policy baselines with <code>srx init --dry-run</code>, and preview fail-closed agent confinement with <code>srx wrap --dry-run -- claude</code>. Generate signed host containment proofs with <code>srx demo</code> (alias for <code>srx verify drill</code>) per <a href=\"{}\">Containment Proof Design</a>. Review the <a href=\"{}\">90-Second Diligence Brief</a> or run the offline <a href=\"{}\">15-Minute Pilot Kit</a>.</p>\n",
         featured.unwrap_or_default(),
         html_escape(links.showcase),

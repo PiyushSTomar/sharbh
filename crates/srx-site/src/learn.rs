@@ -297,7 +297,30 @@ fn game_meta(game: &str) -> (&'static str, &'static str, &'static str, &'static 
 }
 
 /// Interactive mechanism preview embedded on `sharbh.dev/`.
-pub fn render_home_micro_playground(href: &dyn Fn(&str) -> String) -> String {
+pub fn render_home_micro_playground(
+    href: &dyn Fn(&str) -> String,
+    studio_href: Option<&str>,
+    replay_href: Option<&str>,
+) -> String {
+    let mut tour_links = format!(
+        "<a class=\"btn btn-primary\" href=\"{}\">1 &middot; 12 Cedar Scenarios {}</a>",
+        html_escape(&href("/contain/")),
+        icon("arrow-right")
+    );
+    if let Some(studio) = studio_href {
+        tour_links.push_str(&format!(
+            " <a class=\"btn\" href=\"{}\">2 &middot; 4-Tab Proof Studio {}</a>",
+            html_escape(studio),
+            icon("arrow-right")
+        ));
+    }
+    if let Some(replay) = replay_href {
+        tour_links.push_str(&format!(
+            " <a class=\"btn\" href=\"{}\">3 &middot; Offline Receipt Verifier {}</a>",
+            html_escape(replay),
+            icon("arrow-right")
+        ));
+    }
     format!(
         "<div class=\"micro-pg reveal-item\">\n\
 <input class=\"pg-radio\" type=\"radio\" name=\"pg-tab\" id=\"pg-tab-1\" checked>\
@@ -339,7 +362,13 @@ pub fn render_home_micro_playground(href: &dyn Fn(&str) -> String) -> String {
 <div class=\"pg-undo-before\"><div class=\"code-frame\"><pre><code><span class=\"syn-del\">- enforce_cedar_gate(req)?;</span>\n<span class=\"syn-add\">+ // bypassed check in rogue Turn #15</span></code></pre></div><p class=\"muted\">Audit log entry <code>#42</code>: rogue edit recorded (append-only).</p></div>\
 <div class=\"pg-undo-after\"><div class=\"code-frame\"><pre><code><span class=\"syn-add\">+ enforce_cedar_gate(req)?; // restored atomically</span></code></pre></div><p><strong>Files and agent context restored to Checkpoint #14.</strong> Audit log advanced to entry <code>#43</code> (never rewinds). <a href=\"{}\">Open CAS Drill →</a></p></div>\
 </div>\n\
-</div></div>\n",
+</div>\n\
+<aside class=\"card\" aria-label=\"60-Second Guided Tour\">\n\
+<div class=\"eyebrow\">60-SECOND GUIDED TOUR &middot; 0 B JS START RAIL</div>\n\
+<p class=\"muted\">Walk from simulated policy blocks to offline local verification. Zero JavaScript on this page.</p>\n\
+<p class=\"btn-row\">{tour_links}</p>\n\
+</aside>\n\
+</div>\n",
         icon("lock"),
         icon("zap"),
         icon("git-branch"),

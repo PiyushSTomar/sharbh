@@ -2958,7 +2958,7 @@ fn contain_routes_and_yaml_json_parity() {
     let root = repo_root();
     let cat = srx_site::ingest::load_contain_catalog(&root)
         .unwrap_or_else(|e| panic!("load_contain_catalog failed: {e}"));
-    assert_eq!(cat.scenarios.len(), 10);
+    assert_eq!(cat.scenarios.len(), 12);
 
     let targets = [
         (
@@ -3047,6 +3047,14 @@ fn contain_routes_and_yaml_json_parity() {
         assert!(
             idx_html.contains("srx verify drill"),
             "{label}: contain index missing srx verify drill"
+        );
+        assert!(
+            idx_html.contains("CMD_PTC_RESUME"),
+            "{label}: contain index missing PTC v0.2 trace section"
+        );
+        assert!(
+            idx_html.contains("SC-11") && idx_html.contains("SC-12"),
+            "{label}: contain index missing SC-11/SC-12 cards"
         );
         assert!(
             !idx_html.contains("style=\""),

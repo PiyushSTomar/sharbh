@@ -2114,7 +2114,7 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         ("/models/", "42-Provider Model Catalog"),
         ("/workflows/", "Multi-Surface Workflows"),
         ("/showcase/", "Morph Fidelity Showcase"),
-        ("/learn/studio/", "Developer Proof Studio (3-Tab Rust-WASM)"),
+        ("/learn/studio/", "Developer Proof Studio (4-Tab Rust-WASM)"),
         (
             "/learn/play/metro/",
             "Metro Rail — 3D Containment Lab (WebGL2 PBR)",
@@ -3117,6 +3117,11 @@ fn build_website(
     } else {
         String::new()
     };
+    let tour_studio_href = resolver.href("/learn/studio/");
+    let tour_replay_href = resolver
+        .replay_sri
+        .as_ref()
+        .map(|_| resolver.href("/contain/replay/"));
     let verify_links = format!(
         "<div class=\"btn-row\"><a class=\"btn\" href=\"{}\">Attack vs. Contain {}</a>{verify_studio_btn}{verify_replay_btn}</div>",
         resolver.href("/contain/"),
@@ -3346,7 +3351,11 @@ fn build_website(
         icon("arrow-right"),
         resolver.href("/learn/play/"),
         icon("arrow-right"),
-        render_home_micro_playground(&|r| resolver.href(r)),
+        render_home_micro_playground(
+            &|r| resolver.href(r),
+            Some(tour_studio_href.as_str()),
+            tour_replay_href.as_deref(),
+        ),
         render_parity_hub_buttons(resolver, &[("/investors/", "Investor Brief")]),
         html_escape(&nar.trinity.section_heading),
         html_escape(&nar.trinity.decoupling_note),
@@ -4531,7 +4540,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         &ctx,
         "/learn/studio/",
         "Developer Proof Studio",
-        "Airlocked 3-tab Rust-WASM studio: Policy & Org Lock, Air-Gap QR V1-V12, and verified JSON grammar traces.",
+        "Airlocked 4-tab Rust-WASM studio: Policy & Org Lock, Air-Gap QR V1-V12, verified JSON grammar traces, and sensitive vaults.",
         &render_policy_studio_page(data, resolver),
         ShellMeta {
             og_image: Some("og/studio.png"),

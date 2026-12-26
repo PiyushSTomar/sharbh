@@ -2,7 +2,7 @@
 
 /// Zero-dependency ES module that fetches the SRI-pinned `srx_island.wasm`,
 /// evaluates Sharbh Cedar, Org Lock, and Base45 optical QR labs strictly on user events,
-/// syncs 3-tab hash anchors, and leaves build-time static output visible on failure.
+/// syncs 4-tab hash anchors, and leaves build-time static output visible on failure.
 pub const STUDIO_BOOT_JS: &str = r##"const $=i=>document.getElementById(i),s=document.querySelector('script[data-island="studio"]');
 const T=["org-mdm","optical","grammar","scrub"],tr=T.map((_,i)=>$("studio-tab-"+(i+1)));
 const syncTab=h=>{const i=T.indexOf((h||"").replace(/^#/,""));if(i>=0&&tr[i])tr[i].checked=1;};
