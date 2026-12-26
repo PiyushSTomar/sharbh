@@ -252,19 +252,128 @@ fn is_safe_staged_rel_path(rel: &str) -> bool {
             .all(|c| matches!(c, Component::Normal(_)))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PreCommitPlan {
+    agents: bool,
+    docs: bool,
+    research: bool,
+    backlog: bool,
+    journeys: bool,
+}
+
+impl PreCommitPlan {
+    const fn all() -> Self {
+        Self {
+            agents: true,
+            docs: true,
+            research: true,
+            backlog: true,
+            journeys: true,
+        }
+    }
+}
+
+fn select_pre_commit_checks(staged: &[String]) -> PreCommitPlan {
+    if staged.is_empty() {
+        return PreCommitPlan::all();
+    }
+    let mut plan = PreCommitPlan {
+        agents: false,
+        docs: false,
+        research: false,
+        backlog: false,
+        journeys: false,
+    };
+    for raw in staged {
+        let path = raw.trim().trim_start_matches("./");
+        if path.is_empty() {
+            continue;
+        }
+        if path == "AGENTS.md"
+            || path == "GEMINI.md"
+            || path.starts_with(".agents/")
+            || path.starts_with(".claude/")
+            || path.starts_with(".codex/")
+            || path.starts_with(".cursor/")
+            || path.starts_with(".gemini/")
+            || path.starts_with(".opencode/")
+        {
+            plan.agents = true;
+        }
+        if path.ends_with(".md")
+            || path == "VERSION"
+            || path.starts_with("design/")
+            || path.starts_with("dossiers/")
+            || path.starts_with("learn/")
+            || path.starts_with("specs/")
+            || path.starts_with("adr/")
+            || path.starts_with("principles/")
+            || path.starts_with("features/")
+            || path.starts_with("research/")
+            || path.starts_with("journeys/")
+            || path.starts_with("brand/")
+            || path.starts_with("scripts/")
+        {
+            plan.docs = true;
+        }
+        if path.starts_with("research/")
+            || path.starts_with("design/")
+            || path.starts_with("specs/")
+            || path.starts_with("adr/")
+            || path.starts_with("principles/")
+            || path.starts_with("features/")
+            || path.starts_with("dossiers/")
+        {
+            plan.research = true;
+        }
+        if path.starts_with("plan/") {
+            plan.backlog = true;
+        }
+        if path.starts_with("journeys/") {
+            plan.journeys = true;
+        }
+    }
+    plan
+}
+
+fn staged_paths(repo_root: &Path) -> Vec<String> {
+    let Ok(out) = Command::new("git")
+        .args(["diff", "--cached", "--name-only"])
+        .current_dir(repo_root)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 fn pre_commit(repo_root: &Path) -> Result<(), String> {
+    let staged = staged_paths(repo_root);
+    let plan = select_pre_commit_checks(&staged);
+
     run_tool(
         repo_root,
         "srx-flow",
         "crates/srx-flow",
         &["check-commit".to_owned()],
     )?;
-    run_tool(
-        repo_root,
-        "srx-flow",
-        "crates/srx-flow",
-        &["agents".to_owned(), "check".to_owned()],
-    )?;
+    if plan.agents {
+        run_tool(
+            repo_root,
+            "srx-flow",
+            "crates/srx-flow",
+            &["agents".to_owned(), "check".to_owned()],
+        )?;
+    }
 
     if env::var("SRX_WORKER").ok().as_deref() == Some("1") {
         println!(
@@ -273,36 +382,39 @@ fn pre_commit(repo_root: &Path) -> Result<(), String> {
         return Ok(());
     }
 
-    let modified = run_tool_capture(
-        repo_root,
-        "srx-docgen",
-        "crates/srx-docgen",
-        &["sync".to_owned()],
-    )?;
-    let files: Vec<&str> = modified
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect();
-    if !files.is_empty() {
-        println!("srx-docgen: updated synced documentation files:");
-        for rel in files {
-            if !is_safe_staged_rel_path(rel) {
-                return Err(format!("Refusing to stage unsafe path '{rel}'."));
+    if plan.docs {
+        let modified = run_tool_capture(
+            repo_root,
+            "srx-docgen",
+            "crates/srx-docgen",
+            &["sync".to_owned()],
+        )?;
+        let files: Vec<&str> = modified
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        if !files.is_empty() {
+            println!("srx-docgen: updated synced documentation files:");
+            for rel in files {
+                if !is_safe_staged_rel_path(rel) {
+                    return Err(format!("Refusing to stage unsafe path '{rel}'."));
+                }
+                println!("  - {rel}");
+                run_git_status_bounded(repo_root, &["add", "--", rel], &format!("git add {rel}"))?;
             }
-            println!("  - {rel}");
-            run_git_status_bounded(repo_root, &["add", "--", rel], &format!("git add {rel}"))?;
         }
+
+        run_tool(
+            repo_root,
+            "srx-docgen",
+            "crates/srx-docgen",
+            &["check".to_owned()],
+        )?;
     }
 
-    run_tool(
-        repo_root,
-        "srx-docgen",
-        "crates/srx-docgen",
-        &["check".to_owned()],
-    )?;
-
-    if repo_root.join("crates/srx-research/Cargo.toml").is_file()
+    if plan.research
+        && repo_root.join("crates/srx-research/Cargo.toml").is_file()
         && repo_root.join("research/catalog.yaml").is_file()
     {
         run_tool(
@@ -325,10 +437,10 @@ fn pre_commit(repo_root: &Path) -> Result<(), String> {
         )?;
     }
 
-    if repo_root.join("plan").is_dir() {
+    if plan.backlog && repo_root.join("plan").is_dir() {
         crate::backlog::check_repo(repo_root)?;
     }
-    if repo_root.join("journeys").is_dir() {
+    if plan.journeys && repo_root.join("journeys").is_dir() {
         crate::journeys::check_static(repo_root, None)?;
     }
     Ok(())
@@ -500,5 +612,71 @@ mod tests {
         };
         let err = run_command_status_bounded(&mut cmd, Duration::from_millis(50), "sleep test");
         assert!(err.is_err());
+    }
+
+    #[test]
+    fn select_pre_commit_checks_scopes_by_staged_paths() {
+        use super::{PreCommitPlan, select_pre_commit_checks};
+        assert_eq!(select_pre_commit_checks(&[]), PreCommitPlan::all());
+
+        let code_only = vec!["crates/srx/src/main.rs".to_owned()];
+        assert_eq!(
+            select_pre_commit_checks(&code_only),
+            PreCommitPlan {
+                agents: false,
+                docs: false,
+                research: false,
+                backlog: false,
+                journeys: false,
+            }
+        );
+
+        let readme = vec!["README.md".to_owned()];
+        assert_eq!(
+            select_pre_commit_checks(&readme),
+            PreCommitPlan {
+                agents: false,
+                docs: true,
+                research: false,
+                backlog: false,
+                journeys: false,
+            }
+        );
+
+        let door = vec![".agents/doors/start.md".to_owned()];
+        assert_eq!(
+            select_pre_commit_checks(&door),
+            PreCommitPlan {
+                agents: true,
+                docs: true,
+                research: false,
+                backlog: false,
+                journeys: false,
+            }
+        );
+
+        let design = vec!["design/onboarding.md".to_owned()];
+        assert_eq!(
+            select_pre_commit_checks(&design),
+            PreCommitPlan {
+                agents: false,
+                docs: true,
+                research: true,
+                backlog: false,
+                journeys: false,
+            }
+        );
+
+        let plan_and_journey = vec!["plan/README.md".to_owned(), "journeys/README.md".to_owned()];
+        assert_eq!(
+            select_pre_commit_checks(&plan_and_journey),
+            PreCommitPlan {
+                agents: false,
+                docs: true,
+                research: false,
+                backlog: true,
+                journeys: true,
+            }
+        );
     }
 }

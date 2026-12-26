@@ -75,12 +75,12 @@ Follow these core rules when you write or test runtime tools:
 
 Inspect the full invariant list in [specs/sandbox.md](../specs/sandbox.md#4-security-privacy-and-failure-invariants).
 
-## 5. Recommended Hands-On Drills
+## 5. Recommended Browser Labs
 
-Verify these workflows in the interactive pure-CSS arcade:
+Explore these interactive browser labs on `sharbh.dev`:
 
-* **Cedar Gatekeeper (`cedar`):** Intercept eight simulated tool requests with fail-closed policy rules.
-* **Token Golf (`tokens`):** Activate all six compression stages and measure latency and cost savings.
-* **CAS `/undo` Time-Machine (`undo`):** Recover from rogue edits while preserving monotonic audit integrity.
+* **[Cedar Gatekeeper (`cedar`)](https://sharbh.dev/learn/play/cedar/):** Intercept simulated tool requests with fail-closed policy rules.
+* **[Token Golf (`tokens`)](https://sharbh.dev/learn/play/tokens/):** Activate six compression stages and measure latency and cost savings.
+* **[CAS `/undo` Time-Machine (`undo`)](https://sharbh.dev/learn/play/undo/):** Recover from rogue edits while audit history stays monotonic.
 
 Continue to the [Architect Handbook](architect.md) when you need IPC boundaries, ADR rationale, or blind-relay cryptography.

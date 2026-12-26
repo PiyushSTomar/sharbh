@@ -209,10 +209,6 @@ pub fn resolve_worktree_root(repo: &Path) -> Result<PathBuf, String> {
         && !custom.trim().is_empty()
     {
         PathBuf::from(custom.trim())
-    } else if let Ok(home) = env::var("HOME")
-        && Path::new(&home).join("Knowledge").is_dir()
-    {
-        Path::new(&home).join("Knowledge").join("worktrees")
     } else {
         let canonical = fs::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
         canonical.parent().unwrap_or(repo).join("worktrees")
@@ -312,7 +308,7 @@ pub fn validate_worktree_root(root: &Path) -> Result<(), String> {
         || s.starts_with("/private/tmp/")
     {
         return Err(
-            "worktree root cannot reside under /tmp. Use ~/Knowledge/worktrees or set SRX_WORKTREE_ROOT."
+            "worktree root cannot reside under /tmp. Set SRX_WORKTREE_ROOT or use <repo-parent>/worktrees."
                 .to_owned(),
         );
     }
@@ -611,15 +607,27 @@ fn write_ghost_snapshot(wt: &Path, slug: &str) -> Result<String, String> {
     let tree_oid = tree.trim();
     let parent = git_output(wt, &["rev-parse", "HEAD"])?;
     let msg = format!("ghost snapshot for {slug} at {ts}");
+    let author_name = git_output(wt, &["config", "--get", "user.name"])
+        .map(|s| s.trim().to_owned())
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Sharbh Snapshot".to_owned());
+    let author_email = git_output(wt, &["config", "--get", "user.email"])
+        .map(|s| s.trim().to_owned())
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "srx-snapshot@localhost".to_owned());
+    let name_cfg = format!("user.name={author_name}");
+    let email_cfg = format!("user.email={author_email}");
     let commit = git_output(
         wt,
         &[
             "-c",
             "commit.gpgsign=false",
             "-c",
-            "user.name=srx-flow",
+            &name_cfg,
             "-c",
-            "user.email=sarvex.jatasra@gmail.com",
+            &email_cfg,
             "commit-tree",
             tree_oid,
             "-p",
@@ -731,5 +739,33 @@ mod tests {
             elapsed < Duration::from_secs(5),
             "bounded command timeout took too long: {elapsed:?}"
         );
+    }
+
+    #[test]
+    fn resolve_worktree_root_uses_repo_parent_when_override_unset() {
+        let base = std::env::temp_dir().join(format!("srx-wt-test-{}", std::process::id()));
+        let fake_repo = base.join("org").join("sharbh");
+        let _ = fs::create_dir_all(&fake_repo);
+        // Only run when SRX_WORKTREE_ROOT is not set in the ambient test environment.
+        if env::var("SRX_WORKTREE_ROOT")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .is_none()
+            && !base.to_string_lossy().starts_with("/tmp")
+            && !base.to_string_lossy().starts_with("/private/tmp")
+        {
+            let resolved = resolve_worktree_root(&fake_repo)
+                .unwrap_or_else(|e| panic!("resolve_worktree_root failed: {e}"));
+            let expected = fs::canonicalize(base.join("org"))
+                .unwrap_or_else(|_| base.join("org"))
+                .join("worktrees");
+            assert_eq!(resolved, expected);
+        }
+        let Err(err) = validate_worktree_root(Path::new("/tmp/srx-bad-wt")) else {
+            panic!("expected /tmp worktree root to fail");
+        };
+        assert!(err.contains("SRX_WORKTREE_ROOT"));
+        assert!(!err.contains("~/Knowledge/worktrees"));
+        let _ = fs::remove_dir_all(&base);
     }
 }

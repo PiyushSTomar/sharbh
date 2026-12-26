@@ -1,10 +1,17 @@
 # Contributing to Sharbh
 
+* **Author:** Sarvex Jatasra (`sarvex.jatasra@gmail.com`)
+* **Version:** `0.0.1`
+* **Status:** Active
+* **Standard:** ASD-STE100 Issue 9
+
 Thank you for your interest in Sharbh. Contact the lead maintainer at `sarvex.jatasra@gmail.com` with questions.
 
 ## Before You Start
 
-Read these files first:
+Start with [learn/README.md](./learn/README.md) (three-door hub) and [learn/quickstart.md](./learn/quickstart.md) (5-minute offline smoke command).
+
+Read these reference files next:
 
 <!-- srx:sync:start:contributing_start -->
 * [AGENTS.md](./AGENTS.md) for license boundaries, verdict tiers, naming, and writing standards.
@@ -20,9 +27,10 @@ Read these files first:
 1. Fork the repository and create a branch from `main`.
 2. Enable the repository pre-commit hook with `cargo xtask install-hooks`.
 3. Group each commit around one logical change.
-4. Sign every commit with SSH or GPG and include a `Signed-off-by:` DCO line.
+4. Add a `Signed-off-by:` DCO 1.1 trailer with `git commit -s`.
+   External fork pull requests do not require SSH signing. Maintainer commits to `main` and release tags require SSH signing via `.srx/allowed_signers`.
 5. Follow ASD-STE100 Issue 9 rules in all docs, ADRs, specs, UI labels, and error text.
-6. Run `cargo xtask docs check` before pull requests (`.githooks/pre-commit` syncs guarded blocks automatically).
+6. Local `pre-commit` hooks select checks by staged file paths. Server-side CI runs full repository checks on every pull request.
 7. Open a pull request using the template in `.github/PULL_REQUEST_TEMPLATE.md`.
 
 ## Development Front-Doors and Bug/Feature Reports

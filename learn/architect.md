@@ -35,9 +35,9 @@ Two normative specifications anchor runtime state and cross-surface communicatio
 
 Every `Foundation` crate wraps behind a first-party Sharbh trait so future forks or clean-room replacements stay local to one adapter module.
 
-## 3. Eight Accepted Architecture Decision Records
+## 3. Accepted Architecture Decision Records
 
-All major substrate decisions live as numbered records in [adr/README.md](../adr/README.md):
+All major substrate decisions live as numbered records in [adr/README.md](../adr/README.md) (31 accepted ADRs at `VERSION 0.0.1`):
 
 | Scope | Why Sharbh Chose It |
 | :--- | :--- |
@@ -67,18 +67,18 @@ Sharbh keeps standalone repository tools outside the frozen `44`-crate runtime p
 
 | Release Window | Runtime Crates | Primary Scope |
 | :--- | :---: | :--- |
-| `v0.1.0` | `30` | Core kernel, proto, PTY, sandbox, TUI, Desktop UI, index, verify, oracle |
-| `v0.2.0` | `4` | WebView bridge, bots, expanded desktop workflows |
-| `v0.3.0` | `2` | Origin-isolated web workspace (`srx-web`) and collab extensions |
-| `v0.4.0` | `8` | Computer use, voice, and extended automation crates |
+| `v0.1.0` | `38` | Core kernel, proto, PTY, sandbox, TUI, Desktop UI, index, verify, oracle, and IDE |
+| `v0.2.0` | `3` | Bots, extended integrations, and desktop workflows |
+| `v0.3.0` | `0` | Origin-isolated web workspace and TV kiosk surfaces |
+| `v0.4.0` | `3` | Computer use, voice, and extended automation crates |
 
-Standalone tooling crates (`srx-xtask`, `srx-docgen`, `srx-track`, `srx-flow`, `srx-research`, `srx-dossier`, `srx-site`) remain separate from this `30 + 4 + 2 + 8 = 44` count.
+Standalone tooling crates (`srx-xtask`, `srx-docgen`, `srx-track`, `srx-flow`, `srx-research`, `srx-dossier`, `srx-site`) remain separate from this `38 + 3 + 0 + 3 = 44` count.
 
 ## 6. Recommended Architect Drills
 
-Challenge your threat model with these two consoles:
+Challenge your threat model with these two interactive browser labs on `sharbh.dev`:
 
-* **Cedar Gatekeeper (`cedar`):** Test precedence edge cases between `forbid`, `@advice`, and `permit`.
-* **Trishula Matrix (`lattice`):** Verify hard-block combinations across `Autonomy`, `Sandbox`, and `Egress` axes.
+* **[Cedar Gatekeeper (`cedar`)](https://sharbh.dev/learn/play/cedar/):** Test precedence edge cases between `forbid`, `@advice`, and `permit`.
+* **[Trishula Matrix (`lattice`)](https://sharbh.dev/learn/play/lattice/):** Verify hard-block combinations across `Autonomy`, `Sandbox`, and `Egress` axes.
 
 Review product scope, economics, and licensing next in the [Product Manager Handbook](manager.md).

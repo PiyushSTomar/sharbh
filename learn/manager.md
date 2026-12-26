@@ -17,7 +17,7 @@ Sharbh ships one local-first, memory-safe Rust `ADE` instead of wrapping Electro
 * **`Interop`:** Connect cleanly to external ecosystems users already operate without making them mandatory runtime dependencies.
 * **`Disqualified`:** Exclude incompatible licenses and compromised tools while learning from public observable workflows.
 
-This strategy keeps core code under `MIT` with zero copyleft or source-available contamination.
+This strategy keeps core code under `Apache-2.0` with zero copyleft or source-available contamination.
 
 ## 2. Target Resource and Prompt Economics
 
@@ -41,14 +41,14 @@ For customer questions about architectural evidence, point directly to the verif
 
 ## 4. Phased Release Roadmap
 
-Track delivery milestones in [design/roadmap.md](../design/roadmap.md) across the `30 + 4 + 2 + 8 = 44` runtime crate schedule:
+Track delivery milestones in [design/roadmap.md](../design/roadmap.md) across the `38 + 3 + 0 + 3 = 44` runtime crate schedule:
 
 | Milestone | Scope | Customer Outcome |
 | :--- | :--- | :--- |
-| `v0.1.0` | `30` runtime crates | Self-hosted CLI, TUI, Desktop UI, sandbox, index, and verification wedge |
-| `v0.2.0` | `4` runtime crates | Extended desktop integrations, bots, and rich graph views |
-| `v0.3.0` | `2` runtime crates | Origin-isolated `app.sharbh.dev` live browser workspace and blind relay |
-| `v0.4.0` | `8` runtime crates | Computer use, voice accessibility, and advanced automation |
+| `v0.1.0` | `38` runtime crates | Self-hosted CLI, TUI, Desktop UI, IDE, sandbox, index, and verification wedge |
+| `v0.2.0` | `3` runtime crates | Extended desktop integrations, bots, and rich graph views |
+| `v0.3.0` | `0` runtime crates | Origin-isolated `app.sharbh.dev` live browser workspace and TV kiosk surfaces |
+| `v0.4.0` | `3` runtime crates | Computer use, voice accessibility, and advanced automation |
 
 Static documentation surfaces update automatically from repository truth on every merge to `main`. Signed release installers activate on `/downloads/` only after release manifests pass `SSHSIG` verification.
 
@@ -56,16 +56,16 @@ Static documentation surfaces update automatically from repository truth on ever
 
 Verify every roadmap dependency against the clean-room policy in [AGENTS.md](../AGENTS.md):
 
-* **Allowed core license:** `MIT` for all first-party Sharbh code.
+* **Allowed core license:** `Apache-2.0` for all first-party Sharbh code.
 * **Allowed Cargo licenses:** `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Unlicense`, `CC0-1.0`, and `Apache-2.0 WITH LLVM-exception`.
 * **Excluded licenses:** Proprietary, copyleft (`GPL`, `AGPL`, `LGPL`, `MPL`, `EPL`), `BSD-4-Clause`, and source-available terms.
 * **Writing standard IP boundary:** Never commit copyrighted ASD-STE100 dictionary files or verbatim specification text.
 
 ## 6. Recommended Product Drills
 
-Experience the two trade-off simulators directly in the pure-CSS arcade:
+Explore these two interactive browser labs on `sharbh.dev`:
 
-* **Token Golf (`tokens`):** Watch how each compression stage reduces cost and time-to-first-token.
-* **Trishula Matrix (`lattice`):** Balance user autonomy against enterprise containment posture.
+* **[Token Golf (`tokens`)](https://sharbh.dev/learn/play/tokens/):** Watch how each compression stage reduces cost and time-to-first-token.
+* **[Trishula Matrix (`lattice`)](https://sharbh.dev/learn/play/lattice/):** Balance user autonomy against enterprise containment posture.
 
 For onboarding new team members, share the [Intern Handbook](intern.md) first.

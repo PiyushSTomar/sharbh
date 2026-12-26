@@ -239,6 +239,7 @@ fn build_doc_route_map(
         map.insert("features/matrix.md".to_owned(), "/matrix/".to_owned());
         map.insert("design/roadmap.md".to_owned(), "/roadmap/".to_owned());
         map.insert("pitch/README.md".to_owned(), "/investors/".to_owned());
+        map.insert("learn/README.md".to_owned(), "/learn/".to_owned());
         for (slug, doc) in &data.learn_handbooks {
             map.insert(doc.rel_path.clone(), format!("/learn/{slug}/"));
         }
@@ -1839,6 +1840,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "journeys" => Some("Guide &middot; Dev Journeys"),
         "portal" => Some("Guide &middot; Web Platform"),
         "pillars" => Some("Guide &middot; Public Pillars"),
+        "onboarding" => Some("Guide &middot; Contributor Onboarding"),
         "arcade" => Some("Guide &middot; Developer Arcade"),
         "flagship" => Some("Guide &middot; Flagship Arcade"),
         "icons" => Some("Guide &middot; Icon System"),
@@ -4488,9 +4490,31 @@ srx acp --state-dir ~/.srx</code></pre>\n\
     insert(
         "/learn/",
         "Learn Sharbh",
-        "Role-based onboarding tracks and interactive pure-HTML/CSS drills.",
+        "Three-door onboarding hub, role tracks, and pure-HTML/CSS drills.",
         &render_learn_hub(&data.scenarios, &href_fn, "/learn/play"),
     );
+    if let Some(qs_doc) = data.learn_handbooks.get("quickstart") {
+        let ren = render_markdown_doc_with_assets(
+            &qs_doc.body_md,
+            &resolver.base_path,
+            Some("learn"),
+            &route_map,
+            &resolver.asset_versions,
+        );
+        let qs_body = format!(
+            "<p class=\"breadcrumb\"><a href=\"{}\">Home</a> / <a href=\"{}\">Learn</a> / Quickstart</p>\n\
+<article class=\"prose\">\n{}\n</article>\n",
+            href_fn("/"),
+            href_fn("/learn/"),
+            ren.html,
+        );
+        insert(
+            "/learn/quickstart/",
+            "Sharbh 5-Minute Quickstart",
+            "Run one offline smoke command and start contributing without Docker or SSH keys.",
+            &qs_body,
+        );
+    }
     for track in PERSONA_TRACKS {
         let rendered_hb = data.learn_handbooks.get(track.slug).map(|doc| {
             (

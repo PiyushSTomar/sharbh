@@ -45,6 +45,15 @@
 | **`Target v0.1.0+`** | Signed multi-OS installers (`Checkpoint 0C`), `T3 Code` parity (`Checkpoint 0J`), and `app.*`/`hub.*`/`market.*` origins (not live at `0.0.1`). | Tracked in [design/roadmap.md](./design/roadmap.md). |
 | **`License & Privacy`** | Clean-room `Apache-2.0`, zero CLA (DCO `Signed-off-by:`), zero cookies, zero third-party telemetry. Pilot inquiries: `pilots@sharbh.dev`. | [LICENSE](./LICENSE) · [SECURITY.md](./SECURITY.md) |
 
+## Start Here (5 Minutes)
+
+| Goal | First Step | Guide |
+| :--- | :--- | :--- |
+| **Run it in 5 minutes** | `cargo run -p srx -- demo --json` (offline, zero Docker, zero SSH keys) | [learn/quickstart.md](./learn/quickstart.md) |
+| **Submit your first PR** | Fork on GitHub, run `cargo xtask install-hooks`, commit with `git commit -s` | [CONTRIBUTING.md](./CONTRIBUTING.md) |
+| **Work with an AI agent** | Run `/start <slug>` in Claude Code, Codex, Cursor, Gemini CLI, OpenCode, or Antigravity | [.agents/doors/start.md](./.agents/doors/start.md) |
+| **Explore all tracks** | Browse role handbooks, plain-English terms, and sibling Trika portals | [learn/README.md](./learn/README.md) · [sharbh.dev/learn/](https://sharbh.dev/learn/) |
+
 > **In one line:** One local-first pure-Rust runtime to run, isolate, and verify code agents across six native surfaces with zero Docker and zero leaked secrets.
 
 **Sharbh** replaces heavy Electron shells and permissive agent wrappers with one resident Rust daemon (`srxd`), typed IPC, and fail-closed defaults. Zero accounts, zero cloud lock-in, zero bundled copyleft code.

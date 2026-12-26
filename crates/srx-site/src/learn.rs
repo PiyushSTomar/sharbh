@@ -457,8 +457,18 @@ pub fn render_learn_hub(
     let base = games_base.trim_end_matches('/');
     let mut html = format!(
         "<p class=\"breadcrumb\"><a href=\"{}\">Home</a> / Learn</p>\n\
+<section class=\"card\" aria-label=\"Start Here\">\n\
+<div class=\"eyebrow\">{} START HERE &middot; THREE ENTRY DOORS</div>\n\
+<h1>Learn Sharbh</h1>\n\
+<p class=\"lead\">Choose your path: run an offline smoke command, open a DCO pull request, or start through <code>/start</code>.</p>\n\
+<p class=\"btn-row\">\
+<a class=\"btn btn-primary\" href=\"{}\">{} Run in 5 Minutes</a> \
+<a class=\"btn\" href=\"https://github.com/SharbhDev/sharbh/blob/main/CONTRIBUTING.md\" rel=\"noopener noreferrer\">{} Submit Your First PR</a> \
+<a class=\"btn\" href=\"{}#ai-assisted-contributors\">{} Work With an AI Agent</a>\
+</p>\n\
+</section>\n\
 <div class=\"eyebrow\">{} ROLE-SELECTOR LENS</div>\n\
-<h1>Learn Sharbh by Role</h1>\n\
+<h2>Learn Sharbh by Role</h2>\n\
 <p class=\"lead\">Select your role to preview the exact metro-line reading track, assigned games, and target badge.</p>\n\
 <div class=\"micro-pg\">\n\
 <input class=\"role-radio\" type=\"radio\" name=\"role\" id=\"role-intern\" checked>\
@@ -472,6 +482,12 @@ pub fn render_learn_hub(
 <label class=\"pg-tab\" for=\"role-manager\">{} Manager · 20m</label>\
 </div>\n<div class=\"role-panes\">\n",
         href("/"),
+        icon("zap"),
+        href("/learn/quickstart/"),
+        icon("terminal"),
+        icon("git-branch"),
+        href("/learn/quickstart/"),
+        icon("cpu"),
         icon("book-open"),
         icon("compass"),
         icon("terminal"),
@@ -528,10 +544,22 @@ pub fn render_learn_hub(
         icon("arrow-right"),
     ));
     html.push_str(&format!(
-        "<div class=\"section-head\"><div><div class=\"eyebrow\">HANDS-ON SIMULATORS</div><h2>Interactive Games Arcade</h2></div><a class=\"btn\" href=\"{}\">Open Arcade {}</a></div>\n{}",
+        "<div class=\"section-head\"><div><div class=\"eyebrow\">HANDS-ON SIMULATORS</div><h2>Interactive Games Arcade</h2></div><a class=\"btn\" href=\"{}\">Open Arcade {}</a></div>\n{}\
+<section class=\"card\" aria-label=\"Trika Learning Portals\">\n\
+<div class=\"eyebrow\">{} TRIKA LEARNING PORTALS</div>\n\
+<h2>Sibling Repositories</h2>\n\
+<p class=\"muted\">Explore onboarding docs and labs for the GUI toolkit and systems language.</p>\n\
+<p class=\"btn-row\">\
+<a class=\"btn\" href=\"https://prangri.dev/learn/\" rel=\"noopener noreferrer\">Prangri Learn {}</a> \
+<a class=\"btn\" href=\"https://shulni.dev/learn/\" rel=\"noopener noreferrer\">Shulni Learn {}</a>\
+</p>\n\
+</section>\n",
         href(&format!("{base}/")),
         icon("arrow-right"),
-        render_game_cards(scenarios, href, games_base)
+        render_game_cards(scenarios, href, games_base),
+        icon("layers"),
+        icon("arrow-right"),
+        icon("arrow-right"),
     ));
     html
 }

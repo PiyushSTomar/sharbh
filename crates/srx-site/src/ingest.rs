@@ -2021,7 +2021,7 @@ fn build_doc_page(slug: String, rel_path: String, source_dir: String, text: Stri
 
 fn load_learn_handbooks(root: &Path) -> Result<BTreeMap<String, DocPage>, SiteError> {
     let mut out = BTreeMap::new();
-    for slug in ["intern", "developer", "architect", "manager"] {
+    for slug in ["quickstart", "intern", "developer", "architect", "manager"] {
         let rel = format!("learn/{slug}.md");
         let path = root.join(&rel);
         if !path.is_file() {

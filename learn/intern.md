@@ -24,7 +24,7 @@ One local daemon, `srxd`, owns workspace state, snapshots, and policy enforcemen
 | `TV` Kiosk | Read-only 10-foot status wall | Read-only stream |
 
 > [!NOTE]
-> Both static sites (`sharbh.dev` and `sharbhdev.github.io/sharbh/`) ship `0 B` JavaScript and `0 B` WebAssembly. Live browser workspaces run on a separate origin starting at `v0.3.0`.
+> Hub routes on `sharbh.dev` and all routes on `sharbhdev.github.io/sharbh/` ship `0 B` JavaScript and `0 B` WebAssembly under `script-src 'none'`. Interactive routes (`/learn/studio/` and `/learn/play/<slug>/`) load SRI-pinned WebAssembly inside route-scoped CSP airlocks on `sharbh.dev` only. Live browser workspaces run on a separate origin starting at `v0.3.0`.
 
 ## 2. Key Terms You Need First
 
@@ -42,7 +42,7 @@ Every external project in the Sharbh audit carries exactly one verdict tier. Rea
 
 | Verdict | Meaning | Action in Sharbh |
 | :--- | :--- | :--- |
-| `Supersede` | Core ADE surface or workflow | Build a first-party pure-Rust `MIT` replacement inside Sharbh. |
+| `Supersede` | Core ADE surface or workflow | Build a first-party pure-Rust `Apache-2.0` replacement inside Sharbh. |
 | `Foundation` | Permissive commodity building block | Wrap the crate or open protocol behind a first-party Sharbh trait. |
 | `Interop` | Optional external ecosystem target | Invoke out-of-process only when a user requests that target. |
 | `Disqualified` | Incompatible license, risk, or archive | Exclude all code, prompts, templates, and runtime linkage. |
@@ -62,21 +62,21 @@ Read the full visual rules in [brand/ICONOGRAPHY.md](../brand/ICONOGRAPHY.md).
 
 ## 5. Safe First Contribution Workflow
 
-Use this safe loop for your first change in the repository:
+Use this loop for your first change in the repository:
 
-1. Create a dedicated Git worktree under `<worktrees-dir>/sharbh-<topic>`.
-2. Run `cargo xtask docs check` to verify headers, links, and ASD-STE100 style.
-3. Run `cargo xtask validate` to check layouts, TOML configs, and SVG files.
-4. Keep each commit small, focused on one logical change, and SSH-signed.
-5. Rebase onto `origin/main` before you push.
+1. Fork the repository and check out a feature branch (or use a portable worktree via `$SRX_WORKTREE_ROOT`).
+2. Run `cargo xtask install-hooks` to enable path-scoped checks.
+3. Run `cargo xtask docs check` when you change Markdown files.
+4. Keep each commit small, focused on one logical change, and add `-s` for DCO 1.1 (`Signed-off-by:`).
+5. Push your branch to your fork and open a pull request. Read [CONTRIBUTING.md](../CONTRIBUTING.md) for maintainer SSH rules.
 
 When an agent step makes a bad edit in a Sharbh workspace, run `/undo`. Two-phase `CAS` recovery restores both your files and agent state while the monotonic audit log keeps every event.
 
 ## 6. Recommended Next Steps
 
-Play these two pure-CSS simulators to test your understanding:
+Play these interactive browser labs on `sharbh.dev` (route-scoped CSP airlock) to test your understanding:
 
-* **CAS `/undo` Time-Machine (`undo`):** Trace how snapshots revert code without erasing audit history.
-* **Trishula Matrix (`lattice`):** Pair `Autonomy`, `Sandbox`, and `Egress` axes safely for common tasks.
+* **[CAS `/undo` Time-Machine (`undo`)](https://sharbh.dev/learn/play/undo/):** Trace how snapshots revert code without erasing audit history.
+* **[Trishula Matrix (`lattice`)](https://sharbh.dev/learn/play/lattice/):** Pair `Autonomy`, `Sandbox`, and `Egress` axes safely for common tasks.
 
 After those drills, move on to the [Developer Handbook](developer.md) to explore token budgets and `Cedar` policy invariants.

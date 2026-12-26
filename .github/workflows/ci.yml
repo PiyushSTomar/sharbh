@@ -946,6 +946,34 @@ jobs:
           SRX_LIVE_MCP_SERVER_ID=demo-stdio \
           swift test --package-path app/apple
 
+  external-fork-smoke:
+    name: external-fork-smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache Cargo dependencies and build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Verify non-maintainer fork DCO commit flow
+        run: |
+          git checkout -b fork-smoke
+          git config user.name "External Contributor"
+          git config user.email "contributor@example.org"
+          git config commit.gpgsign false
+          cargo xtask install-hooks
+          printf '\n<!-- fork smoke -->\n' >> learn/quickstart.md
+          git add learn/quickstart.md
+          if git commit -m "docs: fork smoke without dco"; then
+            echo "ERROR: commit without Signed-off-by must fail"
+            exit 1
+          fi
+          git commit -s -m "docs: fork smoke with dco"
+
   provenance:
     uses: SharbhDev/.github/.github/workflows/reusable-provenance.yml@ffc26e74fa6d570e52529342db88d10bce91585e # reusable-provenance
     with:
