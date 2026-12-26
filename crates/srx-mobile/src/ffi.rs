@@ -377,6 +377,117 @@ impl MobileSession {
     }
 }
 
+fn ingest_sse_chunk_into_session(
+    session: &mut MobileSession,
+    chunk: &[u8],
+) -> Result<MobileResponse, MobileError> {
+    match session.sse_parser.ingest(chunk) {
+        Err(err) => Err(err),
+        Ok(frames) => {
+            let mut resync_required = false;
+            for frame in frames {
+                match frame.event.as_str() {
+                    "resync_required" => {
+                        resync_required = true;
+                    }
+                    "approval" => {
+                        if session.surface == crate::SurfaceKind::TvKiosk {
+                            continue;
+                        }
+                        let digest = sha2::Sha256::digest(frame.data.as_bytes());
+                        let mut request_id = [0u8; 16];
+                        request_id.copy_from_slice(&digest[..16]);
+                        session.push_event(MobileEvent::ApprovalReady { request_id });
+                    }
+                    "chat.node" | "delta" | "session.delta" => {
+                        let session_id = derive_sse_session_id(&frame.data, false);
+                        let (redacted, _) = session.secrets.redact(&frame.data);
+                        let seq = frame.id.unwrap_or_else(|| session.sse_parser.last_seq());
+                        session.push_event(MobileEvent::SessionDeltaBatch {
+                            session_id,
+                            seq,
+                            ops_json: redacted.into_bytes(),
+                        });
+                    }
+                    "terminal.grid" => {
+                        let session_id = derive_sse_session_id(&frame.data, true);
+                        let row = crate::TerminalGridRow {
+                            row: 0,
+                            text: crate::strip_osc52_and_sanitize(
+                                &frame.data,
+                                &session.secrets,
+                                crate::MAX_TERMINAL_GRID_ROW_BYTES,
+                            ),
+                        };
+                        session.push_event(MobileEvent::TerminalGridPatch {
+                            session_id,
+                            rows: vec![row],
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            Ok(MobileResponse::SseChunkApplied {
+                last_seq: session.sse_parser.last_seq(),
+                resync_required,
+            })
+        }
+    }
+}
+
+/// Pure-Rust dual-lane SSE v2 retention and `OSC 52` stripping probe (`VER-SURF-93`).
+///
+/// Returns `(approval_survived, max_delta_len, osc52_stripped)`.
+pub fn verify_dual_lane_approval_retention(delta_burst: usize) -> (bool, usize, bool) {
+    let mut session = MobileSession::new();
+    let approval_chunk = b"id: 1\nevent: approval\ndata: {\"request_id\":\"req-w3\"}\n\n";
+    let expected_digest = sha2::Sha256::digest(br#"{"request_id":"req-w3"}"#);
+    let mut expected_id = [0u8; 16];
+    expected_id.copy_from_slice(&expected_digest[..16]);
+    if ingest_sse_chunk_into_session(&mut session, approval_chunk).is_err() {
+        return (false, 0, false);
+    }
+    let osc_chunk = b"id: 2\nevent: terminal.grid\ndata: safe\x1b]52;c;c2VjcmV0\x07ok\n\n";
+    if ingest_sse_chunk_into_session(&mut session, osc_chunk).is_err() {
+        return (false, 0, false);
+    }
+    let mut max_delta_len = session.delta_events.len();
+    for idx in 0..delta_burst {
+        let seq = idx + 3;
+        let sid_hi = idx % 256;
+        let chunk = format!(
+            "id: {seq}\nevent: session.delta\ndata: {{\"session_id\":\"{sid_hi:02x}02030405060708090a0b0c0d0e0f10\",\"msg\":\"d{idx}\"}}\n\n"
+        );
+        if ingest_sse_chunk_into_session(&mut session, chunk.as_bytes()).is_err() {
+            return (false, max_delta_len, false);
+        }
+        max_delta_len = max_delta_len.max(session.delta_events.len());
+    }
+    let mut approval_survived = false;
+    let mut osc52_stripped = true;
+    while let Some(ev) = session.pop_event() {
+        match ev {
+            MobileEvent::ApprovalReady { request_id } if request_id == expected_id => {
+                approval_survived = true;
+            }
+            MobileEvent::TerminalGridPatch { rows, .. } => {
+                for row in rows {
+                    if row.text.contains("\x1b]52;") || row.text.contains("c2VjcmV0") {
+                        osc52_stripped = false;
+                    }
+                }
+            }
+            MobileEvent::SessionDeltaBatch { ops_json, .. }
+                if ops_json.windows(5).any(|w| w == b"\x1b]52;") =>
+            {
+                osc52_stripped = false;
+            }
+            _ => {}
+        }
+    }
+    (approval_survived, max_delta_len, osc52_stripped)
+}
+
 fn registry() -> &'static Mutex<BTreeMap<u64, MobileSession>> {
     static REGISTRY: OnceLock<Mutex<BTreeMap<u64, MobileSession>>> = OnceLock::new();
     REGISTRY.get_or_init(|| Mutex::new(BTreeMap::new()))
@@ -923,58 +1034,9 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                     },
                 })
             }
-            MobileRequest::IngestSseChunk { chunk } => match session.sse_parser.ingest(&chunk) {
-                Err(err) => Err(err),
-                Ok(frames) => {
-                    let mut resync_required = false;
-                    for frame in frames {
-                        match frame.event.as_str() {
-                            "resync_required" => {
-                                resync_required = true;
-                            }
-                            "approval" => {
-                                if session.surface == crate::SurfaceKind::TvKiosk {
-                                    continue;
-                                }
-                                let digest = sha2::Sha256::digest(frame.data.as_bytes());
-                                let mut request_id = [0u8; 16];
-                                request_id.copy_from_slice(&digest[..16]);
-                                session.push_event(MobileEvent::ApprovalReady { request_id });
-                            }
-                            "chat.node" | "delta" | "session.delta" => {
-                                let session_id = derive_sse_session_id(&frame.data, false);
-                                let (redacted, _) = session.secrets.redact(&frame.data);
-                                let seq = frame.id.unwrap_or_else(|| session.sse_parser.last_seq());
-                                session.push_event(MobileEvent::SessionDeltaBatch {
-                                    session_id,
-                                    seq,
-                                    ops_json: redacted.into_bytes(),
-                                });
-                            }
-                            "terminal.grid" => {
-                                let session_id = derive_sse_session_id(&frame.data, true);
-                                let row = crate::TerminalGridRow {
-                                    row: 0,
-                                    text: crate::strip_osc52_and_sanitize(
-                                        &frame.data,
-                                        &session.secrets,
-                                        crate::MAX_TERMINAL_GRID_ROW_BYTES,
-                                    ),
-                                };
-                                session.push_event(MobileEvent::TerminalGridPatch {
-                                    session_id,
-                                    rows: vec![row],
-                                });
-                            }
-                            _ => {}
-                        }
-                    }
-                    Ok(MobileResponse::SseChunkApplied {
-                        last_seq: session.sse_parser.last_seq(),
-                        resync_required,
-                    })
-                }
-            },
+            MobileRequest::IngestSseChunk { chunk } => {
+                ingest_sse_chunk_into_session(session, &chunk)
+            }
             MobileRequest::ApplyTerminalGridPatch { session_id, rows } => {
                 let sanitized = crate::sanitize_terminal_grid_rows(rows, &session.secrets);
                 session.push_event(MobileEvent::TerminalGridPatch {

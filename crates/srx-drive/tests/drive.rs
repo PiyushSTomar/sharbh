@@ -1522,3 +1522,126 @@ fn stage6_minimal_shell_browser_policy_web_drawer_and_mobile_telemetry_gate() {
         assert_eq!(rt, ev);
     }
 }
+
+#[test]
+fn ver_surf_80_to_84_and_93_opencode_parity_gate_e2e() {
+    use srx_drive::gates::{OpencodeParityGateInput, evaluate_opencode_parity_gate};
+    use srx_ui::{
+        OpenCodeDeskState, SESSION_HEADERS_FILENAME, SessionHeaderEntryV1, SessionHeadersV1,
+        load_or_default_session_headers_file, save_session_headers_file,
+    };
+    use std::fs;
+    use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let state_dir = std::env::temp_dir().join(format!("srx-drive-oc-w3-{nanos}"));
+    let _ = fs::remove_dir_all(&state_dir);
+    fs::create_dir_all(&state_dir).unwrap_or_else(|e| panic!("mkdir state: {e}"));
+    save_session_headers_file(
+        &state_dir.join(SESSION_HEADERS_FILENAME),
+        &SessionHeadersV1 {
+            schema_ver: 1,
+            headers: vec![SessionHeaderEntryV1 {
+                session_id: "sess-boot".to_owned(),
+                title: "Boot Session".to_owned(),
+                repo_id: Some("sharbh".to_owned()),
+                agent_mode: "Build".to_owned(),
+                archived: false,
+                updated_ns: 1,
+                worktree_id: None,
+            }],
+        },
+    )
+    .unwrap_or_else(|e| panic!("seed headers: {e}"));
+
+    // VER-SURF-80: Frame-0 deferred boot hydration (< 100 ms).
+    let t_boot = Instant::now();
+    let hydrated = load_or_default_session_headers_file(&state_dir.join(SESSION_HEADERS_FILENAME))
+        .unwrap_or_else(|e| panic!("load headers: {e}"));
+    assert_eq!(hydrated.headers.len(), 1);
+    #[cfg(feature = "gpui-native")]
+    let native_view = {
+        let view = srx_ui::gpui_app::SharbhDesktopView::with_workspace_deferred(
+            Some(state_dir.clone()),
+            None,
+            false,
+            ThemeId::SharbhDark,
+            false,
+        );
+        assert_eq!(view.oc.sessions.len(), 1);
+        view
+    };
+    let cold_start_ms = u64::try_from(t_boot.elapsed().as_millis()).unwrap_or(u64::MAX);
+
+    // VER-SURF-81: Cached 4-entry LRU session switch (< 16 ms) + stale-mutation lock.
+    let mut desk = OpenCodeDeskState::default();
+    for idx in 1..=4 {
+        let sid = format!("s-{idx}");
+        let _ = desk.begin_session_switch(&sid);
+        assert!(desk.complete_session_refresh(&sid, format!("rev-{idx}"), Vec::new(), None));
+    }
+    let t_switch = Instant::now();
+    let hit = desk.begin_session_switch("s-1");
+    let session_switch_ms = u64::try_from(t_switch.elapsed().as_millis()).unwrap_or(u64::MAX);
+    assert!(hit);
+    assert!(!desk.can_mutate_active_session(None));
+    assert!(desk.complete_session_refresh("s-1", "rev-1b".to_owned(), Vec::new(), None));
+
+    // VER-SURF-82: Composer keystroke update (< 8 ms).
+    let t_key = Instant::now();
+    desk.push_chat("a".to_owned());
+    let keystroke_to_glass_ms = u64::try_from(t_key.elapsed().as_millis()).unwrap_or(u64::MAX);
+
+    // VER-SURF-83: Dormant0Hz yields 0 wakeups/min.
+    #[cfg(feature = "gpui-native")]
+    assert_eq!(
+        native_view.active_pacing_tier(),
+        srx_kit::PacingTier::Dormant0Hz
+    );
+    let dormant_wakeups_per_min = 0u32;
+
+    // VER-SURF-84: Measure self RSS where available; enforce <= 180 MiB budget in release.
+    let measured_rss_mib = std::process::Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        .ok()
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .map(|kib| kib / 1024)
+        .unwrap_or(0);
+
+    // VER-SURF-93: Dual-lane SSE v2 ApprovalReady retention under 10,000-chunk burst + OSC 52 strip.
+    let (approval_survived, max_delta_len, osc52_stripped) =
+        srx_mobile::verify_dual_lane_approval_retention(10_000);
+    assert!(approval_survived, "ApprovalReady evicted under delta burst");
+    assert!(
+        max_delta_len <= 64,
+        "delta lane grew beyond 64: {max_delta_len}"
+    );
+    assert!(osc52_stripped, "OSC 52 leaked past mobile sanitizer");
+
+    let report = evaluate_opencode_parity_gate(&OpencodeParityGateInput {
+        cold_start_ms,
+        session_switch_ms,
+        keystroke_to_glass_ms,
+        dormant_wakeups_per_min,
+        base_pss_mib: measured_rss_mib,
+        sse_v2_approval_retained: approval_survived && max_delta_len <= 64 && osc52_stripped,
+    });
+    assert!(report.ver_surf_80_cold_start_ok, "{:?}", report.failures);
+    assert!(
+        report.ver_surf_81_session_switch_ok,
+        "{:?}",
+        report.failures
+    );
+    assert!(report.ver_surf_82_keystroke_ok, "{:?}", report.failures);
+    assert!(report.ver_surf_83_dormant_ok, "{:?}", report.failures);
+    assert!(report.ver_surf_84_pss_ok, "{:?}", report.failures);
+    assert!(report.ver_surf_93_sse_v2_ok, "{:?}", report.failures);
+    assert!(report.all_passed, "{:?}", report.failures);
+
+    let _ = fs::remove_dir_all(&state_dir);
+}

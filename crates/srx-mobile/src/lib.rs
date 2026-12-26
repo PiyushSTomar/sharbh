@@ -36,6 +36,7 @@ pub use ffi::{
     SRX_MOBILE_ERR_INVALID_ARG, SRX_MOBILE_ERR_INVALID_HANDLE, SRX_MOBILE_ERR_PANIC, SRX_MOBILE_OK,
     srx_abi_version, srx_mobile_create, srx_mobile_destroy, srx_mobile_free_buf,
     srx_mobile_last_error, srx_mobile_lifecycle, srx_mobile_poll_event, srx_mobile_send_frame,
+    verify_dual_lane_approval_retention,
 };
 pub use frames::{
     EDITOR_ERR_CAPACITY, EDITOR_ERR_INVALID_ARG, EDITOR_ERR_REV_MISMATCH,

@@ -2306,6 +2306,7 @@ impl SharbhDesktopView {
                         view.oc.inbox.clear();
                         if let Some(s) = sessions {
                             view.oc.sessions = s;
+                            view.persist_session_headers_best_effort();
                         }
                         view.status_message = format!("Created session {sid}.");
                     }
@@ -2455,6 +2456,7 @@ impl SharbhDesktopView {
                     Ok((session_id, title, sessions)) => {
                         if let Some(s) = sessions {
                             view.oc.sessions = s;
+                            view.persist_session_headers_best_effort();
                         }
                         view.status_message = format!("Renamed {session_id} -> {title}.");
                     }
@@ -2489,6 +2491,7 @@ impl SharbhDesktopView {
                         view.oc.active_session_id = Some(sid.clone());
                         if let Some(s) = sessions {
                             view.oc.sessions = s;
+                            view.persist_session_headers_best_effort();
                         }
                         view.status_message = format!("Restored session {sid}.");
                     }
@@ -2649,7 +2652,48 @@ impl SharbhDesktopView {
         self.status_message = "Offline: connect with --state-dir to send prompts.".to_owned();
     }
 
+    /// Switches active OpenCode session using the 4-entry LRU cache and engages the stale-mutation lock.
+    ///
+    /// Returns `true` when cached detail nodes were immediately available.
+    pub fn oc_switch_session(&mut self, session_id: String) -> bool {
+        let hit = self.oc.begin_session_switch(&session_id);
+        self.status_message = if hit {
+            format!("Switched to cached session {session_id} (refreshing)...")
+        } else {
+            format!("Loading session {session_id}...")
+        };
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let sid = session_id;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.get_chat_session(&sid);
+                Box::new(move |view| match result {
+                    Ok(detail) => {
+                        let rev = format!("rev-{}", detail.session.updated_ns);
+                        let applied =
+                            view.oc
+                                .complete_session_refresh(&sid, rev, detail.nodes, None);
+                        if applied {
+                            view.oc.inbox = detail.inbox;
+                            view.status_message = format!("Synced session {sid}.");
+                        }
+                    }
+                    Err(e) => {
+                        view.status_message = format!("Session load failed: {e}");
+                    }
+                })
+            });
+        }
+        hit
+    }
+
     pub(crate) fn oc_send_prompt(&mut self, prompt: String, btw: bool) {
+        if !btw && !self.oc.can_mutate_active_session(None) {
+            self.status_message =
+                "Session switch refresh in progress; retry once synced.".to_owned();
+            return;
+        }
         #[cfg(unix)]
         if let (Some(sd), Some(sid)) = (
             self.shell.daemon_state_dir(),
@@ -2787,6 +2831,7 @@ impl SharbhDesktopView {
                         }
                         if let Some(s) = sessions {
                             view.oc.sessions = s;
+                            view.persist_session_headers_best_effort();
                         }
                         view.status_message = format!("Forked session {sid} -> {fid}.");
                     }
@@ -2827,6 +2872,11 @@ impl SharbhDesktopView {
     }
 
     pub(crate) fn oc_archive_session(&mut self) {
+        if !self.oc.can_mutate_active_session(None) {
+            self.status_message =
+                "Session switch refresh in progress; retry once synced.".to_owned();
+            return;
+        }
         #[cfg(unix)]
         if let (Some(sd), Some(sid)) = (
             self.shell.daemon_state_dir(),
@@ -2844,6 +2894,7 @@ impl SharbhDesktopView {
                         view.oc.inbox.clear();
                         if let Some(s) = sessions {
                             view.oc.sessions = s;
+                            view.persist_session_headers_best_effort();
                         }
                         view.status_message = format!("Archived session {sid}.");
                     }

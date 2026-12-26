@@ -709,3 +709,35 @@ fn wave2_frame0_session_headers_hydration_and_external_browser_guards() {
     let _ = fs::remove_dir_all(&state_dir);
     let _ = fs::remove_dir_all(&work_dir);
 }
+
+#[cfg(any(feature = "gpui-headless", feature = "gpui-native"))]
+#[test]
+fn wave3_live_session_switch_lru_and_mutation_lock_guard() {
+    use srx_icons::theme::ThemeId;
+    use srx_ui::gpui_app::SharbhDesktopView;
+
+    let mut view =
+        SharbhDesktopView::with_workspace_deferred(None, None, false, ThemeId::SharbhDark, false);
+
+    // Cold miss switches immediately and locks mutations until refresh completes.
+    assert!(!view.oc_switch_session("sess-1".to_owned()));
+    assert!(!view.oc.can_mutate_active_session(None));
+    assert!(view.status_message.contains("Loading session sess-1"));
+
+    // Completing refresh unlocks mutations and caches sess-1 in the 4-entry LRU.
+    assert!(
+        view.oc
+            .complete_session_refresh("sess-1", "rev-1".to_owned(), Vec::new(), None)
+    );
+    assert!(view.oc.can_mutate_active_session(None));
+
+    // Switching to sess-2 misses, then switching back to sess-1 hits cache and re-locks.
+    assert!(!view.oc_switch_session("sess-2".to_owned()));
+    assert!(
+        view.oc
+            .complete_session_refresh("sess-2", "rev-2".to_owned(), Vec::new(), None)
+    );
+    assert!(view.oc_switch_session("sess-1".to_owned()));
+    assert!(view.status_message.contains("cached session sess-1"));
+    assert!(!view.oc.can_mutate_active_session(None));
+}
